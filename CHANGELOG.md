@@ -14,6 +14,75 @@
 
 ---
 
+## v1.139.8 — 2026-11-29（🔴 `reload` / `goto` 撞 `beforeunload` 会把整个 tab 卡死）
+
+> 来源 = **owner 现场截图**：某站点弹出「重新加载此网站？系统可能不会保存您所做的更改。」
+> ⇒ 我们的浏览器操作**原地卡死**。
+
+### 一、真因（不是弹窗"没人管"，而是**导航类动作根本没装处理器**）
+
+自动弹窗机制（v1.130.x 的 D322）当时只补了 `click` 一类 ——
+把它挂在 `withPage()` 里，凡是走 `withPage` 的动作都自带「事件一到就 dismiss」。
+
+🔴 **但 `navigate()` 与 `reloadPage()` 是仅有的两个绕过 `withPage` 的导航函数** ——
+它们各自 `attach(wsConnect(...))` ＋ `finally close()`，**从不挂 `autoDialog`**。
+⇒ 只要页面有 `beforeunload`（且页面有过用户交互，Chrome 才会真弹），
+`Page.reload` / `Page.navigate` 就把渲染器**永久阻塞**在弹窗上，
+之后该 tab 的**所有** `Runtime.evaluate` 全部超时。
+
+### 二、真机复现（修之前，决定性读数）
+
+同一槽位、同一页（`window.onbeforeunload` 已设 ＋ 先点一次按钮拿到 sticky activation）：
+
+| 调用 | 结果 |
+|---|---|
+| `reload` | `readyState=?`（**没加载完就返回**） |
+| `text` | ❌ **CDP Runtime.evaluate 超时 30000ms** |
+| `shot` | ❌ 连当前地址都读不到 ⇒ 补拍也无法启动 |
+| `dialog` | 报 `no dialog open` —— 页面已挂死，不是常规 dialog 形态 |
+
+### 三、修法：导航类动作改走 `withPage`
+
+`navigate()` 与 `reloadPage()` 改为经 `withPage()` 执行 ⇒ **自动继承 `autoDialog`（默认 dismiss）**。
+语义上这比"例外补一个处理器"更正确：**凡是让页面离开当前文档的动作，都必须在 autoDialog 之下**。
+
+⚠️ 连带收益（`reloadPage`）：轮询 `readyState` 与 autoDialog 的事件监听在**同一条连接**上，
+弹窗一出现就被 dismiss，`readyState` 才有可能真的走到 `complete`。
+
+### 四、真机复验（修之后，同一实验）
+
+| 调用 | 结果 |
+|---|---|
+| `reload` | ✅ `readyState=complete` |
+| `text` | ✅ 正常返回 `clicked` |
+| `goto` 离开该页 | ✅ 正常导航（`beforeunload` 被自动 dismiss） |
+
+### 五、测试（新增 4 例，⛔ 未给门禁开口子）
+
+`tests/browser-slot-navigate-dialog.test.ts`：
+
+- **N1** 正控：源头读到了内容（否则下面全是空集上的绿）
+- **N2** `navigate` 必须经 `withPage`，⛔ 不许 `wsConnect`/`attach`，且 `Page.navigate` 仍在（防"改走了但把导航删了"的假修）
+- **N3** `reloadPage` 同上 ＋ `document.readyState`/`complete` 必须在（防 reload 退化成"发完就走"）
+- **N4** 🔴 **集合型**：全文件**不许有**「自己开连接又做导航」的函数 —— 防止将来又新写一个绕过口
+  ⚠️ 配数量哨兵（判据 ⑮）：解析出的函数数 > 15、且必须有函数真的在做导航（否则"零违规"是假绿）
+
+### 六、变异检验
+
+把 `reloadPage` 退回原形态（自己 attach ＋ 直接 `Page.reload`）⇒ **精确红 2 条**：
+N3 点名「没走 withPage ⇒ 会把 tab 卡死」，N4 把它列进违规集合 `[reloadPage]`；其余 2 条仍绿。
+
+### 七、门禁
+
+`test` 255 files / 3892 tests ｜ `coverage` 91.63% ｜ `typecheck` node+client ｜
+`typecheck-host 0.2.2-rc.1`（100 ＋ 193 文件）｜ `build` ｜ `pack-check` 195 文件。
+
+⚠️ **诚实边界**：`dismiss` 意味着**放弃页面上的未保存更改**（等于点「取消」）。
+这是 D318「默认选不可逆性小的一侧」的既定选择 —— 但若某个站点**必须**接受才能继续，
+调用方需要显式用 `dialog --accept`（那是另一条路径，本版未改）。
+
+---
+
 ## v1.139.7 — 2026-11-28（🔴 锁屏截图的**真修法**：无头补拍通道；v1.139.6 的回退链被真机否决）
 
 > 承 v1.139.6。**那一版的修法是错的，这一版把它换掉了** —— 不是叠加。
@@ -3778,6 +3847,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.8 | 2026-11-29 | 🔴 **`reload` / `goto` 撞 `beforeunload` 会把整个 tab 卡死**（owner 现场截图「重新加载此网站？系统可能不会保存您所做的更改。」）。🔴 **真因不是"弹窗没人管"，而是导航类动作根本没装处理器**：自动弹窗（D322）当时只补了 `click` 一类，挂在 `withPage()` 里；而 **`navigate()` 与 `reloadPage()` 是仅有的两个绕过 `withPage` 的导航函数** —— 各自 `attach` ＋ `close`，⛔ 从不挂 `autoDialog` ⇒ 页面有 `beforeunload` 时 `Page.reload` 把渲染器永久阻塞，之后该 tab **所有** `Runtime.evaluate` 全超时。**真机复现（修前）**：`reload` → `readyState=?`，`text` **30000ms 超时**，`shot` 连地址都读不到，`dialog` 还报 `no dialog open`（页面已挂死，不是常规 dialog 形态）。**修法** = 两条导航函数改走 `withPage`，自动继承 `autoDialog`（默认 dismiss）；判据是**凡是让页面离开当前文档的动作都必须在 autoDialog 之下**。⚠️ 连带收益：`reloadPage` 轮询 `readyState` 与事件监听在同一条连接上 ⇒ 弹窗一出现就被 dismiss，`readyState` 才可能真到 `complete`。**真机复验（修后，同一实验）**：`reload` → ✅ `complete`；`text` → ✅ `clicked`；`goto` 离开该页 → ✅ 正常。新增 4 例（N1 正控／N2 `navigate` 必须 withPage／N3 `reloadPage` 同 ＋ readyState 行为必须在／N4 **集合型**：全文件禁"自己开连接又做导航"的函数，配数量哨兵 >15 ＋ 必须有函数真在做导航）⇒ **防将来又新写一个绕过口**。变异把 `reloadPage` 退回原形态 ⇒ **精确红 2 条**（N3 点名原因／N4 列进违规集合）。门禁 test 255/3892 ｜ coverage 91.63% ｜ typecheck-host 0.2.2-rc.1 ｜ pack-check 195。⚠️ 诚实边界：`dismiss` = 放弃未保存更改（D318 既定选择）；必须 accept 才能继续的站点需显式 `dialog --accept` |
 | v1.139.7 | 2026-11-28 | 🔴 **锁屏截图的真修法，替换掉 v1.139.6 那条被真机否决的回退链**。真锁屏实测：`captureScreenshot` 三变体 ＋ `Page.startScreencast` **四条通路全部拿不到帧**，而**另起 `--headless=new` 实例立刻截到正确的图**（1600×913、21KB、肉眼核过）⇒ 锁屏时整个 headed/Wayland 档**不提交帧**，换参数换通路都无解。修法 = **两级策略**：原页面优先（保住登录态/滚动/表单），取不到才用无头实例开**同一 URL** 补拍，补拍也失败则抛错（⛔ 不许空白图冒充成功）。🔴 **补拍必须自己举报自己**：回执打 `via headless-rescue` ＋ `RESCUED, NOT THE ORIGINAL PAGE` ＋ 点名丢失项（no login / no scroll position / no form input / in-memory SPA state）—— **不拍是"没有信息"，误拍是"错误信息"**。新增 `headless-shot.ts`（端口 9399，避开槽位区间）＋ `cdp.ts` 两个可降级件 `screenshotOrNull()`（取不到返回 `null` ⛔ 不抛）／`pageUrl()`。🔴 **判据**：「**先例给的是对照，不是修法**」—— 我从 `scrollAt` 的 wheel 先例类推，把「换**实例**能行」误读成「换**参数**能行」，于是 v1.139.6 三条回退真机全废。**补 v1.139.6 漏的门禁**：新模块无镜像测试（P2-2 红）⇒ 补 8 例前置拒绝面 ＋ 2 例**真机探针**（真 PNG magic number ＋ 非空白 >5KB ＋ 端口不残留 ＋ 连跑两次），⛔ 没给门禁开口子。🔴 **为什么 LIVE 探针非加不可**：v1.139.6 的"真机验证"验的是**一条手敲命令**，不是函数本身 —— 中间隔着参数拼装/端点等待/target 创建/轮询/解码/清理六步，任何一步写错**手敲仍成功而函数恒失败**（承 D141：测过 ≠ 验过）。变异四例各自精确红：删 Chrome 分支(2)／调换拒绝次序(1)／取数域取空(1)／补拍开 about:blank(**LIVE 精确红 1，而 magic number 那条仍绿** ⇒ 证明"不是 PNG"与"是 PNG 但空白"由两条不同断言分别把守)。门禁 test 254/3888 ｜ coverage 91.56% ｜ typecheck-host 0.2.2-rc.1 |
 | v1.139.6 | 2026-11-27 | 🔴 **锁屏时截图超时**（owner 报障「截图超时，原因是电脑已经锁屏了」）。真因**不是超时设小了**：headed Chrome 在窗口不可见时**停止为该 tab 合成帧**，而 `Page.captureScreenshot` 默认语义是「等下一帧」⇒ 永远等不到。🔴 同族先例就在同一文件（`scrollAt()` wheel 挂住，2026-11-11）：同一机器上 `--headless=new` 发同一条命令**立刻返回**。⛔ **两条排除**：不是 flag 配错（我们**刻意不加** `--disable-renderer-backgrounding`，2026-11-09 耗电事故教训），也不是超时太短。修法 = 每路 **4s** 短超时 ＋ **三条回退**（default → `fromSurface:false` → `+captureBeyondViewport`），**空 data 与抛错同等对待**（CDP 可能"成功"返回空串 ⇒ 0 字节文件比报错更坏），`via` 进回执、非标准路径给警告（同 `scrollAt` 的 `via:'js-fallback'` 纪律：**回退必须可见**）。判据抽成纯函数 `tryShotChain()` 才能变异：注掉空 data 判断 ⇒ **精确红 1**（⑪）；让第一路成功后继续试 ⇒ **精确红 1**（⑨）。该文件此前**零测试**。⚠️ **诚实边界**：后两路**不保证**锁屏下截到正确的图（合成器全停时像素可能为空）—— 消除的是「20 秒挂死」，不是「锁屏也能取证」。附：工具描述**保守去重**（owner 裁「只干掉重复」）删 `cognitive_trajectory` 顶层「For parameters:」整段 ＋ `--force`/`uid` 说明压缩 ⇒ description **36,939 → 35,941（−998）**；Creed #1 **未动**（Work Register 有开关，两处同义是兜底，删了会造「关开关即丢判据」的静默洞）。🔴 **本版修法被 v1.139.7 否决**（真机四条通路全败） |
 | v1.139.5 | 2026-11-25 | 🔴 **修 v1.139.4 的回归：新建轨迹不再自动命名**（owner「发现bug，新建轨迹自动命名坏了」，上线约 5 小时）。真因 = v1.139.4 判据**只有形状一维**，默认"标题只有我们写的和人写的"，而宿主 `dsh-session-title` **自带自动命名**：首条 user 消息时自己 append，`source.kind` 为 `fallback`（取前几词）或 `provider`（LLM 生成）—— **都是机器写的**，却被旧判据当成"用户改过 ⇒ 保留" ⇒ **我们永远不改名**。改法 = 判据升为**二维**：`fallback`／`provider` 一律允许改名，否则退回形状判据；`readCurrentTitle` 同批透出 `sourceKind`（**快照无 source ⇒ 不给该键**，⛔ 不塞假默认值）。⚠️ `source.kind==='user'` **仍不能正着用**（我们自己 rename 也标 user）。变异注掉第一维 ⇒ **精确红 2 条（C15/C16 逐字复刻真机那一格）**，其余 21 条仍绿。🔴 教训：**改守卫之后必须问"这个守卫的输入域里还有哪些来源我没枚举"** —— 12 条旧用例全绿也发现不了，因为它们都在喂同一个来源的心智模型 |

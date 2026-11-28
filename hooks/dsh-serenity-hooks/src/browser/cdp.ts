@@ -186,15 +186,21 @@ export async function evalInPage(
   }
 }
 
-/** 导航 */
+/**
+ * 导航。
+ *
+ * 🔴🔴 **必须走 `withPage`，⛔ 不要自己 attach**（2026-11-29 owner 报障）：
+ *    原实现自己 attach ＋ close ⇒ **不挂自动弹窗处理器** ⇒ 页面若有 `beforeunload`
+ *    （离开确认），`Page.navigate` 会把渲染器阻塞在弹窗上，之后**该 tab 所有 CDP 调用全超时**
+ *    （实测 `reload` 后 `text` 30s 超时、`shot` 连地址都读不到）。
+ *    ⇒ 判据：**凡是会让页面离开当前文档的动作，都必须挂在 autoDialog 之下**。
+ *    这正是 D322 那条「原生弹窗必须持续在场」的缺口 —— 当时只补了 `click`，漏了导航这一类。
+ */
 export async function navigate(slot: number, targetId: string, url: string): Promise<void> {
-  const conn = attach(await wsConnect(await pageWsUrl(slot, targetId)))
-  try {
-    await cdpRaw(conn, 'Page.enable')
-    await cdpRaw(conn, 'Page.navigate', { url })
-  } finally {
-    conn.ws.close()
-  }
+  await withPage(slot, targetId, async (send) => {
+    await send('Page.enable')
+    await send('Page.navigate', { url })
+  })
 }
 
 /** 新建标签页，返回 targetId */
@@ -438,25 +444,34 @@ export async function pageUrl(slot: number, targetId: string): Promise<string> {
   }
 }
 
-/** 重载，可选先装「新文档脚本」（要在应用发请求之前挂探针时用） */
+/**
+ * 重载，可选先装「新文档脚本」（要在应用发请求之前挂探针时用）。
+ *
+ * 🔴🔴 **必须走 `withPage`**（2026-11-29 owner 报障，与 {@link navigate} 同因）：
+ *    `reload` 是最容易撞上 `beforeunload` 的动作 —— 页面一旦有过用户交互，
+ *    Chrome 就会在重载时弹「重新加载此网站？」确认框，而**原实现没有 autoDialog** ⇒
+ *    渲染器被阻塞 ⇒ 之后每次 `Runtime.evaluate` 都 30s 超时，整个 tab 报废。
+ *
+ * ⚠️ 连带收益：`withPage` 的连接在整个轮询期间保持打开（本函数要在 reload 后轮询
+ *    `readyState`），而 autoDialog 的事件监听也在同一条连接上 ⇒ 弹窗一出现就被 dismiss，
+ *    `readyState` 才有可能真的走到 `complete`。
+ */
 export async function reloadPage(
   slot: number,
   targetId: string,
   script?: string,
   timeoutMs = 25_000,
 ): Promise<string> {
-  const conn = attach(await wsConnect(await pageWsUrl(slot, targetId)))
-  try {
-    await cdpRaw(conn, 'Page.enable')
-    if (script) await cdpRaw(conn, 'Page.addScriptToEvaluateOnNewDocument', { source: script })
-    await cdpRaw(conn, 'Page.reload', { ignoreCache: true })
+  return await withPage(slot, targetId, async (send) => {
+    await send('Page.enable')
+    if (script) await send('Page.addScriptToEvaluateOnNewDocument', { source: script })
+    await send('Page.reload', { ignoreCache: true })
     const deadline = Date.now() + timeoutMs
     let state = ''
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 400))
       try {
-        const r = await cdpRaw(
-          conn,
+        const r = await send(
           'Runtime.evaluate',
           { expression: 'document.readyState', returnByValue: true },
           5000,
@@ -468,9 +483,7 @@ export async function reloadPage(
       }
     }
     return state
-  } finally {
-    conn.ws.close()
-  }
+  })
 }
 
 /**
