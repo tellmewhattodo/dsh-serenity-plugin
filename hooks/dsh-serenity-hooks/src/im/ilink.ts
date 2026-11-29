@@ -244,9 +244,16 @@ interface CDNMedia {
   full_url?: string
 }
 
-/** 媒体项引用（extractWeixinMedia 产物：kind + **完整消息项**——downloadMedia 用 item[mediaType] 提取） */
+/**
+ * 媒体项引用（extractWeixinMedia 产物：kind + **完整消息项**——downloadMedia 用 item[mediaType] 提取）
+ *
+ * 🔴 **2026-11-29 加 `video`**（owner 报「发你视频收不到」）：
+ *    原类型只有 `'image' | 'file'`，而 `WeixinMessageItem.video_item` 与
+ *    `MessageItemType.VIDEO = 5` **都已定义却从未被入站侧读过** ⇒ 视频消息被静默跳过。
+ *    ⇒ 判据：**类型里定义了某类，不等于某条路径会读它** —— 定义与读取是两件事。
+ */
 export interface WeixinMediaRef {
-  kind: 'image' | 'file'
+  kind: 'image' | 'file' | 'video'
   fileName?: string
   item: WeixinMessageItem
 }
@@ -586,12 +593,47 @@ export function sniffImageExt(data: Buffer): 'jpg' | 'png' | 'gif' | 'webp' | 'b
 }
 
 /**
- * 下载 + 解密一条媒体（图片/文件）。失败/超时/无 URL → null（不抛——调用方降级）。
+ * 视频 magic-byte 嗅探（2026-11-29 新增，与 {@link sniffImageExt} 同款纪律：**看字节，不看声明**）。
+ *
+ * 🔴 为什么不能固定 `.mp4`：微信/各家客户端发来的"视频"在容器层可能已是
+ *    mp4 / mov / webm / mkv / 3gp 之一，而 `video_item` **不带 file_name**
+ *    （见 `WeixinMessageItem.video_item`）⇒ 没有任何声明可依据。
+ *    固定成 `.mp4` 会让播放器按错的容器解析，用户看到"文件坏了"——
+ *    那比"识别成 .bin 但字节完好"更坏（后者至少诚实）。
+ *
+ * ⚠️ 猜不出 ⇒ `'bin'`，⛔ 不假装是 mp4。（承「不把难看的事实包装成好看的说法」。）
+ */
+export function sniffVideoExt(data: Buffer): 'mp4' | 'mov' | 'webm' | 'mkv' | '3gp' | 'bin' {
+  // ISO-BMFF 家族（mp4/mov/3gp 同族）：第 4..8 字节是 'ftyp'，随后是 brand
+  if (data.length >= 12 && data.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = data.subarray(8, 12).toString('ascii')
+    // qt  = QuickTime(.mov) ；3gp/3g2 = 3GPP
+    if (brand.startsWith('qt')) return 'mov'
+    if (brand.startsWith('3gp') || brand.startsWith('3g2')) return '3gp'
+    return 'mp4'
+  }
+  // Matroska / WebM 共用 EBML 头 1A 45 DF A3，靠 DocType 区分
+  if (data.length >= 4 && data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) {
+    // DocType 在头部约前 64 字节内以 ASCII 出现（'webm' / 'matroska'）
+    const head = data.subarray(0, 64).toString('latin1')
+    if (head.includes('webm')) return 'webm'
+    if (head.includes('matroska')) return 'mkv'
+    return 'mkv'
+  }
+  return 'bin'
+}
+
+/**
+ * 下载 + 解密一条媒体（图片/文件/**视频**）。失败/超时/无 URL → null（不抛——调用方降级）。
  * key 提取：item.aeskey || item.media.aes_key（对齐参考实现）。
+ *
+ * 🔴 **2026-11-29 加 `video_item`**：`video_item` 的形态与 `image_item` 同族
+ *    （都是 `{ media?, … }`，无 `file_name`）⇒ 它走 aeskey 解密那条支路。
+ *    ⚠️ 视频的 `fileName` 恒空 ⇒ 落盘侧须自行生成名字。
  */
 export async function downloadMedia(params: {
   item: WeixinMessageItem
-  mediaType: 'image_item' | 'file_item'
+  mediaType: 'image_item' | 'file_item' | 'video_item'
   timeoutMs?: number
 }): Promise<{ data: Buffer; fileName?: string } | null> {
   const mediaItem = params.item[params.mediaType]

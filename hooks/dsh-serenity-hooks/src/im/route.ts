@@ -350,9 +350,19 @@ export function hasVoiceItem(msg: { item_list?: Array<{ type?: number; voice_ite
 }
 
 /**
- * 提取消息媒体项（图片 type 2 / 文件 type 4）：
+ * 提取消息媒体项（图片 type 2 / 文件 type 4 / **视频 type 5**）：
  * 只收集**带 media 元数据**的项（下载前置条件）；返回 kind + **完整消息项**（downloadMedia 用
- * `item[mediaType]` 取 image_item/file_item）。纯 ACC 层可达性——不做内容处理（v0.2 用户拍板）。
+ * `item[mediaType]` 取 image_item/file_item/video_item）。纯 ACC 层可达性——不做内容处理。
+ *
+ * 🔴🔴 **2026-11-29 补 `type === 5`（owner 报「发你视频好像无法解析」「为啥收不到」）**：
+ *    真因**不是"拿到了但没落盘"，而是这个函数里根本没有视频分支** ——
+ *    视频消息的 item 走到这个 `for` 里**没有任何条件命中** ⇒ 被**静默跳过** ⇒
+ *    主流程只当"纯文本无媒体" ⇒ **日志里连一行痕迹都不留**（所以查不到任何记录）。
+ *
+ *    🔴 **最刺眼的证据**：`ilink.ts` 的 `MessageItemType` 早就定义了 `VIDEO: 5`，
+ *    `WeixinMessageItem.video_item` 的 TS 类型也写好了 —— **定义了，却从没有任何读取点**。
+ *    ⇒ 判据：**"类型里/常量里定义了某类" ≠ "某条路径会读它"**。定义是声明，读取是行为，两件事。
+ *    ⚠️ 这个缺口**没有任何机械信号**（既有测试只钉 type 2/4），故本次同批补测试。
  */
 export function extractWeixinMedia(msg: { item_list?: WeixinMessageItem[] }): WeixinMediaRef[] {
   const out: WeixinMediaRef[] = []
@@ -361,6 +371,9 @@ export function extractWeixinMedia(msg: { item_list?: WeixinMessageItem[] }): We
       out.push({ kind: 'image', fileName: undefined, item })
     } else if (item.type === 4 && item.file_item?.media) {
       out.push({ kind: 'file', fileName: item.file_item.file_name, item })
+    } else if (item.type === 5 && item.video_item?.media) {
+      // 视频与图片同族：无 file_name，走 media + aeskey 那条支路；落盘时自行生成名字
+      out.push({ kind: 'video', fileName: undefined, item })
     }
   }
   return out

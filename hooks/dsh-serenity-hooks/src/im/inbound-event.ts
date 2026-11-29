@@ -36,7 +36,7 @@ import { join, relative } from 'node:path'
 import { appendHumanChannelAudit, planInboundRoute, type InboundRoutePlan } from './inbound.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { readWeixinSettings, weixinSessionIdForTrajectory, matchWeixinRoute, sanitizeFileName, weixinInboundDir } from './route.js'
-import { sniffImageExt, markdownToPlainText } from './ilink.js'
+import { sniffImageExt, sniffVideoExt, markdownToPlainText } from './ilink.js'
 import { readTrajectoryConstraintByCode, findDirNameByCode, type TrajectoryConstraint } from '../trajectory/policy/profile.js'
 import { listBoundSessionIds } from '../trajectory/bound.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
@@ -81,7 +81,13 @@ export interface ImInboundEvent {
  * "返回一堆字节"之外没有任何共同点。⇒ 中立层只约定**取字节这个动作**。
  */
 export interface ImMediaItem {
-  kind: 'image' | 'file'
+  /**
+   * 🔴 **2026-11-29 加 `video`**（owner 报「发你视频收不到」）。
+   *    ⚠️ 这个联合类型是**第二个**必须跟着改的地方（第一个是 `extractWeixinMedia` 的分支，
+   *    第三个是 `bridge.ts` 的 `mediaType` 映射）—— 三处漏任一处，视频都等于没加。
+   *    本轮实测：改完前两处后由 `typecheck` 当场抓出这一处（`TS2322`），⛔ 不是靠我记性。
+   */
+  kind: 'image' | 'file' | 'video'
   /** 原始文件名（file 才有；**未净化**，净化在落盘侧做） */
   fileName?: string
   /** 取字节；失败/不可得 ⇒ `null`（主流程**降级告知**，不静默） */
@@ -102,8 +108,32 @@ export interface ImAccountIo {
   typingStop?(input: { toUserId: string }): Promise<void>
 }
 
-/** 媒体大小上限（M6：20MB，对齐 vlm-describe；超限降级告知不落盘） */
+/**
+ * 媒体大小上限（M6：20MB，对齐 vlm-describe；超限降级告知不落盘）
+ *
+ * 🔴 **2026-11-29 起视频用单独上限**（owner 报「发你视频收不到」⇒ owner 裁「存」）：
+ *    20MB 是**为 vlm-describe 定的**（图片要送模型），而**视频按定义很少 <20MB** ⇒
+ *    用同一个上限等于"视频一律不落盘"。故视频单独给 100MB。
+ *
+ *    ⚠️ 口径必须说清（⛔ 别让后人误读）：
+ *      · 图片/文件 **仍然 20MB** —— 那条上限的原始理由（送给模型）没变，⛔ 不许顺手上调。
+ *      · 视频 100MB **只落盘、不解析** —— 我们不把视频送去任何模型，
+ *        所以它不受"模型输入上限"约束，只受磁盘与传输时间约束。
+ *      · "只落盘不解析"是**功能边界**，不是缺陷：要解析视频需另配模型与成本，那是另一个决定。
+ */
 const MEDIA_MAX_BYTES = 20 * 1024 * 1024
+/** 视频单独上限（只落盘不解析；理由见 {@link MEDIA_MAX_BYTES} 注释） */
+const VIDEO_MAX_BYTES = 100 * 1024 * 1024
+
+/** 按 kind 取该类的落盘上限（⛔ 只有一个地方决定"多大算超限"） */
+function maxBytesFor(kind: 'image' | 'file' | 'video'): number {
+  return kind === 'video' ? VIDEO_MAX_BYTES : MEDIA_MAX_BYTES
+}
+
+/** 上限的人类可读形态（回执文案用；⛔ 别在文案里手写数字，那会与常量漂开） */
+function maxLabelFor(kind: 'image' | 'file' | 'video'): string {
+  return `${Math.round(maxBytesFor(kind) / 1024 / 1024)}MB`
+}
 
 // ── 路由（原在 bridge.ts；通道无关，故随主流程一起搬进来）──────────────────
 
@@ -437,16 +467,21 @@ export async function handleInboundEvent(
       const degradedNotes: string[] = []
       const hookMedia: WeixinHookMediaRef[] = []
       for (const mediaRef of mediaRefs) {
-        const label = mediaRef.kind === 'image' ? '一张图片' : `文件 ${mediaRef.fileName ?? '(未命名)'}`
+        const label =
+          mediaRef.kind === 'image' ? '一张图片'
+            : mediaRef.kind === 'video' ? '一段视频'
+              : `文件 ${mediaRef.fileName ?? '(未命名)'}`
         const result = await mediaRef.fetch()
         if (!result) {
           hookMedia.push({ kind: mediaRef.kind, relPath: null })
           degradedNotes.push(`（用户发送了${label}，但下载失败——可请用户重发）`)
           continue
         }
-        if (result.data.length > MEDIA_MAX_BYTES) {
+        if (result.data.length > maxBytesFor(mediaRef.kind)) {
           hookMedia.push({ kind: mediaRef.kind, relPath: null })
-          degradedNotes.push(`（用户发送了${label}，但超过 20MB 大小限制）`)
+          degradedNotes.push(
+            `（用户发送了${label}，但超过 ${maxLabelFor(mediaRef.kind)} 大小限制）`,
+          )
           continue
         }
         try {
@@ -454,13 +489,20 @@ export async function handleInboundEvent(
           mkdirSync(inboundDir, { recursive: true })
           const fname = mediaRef.kind === 'image'
             ? `img_${Date.now()}_${randomBytes(4).toString('hex')}.${sniffImageExt(result.data)}`
-            : (sanitizeFileName(result.fileName ?? mediaRef.fileName ?? '') || `file_${Date.now()}_${randomBytes(4).toString('hex')}`)
+            : mediaRef.kind === 'video'
+              // 视频无 file_name（与原站同族）⇒ 按魔数猜扩展名，猜不出就 .bin（⛔ 不假装是 mp4）
+              ? `video_${Date.now()}_${randomBytes(4).toString('hex')}.${sniffVideoExt(result.data)}`
+              : (sanitizeFileName(result.fileName ?? mediaRef.fileName ?? '') || `file_${Date.now()}_${randomBytes(4).toString('hex')}`)
           const abs = join(inboundDir, fname)
           writeFileSync(abs, result.data)
           const rel = relative(root, abs)
           hookMedia.push({ kind: mediaRef.kind, relPath: rel })
           // 注引用**实际保存的文件名**（fname = 净化后）——agent 按 rel 路径找文件，名字须一致
-          mediaNotes.push(`（用户发送了${mediaRef.kind === 'image' ? '一张图片' : `文件 ${fname}`}，已保存到 ${rel}）`)
+          const what =
+            mediaRef.kind === 'image' ? '一张图片'
+              : mediaRef.kind === 'video' ? `一段视频 ${fname}`
+                : `文件 ${fname}`
+          mediaNotes.push(`（用户发送了${what}，已保存到 ${rel}）`)
         } catch {
           hookMedia.push({ kind: mediaRef.kind, relPath: null })
           degradedNotes.push('（媒体保存失败，请重试）')

@@ -14,6 +14,76 @@
 
 ---
 
+## v1.139.9 — 2026-11-29（🔴 微信视频收不到：入站分类缺 `video` 一整类）
+
+> 来源 = **owner 报障**：「发你视频好像无法解析？」→「我发你了 为啥收不到」。
+> owner 裁：**「存」**（落盘）。
+
+### 一、真因：不是"拿到了没落盘"，是**根本没被识别**
+
+`route.ts` 的 `extractWeixinMedia()` 当时只有两个分支：`type===2`（图）／`type===4`（文件）。
+**视频（`type===5`）没有分支** ⇒ 视频 item 在 `for` 里一个条件都不命中 ⇒ **静默跳过**
+⇒ 主流程当"纯文本无媒体" ⇒ **日志里连一行痕迹都不留**（这就是"查不到任何记录"的原因）。
+
+🔴 **最刺眼的证据**：`ilink.ts` 的 `MessageItemType` **早就定义了 `VIDEO: 5`**，
+`WeixinMessageItem.video_item` 的 TS 类型也写好了 —— **定义了，却从没有任何读取点**。
+⇒ 判据：**"类型里/常量里定义了某类" ≠ "某条路径会读它"**。定义是声明，读取是行为。
+
+### 二、加一个 `kind` 要改**四处**（本轮实测：漏任何一处都等于没加）
+
+| # | 位置 | 漏了会怎样 |
+|---|---|---|
+| 1 | `route.ts` `extractWeixinMedia()` 分支 | 视频根本进不了媒体列表（本次 bug 本体） |
+| 2 | `ilink.ts` `WeixinMediaRef.kind` | 类型上进不来 |
+| 3 | `bridge.ts` `mediaType` 映射 | **拿 `file_item` 去读视频** ⇒ 读不到且静默（本轮差点漏掉，由变异②抓出） |
+| 4 | `inbound-event.ts` `ImMediaItem.kind` ＋ `hook.ts` `WeixinHookMediaRef.kind` | 编译不过 / hook 载荷类型错 |
+
+🔴 **做法**：**先改联合类型，让 `typecheck` 把所有分派点指给我**（本轮第 3、4 处都是编译器
+当场抓出的 `TS2322`/`TS2367`，⛔ 不是靠我记住扫全仓）。⇒ 判据：**改类型先行，实现随后**。
+
+### 三、上限：视频**单独** 100MB，且**只落盘不解析**
+
+`MEDIA_MAX_BYTES = 20MB` 是**为 vlm-describe 定的**（图片要送模型）。而**视频按定义很少 <20MB**
+⇒ 沿用同一个上限等于"视频一律不落盘"（只把"静默跳过"换成"降级告知"，还是收不到）。
+
+⇒ 视频单独 `VIDEO_MAX_BYTES = 100MB`。⚠️ **口径必须说清**：
+- 图片/文件**仍然 20MB** —— 那条上限的原始理由没变，⛔ 不许顺手上调。
+- 视频 100MB **只落盘、不解析** —— 我们**不把视频送去任何模型**，故不受"模型输入上限"约束，
+  只受磁盘与传输时间约束。这是**功能边界，不是缺陷**（要解析需另配模型与成本，是另一个决定）。
+
+### 四、落盘文件名：按魔数嗅探，⛔ **绝不默认 mp4**
+
+`video_item` **不带 `file_name`**（与 `image_item` 同族）⇒ 没有任何声明可依据。
+新增 `sniffVideoExt()`：ISO-BMFF（`ftyp`+brand ⇒ mp4/mov/3gp）／EBML（webm/matroska ⇒ webm/mkv）／
+**猜不出 ⇒ `bin`**。理由：固定 `.mp4` 会让播放器按**错的容器**解析，用户看到"文件坏了"——
+那比"诚实标 .bin 但字节完好"更坏。承「不把难看的事实包装成好看的说法」。
+
+### 五、测试（新增 11 例，⛔ 未给门禁开口子）
+
+`tests/weixin-video-inbound.test.ts`：
+- **V1** 识别：type5+media ⇒ `kind='video'`；三媒体并存不互相遮蔽
+- **V2** 无 media 的视频**过滤**（与图/文件同规则，⛔ 不许造一条无法下载的媒体）
+- **V3** 🔴 **集合型**：四处 kind 声明都必须含 `video`；`bridge.ts` 映射必须三值
+- **V4** 魔数嗅探四支（mp4/mov/3gp／webm/mkv／`bin` 兜底）＋ **全仓只有一份实现**
+
+### 六、变异检验
+
+| 变异 | 结果 |
+|---|---|
+| 视频分支注入 `&& false`（弄死识别） | 🔴 精确红 2（V1a/V1b） |
+| `bridge.ts` 把 video 映射回 `file_item` | 🔴 精确红 1（V3c，点名"会拿 file_item 去读"） |
+
+### 七、门禁
+
+`test` 256 files / 3903 tests ｜ `coverage` 91.56% ｜ `typecheck` node+client ｜
+`typecheck-host 0.2.2-rc.1`（100 ＋ 193 文件）｜ `build` ｜ `pack-check` 195 文件。
+
+⚠️ **诚实边界**：本版**未做真机入站验收**（需 owner 或家人实际发一条视频）。
+代码路径由纯函数测试 ＋ 分派点形状判据覆盖，但「真收到一条视频并落盘」仍待真机首读。
+⇒ 判据：**入站 JSONL 出现 `kind:"video"` 且 `relPath` 非空 ＋ 落盘文件字节数 >0**，才算验过。
+
+---
+
 ## v1.139.8 — 2026-11-29（🔴 `reload` / `goto` 撞 `beforeunload` 会把整个 tab 卡死）
 
 > 来源 = **owner 现场截图**：某站点弹出「重新加载此网站？系统可能不会保存您所做的更改。」
@@ -3847,6 +3917,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.9 | 2026-11-29 | 🔴 **微信视频收不到：入站分类缺 `video` 一整类**（owner「发你视频好像无法解析？」→「为啥收不到」；owner 裁「存」）。真因**不是"拿到了没落盘"，是根本没被识别**：`extractWeixinMedia()` 只有 `type===2`（图）/`type===4`（文件）两个分支，**视频 `type===5` 没有分支** ⇒ 在 `for` 里一个条件都不命中 ⇒ **静默跳过** ⇒ 主流程当"纯文本无媒体" ⇒ **日志连一行痕迹都不留**（这正是"查不到记录"的原因）。🔴 **最刺眼**：`MessageItemType.VIDEO=5` 与 `video_item` 的 TS 类型**早就定义好了，却从没有任何读取点** ⇒ 判据「**类型里定义了某类 ≠ 某条路径会读它**」。🔴 **加一个 `kind` 要改四处**：①`extractWeixinMedia` 分支 ②`WeixinMediaRef.kind` ③**`bridge.ts` 的 `mediaType` 映射**（原来二元 `image?image_item:file_item` ⇒ 视频会被当 `file_item` 读、读不到且静默，本轮差点漏）④`ImMediaItem.kind`＋`WeixinHookMediaRef.kind`。**做法：先改联合类型让 `typecheck` 把所有分派点指给我**（第③④处都是编译器当场抓的 `TS2322`/`TS2367`，⛔ 不靠记性）。**上限**：视频单独 `VIDEO_MAX_BYTES=100MB` 且**只落盘不解析**（20MB 是为 vlm-describe 定的，视频按定义很少 <20MB，沿用等于一律不落盘；图片/文件**仍 20MB ⛔ 不许顺手上调**；不送模型故不受模型上限约束，这是功能边界不是缺陷）。**文件名**：`video_item` 不带 `file_name` ⇒ 新增 `sniffVideoExt()` 按魔数（ISO-BMFF→mp4/mov/3gp、EBML→webm/mkv、**猜不出⇒bin ⛔ 绝不默认 mp4**，按错容器解析比诚实标 bin 更坏）。新增 11 例（V1 识别／V2 无 media 过滤／V3 **集合型**四处 kind＋映射三值／V4 魔数四支＋全仓只有一份实现）。变异：视频分支注入 `&&false` ⇒ **精确红 2**；`bridge` 映射退回 `file_item` ⇒ **精确红 1**（点名"会拿 file_item 去读"）。门禁 test 256/3903 ｜ coverage 91.56% ｜ typecheck-host 0.2.2-rc.1 ｜ pack-check 195。⚠️ **诚实边界：未做真机入站验收**（需人实际发一条视频）；判据 = JSONL 出现 `kind:"video"` 且 `relPath` 非空 ＋ 落盘字节数 >0 |
 | v1.139.8 | 2026-11-29 | 🔴 **`reload` / `goto` 撞 `beforeunload` 会把整个 tab 卡死**（owner 现场截图「重新加载此网站？系统可能不会保存您所做的更改。」）。🔴 **真因不是"弹窗没人管"，而是导航类动作根本没装处理器**：自动弹窗（D322）当时只补了 `click` 一类，挂在 `withPage()` 里；而 **`navigate()` 与 `reloadPage()` 是仅有的两个绕过 `withPage` 的导航函数** —— 各自 `attach` ＋ `close`，⛔ 从不挂 `autoDialog` ⇒ 页面有 `beforeunload` 时 `Page.reload` 把渲染器永久阻塞，之后该 tab **所有** `Runtime.evaluate` 全超时。**真机复现（修前）**：`reload` → `readyState=?`，`text` **30000ms 超时**，`shot` 连地址都读不到，`dialog` 还报 `no dialog open`（页面已挂死，不是常规 dialog 形态）。**修法** = 两条导航函数改走 `withPage`，自动继承 `autoDialog`（默认 dismiss）；判据是**凡是让页面离开当前文档的动作都必须在 autoDialog 之下**。⚠️ 连带收益：`reloadPage` 轮询 `readyState` 与事件监听在同一条连接上 ⇒ 弹窗一出现就被 dismiss，`readyState` 才可能真到 `complete`。**真机复验（修后，同一实验）**：`reload` → ✅ `complete`；`text` → ✅ `clicked`；`goto` 离开该页 → ✅ 正常。新增 4 例（N1 正控／N2 `navigate` 必须 withPage／N3 `reloadPage` 同 ＋ readyState 行为必须在／N4 **集合型**：全文件禁"自己开连接又做导航"的函数，配数量哨兵 >15 ＋ 必须有函数真在做导航）⇒ **防将来又新写一个绕过口**。变异把 `reloadPage` 退回原形态 ⇒ **精确红 2 条**（N3 点名原因／N4 列进违规集合）。门禁 test 255/3892 ｜ coverage 91.63% ｜ typecheck-host 0.2.2-rc.1 ｜ pack-check 195。⚠️ 诚实边界：`dismiss` = 放弃未保存更改（D318 既定选择）；必须 accept 才能继续的站点需显式 `dialog --accept` |
 | v1.139.7 | 2026-11-28 | 🔴 **锁屏截图的真修法，替换掉 v1.139.6 那条被真机否决的回退链**。真锁屏实测：`captureScreenshot` 三变体 ＋ `Page.startScreencast` **四条通路全部拿不到帧**，而**另起 `--headless=new` 实例立刻截到正确的图**（1600×913、21KB、肉眼核过）⇒ 锁屏时整个 headed/Wayland 档**不提交帧**，换参数换通路都无解。修法 = **两级策略**：原页面优先（保住登录态/滚动/表单），取不到才用无头实例开**同一 URL** 补拍，补拍也失败则抛错（⛔ 不许空白图冒充成功）。🔴 **补拍必须自己举报自己**：回执打 `via headless-rescue` ＋ `RESCUED, NOT THE ORIGINAL PAGE` ＋ 点名丢失项（no login / no scroll position / no form input / in-memory SPA state）—— **不拍是"没有信息"，误拍是"错误信息"**。新增 `headless-shot.ts`（端口 9399，避开槽位区间）＋ `cdp.ts` 两个可降级件 `screenshotOrNull()`（取不到返回 `null` ⛔ 不抛）／`pageUrl()`。🔴 **判据**：「**先例给的是对照，不是修法**」—— 我从 `scrollAt` 的 wheel 先例类推，把「换**实例**能行」误读成「换**参数**能行」，于是 v1.139.6 三条回退真机全废。**补 v1.139.6 漏的门禁**：新模块无镜像测试（P2-2 红）⇒ 补 8 例前置拒绝面 ＋ 2 例**真机探针**（真 PNG magic number ＋ 非空白 >5KB ＋ 端口不残留 ＋ 连跑两次），⛔ 没给门禁开口子。🔴 **为什么 LIVE 探针非加不可**：v1.139.6 的"真机验证"验的是**一条手敲命令**，不是函数本身 —— 中间隔着参数拼装/端点等待/target 创建/轮询/解码/清理六步，任何一步写错**手敲仍成功而函数恒失败**（承 D141：测过 ≠ 验过）。变异四例各自精确红：删 Chrome 分支(2)／调换拒绝次序(1)／取数域取空(1)／补拍开 about:blank(**LIVE 精确红 1，而 magic number 那条仍绿** ⇒ 证明"不是 PNG"与"是 PNG 但空白"由两条不同断言分别把守)。门禁 test 254/3888 ｜ coverage 91.56% ｜ typecheck-host 0.2.2-rc.1 |
 | v1.139.6 | 2026-11-27 | 🔴 **锁屏时截图超时**（owner 报障「截图超时，原因是电脑已经锁屏了」）。真因**不是超时设小了**：headed Chrome 在窗口不可见时**停止为该 tab 合成帧**，而 `Page.captureScreenshot` 默认语义是「等下一帧」⇒ 永远等不到。🔴 同族先例就在同一文件（`scrollAt()` wheel 挂住，2026-11-11）：同一机器上 `--headless=new` 发同一条命令**立刻返回**。⛔ **两条排除**：不是 flag 配错（我们**刻意不加** `--disable-renderer-backgrounding`，2026-11-09 耗电事故教训），也不是超时太短。修法 = 每路 **4s** 短超时 ＋ **三条回退**（default → `fromSurface:false` → `+captureBeyondViewport`），**空 data 与抛错同等对待**（CDP 可能"成功"返回空串 ⇒ 0 字节文件比报错更坏），`via` 进回执、非标准路径给警告（同 `scrollAt` 的 `via:'js-fallback'` 纪律：**回退必须可见**）。判据抽成纯函数 `tryShotChain()` 才能变异：注掉空 data 判断 ⇒ **精确红 1**（⑪）；让第一路成功后继续试 ⇒ **精确红 1**（⑨）。该文件此前**零测试**。⚠️ **诚实边界**：后两路**不保证**锁屏下截到正确的图（合成器全停时像素可能为空）—— 消除的是「20 秒挂死」，不是「锁屏也能取证」。附：工具描述**保守去重**（owner 裁「只干掉重复」）删 `cognitive_trajectory` 顶层「For parameters:」整段 ＋ `--force`/`uid` 说明压缩 ⇒ description **36,939 → 35,941（−998）**；Creed #1 **未动**（Work Register 有开关，两处同义是兜底，删了会造「关开关即丢判据」的静默洞）。🔴 **本版修法被 v1.139.7 否决**（真机四条通路全败） |

@@ -256,7 +256,15 @@ export async function handleIncoming(
       fileName: ref.fileName,
       fetch: () => downloadMedia({
         item: ref.item,
-        mediaType: ref.kind === 'image' ? 'image_item' : 'file_item',
+        // 🔴 **2026-11-29：三值映射，⛔ 别退回二元的"不是图就是文件"** ——
+        //    原来这里写 `ref.kind === 'image' ? 'image_item' : 'file_item'`，
+        //    视频一旦进了提取面（type=5）就会被当成 file_item 去读 ⇒ 读不到 ⇒ 静默失败。
+        //    ⇒ 判据：**新增一个 kind，必须同时检查所有按 kind 分派的地方**（这是第二处，
+        //      第一处是 extractWeixinMedia 本身；漏任一处，功能都等于没加）。
+        mediaType:
+          ref.kind === 'image' ? 'image_item'
+            : ref.kind === 'video' ? 'video_item'
+              : 'file_item',
       }).then((r) => (r ? { data: r.data, fileName: r.fileName } : null)),
     })),
     hasVoice: hasVoiceItem(msg),

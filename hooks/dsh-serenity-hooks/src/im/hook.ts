@@ -26,7 +26,13 @@ const HOOK_LOG_MAX = 500
 
 /** 媒体引用（hook 事件载荷：kind + 相对 CCC 根路径——CCC 可自行决定是否持久保存媒体） */
 export interface WeixinHookMediaRef {
-  kind: 'image' | 'file'
+  /**
+   * 🔴 **2026-11-29 加 `video`** —— 这是 `kind` 的**第四个**分派点
+   *    （另三处：`extractWeixinMedia` 分支／`ImMediaItem`／`bridge.ts` 的 `mediaType`）。
+   *    ⇒ 判据：**联合类型每加一个值，编译器会把所有分派点指给你** —— 前提是你先改类型。
+   *      这也是为什么本轮**先改类型、再改实现**：让编译器替我找齐，⛔ 不靠记性扫全仓。
+   */
+  kind: 'image' | 'file' | 'video'
   /** 相对 CCC 根的落盘路径（_tmp/weixin-inbound/...）；null = 未落盘 */
   relPath: string | null
 }
