@@ -78,14 +78,8 @@ export const GATEWAY_PORT: number = FACE_PORTS.gateway.port
 export const WEIXIN_SEND_PORT: number = FACE_PORTS.weixinSend.port
 // ⛔ `RETIRED_SK_DEBUG_PORT` 已随面 D 删除（2026-10-19）。旧配置/旧文档里出现该名 ⇒ 它是历史。
 
-/**
- * **机制端口**词表（output-guard 用：agent 在**用户可见输出**里提及内部端口即打回）。
- *
- * 由 {@link FACE_PORTS} 机械派生 ⇒ 与面清单**永不漂移**。
- * ⚠️ 修复记录（C4 块 B，2026-09-15）：旧常量硬写 `['3080','3081','3099','3100']`
- * ——**漏 3082**（微信发送面，默认开）⇒ 守卫拦不住"3082"这类提及。现由表派生，四面齐全。
- * ⚠️ 面变更记录（2026-10-15）：**面 E（3100 ACP/问答）已整体退役**（owner 裁「砍掉外部问答」）
- * ⇒ 本词表随之少一项，**无需另改**（这正是"派生而非手抄"的收益）。
- */
-export const MECHANISM_PORTS: readonly string[] = (Object.keys(FACE_PORTS) as FaceId[])
-  .map((id) => String(FACE_PORTS[id].port))
+// ⛔ **`MECHANISM_PORTS` 已于 v1.139.11 删除**（owner 2026-11-30 下令下掉输出守卫，它唯一的消费者）。
+//    历史：它是"机制端口词表"，供 `guard/filter.ts` 判「agent 在用户可见输出里提到内部端口」时打回。
+//    随 `guard/` 整目录退役，它变成**零消费者常量** ⇒ 一并删除，避免留一个"看起来还在用"的孤儿
+//    （`#51`：清单里有一个东西，而它没有生产者/消费者 = 第二真相源）。
+//    ⚠️ 本文件其余导出（`MAIN_WEB_PORT` / `GATEWAY_PORT` / `WEIXIN_SEND_PORT` / `FACE_PORTS`）**消费者仍在**，不动。

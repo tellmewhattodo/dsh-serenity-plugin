@@ -47,7 +47,6 @@ import { registerSettingsSection, readSimpleSettings, SERENITY_SETTINGS_NS } fro
 import { registerGateway } from './gateway/server.js'
 import { registerRebuildTurnHook } from './trajectory/rebuild.js'
 import { registerReconstructTurnHook } from './trajectory/reconstruct.js'
-import { registerOutputGuardHook } from './guard/seam.js'
 import { migrateLegacyLocalstore, globalConfigPath } from './kernel/config.js'
 import { registerWakeScheduler } from './wake/scheduler.js'
 import { registerCroTurnTracking } from './cro/turns.js'
@@ -491,8 +490,16 @@ export function apply(ctx: Context, config: Config): void {
   registerRebuildTurnHook(ctx)
   // 🆕 v1.121.0：reconstruct 的换代执行点（与 rebuild 同形：**无 pending 零开销**）
   registerReconstructTurnHook(ctx)
-  // v1.26.3 输出守卫：最终输出敏感词检测 + steer 打回重生成（凭据/机制/MSM 名不泄露给用户）
-  registerOutputGuardHook(ctx)
+  // 🔴 v1.139.11（owner 2026-11-30 令「这个 guard 下掉，它配套功能都下掉了」）：**输出守卫整条下线**。
+  //    原 v1.26.3「最终输出敏感词检测 + steer 打回重生成」。
+  //    判据（实测，两条各自独立成立）：
+  //    ① **它的触发面是空集** —— `isExternalFaceSession()` 的两个分支：`isTrajectoryConstrained()`
+  //       依赖 `<轨迹目录>/trajectory-constraint.json`，而全容器实测 **0 个**该文件；
+  //       `sessionId.startsWith('rebuild-')` 的 `rebuild-` 前缀**全仓零生产者**（grep 只命中本判据自身）——
+  //       与 2026-11-15 删掉的 `acp-` 分支是**同一种死代码**，只是当时没顺手查这一个。
+  //    ② **它正是 owner 截图里那条"太浪费智能"的打回** —— 每条命中都要模型整段重写一遍。
+  //    ⚠️ **连带退役**（同批，避免留半死的词表/常量）：`guard/filter.ts` ＋ `guard/seam.ts` 整目录、
+  //       注入点 #7（`injection-sites.ts`）、`tests/output-guard.test.ts`。
   // 🆕 v1.137.13（owner 2026-11-20 令）：**读 SESSION.md 一次给全文**。
   //    「由于 SESSION.md 的本质，无论多大都需要一次全读，故节约的是调用次数」
   //    ⇒ 机械层无视 `limit`/`offset`，恒给全文；**模型的调用习惯不必改**。

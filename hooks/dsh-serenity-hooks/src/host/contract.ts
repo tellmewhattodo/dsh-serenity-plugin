@@ -324,7 +324,7 @@ type HostEventName = (typeof HOST_EVENT_NAMES)[number]
 export const HOST_EVENTS: readonly HostEventContract[] = [
   { name: 'agent/created', site: 'seams/context.ts, gateway.ts, index.ts', impact: 'ACC 身份播种失效（identity + 工具可见性/restrict 不播种）', required: true },
   { name: 'agent/pre-step', site: 'seams/context.ts, seams/bootstrap.ts', impact: '上下文注入/首轮锚定失效', required: true },
-  { name: 'agent/turn-stopping', site: 'rebuild.ts, output-guard-seam.ts', impact: 'rebuild 不执行 / 输出守卫失效', required: true },
+  { name: 'agent/turn-stopping', site: 'rebuild.ts', impact: 'rebuild 不执行', required: true },
   { name: 'agent/status', site: 'trajectory-session.ts, cro-turns.ts', impact: '等待空闲逻辑失效 / CRO「在跑」表恒空', required: false },
   { name: 'agent/inbox/inserted', site: 'seams/bootstrap.ts', impact: 'fake-initial-turns 注入失效', required: false },
   { name: 'agent/disposed', site: 'seams/lifecycle.ts', impact: 'per-会话内存态不清理（长跑泄漏）', required: false },

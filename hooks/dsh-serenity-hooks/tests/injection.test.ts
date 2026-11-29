@@ -172,19 +172,24 @@ describe('I3 · delivery 是意图，通道是实现', () => {
 })
 
 describe('声明表 · 注入点清单（M2 的施工清单）', () => {
-  it('恰好 16 行，编号 1..16 无缺无重', () => {
-    expect(INJECTION_SITES).toHaveLength(16)
+  // 🔴 v1.139.11：注入点 #7（输出守卫打回）已随 `guard/` 整目录下线，清单 16 → 15。
+  //    ⚠️ 编号因此**不再连续**（1-6, 8-16）—— 这是**有意的**：id 是身份，⛔ 不重排。
+  //    重排会让所有历史记录里的「注入点 #8」指向另一个东西（`#144` 同族：按名字匹配而不按身份）。
+  const EXPECTED_IDS = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+
+  it('恰好 15 行，编号为 1..16 去掉 7（#7 已随输出守卫退役）', () => {
+    expect(INJECTION_SITES).toHaveLength(15)
     const ids = INJECTION_SITES.map((s) => s.id).sort((a, b) => a - b)
-    expect(ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+    expect(ids).toEqual(EXPECTED_IDS)
   })
 
-  it('MIGRATION_ORDER 覆盖全部 16 个且无重复（否则 M2 会漏迁）', () => {
+  it('MIGRATION_ORDER 覆盖全部 15 个且无重复（否则 M2 会漏迁）', () => {
     expect([...MIGRATION_ORDER].sort((a, b) => a - b)).toEqual(
       INJECTION_SITES.map((s) => s.id).sort((a, b) => a - b),
     )
   })
 
-  it('全部 16 处代码已迁移（migrated=true），但真机尚未核（realMachineVerified=false）', () => {
+  it('全部 15 处代码已迁移（migrated=true），但真机尚未核（realMachineVerified=false）', () => {
     expect(INJECTION_SITES.every((s) => s.migrated === true)).toBe(true)
     // 🔴 这条**刻意断言 false**：真机验证要等部署。若哪天有人把它改成 true 却没跑真机，
     //   这条会红——它守的是"两个进度不许混"（见 InjectionSite.realMachineVerified 注释）。

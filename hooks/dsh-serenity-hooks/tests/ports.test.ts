@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   FACE_PORTS,
-  MECHANISM_PORTS,
   MAIN_WEB_PORT,
   GATEWAY_PORT,
   WEIXIN_SEND_PORT,
@@ -80,23 +79,23 @@ describe('ports: 集中端口表（三面语义）', () => {
   })
 })
 
-describe('ports: MECHANISM_PORTS 由表派生（🔴 3082 缺陷修复回归钉）', () => {
-  it('等于端口表内全部端口的字符串集合（新增面即自动进词表）', () => {
-    const fromTable = (Object.keys(FACE_PORTS) as FaceId[]).map((id) => String(FACE_PORTS[id].port))
-    expect([...MECHANISM_PORTS].sort()).toEqual(fromTable.sort())
+// 🔴 v1.139.11（owner 2026-11-30 令下掉输出守卫）：`MECHANISM_PORTS` **已随 guard/ 整目录删除**。
+//    它原本是"机制端口词表"，唯一消费者是 `guard/filter.ts`（判 agent 是否在用户可见输出里提及内部端口）。
+//    ⇒ 本块原三条判据（等值派生 / 含 3082 / 旧四元组不得回来）测的都是那个**已不存在的常量**。
+//    ⛔ 不保留"空壳断言"（`expect(undefined).toBe(undefined)` 那种）—— 那是 `#16` 恒真断言。
+//    ✅ 换成**反向钉**：钉住它不会被悄悄复活，同时钉住它原防的那个缺陷**仍有别的守**。
+describe('ports: MECHANISM_PORTS 退役钉（v1.139.11）', () => {
+  it('🔴 反向钉：`MECHANISM_PORTS` 不再从 ports.ts 导出（复活即红）', async () => {
+    const mod = (await import('../src/kernel/ports.js')) as Record<string, unknown>
+    expect(Object.keys(mod), 'MECHANISM_PORTS 被复活了 —— 它的消费者（输出守卫）已下线').not.toContain(
+      'MECHANISM_PORTS',
+    )
   })
 
-  it('🔴 3082（微信发送面，默认开）在机制端口集合内——修复前缺它', () => {
-    expect(MECHANISM_PORTS).toContain('3082')
-  })
-
-  it('🔴 旧缺陷形态不得回来：**缺 3082 的那份硬写词表**（含 3100）与现值不同', () => {
-    // 旧缺陷形态逐字 = 当年硬写的四元组：3080/3081/3099/3100（**缺 3082**）。
-    const defective = ['3080', '3081', '3099', '3100']
-    expect([...MECHANISM_PORTS].sort()).not.toEqual([...defective].sort())
-    // 逐项判据：现值必须含 3082（缺陷的判别点），且不得含两个已退役的面
-    expect(MECHANISM_PORTS).toContain('3082')
-    expect(MECHANISM_PORTS).not.toContain('3100')
-    expect(MECHANISM_PORTS).not.toContain('3200')
+  it('🔴 原缺陷（3082 漏在词表外）的守卫仍在：端口表本身必须含 3082', () => {
+    // 词表没了，但"端口清单必须完整"这条判据**没理由跟着消失** —— 它防的是端口表漏项，
+    // 与输出守卫无关。⇒ 在端口表上保留同一个判别点。
+    const ports = (Object.values(FACE_PORTS) as Array<{ port: number }>).map((s) => String(s.port))
+    expect(ports, '3082（微信发送面，默认开）不在端口表里').toContain('3082')
   })
 })

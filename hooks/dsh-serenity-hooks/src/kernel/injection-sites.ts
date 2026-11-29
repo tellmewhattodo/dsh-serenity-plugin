@@ -194,21 +194,9 @@ export const INJECTION_SITES: readonly InjectionSite[] = [
     // ⚠️ 真机验证要等本批部署后做（见 SESSION.md 当前状态的待办）
     realMachineVerified: false,
   },
-  {
-    id: 7,
-    name: '输出守卫打回（敏感词）',
-    at: 'guard/seam.ts:124',
-    textFrom: 'buildRebuke',
-    origin: 'acc',
-    form: 'notice',
-    delivery: 'wake-now',
-    channel: 'steer',
-    wakes: true,
-    kind: 'plugin:dsh-serenity-hooks',
-    migrated: true,
-    // ⚠️ 真机验证要等本批部署后做（见 SESSION.md 当前状态的待办）
-    realMachineVerified: false,
-  },
+  // 🔴 注入点 #7「输出守卫打回（敏感词）」已于 v1.139.11 整条删除
+  //    （owner 2026-11-30 令；触发面实测为空集：`trajectory-constraint.json` 零文件 ＋ `rebuild-` 前缀零生产者）。
+  //    ⛔ 不要在此保留"空壳条目"——清单说 N 处却只有 N-1 个生产者，正是 `#51` 那种第二真相源。
   {
     id: 8,
     name: 'IM 出站守卫打回（没发消息）',
@@ -361,7 +349,8 @@ export const MIGRATION_ORDER: readonly number[] = [
   // ① 无唤醒、无外部观察者、纯附加上下文 —— 错了也只是少一段提示
   1, 2,
   // ② 出站打回类：有观察者（日志里能看到），但不改会话结构
-  7, 8,
+  //    ⚠️ v1.139.11：#7（输出守卫打回）已下线，本组只剩 #8（IM 出站守卫打回）。
+  8,
   // ③ 唤醒类：会**起新一轮**，错了会被看见但不破坏状态
   3, 5, 6, 13, 14,
   // ④ 即时消息类：影响正在跑的会话

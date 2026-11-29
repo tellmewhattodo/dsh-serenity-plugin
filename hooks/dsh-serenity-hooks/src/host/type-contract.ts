@@ -290,7 +290,7 @@ type _EvPreStep = Expect<Extends<
 
 /**
  * `agent/turn-stopping`：dsp 读 `payload.agent` / `payload.turn`
- * （`trajectory/rebuild.ts:424` 真正执行清空、`guard/seam.ts:56` 卡最终输出、`im/guard.ts:162` 打回）。
+ * （`trajectory/rebuild.ts:424` 真正执行清空、`im/guard.ts:162` 打回）。
  * dsp 侧的注解是 `{agent?: Agent; turn?: number}`（**比宿主宽**）——闸门按 dsp 假设锁"这两个键仍可读"，
  * 宿主把 payload 换成位置参数或改名 → 此处红。
  */

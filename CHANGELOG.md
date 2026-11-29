@@ -14,6 +14,53 @@
 
 ---
 
+## v1.139.11 — 2026-11-30（输出守卫整条下线：owner 判「太浪费智能」）
+
+**owner 原话**：「这个 guard 下掉，它配套功能都下掉了怎么还在这里」「下好了直接发布本地安装，这个太浪费我们智能了」。
+
+### 删了什么
+
+| 项 | 说明 |
+|---|---|
+| `src/guard/filter.ts` | 敏感词表（凭据词／机制词／端口／MSM 名）＋ `detectSensitive` ＋ `buildRebuke` ＋ `rebukeStates` |
+| `src/guard/seam.ts` | `agent/turn-stopping` 拦截缝：命中 ⇒ `steer` 打回整段重生成，上限 `REBUKE_MAX_ROUNDS=3` |
+| `tests/output-guard.test.ts` | 全套（词表构建／检测／打回文案／接线／边界，约 30 例） |
+| `kernel/ports.ts` 的 `MECHANISM_PORTS` | 它**唯一的消费者**就是上面那个守卫 ⇒ 同批删除，不留孤儿常量 |
+| 注入点 **#7** | `injection-sites.ts` 的「输出守卫打回（敏感词）」条目 ＋ `MIGRATION_ORDER` 里的 `7` |
+
+### 为什么删（两条判据各自独立成立，都是实测）
+
+1. 🔴 **它的触发面是空集。** `isExternalFaceSession()` 只有两个分支：
+   - `isTrajectoryConstrained()` —— 依赖 `<轨迹目录>/trajectory-constraint.json`，
+     而容量器实测 **0 个**该文件（`glob AGENT_SESSIONS/**/trajectory-constraint.json` 零命中）；
+   - `sessionId.startsWith('rebuild-')` —— `rebuild-` 前缀**全仓零生产者**（grep 只命中本判据自身）。
+   ⇒ 与 2026-11-15 删掉的 `acp-` 分支**是同一种死代码**，当时只查了 `acp-`，没顺手查这一个。
+2. **它正是那条"太浪费智能"的打回** —— 每命中一次就要模型整段重写一遍，
+   而它的产物（把内部术语从对家人可见的回复里剔掉）**在有约束面时才有意义**。
+
+### 迁移指引（给还在用旧行为的人）
+
+- 若某条轨迹**确实**需要"输出里不许出现内部术语"，正解是**给那条轨迹写 `trajectory-constraint.json`
+  并在其提示词里明确要求**，⛔ 不要恢复一条全局打回闸。
+- `MECHANISM_PORTS` 的删除**不影响**端口表本身：`FACE_PORTS` / `MAIN_WEB_PORT` / `GATEWAY_PORT` /
+  `WEIXIN_SEND_PORT` 全部保留，消费者仍在。
+
+### 门禁
+
+`typecheck`（node+client）／`typecheck-host 0.2.2-rc.1`（node+client 双半）／
+`test` **256 files / 3881 tests**／`coverage` 91.51%／`build`／`pack-check`。
+
+⚠️ 用例数从 257/3913 降到 256/3881 —— **减少的正是被删守卫的用例**，⛔ 不是测试退化。
+
+### 反向钉（防复活）
+
+- `tests/ports.test.ts`：断言 `MECHANISM_PORTS` **不再从 `ports.ts` 导出**（复活即红）；
+  同时保留原缺陷的判别点 —— 端口表**必须**含 `3082`（词表没了，但"端口清单要全"这条判据与守卫无关）。
+- `tests/injection.test.ts`：编号断言改为 `1..16 去掉 7`，并**显式写明编号不重排**
+  （id 是身份，重排会让历史记录里的「注入点 #8」指向别的东西）。
+
+---
+
 ## v1.139.10 — 2026-11-29（`send-now --replyRequested`：需要回话时才要求回话）
 
 > 来源 = **owner 令**：「可以做个通信机制的加强，在通信的时候可以设定是否需要回执，是的话就能机械地附带回执信息给对方。能省很多精力。」
