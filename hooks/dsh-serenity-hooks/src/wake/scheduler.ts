@@ -349,7 +349,12 @@ export async function deliverWake(ctx: unknown, root: string, entry: WakeEntry):
  * @param message 递送正文
  * @param sender 发起者轨迹标识（供目标与人类识别来源）
  */
-export function buildSendText(target: WakeTarget, message: string, sender: string): string {
+export function buildSendText(
+  target: WakeTarget,
+  message: string,
+  sender: string,
+  replyRequested = false,
+): string {
   /**
    * 🔴 2026-11-02 §D2（owner Q3「全砍」）：**330 → 98 码点（−70%）**。
    *
@@ -363,13 +368,31 @@ export function buildSendText(target: WakeTarget, message: string, sender: strin
    *
    * ⚠️ `target` 参数**保留**（调用方按位置传参，删参是破坏性改动；且未来若要做
    *    "多轨迹共用一条会话"的区分，它是唯一可用的锚）—— 但**不再进正文**。
+   *
+   * 🔴🔴 **2026-11-29 新增 `replyRequested`（owner 令「按 A 做成可选参数」）**：
+   *    owner 原话：「通信上也不是所有消息都需要回复」⇒ **默认不带，只在这条需要时附**。
+   *
+   *    ⚠️ **为什么这一行必须写在"消息正文里"、而不是写进某个元数据字段**：
+   *      对目标而言，它读到的**只有正文**。附带在正文之外的回执请求，
+   *      目标永远看不见 ⇒ 等于没要求（这是 D310「读而没说 = 半个功能」的同族）。
+   *      ⇒ 判据：**要求必须落在对方真会读的那一面上。**
+   *
+   *    🔴 **它不保证回复发生**（⛔ 不许在回执里暗示"会回"）：它只是把
+   *      「这条需要回话」这件事**明确写进对方载体**，剩下的取决于对方。这与本轨迹
+   *      D221 同源：投递 ≠ 送达 ≠ 执行 ≠ 回复，四件事四个读数。
    */
   void target
-  return [
+  const lines = [
     `[即时消息] 来自 ${sender || '未知轨迹'}。当前时间：${localHuman()}（当地时区）。`,
-    '',
-    message,
-  ].join('\n')
+  ]
+  if (replyRequested) {
+    lines.push(
+      '',
+      `🔴 这条**需要回话**：做完/有结论后，用 \`cognitive_trajectory send-now --target ${sender || '<发起者>'}\` 回给它。`,
+    )
+  }
+  lines.push('', message)
+  return lines.join('\n')
 }
 
 /**
@@ -416,6 +439,8 @@ export async function sendToCognitiveTrajectory(
   target: string,
   message: string,
   sender: string,
+  /** 🔴 2026-11-29：这条消息是否需要对方回话（owner 令「按 A 做成可选参数」，默认 false） */
+  replyRequested = false,
 ): Promise<WakeDeliveryResult> {
   const t = resolveWakeTarget(root, target)
   if (!t) return { ok: false, detail: `目标认知轨迹未命中（${target}）` }
@@ -482,7 +507,7 @@ export async function sendToCognitiveTrajectory(
         origin: 'acc',
         form: 'notice',
         summary: `即时消息（来自 ${sender ?? '未知'}）`,
-        text: buildSendText(t, message, sender),
+        text: buildSendText(t, message, sender, replyRequested),
         delivery: 'wake-now',
       }),
     )

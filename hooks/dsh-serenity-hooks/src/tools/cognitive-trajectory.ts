@@ -547,6 +547,11 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
     target: { type: 'string', description: 'send-later/send-now: target cognitive trajectory (S### or AGENT_SESSIONS directory name)' },
     at: { type: 'string', description: 'send-later: future instant (RFC3339 with timezone, or relative +30m / +2h)' },
     message: { type: 'string', description: 'send-later/send-now: the single message delivered to the target cognitive trajectory. send-now may create and bind a carrier ONLY when the target has never had one — acceptable only for a delivery the user actually wants made (user-intent-driven), never for speculatively starting work.' },
+    replyRequested: {
+      type: 'boolean',
+      description:
+        'send-now ONLY (default false). Set true when THIS message needs an answer: the delivered text then carries an explicit line asking the target to reply via send-now --target <you>. ⚠️ It makes the REQUEST visible in the target\'s carrier — it does NOT guarantee a reply, and it does NOT change delivery semantics. Leave it off for ordinary one-way notices (not every message needs an answer).',
+    },
     // 🔴 `lookbackHours` was removed on 2026-11-15 together with the two inspection actions
     //    (`interrupted` / `continue-all-interrupted`) — it had no other consumer. Keeping the
     //    declaration would re-introduce the v1.129.0 defect in reverse: a schema that advertises
@@ -932,23 +937,36 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
           throw new Error('send-now requires target (S### or dir name) + message')
         }
         const sendScope = agentScope(exec)
+        // 🔴 2026-11-29（owner 令「按 A 做成可选参数」）：只有显式 `true` 才算要求回话。
+        //    ⛔ 不写 `args.replyRequested !== false` —— 那种写法会让"没传"变成"要回"，
+        //    而 owner 的原话恰恰是「不是所有消息都需要回复」⇒ **默认必须是不要求**。
+        const replyRequested = args.replyRequested === true
+        const senderLabel = resolveSessionCognitiveTrajectoryLabel(exec.agent?.session, sendScope === DEFAULT_SESSION_SCOPE ? '' : sendScope)
         const res = await sendToCognitiveTrajectory(
           ctx,
           root,
           args.target,
           args.message,
-          resolveSessionCognitiveTrajectoryLabel(exec.agent?.session, sendScope === DEFAULT_SESSION_SCOPE ? '' : sendScope),
+          senderLabel,
+          replyRequested,
         )
         if (!res.ok) return { ok: false, error: res.detail }
-        return {
-          ok: true,
-          output: [
-            '✓ 已即时投递',
-            `  · ${res.detail}`,
-            '  · 语义：**不排队** —— 目标正在跑轮次则**当场注入当前轮**（steer），空闲则立即起一轮（followup）。',
-            '  · ⚠️ 回执只到「已注入 / 已起轮」——**不表示**目标已执行或已答复。判"目标真的动了"须看它自己的 SESSION.md（文件级判据）。',
-          ].join('\n'),
+        const base = [
+          '✓ 已即时投递',
+          `  · ${res.detail}`,
+          '  · 语义：**不排队** —— 目标正在跑轮次则**当场注入当前轮**（steer），空闲则立即起一轮（followup）。',
+          '  · ⚠️ 回执只到「已注入 / 已起轮」——**不表示**目标已执行或已答复。判"目标真的动了"须看它自己的 SESSION.md（文件级判据）。',
+        ]
+        // 🔴 **要求回话时，回执必须如实分两句说**（⛔ 不许让人以为"要求了就一定回"）：
+        //    ① 我做了什么（把要求写进了对方会读的那一面）
+        //    ② 我不能保证什么（它回不回仍取决于它）
+        if (replyRequested) {
+          base.push(
+            '  · 🔴 已在正文里写明**这条需要回话**（含回给谁）——该行随消息落进对方载体，它会读到。',
+            '  · ⚠️ 但这**不保证它会回**：投递 ≠ 送达 ≠ 执行 ≠ 回复（四个读数）。要确认它动了，仍看它的 SESSION.md。',
+          )
         }
+        return { ok: true, output: base.join('\n') }
       }
       case 'cro-guide': {
         // CRO 编写指南（2026-09-20；owner 令「机制属 ACC / 程序属 CCC」+「指南 ACC 内置，guide 老套路」）。
