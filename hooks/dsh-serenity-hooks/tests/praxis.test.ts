@@ -37,37 +37,43 @@ describe('praxis（v1.30：eap/neat/cce 三合一；v1.51.5 增 ontology）', ()
     //    换全文前的旧断言钉的是 `EAP Cognitive Quality Framework` / `E↑ Explicitness` /
     //    `Pre-Output Self-Check Checklist` —— 三个都是当年写「简易说明」时**自造的**
     //    （全文 grep 0 命中）⇒ 换全文后它们当场变红。见 `tests/eap-paper.test.ts` 的保真钉。
+    // 🔴 **2026-12-01 二次换全文（中文 → owner 交来的英文版）**：以下六个锚点同步改成英文章节标题。
+    //    ⚠️ 这是规格 §7 那条连带警告的实例：**换全文必须同批换锚点**，否则得到的是
+    //    "永远找不到这个标题"的探针 —— 它会一直红，而红的原因与论文质量无关。
     expect(s).toContain('# Explicit Abstraction Principle (EAP)')
-    expect(s).toContain('## 1. 引言：前置抽象的无穷性')
-    expect(s).toContain('### 2.4 核心变量：显式度(E)、重建成本(R)、稳定性(S)')
-    expect(s).toContain('### 2.5 EAP原则：E↑、R↓、S↑')
-    expect(s).toContain('## 6. EAP的逻辑证明')
-    expect(s).toContain('显式度（Explicitness Degree，E）')
+    expect(s).toContain('## 1. Introduction: The Infinity of Pre-Abstraction')
+    expect(s).toContain('### 2.4 Core Variables: Explicitness ($E$), Reconstruction Cost ($R$), and Stability ($S$)')
+    expect(s).toContain('### 2.5 The EAP Principle: $E \\uparrow$, $R \\downarrow$, $S \\uparrow$')
+    expect(s).toContain('## 6. Logical Proof of EAP')
+    expect(s).toContain('**Explicitness Degree (**$E$**).**')
   })
 
   it('section=eap → 返回的是**论文全文**而非节选（首尾两章都在场）', async () => {
     const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'eap' })
     const s = String(v)
     // 尾章（附录）也在场 ⇒ 证明不是只截了开头的"摘要式"内容
-    expect(s).toContain('## 附录：EAP的公理化可能性（可选）')
-    // 篇幅量级判据（**按字节** —— 论文以中文为主，1 汉字 = 3 字节但只占 1~2 个 UTF-16 码元，
-    // 拿 `.length` 当篇幅会少读一半。分母 = 资产实测 58 723 B ／ 25 547 字符）。
+    expect(s).toContain('## Appendix: Toward an Axiomatization of EAP (Optional)')
+    // 篇幅量级判据（**按字节**）。⛔ 不写死具体字节数（那是"写下即变"的值）：
+    // 只钉"远大于简易说明"这个量级 —— 当年的「简易说明」约 1.5 KB。
     expect(Buffer.byteLength(s, 'utf-8')).toBeGreaterThan(50_000)
   })
 
   it('🆕 第 7 章（通用技能规范：五层压缩层级）在全文里，且位于第 6 章之后、附录之前', async () => {
     const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'eap' })
     const s = String(v)
-    // 锚点照旧取**论文里逐字存在**的串（2026-10-16 S142 补章；owner 交来 eap-universal-abstraction 规范）
-    const ch7 = '## 7. EAP作为通用技能规范：五层压缩层级与Neat反向约束协议'
+    // 🔴 **本章不是上游论文的一部分** —— 它是我们在 v1.58.2 按 owner 令补进来的
+    //    （上游 `paper/eap-explicit-abstraction-principle.md` 只有 1~6 章 ＋ 附录）。
+    //    ⇒ owner 2026-12-01 交来的 gemini 英文译本同样没有第 7 章，本章**由我们译出并保持在场**。
+    //    ⚠️ 删它的后果不是"少了点内容"，而是 EAP 从"可执行规范"退回"一条正确的洞见"（见 §7.7 结尾）。
+    const ch7 = '## 7. EAP as a Universal Skill Specification: The Five-Tier Compression Hierarchy and the Neat Reverse-Constraint Protocol'
     expect(s).toContain(ch7)
-    expect(s).toContain('Tier 5 表面与产物层')
+    expect(s).toContain('Tier 5 Surface & artifact')
     expect(s).toContain('The Law of Adjacent Layer Transitions')
-    expect(s).toContain('第3步：结构性征询（高杠杆提问）')
+    expect(s).toContain('Step 3: Structural interrogation (high-leverage questions)')
     // 次序判据：7 在 6 之后、附录之前（章序漂了 ⇒ 这里的相对位置会当场红）
-    const i6 = s.indexOf('## 6. EAP的逻辑证明')
+    const i6 = s.indexOf('## 6. Logical Proof of EAP')
     const i7 = s.indexOf(ch7)
-    const iApp = s.indexOf('## 附录：EAP的公理化可能性（可选）')
+    const iApp = s.indexOf('## Appendix: Toward an Axiomatization of EAP (Optional)')
     expect(i6).toBeGreaterThan(-1)
     expect(i7).toBeGreaterThan(i6)
     expect(iApp).toBeGreaterThan(i7)

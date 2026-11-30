@@ -124,12 +124,12 @@ describe('eap/neat 内容源', () => {
     // 资产路径解析到包根下的 assets/（不是 src/assets/ —— 那正是"层级算错"的故障形态）
     expect(eapPaperPath().endsWith(EAP_PAPER_ASSET)).toBe(true)
     // 全文而非节选：首章 ＋ 尾章（附录）都在
+    // 🔴 **2026-12-01**：正文语言已由中文换为英文版（owner 令），锚点同步换英文标题。
     expect(paper).toContain('# Explicit Abstraction Principle (EAP)')
-    expect(paper).toContain('## 1. 引言：前置抽象的无穷性')
-    expect(paper).toContain('## 附录：EAP的公理化可能性（可选）')
-    // 🔴 篇幅判据必须**按字节**（论文以中文为主：1 汉字 = 3 字节 UTF-8，但只占 1~2 个
-    //    UTF-16 码元 ⇒ 拿 `.length` 当"篇幅"会少读一半 —— 我首版正是这么错的）。
-    //    分母 = 资产实测：58 723 B ／ 25 547 字符（旧「简易说明」约 1.5 KB）。
+    expect(paper).toContain('## 1. Introduction: The Infinity of Pre-Abstraction')
+    expect(paper).toContain('## Appendix: Toward an Axiomatization of EAP (Optional)')
+    // 🔴 篇幅判据**按字节**（不是 `.length`）。⛔ 不写死具体字节数 —— 那是"写下即变"的值。
+    //    分母参照：全文量级 = 数十 KB；当年那份「简易说明」约 1.5 KB。
     expect(Buffer.byteLength(paper, 'utf-8')).toBeGreaterThan(50_000)
     expect(paper.length).toBeGreaterThan(20_000)
   })

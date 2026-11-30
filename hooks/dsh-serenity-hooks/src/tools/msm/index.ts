@@ -20,10 +20,53 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../../kernel/ccc-roots.js'
 import { runMsmAsync, loadMsmEntries, findEntry } from './service.js'
+import type { JsonValue } from '../../kernel/json.js'
 import { trajectoryConstraintMsmGate } from '../../trajectory/session.js'
+import { msmSkillNotice, hasSkillNotice, type TextCarrier } from '../../trajectory/msm-skill.js'
+import { alwaysLoadedSkills } from '../../trajectory/skills.js'
+import { readLastBound } from '../../trajectory/bound.js'
 
 function agentSessionId(exec: { agent?: { session?: { id?: string } } }): string {
   return exec.agent?.session?.id ?? ''
+}
+
+/**
+ * 当前上下文的派生消息（面 B 去重的**唯一**输入，INV-1）。
+ *
+ * 🔴 **读不到就返回 `[]`，不返回 null**：`[]` 会让 `hasSkillNotice` 判"没提醒过" ⇒
+ *    **多提醒一次**；返回 null 则要调用方各自决定，任一处写成"跳过"就变成少提醒。
+ *    ⇒ INV-3 的方向靠**这里**落实，而不是靠每个调用点自觉。
+ */
+function contextMessages(exec: { agent?: { session?: unknown } }): readonly TextCarrier[] {
+  const session = exec.agent?.session as { deriveMessages?: () => unknown } | undefined
+  if (typeof session?.deriveMessages !== 'function') return []
+  try {
+    const got = session.deriveMessages()
+    return Array.isArray(got) ? (got as TextCarrier[]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 面 B：执行后把领域关系提示接在**模型看得见的那一面**上。
+ *
+ * 🔴 **两种返回形态都要接，但接法不同**（这是本函数唯一需要想清楚的地方）：
+ *   · **字符串**（成功且非 `--format=json` 的常态）⇒ 接在尾部；
+ *   · **对象**（失败路径 ＋ `--format=json`）⇒ 加一个**具名字段**，⛔ 不改其余键。
+ *     ⚠️ 为什么不是"对象就不接"：那会把「失败的那次执行」整类排除在渐进式披露之外，
+ *     而 R7 的判据是**行动**（执行过一次这个 MSM），失败也是一次行动。
+ *     ⚠️ 为什么不是"把对象转成字符串再拼"：`--format=json` 是**机器协议**
+ *     （`msmExecResult` 头注逐字：成功简化、失败保结构），抖平它等于破坏契约。
+ */
+function withSkillNotice(result: JsonValue, notice: string): JsonValue {
+  if (notice === '') return result
+  if (typeof result === 'string') return `${result}\n\n${notice}`
+  if (result !== null && typeof result === 'object') {
+    // `JsonValue` 的对象支是索引签名的 record ⇒ 展开加字段仍是 JsonValue（`notice` 是 string）
+    return { ...(result as Record<string, unknown>), msmSkillNotice: notice } as JsonValue
+  }
+  return result
 }
 
 function renderText(value: unknown): ContentBlock[] {
@@ -203,16 +246,34 @@ export const msmTool = defineTool({
       return gate.whitelist ? `(whitelisted trajectory — candidates filtered)\n${suggest}` : suggest
     }
 
+    // 🔴 面 B 的三道前置门（规格 §5 的分支顺序 4 / 6 / 7，⛔ 顺序不可重排）
+    //    4. `inspect === true` ⇒ 只看用法，不构成"行动"（R7 的判据是行动）⇒ 不追加
+    //    6. `entry.skill` 为空 ⇒ 未绑定 skill，没有可提醒的关系
+    //    7. `entry.skill` ∈ always-loaded ⇒ **面 A 已给全描述**，再提醒是重复同一事实
+    //
+    // ⚠️ 面 B 的装配**必须晚于执行**（判断依赖 `entry`，而 `entry` 由 `findEntry` 给）：
+    //    这里只**解析**出要不要提醒，真正拼接在下面返回值处 —— 两处分开写是为了让
+    //    "执行没发生"与"提醒没内容"这两种空集在代码上不同形。
+    const entry = findEntry(root, clean)
+
     // inspect → 协议 schema（复用 prepareExec 的 --schema 协议路径）
     if (args.inspect === true) {
       return runMsmAsync(root, { action: 'exec', name: clean, args: ['--schema', clean] })
     }
 
     // 执行（默认即 exec；异步 execFile 不阻塞事件循环）
-    return runMsmAsync(root, {
+    const executed = await runMsmAsync(root, {
       action: 'exec',
       name: clean,
       args: (args.args as string[] | undefined) ?? [],
     })
+
+    // 面 B（§5 分支 6/7/8）：`entry` 为 null（理论上到不了这里，未命中已在上面返回）⇒ 不提醒
+    if (entry === null) return executed
+    const bound = readLastBound(exec.agent?.session as never)
+    const notice = msmSkillNotice(entry, alwaysLoadedSkills(root, bound?.mdPath ?? null))
+    // 🆕 INV-1：**只读当前上下文**判去重 —— ⛔ 不读任何缓存/账本/文件
+    if (notice === '' || hasSkillNotice(contextMessages(exec), (entry.skill ?? '').trim())) return executed
+    return withSkillNotice(executed, notice)
   },
 })

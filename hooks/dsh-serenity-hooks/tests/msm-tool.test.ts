@@ -62,6 +62,18 @@ function exec(args: unknown, cwd = dir, sessionId?: string): Promise<unknown> {
   return tool.execute(args, { agent: { session } })
 }
 
+/**
+ * 执行入口（带上下文）：面 B 的去重读 `session.deriveMessages()`。
+ * `messages` 就是"当前上下文"的替身 —— 只给 `content[].text` 这一层（纯函数层的 `TextCarrier`）。
+ */
+function execWithContext(args: unknown, texts: string[], cwd = dir): Promise<unknown> {
+  const session = {
+    header: { cwd },
+    deriveMessages: () => texts.map((t) => ({ content: [{ type: 'text', text: t }] })),
+  }
+  return tool.execute(args, { agent: { session } })
+}
+
 const CCC_NAME = 'testccc'
 let dir: string
 
@@ -274,6 +286,89 @@ describe('msm：未精确命中 ⇒ 模糊候选（suggestMsm）', () => {
     expect(rows).toHaveLength(5)
     expect(rows[0]).toContain('dup-0')
     expect(text).not.toContain('dup-5')
+  })
+})
+
+describe('🔴 面 B：msm 执行后的领域关系提醒（C1/C2/C3/C4/C6）', () => {
+  // 夹具要点：`runMsmAsync` 已被桩成**返回对象**（`{stub:...}`），
+  // 而真实成功路径返回**字符串**。⇒ 本组用 `mockResolvedValue` 显式喂两种形态，
+  // 因为"接在哪"取决于形态，那是本组要钉的第二件事。
+  const ALWAYS_SKILL = CCC_NAME // `.serenity` 首行 ⇒ readCccName 的输出，必然是 always-loaded
+  const NOTICE_HEADING = '—— 领域关系 ——'
+  const marker = (skill: string): string => `<!-- msm-skill-notice:${skill} -->`
+
+  /** 提醒**在不在**（字符串看尾部，对象看具名字段） */
+  const noticeOf = (out: unknown): string => {
+    if (typeof out === 'string') return out.includes(NOTICE_HEADING) ? out : ''
+    if (out !== null && typeof out === 'object') {
+      return String((out as Record<string, unknown>).msmSkillNotice ?? '')
+    }
+    return ''
+  }
+
+  beforeEach(() => {
+    writeRegistry([
+      { name: 'net-tool', skill: 'home-network', category: 'mech', description: '内网工具' },
+      { name: 'top-tool', skill: ALWAYS_SKILL, category: 'mech', description: '顶层工具' },
+      { name: 'loose', category: 'mech', description: '没有 skill 字段' },
+    ])
+  })
+
+  it('C4 正控：上下文里**没有**标记 ⇒ **必须追加**（⛔ 只有"没追加"不算证据）', async () => {
+    mockRunMsmAsync.mockResolvedValueOnce('执行成功输出')
+    const out = (await execWithContext({ name: 'net-tool' }, ['随便一段别的话'])) as string
+    expect(out).toContain('执行成功输出')
+    expect(out).toContain(NOTICE_HEADING)
+    expect(out).toContain(marker('home-network'))
+  })
+
+  it('C3/C4 负控：上下文里**已有**该 skill 的标记 ⇒ 不追加（INV-1：只读上下文）', async () => {
+    mockRunMsmAsync.mockResolvedValueOnce('执行成功输出')
+    const out = (await execWithContext({ name: 'net-tool' }, [`早先的提醒\n${marker('home-network')}`])) as string
+    expect(out).toBe('执行成功输出')
+    expect(out).not.toContain(NOTICE_HEADING)
+  })
+
+  it('C3b 别的 skill 的标记**不能**顶替（按 skill 精确匹配）', async () => {
+    mockRunMsmAsync.mockResolvedValueOnce('ok')
+    const out = (await execWithContext({ name: 'net-tool' }, [marker('home-media')])) as string
+    expect(out).toContain(NOTICE_HEADING)
+  })
+
+  it('C2 🔴 always-loaded skill 的 MSM ⇒ **不追加**（面 A 已给全描述）', async () => {
+    mockRunMsmAsync.mockResolvedValueOnce('ok')
+    const out = (await execWithContext({ name: 'top-tool' }, ['空上下文'])) as string
+    expect(out).not.toContain(NOTICE_HEADING)
+  })
+
+  it('C6 `skill` 为空 ⇒ 不追加（未绑定 skill 的 MSM）', async () => {
+    mockRunMsmAsync.mockResolvedValueOnce('ok')
+    const out = (await execWithContext({ name: 'loose' }, ['空上下文'])) as string
+    expect(out).not.toContain(NOTICE_HEADING)
+  })
+
+  it('C1 🔴 `inspect=true` ⇒ **不追加**（只看用法不构成行动，R7 的判据是行动）', async () => {
+    const out = (await execWithContext({ name: 'net-tool', inspect: true }, ['空上下文'])) as string
+    expect(out).not.toContain(NOTICE_HEADING)
+    // 负控：它确实走了 schema 路径（不是"什么都没跑"）
+    expect(mockRunMsmAsync.mock.calls[0]?.[1]).toEqual({ action: 'exec', name: 'net-tool', args: ['--schema', 'net-tool'] })
+  })
+
+  it('对象形态（失败/--format=json）⇒ 加**具名字段**，⛔ 不把结构抖成字符串', async () => {
+    mockRunMsmAsync.mockResolvedValueOnce({ name: 'net-tool', exit: 2, stdout: '', stderr: '炸了' })
+    const out = (await execWithContext({ name: 'net-tool' }, ['空上下文'])) as Record<string, unknown>
+    // 原有键一字不动（机器协议不许被抖平）
+    expect(out.exit).toBe(2)
+    expect(out.stderr).toBe('炸了')
+    expect(typeof out.name).toBe('string')
+    // 提醒在具名字段里
+    expect(String(out.msmSkillNotice)).toContain(NOTICE_HEADING)
+  })
+
+  it('拿不到 deriveMessages（宿主形状缺失）⇒ 按"没提醒过"处理 ⇒ **仍然追加**（INV-3 偏向多提醒）', async () => {
+    mockRunMsmAsync.mockResolvedValueOnce('ok')
+    const out = (await exec({ name: 'net-tool' })) as string
+    expect(out).toContain(NOTICE_HEADING)
   })
 })
 

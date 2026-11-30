@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { findSkillMd, isSafeSkillName, truncateContent } from '../skills/discovery.js'
 import { buildResourceIndex } from '../skills/resource-index.js'
+import { readCccName, readCognitiveTrajectorySkills } from '../kernel/ccc.js'
 
 /** 全文注入总长上限（字符数；规格 §3「缺省 32 KB」——防上下文爆炸） */
 export const COGNITIVE_TRAJECTORY_SKILLS_MAX_CHARS = 32 * 1024
@@ -162,6 +163,46 @@ function normalizeNames(names: readonly string[]): string[] {
  */
 export function mergeSkillNames(cccSkills: readonly string[], trajSkills: readonly string[]): string[] {
   return normalizeNames([...cccSkills, ...trajSkills])
+}
+
+/**
+ * **always-loaded 集合**（MSM × Skill 绑定改造的面 A/面 B 判据来源，2026-12-01）。
+ *
+ * 定义（owner 原话 R1/R8：「顶层 skill 和硬性加载的 skill，它们的 msm 则直接随系统提示词一起了」）：
+ * ```
+ * readCccName(root)  ∪  mergeSkillNames(readCognitiveTrajectorySkills(root), 轨迹 frontmatter 的 skills:)
+ * ```
+ *
+ * ## 🔴 为什么这个函数在**本文件**而不在 `msm-skill.ts`
+ *
+ * 可执行规格 §3 把它列在纯判定层。**实测放不进去**：它要读 `.opencode/serenity.json`
+ * 与轨迹 `SESSION.md` ⇒ 有盘面 I/O，而 `msm-skill.ts` 的 C7/C10 两条静态判据
+ * 全靠「该文件不读盘、不持状态、不 spawn」才成立。
+ * ⇒ 会读盘的两件（本函数与 `parseDeclaredSkills`）留在这里，纯判定的三件留在那边。
+ *
+ * ## 失败方向（INV-3：偏向"多一次提醒"）
+ *
+ * 任一部分读不到 ⇒ **只少一个名字**，绝不因此把整个集合当成"全都 always-loaded"
+ * （那会让面 B 对**所有** skill 都不提醒 ⇒ 静默丢掉全部提示，正是 INV-3 禁止的方向）。
+ * `readCccName` 返回 `null`（无 `.serenity`）⇒ 该部分为空。
+ *
+ * @param root CCC 根
+ * @param mdPath 轨迹 SESSION.md 绝对路径；`null` ⇒ 只算容器级（无轨迹级声明）
+ * @returns 去空白、去重、**保持"容器级在前"的书写顺序**（S↑：同输入必得同序）
+ */
+export function alwaysLoadedSkills(root: string, mdPath: string | null): string[] {
+  const cccName = readCccName(root)
+  const cccSkills = readCognitiveTrajectorySkills(root)
+  let trajSkills: string[] = []
+  if (mdPath !== null) {
+    try {
+      trajSkills = parseDeclaredSkills(readFileSync(mdPath, 'utf-8'))
+    } catch {
+      /* 读不到 ⇒ 只少这一部分（见上方失败方向） */
+    }
+  }
+  const merged = normalizeNames([...(cccName ? [cccName] : []), ...mergeSkillNames(cccSkills, trajSkills)])
+  return merged
 }
 
 /**

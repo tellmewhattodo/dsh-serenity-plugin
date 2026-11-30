@@ -8,7 +8,7 @@
  *
  * section 参数渐进披露：不传 = 返回精简目录；传 = 返回对应框架全文/章节。
  * 每个框架一个内容源（单一真相源）：neat.ts / cce.ts / ontology.ts；
- * 🔴 **eap 的内容源是随包资产 `assets/eap-paper.md`**（论文全文，58 KB）——
+ * 🔴 **eap 的内容源是随包资产 `assets/eap-paper.md`**（论文全文，数十 KB；
  *    读它在 `tools/eap.ts`（本文件只路由，不内嵌任何正文；见该文件的成因注释）。
  */
 

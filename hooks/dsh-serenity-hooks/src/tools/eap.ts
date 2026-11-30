@@ -16,6 +16,24 @@
  *
  * 上游：https://github.com/tellmewhattodo/theory-eap（MIT，许可证随包见
  * `assets/eap-paper-LICENSE.txt`；同 `assets/diagram/*.ttf` 的既有做法）。
+ *
+ * ## 🔴 2026-12-01 语言切换：中文全文 → 英文全文（owner 令）
+ *
+ * owner 原话：「给 theory-eap 补个英文版本 paper，这是 gemini 最新版本翻译的，质量很好，
+ * eap 就可以替换成这版了」⇒ 资产换成英文版。
+ *
+ * 🔴 **两处不能只看"换了就行"**：
+ * ① **第 7 章是本地补章，上游从来没有** —— 上游 `paper/eap-explicit-abstraction-principle.md`
+ *    只有 1~6 章 ＋ 附录（实测 `git clone` 后数 `^## ` 标题）。第 7 章是 v1.58.2 按 owner 令补进来的
+ *    （`21ee97a`），**它才是让 EAP 从"洞见"变成"可执行规范"的那一章**（见 §7.7 结尾）。
+ *    ⚠️ gemini 译本同样没有它 ⇒ 换版时**必须把第 7 章一并译出并保持在场**，
+ *    否则这次替换会静默地把可执行性丢掉。
+ * ② **`tests/praxis.test.ts` 与 `tests/acc-extras.test.ts` 钉的是中文章节标题** ——
+ *    换全文必须**同批**换锚点，否则得到的是"永远找不到这个标题"的探针（它会一直红，
+ *    而红的原因与论文质量无关）。这是本仓已踩过一次的形态（v1.58.2 的前身那次）。
+ *
+ * ⚠️ 中文原版**保留为 `assets/eap-paper.zh-original.md`**（⛔ 不进 npm 白名单，只是留档：
+ *    它是 owner 当年逐字交来的上游正文，删掉就再也拿不回同一份字节）。
  */
 
 import { existsSync, readFileSync } from 'node:fs'
