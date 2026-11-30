@@ -72,6 +72,7 @@ import {
   scrollAt,
   uploadFiles,
   waitForInPage,
+  zoomElementByBackendId,
   type CdpTarget,
 } from './cdp.js'
 import { headlessShot } from './headless-shot.js'
@@ -136,6 +137,8 @@ export const SLOT_ACTIONS = [
   'upload',
   'downloads',
   'dialog',
+  // ②c v1.139.12：元素级放大取证（owner 2026-11-30「验证码要图片放大」＋「要指定到具体的内容 dom」）
+  'zoom',
   // ③ 扩展层
   'ext-list',
   'ext',
@@ -164,6 +167,7 @@ export const ACTIONS_NEED_SLOT: ReadonlySet<SlotAction> = new Set<SlotAction>([
   'upload',
   'downloads',
   'dialog',
+  'zoom',
   'ext',
 ])
 
@@ -1096,6 +1100,78 @@ export async function slotHtml(
   const v = await pageHtml(slot, targetId, max)
   pageTouched(root, slot)
   return v
+}
+
+/**
+ * 元素级放大取证（v1.139.12，owner 2026-11-30）。
+ *
+ * 🔴 **只接受 ref**（backendNodeId）—— ⛔ 不接受"整页"、⛔ 不接受裸坐标。
+ *    owner 原话：「zoom 要指定到具体的内容 dom，而不是整页」。
+ *    ref 是**身份**（承 `D316`：顺序编号换快照就指向别人，零信号）；坐标会随滚动/缩放错位。
+ *
+ * 返回三件事必须一路传到回执上：`via`（原图/裁剪）／`natural` vs `shown`／`interpolated`。
+ * ⇒ 判据：**"放大了"不等于"信息变多了"** —— 若 `interpolated=true`，调用方必须知道那是插值。
+ */
+export async function slotZoom(
+  root: string,
+  slot: number,
+  sessionId: string,
+  targetId: string,
+  ref: string,
+  opts: { scale?: number; outRel?: string } = {},
+): Promise<{
+  rel: string
+  via: 'natural' | 'clipped'
+  natural: { w: number; h: number }
+  shown: { w: number; h: number }
+  out: { w: number; h: number }
+  interpolated: boolean
+  scale: number
+  why?: string
+}> {
+  assertSlotOwned(root, slot, sessionId)
+
+  const backendNodeId = parseRef(ref)
+  if (backendNodeId === null) {
+    throw new Error(
+      `zoom 需要 --ref（ax 给的 e12345 形态），收到的是 "${ref}"。` +
+        `⛔ zoom 不接受整页、也不接受裸坐标 —— 目标必须是页面里一个具体元素（owner 2026-11-30 令）。`,
+    )
+  }
+
+  const r = await zoomElementByBackendId(slot, targetId, backendNodeId, { scale: opts.scale })
+  const outRel = opts.outRel && opts.outRel.trim() !== '' ? opts.outRel : defaultZoomName(backendNodeId)
+  const abs = resolveShotPath(root, outRel)
+  mkdirSync(dirname(abs), { recursive: true })
+  writeFileSync(abs, Buffer.from(r.data, 'base64'))
+  pageTouched(root, slot)
+
+  return {
+    rel: outRel,
+    via: r.via,
+    natural: r.natural,
+    shown: r.shown,
+    out: r.out,
+    interpolated: r.interpolated,
+    scale: r.scale,
+    ...(r.why ? { why: r.why } : {}),
+  }
+}
+
+/** `e12345` → 12345；非法返回 null（⛔ 不猜、不带默认值） */
+export function parseRef(ref: string): number | null {
+  const m = /^e(\d+)$/.exec(String(ref ?? '').trim())
+  if (!m) return null
+  const n = Number(m[1])
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** zoom 的默认落点：`_tmp/browser-zoom/zoom-e<id>-<时刻>.png` */
+function defaultZoomName(backendNodeId: number): string {
+  const t = new Date()
+  const p = (x: number): string => String(x).padStart(2, '0')
+  const stamp = `${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}T${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`
+  return `_tmp/browser-zoom/zoom-e${backendNodeId}-${stamp}.png`
 }
 
 /**

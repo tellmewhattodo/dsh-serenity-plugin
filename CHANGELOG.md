@@ -14,6 +14,76 @@
 
 ---
 
+## v1.139.12 — 2026-11-30（`browser_slot` 新增 `zoom`：元素级放大取证，**只认 ref**）
+
+> **owner 原话**：「我们的浏览器操作 在应对验证码时，需要有个图片放大机制，这个怎么做比较合适」
+> ⇒ 追问后给出关键约束：**「同意；但 zoom 要指定到具体的内容 dom，而不是整页」**。
+
+### 一、这一版做了什么
+
+新增第 20 个页面动作 **`zoom --ref <e12345> [--scale 1-8] [--out <path>]`**：
+把一个**元素**放大取证到 PNG，并把「这是原图还是插值」写进回执。
+
+### 二、🔴 核心判据：**「放大了」≠「信息变多了」**
+
+验证码 `<img>` 常被 CSS 缩到 `100×40` 显示，而源图可能是 `400×160`。
+对**屏幕帧**做放大 = 把已降采样的像素插值拉大，**零新信息**，但图看着更清楚 ——
+模型会据此"看出"本来不存在的细节。⇒ 先读 `naturalWidth/Height` 与 `clientWidth/Height`：
+
+| 情形 | 处置 | `via` | `interpolated` |
+|---|---|---|---|
+| `img` 且 `natural > shown + 1`（源图真更大） | **取原图**（canvas `drawImage` + `toDataURL`） | `natural` | `false` |
+| 原图与显示同尺寸／`canvas`／`background-image` | 裁剪 + 放大屏幕帧 | `clipped` | **`true`** |
+| 原图可取但跨域污染 canvas | 退到裁剪，`why` 明写"这是插值" | `clipped` | `true` |
+
+- 🔴 **`+1` 阈值是刻意的**：差 1px 属布局/缩放取整误差，不构成"有更高分辨率的源图"。
+  把它当原图会让 `101×41` 的图被判成"高分辨率"，而实际仍是插值。
+- 回执**必须**报 `natural` / `shown` / `out` / `interpolated`（`interpolated=true` 时打
+  `⚠️ INTERPOLATED, NO NEW PIXELS`）—— ⛔ 不许只说"shot 成功"。
+
+### 三、为什么它是独立动作，⛔ 不是 `shot` 的参数
+
+| 理由 | 说明 |
+|---|---|
+| **回退会给出尺寸不同的图** | `shot` 走 `tryShotChain()` 三路回退，而 `clip` 在 `fromSurface:false` 那两路上语义不同 ⇒ 回退时图可能变形而**回执看不出来**（承 `D328`「看起来对」那类） |
+| **坐标会错位，ref 不会** | `clip` 要坐标，坐标随滚动/缩放失效；`ref`（`backendNodeId`）是**身份**（承 `D316`：顺序编号换快照就指向别人，零信号） |
+| **owner 明令** | 「要指定到具体的内容 dom，而不是整页」 |
+
+`zoomViaClip()` 因此**只走第一路** `Page.captureScreenshot({clip, scale})`，取不到就报错，
+⛔ 不降级成"另一种尺寸"。
+
+### 四、实现（可变异的部分都抽成纯函数）
+
+| 符号 | 位置 | 为什么这么切 |
+|---|---|---|
+| `decideZoomPath()` | `src/browser/cdp.ts` | 唯一判别点。埋在 `zoomElementByBackendId` 里就**没法"故意弄坏"**，也就没法证明判据有判别力 |
+| `computeClip()` | `src/browser/cdp.ts` | quad → `{x,y,width,height,scale}`，含 `maxEdge` 夹紧（防产出巨图） |
+| `parseRef()` | `src/browser/service.ts` | `e12345` → `12345`；**非法一律 `null`**，⛔ 不给默认值 |
+| `zoomElementByBackendId()` | `src/browser/cdp.ts` | 真取帧；`ref → DOM.resolveNode → Runtime.callFunctionOn` 是唯一正确通道（ref 不告诉你选择器） |
+
+`scale` 收 `1~8`（缺省 3），`maxEdge` 收 `64~4096`（缺省 1600，最长边夹紧）。
+默认落点 `_tmp/browser-zoom/zoom-e<id>-<时刻>.png`。
+
+### 五、测试与变异
+
+新增 10 例（`tests/browser-slot-cdp.test.ts`）：`parseRef` 正反两向（12 种非法形态
+`page`/`all`/`100,200`/`#captcha`/`e0`/`e12.5` 一律拒绝）／原图 vs 同尺寸 vs 差 1px 三态／
+`canvas`·`bg`·`other` 无原图概念／零尺寸直接拒绝／`computeClip` 的夹紧与非法 quad。
+
+**变异检验两处，各自精确红 1 条**：
+
+1. `decideZoomPath` 的自然像素判定加 `&& false` ⇒ **③ 红**（原图被误判成插值）；
+2. `+1` 阈值改成 `+0` ⇒ **⑤ 红**（差 1px 就被当成"有原图"）。
+
+### 六、⚠️ 诚实边界（⛔ 别把这条读成"验证码能自动过了"）
+
+- **只保证"看清"，不承诺"认得出"** —— 验证码有反自动化设计，能不能认是模型能力问题。
+- **真机取帧未验**（本轮只做了纯逻辑测试）：装机后需在一个有图的页面上跑一次 `ax` → `zoom`，
+  确认 `via` 与落盘字节数（承 `D141`：测试全绿证明不了真机）。
+- 跨域图片走 `clipped` 且 `interpolated=true`，**拿不到源像素是浏览器安全边界，不是本功能的缺陷**。
+
+---
+
 ## v1.139.11 — 2026-11-30（输出守卫整条下线：owner 判「太浪费智能」）
 
 **owner 原话**：「这个 guard 下掉，它配套功能都下掉了怎么还在这里」「下好了直接发布本地安装，这个太浪费我们智能了」。
@@ -4024,6 +4094,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.12 | 2026-11-30 | 🔍 **`browser_slot` 新增第 20 个页面动作 `zoom --ref <e12345>`：元素级放大取证**（owner：「应对验证码需要图片放大机制」＋「**zoom 要指定到具体的内容 dom，而不是整页**」）。🔴 **核心判据：「放大了」≠「信息变多了」** —— 验证码 `<img>` 常被 CSS 缩到 `100×40` 显示而源图 `400×160`，对屏幕帧放大＝插值拉大、**零新信息**却"看着更清楚"，模型会据此瞎猜。⇒ 先读 `naturalWidth/Height` vs `clientWidth/Height`：源图真更大 ⇒ **取原图**（`via=natural`, `interpolated=false`）；同尺寸／`canvas`／`background-image` ⇒ 裁剪放大并**如实标** `interpolated=true`＋`why`；跨域污染 canvas ⇒ 退 `clipped` 但 `why` 明写"这是插值"。🔴 **`+1` 阈值是刻意的**：差 1px 属取整误差，把它当原图会让 `101×41` 被判成"高分辨率"而实际仍是插值。🔴 **为什么⛔不是 `shot` 的参数**：`shot` 走 `tryShotChain()` 三路回退，而 `clip` 在 `fromSurface:false` 两路上语义不同 ⇒ 回退会给出**尺寸不同的图而回执看不出来**（承 D328）；且 `clip` 要坐标、坐标随滚动缩放错位，`ref` 是**身份**（承 D316）⇒ `zoomViaClip` **只走第一路**，取不到就报错、⛔ 不降级。可变异件全抽纯函数：`decideZoomPath()`／`computeClip()`（含 `maxEdge` 夹紧）／`parseRef()`（非法一律 `null` ⛔ 不给默认值）。`scale` 1~8（缺省 3）／`maxEdge` 64~4096（缺省 1600）。新增 10 例（12 种非法 ref 形态 `page`/`all`/`100,200`/`#captcha`/`e0`/`e12.5` 全拒）。变异两处各自**精确红 1 条**（判定加 `&&false` ⇒ ③ ／ `+1` 改 `+0` ⇒ ⑤）。⚠️ **诚实边界：只保证"看清"，⛔ 不承诺"认得出"**；**真机取帧未验**（本轮仅纯逻辑测试），装机后须在有图页面跑一次 `ax`→`zoom` 核 `via` 与落盘字节（承 D141） |
 | v1.139.10 | 2026-11-29 | 🟢 **`send-now` 新增可选参数 `replyRequested`**（owner：「可以做个通信机制的加强…设定是否需要回执」→ 选 A 案 ＋「按 A 做成可选参数，通信上也不是所有消息都需要回复」）。带它时投递正文**多一行**「🔴 这条需要回话：做完/有结论后用 `send-now --target <发起者>` 回给它」。🔴 **要求必须写进正文**⛔ 不写元数据 —— 目标读到的**只有正文**，写在回执/日志里的要求它永远看不见（D310「读而没说=半个功能」同族）。🔴 **默认路径一个字都不许变**：不带参＝与 v1.139.9 逐字相同；`false` 与不传也逐字相同；判据源码写死 `=== true`，⛔ 不写 `!== false`（后者会让"没传"变成"要回"，直接违背 owner 原话）。🔴 **不保证回复**，回执如实分两句：①我做了什么（要求已写进对方会读的那一面）②我不保证什么（它回不回取决于它）—— 承 D221「投递≠送达≠执行≠回复」四个读数。**刻意不做**：自动重试／超时催收／轮询对方载体（撞既有禁轮询判据）。新增 10 例（R1 默认路径逐字不变／R2 要求进正文且点名回给谁＋原文完整＋要求行在前／R3 判据方向＋不过度承诺＋参数面）。变异 `if(replyRequested)`→`\|\| true` ⇒ **精确红 1**（点名"把可选做成了默认"）。⚠️ 自我教训留档：R3b 第一版整文件 `contains`，**把我解释"为什么不用 !== false"的注释判成违规** ⇒ 判据只扫代码行。门禁 test 257/3913 ｜ coverage 91.56% ｜ pack-check 195。⚠️ 诚实边界：**只做"要求可见"，不做"回复保证"**；对方忙/不理时机制无能为力 |
 | v1.139.9 | 2026-11-29 | 🔴 **微信视频收不到：入站分类缺 `video` 一整类**（owner「发你视频好像无法解析？」→「为啥收不到」；owner 裁「存」）。真因**不是"拿到了没落盘"，是根本没被识别**：`extractWeixinMedia()` 只有 `type===2`（图）/`type===4`（文件）两个分支，**视频 `type===5` 没有分支** ⇒ 在 `for` 里一个条件都不命中 ⇒ **静默跳过** ⇒ 主流程当"纯文本无媒体" ⇒ **日志连一行痕迹都不留**（这正是"查不到记录"的原因）。🔴 **最刺眼**：`MessageItemType.VIDEO=5` 与 `video_item` 的 TS 类型**早就定义好了，却从没有任何读取点** ⇒ 判据「**类型里定义了某类 ≠ 某条路径会读它**」。🔴 **加一个 `kind` 要改四处**：①`extractWeixinMedia` 分支 ②`WeixinMediaRef.kind` ③**`bridge.ts` 的 `mediaType` 映射**（原来二元 `image?image_item:file_item` ⇒ 视频会被当 `file_item` 读、读不到且静默，本轮差点漏）④`ImMediaItem.kind`＋`WeixinHookMediaRef.kind`。**做法：先改联合类型让 `typecheck` 把所有分派点指给我**（第③④处都是编译器当场抓的 `TS2322`/`TS2367`，⛔ 不靠记性）。**上限**：视频单独 `VIDEO_MAX_BYTES=100MB` 且**只落盘不解析**（20MB 是为 vlm-describe 定的，视频按定义很少 <20MB，沿用等于一律不落盘；图片/文件**仍 20MB ⛔ 不许顺手上调**；不送模型故不受模型上限约束，这是功能边界不是缺陷）。**文件名**：`video_item` 不带 `file_name` ⇒ 新增 `sniffVideoExt()` 按魔数（ISO-BMFF→mp4/mov/3gp、EBML→webm/mkv、**猜不出⇒bin ⛔ 绝不默认 mp4**，按错容器解析比诚实标 bin 更坏）。新增 11 例（V1 识别／V2 无 media 过滤／V3 **集合型**四处 kind＋映射三值／V4 魔数四支＋全仓只有一份实现）。变异：视频分支注入 `&&false` ⇒ **精确红 2**；`bridge` 映射退回 `file_item` ⇒ **精确红 1**（点名"会拿 file_item 去读"）。门禁 test 256/3903 ｜ coverage 91.56% ｜ typecheck-host 0.2.2-rc.1 ｜ pack-check 195。⚠️ **诚实边界：未做真机入站验收**（需人实际发一条视频）；判据 = JSONL 出现 `kind:"video"` 且 `relPath` 非空 ＋ 落盘字节数 >0 |
 | v1.139.8 | 2026-11-29 | 🔴 **`reload` / `goto` 撞 `beforeunload` 会把整个 tab 卡死**（owner 现场截图「重新加载此网站？系统可能不会保存您所做的更改。」）。🔴 **真因不是"弹窗没人管"，而是导航类动作根本没装处理器**：自动弹窗（D322）当时只补了 `click` 一类，挂在 `withPage()` 里；而 **`navigate()` 与 `reloadPage()` 是仅有的两个绕过 `withPage` 的导航函数** —— 各自 `attach` ＋ `close`，⛔ 从不挂 `autoDialog` ⇒ 页面有 `beforeunload` 时 `Page.reload` 把渲染器永久阻塞，之后该 tab **所有** `Runtime.evaluate` 全超时。**真机复现（修前）**：`reload` → `readyState=?`，`text` **30000ms 超时**，`shot` 连地址都读不到，`dialog` 还报 `no dialog open`（页面已挂死，不是常规 dialog 形态）。**修法** = 两条导航函数改走 `withPage`，自动继承 `autoDialog`（默认 dismiss）；判据是**凡是让页面离开当前文档的动作都必须在 autoDialog 之下**。⚠️ 连带收益：`reloadPage` 轮询 `readyState` 与事件监听在同一条连接上 ⇒ 弹窗一出现就被 dismiss，`readyState` 才可能真到 `complete`。**真机复验（修后，同一实验）**：`reload` → ✅ `complete`；`text` → ✅ `clicked`；`goto` 离开该页 → ✅ 正常。新增 4 例（N1 正控／N2 `navigate` 必须 withPage／N3 `reloadPage` 同 ＋ readyState 行为必须在／N4 **集合型**：全文件禁"自己开连接又做导航"的函数，配数量哨兵 >15 ＋ 必须有函数真在做导航）⇒ **防将来又新写一个绕过口**。变异把 `reloadPage` 退回原形态 ⇒ **精确红 2 条**（N3 点名原因／N4 列进违规集合）。门禁 test 255/3892 ｜ coverage 91.63% ｜ typecheck-host 0.2.2-rc.1 ｜ pack-check 195。⚠️ 诚实边界：`dismiss` = 放弃未保存更改（D318 既定选择）；必须 accept 才能继续的站点需显式 `dialog --accept` |

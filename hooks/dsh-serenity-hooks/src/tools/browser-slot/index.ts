@@ -46,6 +46,7 @@ import {
   slotOpen,
   slotReload,
   slotShot,
+  slotZoom,
   slotStatus,
   slotTargets,
   resolveTarget,
@@ -534,6 +535,39 @@ async function run(
           `  ⚠️ The dir is never auto-cleaned — cleaning it destroys evidence.`
       );
     }
+    case 'zoom': {
+      const n = needSlot(args)
+      const target = await needTarget(root, n, sessionId, args)
+      const ref = str(args.ref)
+      if (!ref) {
+        throw new Error(
+          'zoom requires --ref (the e12345 form from `ax`). ' +
+            '⛔ It zooms ONE element, never the whole page — pass the ref of the element you actually need to read.',
+        )
+      }
+      const r = await slotZoom(root, n, sessionId, target, ref, {
+        scale: num(args.scale),
+        outRel: str(args.out),
+      })
+      // 🔴 回执必须把「这是原图还是插值」说清 —— "放大了" ≠ "信息变多了"。
+      const lines = [
+        `[browser_slot] zoom → ${r.rel} [via ${r.via}, scale ${r.scale}]`,
+        `  source: natural ${r.natural.w}×${r.natural.h} / shown ${r.shown.w}×${r.shown.h} → out ${r.out.w}×${r.out.h}`,
+      ]
+      if (r.interpolated) {
+        lines.push(
+          `⚠️ INTERPOLATED, NO NEW PIXELS — this is a magnified screen capture, not the original image. ` +
+            `Detail beyond the shown size (${r.shown.w}×${r.shown.h}) does not exist; do not read it as if it did.` +
+            (r.why ? `\n  why: ${r.why}` : ''),
+        )
+      } else {
+        lines.push(
+          `✓ NATURAL PIXELS — captured at the element's source resolution (${r.natural.w}×${r.natural.h}); ` +
+            `this is more detail than the page displays.`,
+        )
+      }
+      return lines.join('\n')
+    }
     case 'dialog': {
       const n = needSlot(args);
       const target = await needTarget(root, n, sessionId, args);
@@ -589,6 +623,7 @@ export function createBrowserSlotTool(ctx: Context) {
       'Slots carry state: free / leased / stale (idle too long, CPU or memory over threshold, lease expired) / orphaned (process died). ' +
       'Actions: acquire (lease a slot; reuses your existing lease instead of leasing a second one) / release (REQUIRED when done — a background watchman nudges you if you forget, and **force-reclaims after ~30 min of silence**) / list (all slots + occupancy) / status --slot <bN> / hold --slot <bN> --holdFor <minutes> [--reason] (keep-alive: the idle reclaim skips a held slot; use it before long downloads or slow queries — no permanent hold) / reap --slot <bN> (force-reclaim an abandoned slot, records a reason) / doctor (self-check, read-only). ' +
       'PAGE: targets / open / goto / eval / text / html / shot / reload / close / click (text or xy, real mouse events). ' +
+      'ZOOM (v1.139.12): zoom --ref <e12345> magnifies ONE element by its AX ref — never the whole page, never raw coordinates. It first checks whether the element has larger natural pixels (a captcha <img> often shows 100×40 while its source is 400×160): if so it returns the SOURCE image, otherwise it clips and scales the screen and the receipt says INTERPOLATED — because "bigger" is not "more information". ⚠️ Zooming cannot guarantee recognition; it only resolves what is actually in the pixels. ' +
       'HIGH-LEVEL (v1.130.0): ax (accessibility-tree snapshot -> stable `ref` like e12345; the only honest answer to "is this control clickable") / press (semantic keys & chords: Enter, Escape, Control+A; non-ASCII text must use `type`) / type (browser text input at the focused element) / fill --ref --value (native setter + input/change so React/Vue actually see it; receipt reports the READ-BACK value) / scroll (real wheel events, so lazy-loading and virtual lists fire) / wait --for <selector:|text:|url:|gone:|js:> (in-page polling; timeout says WHAT it waited for and what it last read) / drag --from --to (multi-step mouseMoved; one-jump drags are ignored by sortablejs & friends) / upload --ref --file (paths must stay inside the CCC root) / downloads (pins the capture dir to _tmp/browser-downloads/<slot>) / dialog (default DISMISS — OK often means delete/pay/publish). ' +
       '🔴 Lease before you drive a browser for evidence, and ALWAYS release when finished — an unreleased slot keeps a Chrome process alive and burns power. ' +
       'DOMAIN SKILL (browser extension skill — per-site know-how): `open`/`goto` automatically append `BROWSER/<domain>/SKILL.md` to their receipt when that site has one (nothing is added when it does not — silence means "no notes for this site yet"). On a successful `release` the receipt lists sites you have used that still have no SKILL.md, with the exact path to write. When a site gives you trouble twice, record what you learned there (four sections: quirks / known traps with how you found them / working sequence / what failed).',
@@ -616,7 +651,10 @@ export function createBrowserSlotTool(ctx: Context) {
       target: { type: 'string', description: 'goto / eval / text / html / shot / reload / close: the targetId from `targets` (⛔ not a slot number). Identity — beats `match` when both given' },
       match: { type: 'string', description: 'goto / eval / text / html / shot / reload / close: URL or title SUBSTRING (case-insensitive) instead of a targetId — saves the `targets` round-trip. Refuses unless exactly ONE page matches; on ambiguity it lists the candidates instead of guessing' },
       js: { type: 'string', description: 'eval: a JavaScript expression to evaluate in the page (e.g. document.title); uses Runtime.evaluate' },
-      out: { type: 'string', description: 'shot: output path for the PNG, relative to the CCC root. Omit = auto-named under _tmp/browser-shots/' },
+      out: { type: 'string', description: 'shot: output path for the PNG, relative to the CCC root. Omit = auto-named under _tmp/browser-shots/. zoom: same, but omit = _tmp/browser-zoom/' },
+      // 🔴 v1.139.12：zoom 的两个参数（owner 2026-11-30 验证码需求）。
+      //    ⚠️ `ref` 早就在 schema 里（fill/upload 用），这里复用同一个键 —— 语义一致：AX 的身份，不是坐标。
+      scale: { type: 'number', description: 'zoom ONLY: magnification factor for the clipped path (1-8, default 3). ⚠️ Ignored when the element has larger natural pixels — that path returns source resolution instead of upscaling. Also clamped so the longest edge stays ≤1600px' },
       max: { type: 'number', description: 'html: truncate the returned HTML after this many characters' },
       all: { type: 'boolean', description: 'close: close every target in the slot instead of one (then `target` is not needed)' },
       name: { type: 'string', description: 'ext: extension name = the .ts file name under <CCC>/browser-ext/ (run `ext-list` to see them)' },

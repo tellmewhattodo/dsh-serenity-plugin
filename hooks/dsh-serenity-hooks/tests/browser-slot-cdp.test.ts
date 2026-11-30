@@ -17,7 +17,15 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
-import { probeCdpOnce, resolveShotPath, tryShotChain, __test } from '../src/browser/cdp.js'
+import {
+  computeClip,
+  decideZoomPath,
+  probeCdpOnce,
+  resolveShotPath,
+  tryShotChain,
+  __test,
+} from '../src/browser/cdp.js'
+import { parseRef } from '../src/browser/service.js'
 
 describe('截图落点：越界检查（安全边界，⛔ 不能只在真机上验）', () => {
   it('① CCC 根内的相对路径 ⇒ 解析成根内绝对路径', () => {
@@ -151,5 +159,89 @@ describe('截图回退链（锁屏/遮挡时不得挂死）', () => {
     expect(seen[2]).toMatchObject({ fromSurface: false, captureBeyondViewport: true })
     // 结构性判据：第三路必须带上第二路的口径（⛔ 从 default 直接跳 beyondViewport）
     expect(seen[2]!.captureBeyondViewport).toBe(true)
+  })
+})
+
+/**
+ * zoom（v1.139.12，owner 2026-11-30 验证码需求）。
+ *
+ * 🔴 本组钉的是**两件会静默出错的事**：
+ *   ① 有更大的原始像素却走了插值 ⇒ 图变清楚了但**信息没变多**，模型会据此瞎猜
+ *   ② 接受了整页/裸坐标 ⇒ 目标不是"具体的内容 dom"（owner 明令）
+ */
+describe('zoom：只认 ref（元素身份），⛔ 不接受整页或坐标', () => {
+  it('① `e12345` ⇒ 12345', () => {
+    expect(parseRef('e12345')).toBe(12345)
+    expect(parseRef('  e4096 ')).toBe(4096)
+  })
+
+  it('🔴 ② 整页/坐标/空值一律拒绝（返回 null，⛔ 不给默认值）', () => {
+    // 这些都是"看起来像目标"但**不是元素身份**的形态
+    for (const bad of ['', '   ', 'page', 'all', '100,200', '0,0', '#captcha', '.captcha-img', 'e', 'e-1', 'e0', 'e12.5']) {
+      expect(parseRef(bad), `"${bad}" 不该被当成合法 ref`).toBeNull()
+    }
+  })
+})
+
+describe('zoom：原图 vs 插值的判别（"放大了" ≠ "信息变多了"）', () => {
+  /**
+   * 🔴 这里测的是 **`decideZoomPath()` 的判别逻辑**，不是 CDP 调用本身。
+   *
+   * 为什么这样切：判别是纯函数（给定 natural/shown/kind 决定走哪条路），
+   * 而"能不能真的取到帧"必须真机验。把两者混在一个测里，会让"判别错"与"环境坏"
+   * 看起来是同一种红 —— 那正是 `⑮` 说的"绿有两种"的反面。
+   */
+  it('🔴 ③ 原图更大（400×160 vs 显示 100×40）⇒ natural，interpolated=false', () => {
+    const d = decideZoomPath({ kind: 'img', natural: { w: 400, h: 160 }, shown: { w: 100, h: 40 } })
+    expect(d.path).toBe('natural')
+    expect(d.interpolated).toBe(false)
+  })
+
+  it('🔴 ④ 原图与显示同尺寸（100×40）⇒ clipped，interpolated=true，且说明没有新像素', () => {
+    const d = decideZoomPath({ kind: 'img', natural: { w: 100, h: 40 }, shown: { w: 100, h: 40 } })
+    expect(d.path).toBe('clipped')
+    expect(d.interpolated).toBe(true)
+    expect(String(d.why)).toMatch(/同尺寸|没有新像素|插值/)
+  })
+
+  it('🔴 ⑤ 只大一点点（差 1px）⇒ 不当作"有原图"（阈值判据，⛔ 抓个边就换路）', () => {
+    const d = decideZoomPath({ kind: 'img', natural: { w: 101, h: 41 }, shown: { w: 100, h: 40 } })
+    expect(d.path, '差 1px 是缩放误差，不是"有更高分辨率的源图"').toBe('clipped')
+  })
+
+  it('⑥ canvas / background 没有"原始像素"概念 ⇒ clipped 且如实标插值', () => {
+    for (const kind of ['canvas', 'bg', 'other']) {
+      const d = decideZoomPath({ kind, natural: { w: 0, h: 0 }, shown: { w: 100, h: 40 } })
+      expect(d.path, `${kind} 不该被当成可直取原图`).toBe('clipped')
+      expect(d.interpolated).toBe(true)
+    }
+  })
+
+  it('⑦ 零尺寸 ⇒ 直接拒绝（⛔ 不许退回整页）', () => {
+    expect(() => decideZoomPath({ kind: 'img', natural: { w: 0, h: 0 }, shown: { w: 0, h: 0 } })).toThrow(
+      /没有可见尺寸|display:none/,
+    )
+  })
+})
+
+describe('zoom：裁剪参数的计算（纯函数）', () => {
+  it('⑧ clip 取盒模型的外接矩形，且 scale 被 maxEdge 夹住', () => {
+    const quad = [10, 20, 110, 20, 110, 60, 10, 60] // 100×40
+    const c = computeClip(quad, 8, 160)
+    expect(c).toMatchObject({ x: 10, y: 20, width: 100, height: 40 })
+    // 100×40 放大 8 倍 = 800 宽 > maxEdge 160 ⇒ 夹到 160/100 = 1.6
+    expect(c.scale).toBeCloseTo(1.6, 5)
+  })
+
+  it('⑨ 小元素不被夹（正常放大）', () => {
+    const quad = [0, 0, 50, 0, 50, 25, 0, 25] // 50×25
+    const c = computeClip(quad, 3, 1600)
+    expect(c.scale).toBe(3)
+    expect(c.width).toBe(50)
+  })
+
+  it('⑩ 非法 quad ⇒ 抛（⛔ 不猜一个默认矩形）', () => {
+    expect(() => computeClip([1, 2, 3], 3, 1600)).toThrow(/盒|quad|尺寸/)
+    expect(() => computeClip([0, 0, 0, 0, 0, 0, 0, 0], 3, 1600)).toThrow(/尺寸|非法/)
   })
 })

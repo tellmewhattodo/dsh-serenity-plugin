@@ -801,6 +801,279 @@ export async function dragFromTo(
 }
 
 /**
+ * 🔍 **判别该走哪条放大路径**（纯函数 —— 抽出来才能做变异检验，承 `tryShotChain` 的先例）。
+ *
+ * 🔴 这是 zoom 的唯一判别点，值得单独立函数：
+ *    「有更大的原始像素却走了插值」是**静默失效** —— 图看着更清楚，而信息一个比特也没多。
+ *    埋在 `zoomElementByBackendId` 里就没法"故意弄坏"，也就没法证明判据有判别力。
+ *
+ * | 条件 | path | interpolated | 理由 |
+ * |---|---|---|---|
+ * | `kind==='img'` 且 `natural.w > shown.w+1` 且 `natural.h > shown.h+1` | `natural` | false | 源图真的更大 |
+ * | 其余（含 natural≈shown） | `clipped` | true | 屏幕帧已到上限，放大只是插值 |
+ *
+ * ⚠️ **`+1` 不是随手写的**：差 1px 属于布局/缩放取整误差，不构成"有更高分辨率的源图"；
+ *    把它当原图会让一张 101×41 的图被当成"高分辨率"而实际仍是插值。
+ */
+export function decideZoomPath(input: {
+  kind: string
+  natural: { w: number; h: number }
+  shown: { w: number; h: number }
+}): { path: 'natural' | 'clipped'; interpolated: boolean; why?: string } {
+  const { kind, natural, shown } = input
+  if (shown.w <= 0 || shown.h <= 0) {
+    throw new Error(
+      `这个 ref 的元素没有可见尺寸（${shown.w}×${shown.h}）—— 可能 display:none / 被裁剪 / 尚未加载。` +
+        `先 wait 到它可见再 zoom（⛔ 不要对它整页截图来绕过）。`,
+    )
+  }
+  if (kind === 'img' && natural.w > shown.w + 1 && natural.h > shown.h + 1) {
+    return { path: 'natural', interpolated: false }
+  }
+  const why =
+    kind === 'img'
+      ? natural.w > 0 && natural.h > 0
+        ? `原图与显示同尺寸（${natural.w}×${natural.h}）⇒ 放大是插值，没有新像素`
+        : `图片尚未加载完（naturalWidth=0）⇒ 现在放大只能是插值`
+      : `元素类型 ${kind} 没有"原始像素"可取 ⇒ 放大是插值`
+  return { path: 'clipped', interpolated: true, why }
+}
+
+/**
+ * 从 `DOM.getBoxModel` 的 quad 算裁剪参数（纯函数，⛔ 不猜默认矩形）。
+ *
+ * @param quad 8 个数：[x0,y0, x1,y1, x2,y2, x3,y3]（四个角）
+ * @param scale 期望放大倍数
+ * @param maxEdge 输出最长边上限（超了会被夹小 —— 防产出巨图）
+ */
+export function computeClip(
+  quad: number[],
+  scale: number,
+  maxEdge: number,
+): { x: number; y: number; width: number; height: number; scale: number } {
+  if (!Array.isArray(quad) || quad.length < 8) {
+    throw new Error(`盒模型 quad 非法（长度 ${quad?.length ?? 0}，需要 ≥8）⇒ 无法裁剪放大`)
+  }
+  const xs = [quad[0]!, quad[2]!, quad[4]!, quad[6]!]
+  const ys = [quad[1]!, quad[3]!, quad[5]!, quad[7]!]
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  const width = Math.max(...xs) - x
+  const height = Math.max(...ys) - y
+  if (!(width > 0) || !(height > 0)) {
+    throw new Error(`盒模型尺寸非法（${width}×${height}）⇒ 无法裁剪放大`)
+  }
+  const eff = Math.max(1, Math.min(scale, maxEdge / Math.max(width, height)))
+  return { x, y, width, height, scale: eff }
+}
+
+/**
+ * 🔍 **元素级放大取证**（v1.139.12，owner 2026-11-30：「验证码要图片放大机制」「要指定到具体的内容 dom，而不是整页」）。
+ *
+ * ## 为什么它不能是 `shot` 的一个参数
+ *
+ * ① `shot` 走 `tryShotChain()` 三路回退，而 `clip` 在 `fromSurface:false` 那两路上的语义不同
+ *    ⇒ 回退时可能给出**尺寸不同的图**，而回执看不出来（这正是 `D328` 那类"看起来对"的错）。
+ * ② `clip` 要的是**坐标**，而坐标在缩放/滚动后会错位；本函数要的是 **ref（backendNodeId）= 身份**（承 `D316`）。
+ * ⇒ 独立动作，⛔ 不给 `shot` 加参。
+ *
+ * ## 🔴 核心判据：**"放大了" ≠ "信息变多了"**
+ *
+ * 验证码 `<img>` 常被 CSS 缩到 100×40，而源图可能是 400×160。
+ * 对**屏幕帧**做放大 = 把已降采样的像素插值拉大，**零新信息**，但图看着更"大"。
+ * ⇒ 本函数先读 `naturalWidth/Height` 与 `clientWidth/Height`：
+ *
+ * | 情形 | 处置 | `via` |
+ * |---|---|---|
+ * | `natural > client`（有更大的原始像素） | **取原图**（`toDataURL` 或 CDP 取源），⛔ 不拉伸屏幕帧 | `natural` |
+ * | `natural == client`（显示即原尺寸） | 才用 `captureScreenshot({clip, scale})` 放大 | `clipped` |
+ * | 元素是 canvas / background-image | 同 `clipped` 路径 | `clipped` |
+ *
+ * ## ⚠️ 诚实边界
+ *
+ * 本函数只保证"把图取清楚"，**不保证识别得出**。验证码有反自动化设计，
+ * 能不能认是模型能力问题 ⇒ 回执必须把 `natural/scale/interpolated` 如实报出，⛔ 不许让调用方以为看清了。
+ */
+export async function zoomElementByBackendId(
+  slot: number,
+  targetId: string,
+  backendNodeId: number,
+  opts: { scale?: number; maxEdge?: number } = {},
+): Promise<{
+  data: string
+  via: 'natural' | 'clipped'
+  natural: { w: number; h: number }
+  shown: { w: number; h: number }
+  out: { w: number; h: number }
+  interpolated: boolean
+  scale: number
+  why?: string
+}> {
+  const wantScale = Math.min(Math.max(opts.scale ?? 3, 1), 8)
+  const maxEdge = Math.min(Math.max(opts.maxEdge ?? 1600, 64), 4096)
+
+  return await withPage(slot, targetId, async (send) => {
+    await send('DOM.enable')
+
+    // ① 把 ref 变成 JS 对象（**唯一正确通道**：ref 不告诉你选择器）
+    const resolved = (await send('DOM.resolveNode', { backendNodeId })) as {
+      object?: { objectId?: string }
+    }
+    const objectId = resolved.object?.objectId
+    if (!objectId) throw new Error(`这个 ref 解析不出 DOM 节点（backendNodeId=${backendNodeId}）`)
+
+    // ② 读这个元素的三种尺寸 + 它的"图"形态
+    const probe = (await send('Runtime.callFunctionOn', {
+      objectId,
+      returnByValue: true,
+      functionDeclaration: `function () {
+        var el = this;
+        var tag = (el.tagName || '').toLowerCase();
+        var out = {
+          tag: tag,
+          natural: { w: 0, h: 0 },
+          shown: { w: 0, h: 0 },
+          kind: 'other',
+          src: ''
+        };
+        var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        if (r) out.shown = { w: Math.round(r.width), h: Math.round(r.height) };
+        if (tag === 'img') {
+          out.kind = 'img';
+          out.natural = { w: el.naturalWidth || 0, h: el.naturalHeight || 0 };
+          out.src = String(el.currentSrc || el.src || '').slice(0, 2048);
+        } else if (tag === 'canvas') {
+          out.kind = 'canvas';
+          out.natural = { w: el.width || 0, h: el.height || 0 };
+        } else {
+          // background-image 也可能是验证码（罕见但存在）
+          try {
+            var bg = getComputedStyle(el).backgroundImage || '';
+            if (bg && bg !== 'none') { out.kind = 'bg'; out.src = bg.slice(0, 2048); }
+          } catch (e) {}
+        }
+        return out;
+      }`,
+    })) as { result?: { value?: unknown } }
+
+    const el = (probe.result?.value ?? {}) as {
+      tag?: string
+      natural?: { w?: number; h?: number }
+      shown?: { w?: number; h?: number }
+      kind?: string
+      src?: string
+    }
+    const natural = { w: Number(el.natural?.w ?? 0), h: Number(el.natural?.h ?? 0) }
+    const shown = { w: Number(el.shown?.w ?? 0), h: Number(el.shown?.h ?? 0) }
+    const kind = String(el.kind ?? 'other')
+
+    // ③ 判别走哪条路（纯函数，可变异检验 —— ⛔ 不在这里内联 if）
+    const decision = decideZoomPath({ kind, natural, shown })
+
+    // ④ 情形一：有比显示更大的原始像素 ⇒ **取原图**（唯一能真加信息的路径）
+    if (decision.path === 'natural') {
+      const got = (await send('Runtime.callFunctionOn', {
+        objectId,
+        returnByValue: true,
+        functionDeclaration: `function () {
+          var el = this;
+          // 画到 canvas 再导出：对同源图/已加载的图都成立，且能控最大边
+          var maxEdge = ${maxEdge};
+          var w = el.naturalWidth, h = el.naturalHeight;
+          var k = Math.min(1, maxEdge / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+          var c = document.createElement('canvas');
+          c.width = cw; c.height = ch;
+          var g = c.getContext('2d');
+          g.drawImage(el, 0, 0, cw, ch);
+          try {
+            return { ok: true, url: c.toDataURL('image/png'), w: cw, h: ch };
+          } catch (e) {
+            // 跨域污染 canvas ⇒ 这条通道拿不到像素，交给调用方走 clipped
+            return { ok: false, why: 'canvas tainted (cross-origin): ' + String(e && e.message || e) };
+          }
+        }`,
+      })) as { result?: { value?: unknown } }
+
+      const g = (got.result?.value ?? {}) as { ok?: boolean; url?: string; w?: number; h?: number; why?: string }
+      if (g.ok && typeof g.url === 'string' && g.url.startsWith('data:image/')) {
+        const b64 = g.url.slice(g.url.indexOf(',') + 1)
+        return {
+          data: b64,
+          via: 'natural',
+          natural,
+          shown,
+          out: { w: Number(g.w ?? 0), h: Number(g.h ?? 0) },
+          // 原图尺寸 > 显示尺寸 ⇒ 取到的是真像素，**不是插值**
+          interpolated: false,
+          scale: 1,
+        }
+      }
+      // 取原图失败（跨域污染）⇒ 落到 clipped，但把原因带上
+      const why = String(g.why ?? 'unknown')
+      const clipped = await zoomViaClip(send, backendNodeId, wantScale, maxEdge)
+      return {
+        data: clipped.data,
+        via: 'clipped',
+        natural,
+        shown,
+        out: clipped.out,
+        interpolated: true,
+        scale: wantScale,
+        why: `原图可取但被跨域污染，已退到裁剪放大（这是插值，没有新像素）：${why}`,
+      }
+    }
+
+    // ④ 其余情形：显示尺寸即上限 ⇒ 只能裁剪放大（如实标 interpolated）
+    const clipped = await zoomViaClip(send, backendNodeId, wantScale, maxEdge)
+    return {
+      data: clipped.data,
+      via: 'clipped',
+      natural,
+      shown,
+      out: clipped.out,
+      interpolated: true,
+      scale: wantScale,
+      ...(decision.why ? { why: decision.why } : {}),
+    }
+  })
+}
+
+/**
+ * 裁剪放大：`DOM.getBoxModel` 拿盒 → `captureScreenshot({clip, scale})`。
+ *
+ * ⚠️ 只走**第一路**（`default`）—— 带 `clip` 时**刻意不走 `tryShotChain` 的回退**：
+ *    那两路（`fromSurface:false` / `captureBeyondViewport`）对 `clip` 的解释不同，
+ *    回退会给出**尺寸不同**的图而回执看不出来。取不到就报错，⛔ 不降级成"另一种尺寸"。
+ */
+async function zoomViaClip(
+  send: (method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown>>,
+  backendNodeId: number,
+  scale: number,
+  maxEdge: number,
+): Promise<{ data: string; out: { w: number; h: number } }> {
+  const box = (await send('DOM.getBoxModel', { backendNodeId })) as {
+    model?: { border?: number[]; content?: number[] }
+  }
+  const quad = box.model?.border ?? box.model?.content
+  if (!quad || quad.length < 8) {
+    throw new Error('这个 ref 的元素没有可见盒（display:none / 零尺寸）⇒ 无法裁剪放大')
+  }
+  // 纯函数算 clip（含最大边夹紧）—— 与测试里断言的是同一份实现
+  const c = computeClip(quad, scale, maxEdge)
+
+  const r = (await send(
+    'Page.captureScreenshot',
+    { format: 'png', clip: { x: c.x, y: c.y, width: c.width, height: c.height, scale: c.scale } },
+    8000,
+  )) as { data?: string }
+  const data = String(r.data ?? '')
+  if (data === '') throw new Error('裁剪放大返回空 data —— 该 tab 此刻取不到帧（锁屏/遮挡）')
+
+  return { data, out: { w: Math.round(c.width * c.scale), h: Math.round(c.height * c.scale) } }
+}
+
+/**
  * 在页面里跑的**设值器**：给一个 backendNodeId 与该设什么值，返回设完之后的读数。
  *
  * 🔴🔴 这是本轮最容易被做错的一格，判据有三条：
