@@ -436,14 +436,19 @@ async function run(
     case 'ax': {
       const n = needSlot(args)
       const target = await needTarget(root, n, sessionId, args)
-      const { lines, total } = await slotAx(root, n, sessionId, target, num(args.limit) ?? 200)
+      // 🔴 v1.139.12 真机补：`zoom` 的入口是这里给的 ref，而图片**不可交互**
+      //    ⇒ 不打开这个开关，验证码那个用例（本功能存在的全部理由）在真机上拿不到 ref。
+      const includeVisual = args.visual === true
+      const { lines, total } = await slotAx(root, n, sessionId, target, num(args.limit) ?? 200, { includeVisual })
       if (lines.length === 0) {
         return (
-          `[browser_slot] ax — no interactive elements in the a11y tree (target=${target}).\n` +
-            `  ⇒ maybe not rendered yet (wait first), or the page is genuinely static text (use text).`
+          `[browser_slot] ax — no ${includeVisual ? 'elements' : 'interactive elements'} in the a11y tree (target=${target}).\n` +
+            `  ⇒ maybe not rendered yet (wait first), or the page is genuinely static text (use text).` +
+            (includeVisual ? '' : `\n  ⇒ To find non-interactive targets for \`zoom\` (e.g. a captcha <img>), add --visual.`)
         )
       }
-      return `[browser_slot] ax — ${lines.length} interactive element(s) (of ${total}; ref stays stable across snapshots)\n${renderAx(lines, total)}`;
+      const kind = includeVisual ? 'element(s) incl. visual-only' : 'interactive element(s)'
+      return `[browser_slot] ax — ${lines.length} ${kind} (of ${total}; ref stays stable across snapshots)\n${renderAx(lines, total)}`;
     }
     case 'press': {
       const n = needSlot(args)
@@ -623,7 +628,7 @@ export function createBrowserSlotTool(ctx: Context) {
       'Slots carry state: free / leased / stale (idle too long, CPU or memory over threshold, lease expired) / orphaned (process died). ' +
       'Actions: acquire (lease a slot; reuses your existing lease instead of leasing a second one) / release (REQUIRED when done — a background watchman nudges you if you forget, and **force-reclaims after ~30 min of silence**) / list (all slots + occupancy) / status --slot <bN> / hold --slot <bN> --holdFor <minutes> [--reason] (keep-alive: the idle reclaim skips a held slot; use it before long downloads or slow queries — no permanent hold) / reap --slot <bN> (force-reclaim an abandoned slot, records a reason) / doctor (self-check, read-only). ' +
       'PAGE: targets / open / goto / eval / text / html / shot / reload / close / click (text or xy, real mouse events). ' +
-      'ZOOM (v1.139.12): zoom --ref <e12345> magnifies ONE element by its AX ref — never the whole page, never raw coordinates. It first checks whether the element has larger natural pixels (a captcha <img> often shows 100×40 while its source is 400×160): if so it returns the SOURCE image, otherwise it clips and scales the screen and the receipt says INTERPOLATED — because "bigger" is not "more information". ⚠️ Zooming cannot guarantee recognition; it only resolves what is actually in the pixels. ' +
+      'ZOOM (v1.139.12): zoom --ref <e12345> magnifies ONE element by its AX ref — never the whole page, never raw coordinates. It first checks whether the element has larger natural pixels (a captcha <img> often shows 100×40 while its source is 400×160): if so it returns the SOURCE image, otherwise it clips and scales the screen and the receipt says INTERPOLATED — because "bigger" is not "more information". ⚠️ Zooming cannot guarantee recognition; it only resolves what is actually in the pixels. 🔴 A ref comes from `ax`, which by default lists only INTERACTIVE roles — an <img> is not interactive, so run `ax --visual` to get a ref for a captcha image. ' +
       'HIGH-LEVEL (v1.130.0): ax (accessibility-tree snapshot -> stable `ref` like e12345; the only honest answer to "is this control clickable") / press (semantic keys & chords: Enter, Escape, Control+A; non-ASCII text must use `type`) / type (browser text input at the focused element) / fill --ref --value (native setter + input/change so React/Vue actually see it; receipt reports the READ-BACK value) / scroll (real wheel events, so lazy-loading and virtual lists fire) / wait --for <selector:|text:|url:|gone:|js:> (in-page polling; timeout says WHAT it waited for and what it last read) / drag --from --to (multi-step mouseMoved; one-jump drags are ignored by sortablejs & friends) / upload --ref --file (paths must stay inside the CCC root) / downloads (pins the capture dir to _tmp/browser-downloads/<slot>) / dialog (default DISMISS — OK often means delete/pay/publish). ' +
       '🔴 Lease before you drive a browser for evidence, and ALWAYS release when finished — an unreleased slot keeps a Chrome process alive and burns power. ' +
       'DOMAIN SKILL (browser extension skill — per-site know-how): `open`/`goto` automatically append `BROWSER/<domain>/SKILL.md` to their receipt when that site has one (nothing is added when it does not — silence means "no notes for this site yet"). On a successful `release` the receipt lists sites you have used that still have no SKILL.md, with the exact path to write. When a site gives you trouble twice, record what you learned there (four sections: quirks / known traps with how you found them / working sequence / what failed).',
@@ -655,6 +660,9 @@ export function createBrowserSlotTool(ctx: Context) {
       // 🔴 v1.139.12：zoom 的两个参数（owner 2026-11-30 验证码需求）。
       //    ⚠️ `ref` 早就在 schema 里（fill/upload 用），这里复用同一个键 —— 语义一致：AX 的身份，不是坐标。
       scale: { type: 'number', description: 'zoom ONLY: magnification factor for the clipped path (1-8, default 3). ⚠️ Ignored when the element has larger natural pixels — that path returns source resolution instead of upscaling. Also clamped so the longest edge stays ≤1600px' },
+      // 🔴 v1.139.12 真机补：`zoom` 的 ref 只能从 `ax` 来，而图片不可交互 ⇒ 没有这个开关，
+      //    验证码这个用例在真机上**根本拿不到 ref**（23 条纯逻辑测试全绿也发现不了）。
+      visual: { type: 'boolean', description: 'ax ONLY: also list NON-interactive visual elements (image / canvas / graphics / figure) so they get a `ref`. Use it when you need to `zoom` a captcha image or any element `ax` does not show. ⛔ Off by default: the default `ax` output must stay a "what can I click" list, not a picture inventory' },
       max: { type: 'number', description: 'html: truncate the returned HTML after this many characters' },
       all: { type: 'boolean', description: 'close: close every target in the slot instead of one (then `target` is not needed)' },
       name: { type: 'string', description: 'ext: extension name = the .ts file name under <CCC>/browser-ext/ (run `ext-list` to see them)' },

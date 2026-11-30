@@ -916,8 +916,25 @@ export async function zoomElementByBackendId(
     await send('DOM.enable')
 
     // ① 把 ref 变成 JS 对象（**唯一正确通道**：ref 不告诉你选择器）
-    const resolved = (await send('DOM.resolveNode', { backendNodeId })) as {
-      object?: { objectId?: string }
+    //
+    // 🔴 ref 失效（节点被删 / 页面导航过）时 CDP 只会回一句 `No node with given id found`
+    //    —— 那句话**不告诉调用方下一步做什么**，而 "拿旧 ref 重试" 正是最自然的错反应。
+    //    判据（本轨迹既有）：失效时必须**报错并提示重取**，⛔ 不静默回落去找"另一个元素"
+    //    —— 那会命中别人，且没有任何信号（D316）。
+    let resolved: { object?: { objectId?: string } }
+    try {
+      resolved = (await send('DOM.resolveNode', { backendNodeId })) as {
+        object?: { objectId?: string }
+      }
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? e)
+      if (/no node with given id/i.test(msg)) {
+        throw new Error(
+          `这个 ref 已失效（backendNodeId=${backendNodeId}）：页面导航过，或该元素已被删除/替换。\n` +
+            `  ⇒ 重新跑一次 \`ax\`（要放大图片就加 --visual）拿新 ref，⛔ 不要拿旧 ref 重试。`,
+        )
+      }
+      throw e
     }
     const objectId = resolved.object?.objectId
     if (!objectId) throw new Error(`这个 ref 解析不出 DOM 节点（backendNodeId=${backendNodeId}）`)

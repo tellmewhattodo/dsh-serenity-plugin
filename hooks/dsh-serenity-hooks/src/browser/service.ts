@@ -1289,13 +1289,14 @@ export async function slotAx(
   sessionId: string,
   targetId: string,
   limit = 200,
+  opts: { includeVisual?: boolean } = {},
 ): Promise<{ lines: AxLine[]; total: number }> {
   assertSlotOwned(root, slot, sessionId)
   const nodes = await captureAx(slot, targetId)
-  const lines = pruneAx(nodes, limit)
+  const lines = pruneAx(nodes, limit, opts)
   pageTouched(root, slot)
   // total = 剪枝后未被 limit 截断时的条数（让渲染能说「另有 N 个」）
-  const all = pruneAx(nodes, Number.MAX_SAFE_INTEGER)
+  const all = pruneAx(nodes, Number.MAX_SAFE_INTEGER, opts)
   return { lines, total: all.length }
 }
 

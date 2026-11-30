@@ -444,7 +444,20 @@ describe('🔴 测试自身的进程卫生（这条防的是本机制自己踩�
     destroySlot(res.slot)
 
     // 判据 = 副作用（⛔ 不看返回值）：去 /proc 真查
-    const after = findPidsByProfile(paths.profile)
+    //
+    // 🔴 这里**也必须轮询**（2026-11-30 全量跑测实测间歇假红：`expected [1059565] to equal []`，
+    //    而单跑该文件 24/24 全绿）。成因与上面 `before` 完全对称、同一族：
+    //    `killPidOutcome` 只等到**它认领的那个 pid** 消失，而 Chrome 的 renderer/GPU 子进程
+    //    命令行同样带 `--user-data-dir` ⇒ `findPidsByProfile` 可能**紧接着**扫到一个正在退出的子进程。
+    //    ⇒ "还扫到"有两种成因：**正在退出**（要等）vs **真没杀干净**（要修）——
+    //    一次性读数分不开这两者，与 `before` 那条判据逐字同形。
+    //    ⚠️ 用有界轮询而**不是**放宽断言：等满仍扫得到 ⇒ 真泄漏，照样红。
+    const gone = Date.now() + 2_000
+    let after = findPidsByProfile(paths.profile)
+    while (after.length > 0 && Date.now() < gone) {
+      await new Promise((r) => setTimeout(r, 100))
+      after = findPidsByProfile(paths.profile)
+    }
     expect(after).toEqual([])
     // 且 pid 文件也清了（否则下一个 acquire 会拿一个死 pid 去判"已经死了"）
     expect(existsSync(paths.pidFile)).toBe(false)

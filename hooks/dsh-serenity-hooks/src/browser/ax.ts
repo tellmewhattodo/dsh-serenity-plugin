@@ -90,6 +90,20 @@ export const INTERACTIVE_ROLES: readonly string[] = [
 /** 会出现在 flags 里的属性（只报真值；false 不占位置） */
 const FLAG_PROPS: readonly string[] = ['checked', 'selected', 'expanded', 'pressed', 'required', 'readonly', 'invalid']
 
+/**
+ * 「可**看**」的角色白名单 —— 给 `zoom` 用，⛔ 不是给点击用的。
+ *
+ * 🔴 为什么必须单独一张（2026-11-30 真机撞出，v1.139.12 当天补）：
+ *    `zoom` 的入口是 `ax` 给的 `ref`，而 `INTERACTIVE_ROLES` **按定义不收录 `<img>`**
+ *    （图片不可交互）。于是验证码那个用例 —— **本功能存在的全部理由** ——
+ *    在真机上**根本拿不到 ref**：`ax` 报「no interactive elements」，而页面上明明有图。
+ *    23 条纯逻辑测试全绿，因为它们都在测 `decideZoomPath`，**没有一条走过「ref 从哪来」**。
+ *
+ * 判据沉淀：**「有入口」与「入口通向目标」是两件事** —— 只测后半段会得到一个
+ *    逻辑完美但调用不到的按钮（承 `D141`：测过 ≠ 验过）。
+ */
+export const VISUAL_ROLES: readonly string[] = ['image', 'img', 'graphics-symbol', 'figure', 'canvas', 'imgmap']
+
 /** 读一个 AX 值字段为字符串 */
 function val(v: { value?: unknown } | undefined): string {
   if (!v) return ''
@@ -106,14 +120,19 @@ function val(v: { value?: unknown } | undefined): string {
  *   ③ **没有名字的可交互节点保留**（图标按钮就是这样：role=button、name 空、有无障碍标签在 description 里）
  *      —— ⛔ 不许因为「名字为空」就丢：那会把最常见的图标按钮整类漏掉
  *   ④ 没有 backendDOMNodeId 的节点 ⇒ 丢掉（没有它就点不到，留着只会让人以为能点）
+ *
+ * @param opts.includeVisual 额外收 {@link VISUAL_ROLES}（图片等"可看不可点"的元素）。
+ *   🔴 只有 `zoom` 需要它 —— `ax` 的默认输出**必须保持"可操作清单"这一定义**，
+ *      否则每次调用都会多出一堆图片/图例，把「哪个能点」这件事淹掉。
  */
-export function pruneAx(nodes: readonly AxNode[], limit = 200): AxLine[] {
+export function pruneAx(nodes: readonly AxNode[], limit = 200, opts: { includeVisual?: boolean } = {}): AxLine[] {
   const out: AxLine[] = []
   for (const n of nodes) {
     if (out.length >= limit) break
     if (n.ignored === true) continue
     const role = val(n.role).toLowerCase()
-    if (!INTERACTIVE_ROLES.includes(role)) continue
+    const allowed = INTERACTIVE_ROLES.includes(role) || (opts.includeVisual === true && VISUAL_ROLES.includes(role))
+    if (!allowed) continue
     const id = n.backendDOMNodeId
     if (typeof id !== 'number' || id <= 0) continue
     const name = val(n.name)
