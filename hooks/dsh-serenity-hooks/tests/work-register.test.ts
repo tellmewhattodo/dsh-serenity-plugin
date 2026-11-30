@@ -65,16 +65,16 @@ describe('work-register: 🔴 边界（本块与 dsh-purge 的分界线）', () 
 describe('work-register: 第 7 条「一次最多问 5 个」（v1.124.0，owner 令）', () => {
   const text = workRegisterText()
 
-  it('① 条数 = 7，且第 7 条就是"一次提问上限"（⛔ 只钉"出现了 5 这个数字"）', () => {
+  it('① 条数 = 8，且第 7 条是"一次提问上限"（⛔ 只钉"出现了 5 这个数字"）', () => {
     // 判据形态：**从编号序列里取出第 7 条整段**再断言，⛔ 不全文搜 '5'。
     // 全文搜数字会被任何无关的 5（版本号/示例）满足 —— 那是恒真判据。
     const m = text.match(/^7\. ([\s\S]+?)(?=\n\n|\n$)/m)
     expect(m, '第 7 条不存在').not.toBeNull()
     const rule7 = m![1]
     expect(rule7).toMatch(/at most five questions/i)
-    // 编号必须连续到 7（防"吞一条又添一条"这种等量替换）
-    for (const n of [1, 2, 3, 4, 5, 6, 7]) expect(text, `第 ${n} 条缺失`).toMatch(new RegExp(`^${n}\\. `, 'm'))
-    expect(text).not.toMatch(/^8\. /m)
+    // 编号必须连续到 8（防"吞一条又添一条"这种等量替换）
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) expect(text, `第 ${n} 条缺失`).toMatch(new RegExp(`^${n}\\. `, 'm'))
+    expect(text).not.toMatch(/^9\. /m)
   })
 
   it('🔴 ② 必须**可执行**：附"你本来会取的默认值"，否则"少问"会退化成"该问的不敢问"', () => {
@@ -90,5 +90,42 @@ describe('work-register: 第 7 条「一次最多问 5 个」（v1.124.0，owner
     const src = readFileSync(SRC, 'utf-8')
     expect(src).toContain('ALWAYS_DENY_TOOLS')
     expect(src).toMatch(/不是任何工具的入参上限/)
+  })
+})
+
+/**
+ * 第 8 条（v1.139.14，owner 2026-11-30 令「要各类链接时必须代码块输出，方便复制」）。
+ *
+ * 🔴 这一组钉的不是"有没有这句话"，而是**它有没有被写成带边界的样子** ——
+ * 见下方 L3：不带边界的版本会在**所有**场合把链接包进代码块，而那是更难读的形态。
+ */
+describe('work-register: 第 8 条「要复制的链接用代码块」（v1.139.14，owner 令）', () => {
+  const text = workRegisterText()
+  const rule8 = (): string => {
+    const m = text.match(/^8\. ([\s\S]+?)(?=\n\n|\n$)/m)
+    expect(m, '第 8 条不存在').not.toBeNull()
+    return m![1]
+  }
+
+  it('L1 说的是「代码块」＋「可复制」，不是"记得给链接"', () => {
+    expect(rule8()).toMatch(/fenced code/i)
+    expect(text).toMatch(/copy/i)
+  })
+
+  it('L2 可执行：给出**块内形态**（一行一个 URL），⛔ 只写"用代码块"', () => {
+    // 只写"用代码块"会让模型把标题、编号、说明都塞进块里 —— 那反而不好复制。
+    expect(rule8()).toMatch(/one URL per line/i)
+  })
+
+  it('🔴 L3 **必须带边界**：只在"他要拿走/要复制"时这么做，解释里顺带提的链接保持行内', () => {
+    // 这是本条唯一的反噬点，也是它能不能上线的前提。
+    expect(rule8()).toMatch(/copy out|will copy/i)
+    expect(rule8()).toMatch(/stays\s+inline|stays[\s\S]{0,20}inline/i)
+  })
+
+  it('🔴 L4 边界也写进源码注释（后人改之前先读到"不许去掉边界"）', () => {
+    const src = readFileSync(SRC, 'utf-8')
+    expect(src).toMatch(/这条会反噬/)
+    expect(src).toMatch(/要么带边界，要么不许上线/)
   })
 })

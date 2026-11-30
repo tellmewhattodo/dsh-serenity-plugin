@@ -54,6 +54,22 @@
  *    实际是把**决策负担**整体推回给用户（与第 4 条"不要重复要许可"同一根：都在减少他付的成本）。
  * ⇒ 为什么给"默认值"而不是只给上限：只说"少问"会变成"该问的也不敢问"；要求每条附默认值，
  *    等于让"不问"成为一个**可执行选项**（缺省走哪个已经是明说的）。
+ *
+ * ## 🔴 第 8 条（v1.139.14，owner 2026-11-30 令）
+ *
+ * > 「我想夹带个小私货，系统提示词里，当用户提出要各类链接时，必须按照代码块输出方便用户复制」
+ *
+ * **为什么放在本块而不是另起一块**：本块自己的定义就是"怎么开口、**怎么交付**"——
+ * 第 1 条管"开口就给成果"，第 8 条管"成果以什么形态落到他手上"。同一条轴，且它足够短，
+ * 单独成块只会多一个 `=== Serenity … ===` 标题（每轮都要付）。
+ *
+ * 🔴🔴 **边界必须写进正文，否则这条会反噬（这是本条唯一需要解释的地方）**：
+ * 若只写"链接要用代码块"，模型会在**所有**场合把链接包进代码块 —— 包括在散文里顺带提到的一处、
+ * 给别的轨迹的正文、报告正文。那些位置包代码块**更难读**，而本条的初衷只针对
+ * 「**他要拿走、要复制**」的那一类。
+ * ⇒ 所以正文把判据写成 `the user asks for links they will copy out`，
+ *   并显式留一句「只是出现在解释里的链接保持行内」。
+ * ⇒ 判据形态：**这条要么带边界，要么不许上线** —— 不带边界的版本是"更省字但会到处乱用"的版本。
  */
 
 /**
@@ -87,6 +103,10 @@ export function workRegisterText(): string {
     '7. Ask at most five questions in one turn, numbered, each with the default you',
     '   would otherwise take. More than five at once is a questionnaire, not a',
     '   decision — split it or take the defaults and say which ones you took.',
+    '8. When the user asks for links they will copy out, give them in a fenced code',
+    '   block — one URL per line, no prose decoration inside — so they can select',
+    '   and copy in one go. A link merely mentioned inside an explanation stays',
+    '   inline; the block form is for the list he is taking away.',
     '',
   ].join('\n')
 }
