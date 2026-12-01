@@ -215,32 +215,63 @@ export type DisplayPolicy =
   | { useXvfb: true; reason: string }
   | { useXvfb: false; reason: string }
 
+/**
+ * Xvfb 启用档位（**三档，⛔ 不是 boolean**）。
+ *
+ * 🔴 2026-12-01 owner 把原先那个"权衡"解开了：「如果启动的时候发现锁屏，则自动启用 Xvfb」。
+ *    为什么那句话成立、而不是"偷偷推翻权衡"：
+ *    **锁屏那一刻，"人能在屏幕上看见它"这件事本来就不存在** ⇒ 隐形屏不牺牲任何东西。
+ *    ⇒ `auto` 只在**可见性价值本来就为零**时选隐形屏，⛔ 不是"悄悄接管所有槽位"。
+ *
+ * | 档位 | 含义 |
+ * |---|---|
+ * | `on`   | 一律用 Xvfb（人显式要求"我不要可见性"） |
+ * | `off`  | 一律不用（原行为） |
+ * | `auto` | **锁屏才用**；未锁屏 / 读不到锁屏态 ⇒ 保持可见（`unknown` 按"没锁"处置，见下） |
+ */
+export type XvfbMode = 'on' | 'off' | 'auto'
+
 export interface PolicyInput {
   /** `process.platform`（可注入：否则 mac/win 分支在 Linux 上永远判不了） */
   platform: string
   /** `findXvfb()` 的结果（null = 本机没有） */
   xvfbBin: string | null
-  /** 当前是否真要自动启用（owner 令 / 配置开关） */
-  enabled: boolean
+  /** 启用档位（缺省 `auto`：锁屏才启用） */
+  mode: XvfbMode
+  /**
+   * 锁屏探测结果（三态，见 `lock-state.ts`）。
+   * ⚠️ `unknown` **必须按"保持可见"处置**：把"探不到"当成"锁了"会在所有无 systemd
+   *    的机器上**静默把槽位换成隐形屏**，而用户看不见却不知道 —— 那是比"截不到图"更坏的失效。
+   *    ⇒ 失效方向选"看得见但可能截不到"，⛔ 不选"隐形但可能没人知道"。
+   */
+  lockState: 'locked' | 'unlocked' | 'unknown'
+  /** 锁屏探测的口径说明（进 `reason`，让回执能说出"凭哪条通道判的"） */
+  lockDetail?: string
 }
 
 /**
  * 🔴 **要不要在这个槽位启动时自动换用 Xvfb** —— 判据全在这里，⛔ 不散在调用点。
  *
- * 三条**必须同时成立**：
- *   ① **有 Xvfb**（`xvfbBin !== null`）—— 而这在 mac/win 上**恒 false**，
- *      因为 `findXvfb()` 已经按平台门住了 ⇒ **兼容性由那一处保证**，不是靠这里再写一遍平台判断。
- *   ② **显式启用**（`enabled`）—— 见下方"为什么默认不开"。
- *   ③ 平台不是 darwin/win32（**冗余**的一道，用于在 `xvfbBin` 被人为注入时仍不越界）。
+ * 四道门，**按这个顺序**（顺序是承重的，见每条注释）：
+ *   ① 平台不是 darwin/win32（**最外层**：Xvfb 只在 Linux 存在）。
+ *      即便 `xvfbBin` 被人为注入，mac/win 也到不了下面。
+ *   ② **有 Xvfb**（`xvfbBin !== null`）—— mac/win 上恒 false，
+ *      因为 `findXvfb()` 已按平台门住 ⇒ **兼容性由那一处保证**，不是靠这里再写一遍。
+ *   ③ **档位不是 `off`**（`off` = 人显式说"我不要"）。
+ *   ④ **档位是 `on`，或（`auto` 且此刻锁屏）**。
  *
- * ## 🔴 为什么**默认不开**（这条是要被后人质疑的地方，写清楚）
+ * ## 🔴 为什么 `auto` 不算"偷偷替人决定"（这条必须写死在源码里，否则后人会以为越权）
  *
- * 槽位的核心价值是**人能在屏幕上看见它**（`process.ts` 文件头逐字：「直接后台开一个
- * headless 是最省事的方案，但那会让这个槽位失去意义」）。
- * Xvfb 是**隐形屏** ⇒ 它解决了"锁屏能出帧"，却**牺牲了"看得见"**。
- * ⇒ 这是一个**权衡开关**，⛔ 不是一处无条件的改进。
- * ⇒ 判据形态：**可以自动识别"能不能用"，但⛔ 不能自动替人决定"要不要牺牲可见性"**。
- *    所以 `enabled` 由调用方（owner / CCC 配置）给，⛔ 不在这里猜。
+ * 原先本函数刻意默认关闭，理由是「槽位的核心价值是人能在屏幕上看见它，Xvfb 是隐形屏 ⇒ 属权衡」。
+ * 那个理由**只在有人看着屏幕时成立**。锁屏时**没有人看着** ⇒ 隐形屏**不牺牲任何东西**，
+ * 权衡自动消解。⇒ 判据：**`auto` 只在"可见性价值本来就为零"时生效**。
+ *
+ * ## 🔴 为什么 `unknown` 按"保持可见"处置
+ *
+ * 把"探不到"当成"锁了" ⇒ 在**所有无 systemd-logind / 非 GNOME 的机器**上
+ * **静默把槽位换成隐形屏**，而用户看不见却不知道。那比"截不到图"更坏：
+ * 截不到图**会报错**，隐形屏是**无声的**。
+ * ⇒ 失效方向选「看得见但可能截不到」，⛔ 不选「隐形但没人知道」。
  */
 export function decideDisplayPolicy(input: PolicyInput): DisplayPolicy {
   if (input.platform === 'darwin' || input.platform === 'win32') {
@@ -249,14 +280,42 @@ export function decideDisplayPolicy(input: PolicyInput): DisplayPolicy {
   if (input.xvfbBin === null) {
     return { useXvfb: false, reason: '本机没有 Xvfb（Linux 上也可不装）⇒ 沿用既有后端' }
   }
-  if (!input.enabled) {
+  if (input.mode === 'off') {
     return {
       useXvfb: false,
       reason:
-        '本机有 Xvfb，但自动启用**未开启** ⇒ 沿用既有后端。' +
-        '（理由：Xvfb 是**隐形屏**，会让槽位失去"人能在屏幕上看见它"这一价值，' +
-        '属权衡，⛔ 不由本函数替人决定）',
+        '本机有 Xvfb，但档位是 **off** ⇒ 沿用既有后端。' +
+        '（`off` = 显式要求"我要看得见"，锁屏时也不换隐形屏）',
     }
   }
-  return { useXvfb: true, reason: `有 Xvfb（${input.xvfbBin}）且已启用 ⇒ 槽位跑在虚拟显示器上` }
+  if (input.mode === 'on') {
+    return {
+      useXvfb: true,
+      reason: `有 Xvfb（${input.xvfbBin}）且档位 **on** ⇒ 槽位跑在虚拟显示器上（⚠️ 人看不见这块屏）`,
+    }
+  }
+  // 以下 = mode === 'auto'：只有**锁屏**才换隐形屏
+  const how = input.lockDetail ? `（${input.lockDetail}）` : ''
+  if (input.lockState === 'locked') {
+    return {
+      useXvfb: true,
+      reason:
+        `**锁屏中**${how} ⇒ 自动启用 Xvfb。` +
+        '此刻没有人看着屏幕，"可见性"价值为零 ⇒ 隐形屏不牺牲任何东西；' +
+        '而 Wayland 下锁屏时**不合成帧**，不换后端就截不到图。',
+    }
+  }
+  if (input.lockState === 'unknown') {
+    return {
+      useXvfb: false,
+      reason:
+        `锁屏态**读不到**${how} ⇒ 保持可见后端（按"未锁"处置）。` +
+        '⚠️ 这是刻意选的失效方向：把"探不到"当"锁了"会在无 systemd-logind 的机器上' +
+        '静默换成隐形屏，用户看不见却不知道 —— 那比截不到图更坏（截不到图会报错，这个不会）。',
+    }
+  }
+  return {
+    useXvfb: false,
+    reason: `未锁屏${how} ⇒ 保持既有后端（人此刻可能正看着这块屏）`,
+  }
 }

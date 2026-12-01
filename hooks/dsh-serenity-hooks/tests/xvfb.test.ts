@@ -41,38 +41,104 @@ describe('🔴 边界①：Xvfb 只在 Linux（兼容性的机械保证）', () 
   })
 
   it('decideDisplayPolicy：darwin / win32 恒不启用，且 reason 指出平台', () => {
+    // 🔴 连 **locked** 都不启用 —— 这是最严的一格：锁屏想换也换不了（本平台没有 Xvfb）
     for (const p of ['darwin', 'win32']) {
-      const r = decideDisplayPolicy({ platform: p, xvfbBin: XVFB_CANDIDATES[0], enabled: true })
-      expect(r.useXvfb, `${p} 不该启用 Xvfb`).toBe(false)
-      expect(r.reason).toContain(p)
+      for (const mode of ['on', 'off', 'auto'] as const) {
+        const r = decideDisplayPolicy({
+          platform: p, xvfbBin: XVFB_CANDIDATES[0], mode, lockState: 'locked',
+        })
+        expect(r.useXvfb, `${p}/${mode} 不该启用 Xvfb`).toBe(false)
+        expect(r.reason)
+          .toContain(p)
+      }
     }
   })
 
   it('decideDisplayPolicy：**冗余的一层** —— 即使 xvfbBin 被人为注入，mac/win 仍不启用', () => {
     // 这一格故意绕开 findXvfb 的平台门，直接喂一个"看起来可用"的 bin
-    const r = decideDisplayPolicy({ platform: 'darwin', xvfbBin: '/usr/bin/Xvfb', enabled: true })
+    const r = decideDisplayPolicy({
+      platform: 'darwin', xvfbBin: '/usr/bin/Xvfb', mode: 'on', lockState: 'locked',
+    })
     expect(r.useXvfb).toBe(false)
   })
 })
 
-describe('边界②：默认**不启用**（Xvfb 是隐形屏，属权衡而非无脑改进）', () => {
-  it('有 Xvfb 但未启用 ⇒ false，且 reason 说清为什么（不是"没找到"）', () => {
-    const r = decideDisplayPolicy({ platform: 'linux', xvfbBin: XVFB_CANDIDATES[0], enabled: false })
-    expect(r.useXvfb).toBe(false)
-    expect(r.reason).toContain('未开启')
-    // 🔴 必须点出"隐形屏"这条代价，否则后人读不出这是个 trade-off
-    expect(r.reason).toContain('隐形屏')
-  })
+describe('🔴 2026-12-01 owner 令：**锁屏则自动启用**（mode=auto）', () => {
+  const base = { platform: 'linux', xvfbBin: XVFB_CANDIDATES[0] } as const
 
-  it('Linux + 有 Xvfb + 已启用 ⇒ **true**（正控：否则上面那条可能只是"恒 false"）', () => {
-    const r = decideDisplayPolicy({ platform: 'linux', xvfbBin: XVFB_CANDIDATES[0], enabled: true })
+  it('auto + **锁屏** ⇒ true（owner 令的正控）', () => {
+    const r = decideDisplayPolicy({ ...base, mode: 'auto', lockState: 'locked' })
     expect(r.useXvfb).toBe(true)
+    // 理由里必须点出"没有人看着屏幕"这一条 —— 否则后人读不出"为什么这次不是权衡"
+    expect(r.reason)
+      .toContain('没有')
+    expect(r.reason)
+      .toContain('看着屏幕')
   })
 
-  it('Linux + **没有** Xvfb + 已启用 ⇒ false（装都没装，不能启用）', () => {
-    const r = decideDisplayPolicy({ platform: 'linux', xvfbBin: null, enabled: true })
+  it('auto + **未锁** ⇒ false（人此刻可能正看着这块屏）', () => {
+    const r = decideDisplayPolicy({ ...base, mode: 'auto', lockState: 'unlocked' })
     expect(r.useXvfb).toBe(false)
-    expect(r.reason).toContain('没有 Xvfb')
+    expect(r.reason)
+      .toContain('未锁屏')
+  })
+
+  it('🔴 auto + **读不到锁屏态** ⇒ false，且理由说明这是**刻意选的失效方向**', () => {
+    const r = decideDisplayPolicy({ ...base, mode: 'auto', lockState: 'unknown' })
+    expect(r.useXvfb).toBe(false)
+    // 必须点出"比截不到图更坏"这条判据，⛔ 不许只是一句"未知"
+    expect(r.reason)
+      .toContain('隐形屏')
+    expect(r.reason)
+      .toContain('更坏')
+  })
+
+  it('三态必须**互不相同**（否则 unknown 被折叠进 unlocked 也测不出来）', () => {
+    const locked = decideDisplayPolicy({ ...base, mode: 'auto', lockState: 'locked' })
+    const unlocked = decideDisplayPolicy({ ...base, mode: 'auto', lockState: 'unlocked' })
+    const unknown = decideDisplayPolicy({ ...base, mode: 'auto', lockState: 'unknown' })
+    expect(locked.useXvfb)
+      .not.toBe(unlocked.useXvfb) // 锁屏与未锁**必须**可区分
+    expect(unlocked.reason)
+      .not.toBe(unknown.reason) // 未锁与读不到**必须**给出不同的话
+  })
+
+  it('锁屏探测的口径进 reason（回执要能说出"凭哪条通道判的"）', () => {
+    const r = decideDisplayPolicy({
+      ...base, mode: 'auto', lockState: 'locked', lockDetail: 'loginctl：2 个会话 LockedHint → locked',
+    })
+    expect(r.reason)
+      .toContain('loginctl')
+  })
+})
+
+describe('档位三态：on / off / auto（⛔ 不是 boolean）', () => {
+  const base = { platform: 'linux', xvfbBin: XVFB_CANDIDATES[0] } as const
+
+  it('**off** ⇒ 一律不启用，**即使锁屏**（显式要求"我要看得见"）', () => {
+    for (const lockState of ['locked', 'unlocked', 'unknown'] as const) {
+      const r = decideDisplayPolicy({ ...base, mode: 'off', lockState })
+      expect(r.useXvfb, `off/${lockState} 不该启用`)
+        .toBe(false)
+    }
+  })
+
+  it('**on** ⇒ 一律启用，**即使未锁屏**（正控：否则上面那条可能只是"恒 false"）', () => {
+    for (const lockState of ['locked', 'unlocked', 'unknown'] as const) {
+      const r = decideDisplayPolicy({ ...base, mode: 'on', lockState })
+      expect(r.useXvfb, `on/${lockState} 该启用`)
+        .toBe(true)
+      // on 是显式要求隐形屏 ⇒ 必须告知"人看不见"
+      expect(r.reason)
+        .toContain('看不见')
+    }
+  })
+
+  it('Linux + **没有** Xvfb + 锁屏 + auto ⇒ false（装都没装，不能启用）', () => {
+    const r = decideDisplayPolicy({ platform: 'linux', xvfbBin: null, mode: 'auto', lockState: 'locked' })
+    expect(r.useXvfb).toBe(false)
+    expect(r.reason)
+      .toContain('没有 Xvfb')
   })
 })
 

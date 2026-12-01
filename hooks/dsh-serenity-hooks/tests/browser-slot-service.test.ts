@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os'
 import {
   acquireSlot,
   assertSlotOwned,
+  autoXvfbMode,
   doctorSlots,
   listSlots,
   nudgeStaleSlots,
@@ -465,5 +466,47 @@ describe('🔴 测试自身的进程卫生（这条防的是本机制自己踩�
     expect(existsSync(paths.profile)).toBe(true)
     // 清账：identity 也不该留（这条与 ⑱ 互为独立读数）
     clearSlotIdentity(res.slot)
+  })
+})
+
+/**
+ * 🔴 `SERENITY_BROWSER_XVFB` 的**三档语义**（2026-12-01 owner 令
+ * 「如果启动的时候发现锁屏，则自动启用 Xvfb」）。
+ *
+ * 这条令把原先的 boolean 开关变成三档，而**最容易写错的两格**是：
+ *   ① **缺省必须是 `auto`** —— 若缺省成 `off`，owner 的令**永远不生效**（他什么都没设）。
+ *   ② **认不出的值必须回落 `auto`** —— 若当成 `on`，会把人**没要求**的隐形屏打开。
+ *      这是"收得宽 ≠ 判得松"的反面：容忍错值，但不能容忍它变成一项副作用。
+ */
+describe('autoXvfbMode：三档（⛔ 不是 boolean）', () => {
+  it('**未设 / 空** ⇒ auto（owner 的令靠这一条才生效）', () => {
+    expect(autoXvfbMode({})).toBe('auto')
+    expect(autoXvfbMode({ SERENITY_BROWSER_XVFB: '' })).toBe('auto')
+    expect(autoXvfbMode({ SERENITY_BROWSER_XVFB: '   ' })).toBe('auto')
+  })
+
+  it('真值族 ⇒ on（`1` / `true` / `YES` / `on`）', () => {
+    for (const v of ['1', 'true', 'YES', 'on', ' True ']) {
+      expect(autoXvfbMode({ SERENITY_BROWSER_XVFB: v }), v).toBe('on')
+    }
+  })
+
+  it('假值族 ⇒ off（`0` / `false` / `NO` / `off`）', () => {
+    for (const v of ['0', 'false', 'NO', 'off', ' Off ']) {
+      expect(autoXvfbMode({ SERENITY_BROWSER_XVFB: v }), v).toBe('off')
+    }
+  })
+
+  it('🔴 **认不出的值** ⇒ auto，⛔ 不是 on（否则把人没要求的隐形屏打开）', () => {
+    for (const v of ['maybe', '2', 'enabled', 'x']) {
+      expect(autoXvfbMode({ SERENITY_BROWSER_XVFB: v }), v).toBe('auto')
+    }
+  })
+
+  it('三档必须**互不相同**（否则"回落 auto"与"回落 on"在读数上分不开）', () => {
+    const auto = autoXvfbMode({})
+    const on = autoXvfbMode({ SERENITY_BROWSER_XVFB: '1' })
+    const off = autoXvfbMode({ SERENITY_BROWSER_XVFB: '0' })
+    expect(new Set([auto, on, off]).size).toBe(3)
   })
 })

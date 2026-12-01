@@ -11,7 +11,7 @@
  *   注入走 `sendToCognitiveTrajectory`（现成通道，语义 = 已注入，不证已执行）。
  */
 
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
   DEFAULT_POLICY,
@@ -51,7 +51,9 @@ import {
   ensureXvfb,
   findXvfb,
   type DisplayPolicy,
+  type XvfbMode,
 } from './xvfb.js'
+import { detectLock } from './lock-state.js'
 import {
   boxCenterByBackendId,
   captureAx,
@@ -425,16 +427,64 @@ function clearLaunchFailure(root: string, n: number): void {
 }
 
 /**
- * 是否自动启用 Xvfb 后端（**默认关闭** —— 理由见 `decideDisplayPolicy` 的"为什么默认不开"）。
+ * Xvfb 启用档位（**三档**，2026-12-01 起）—— 读环境变量 `SERENITY_BROWSER_XVFB`：
  *
- * 开关来源 = 环境变量 `SERENITY_BROWSER_XVFB`（`1`/`true` 开）。
- * 🔴 用**环境变量而不是 CCC 配置文件**：这是**机器能力**层面的选择（这台 Linux 有没有/要不要
- * 牺牲可见性），不是某个 CCC 的领域偏好；且它影响**全机唯一**的槽位资源。
- * ⚠️ 读不到/空值 ⇒ 关闭（fail-safe 到"行为与改动前相同"）。
+ * | 环境变量值 | 档位 | 行为 |
+ * |---|---|---|
+ * | 未设 / 空 | `auto` | **锁屏才启用**（owner 2026-12-01 令：见 `decideDisplayPolicy`） |
+ * | `1` / `true` / `yes` / `on` | `on` | 一律启用（人显式要求"我不要可见性"） |
+ * | `0` / `false` / `no` / `off` | `off` | 一律不用（原行为，锁屏也不换） |
+ *
+ * 🔴 **缺省为什么是 `auto` 而不是 `off`**：owner 明令「如果启动的时候发现锁屏，则自动启用 Xvfb」。
+ *    而 `auto` **不牺牲可见性** —— 它只在"没人看着屏幕"时换隐形屏（理由见 `decideDisplayPolicy`）。
+ * ⚠️ **只影响启动前的选择**：已在跑的槽位**不会被热切**（同 profile 不能被两个实例同时用），
+ *    但 `shot` 的补拍通道会按当前锁屏态决定是否另起实例 —— 那条见 `slotShot`。
  */
-function autoXvfbEnabled(env: Record<string, string | undefined> = process.env): boolean {
+export function autoXvfbMode(env: Record<string, string | undefined> = process.env): XvfbMode {
   const v = (env.SERENITY_BROWSER_XVFB ?? '').trim().toLowerCase()
-  return v === '1' || v === 'true' || v === 'yes'
+  if (v === '') return 'auto'
+  if (v === '1' || v === 'true' || v === 'yes' || v === 'on') return 'on'
+  if (v === '0' || v === 'false' || v === 'no' || v === 'off') return 'off'
+  // 🔴 认不出的值 ⇒ 回落 auto（⛔ 不静默当成 on —— 那会把人没要求的隐形屏打开）
+  return 'auto'
+}
+
+/**
+ * **已在跑的槽位**的显示后端说明（2026-12-01）。
+ *
+ * 🔴 为什么需要它（这是本轮最容易被误读的一格）：
+ *   `ensureRunning` 一旦发现活进程就**直接复用、不重启** ⇒ **"锁屏则自动启用 Xvfb"对
+ *   已经在跑的槽位从来不生效**。而 owner 报障时，坏的那个槽位**恰恰是早就跑着的**
+ *   （实测 b1 从 07:4x 起就在 Wayland 上）。
+ *   ⇒ 若只回一句 "already running"，读者会以为自动启用已经生效过 —— **那是假的**。
+ *   ⇒ 判据：**把"为什么这次没换后端"说在同一个回执里**，且说清补救动作。
+ *
+ * 判据来源 = 进程的命令行（`/proc/<pid>/cmdline`，含 `--ozone-platform`）。
+ * ⚠️ 读不到就**直说读不到**，⛔ 不猜成 either（承"读不到 ≠ 存在且不同"）。
+ */
+function liveBackendNote(n: number): string {
+  const ps = findPidsByProfile(slotPaths(n).profile)
+  const pid = ps[0]
+  if (pid === undefined) return ''
+  let backend = ''
+  try {
+    backend = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+  } catch {
+    return '\n  · ⚠️ 读不到该进程的命令行 ⇒ 显示后端未知（⛔ 不猜）'
+  }
+  const isXvfb = backend.includes('--ozone-platform=x11')
+  const isWayland = backend.includes('--ozone-platform=wayland')
+  const now = isXvfb
+    ? '**Xvfb/x11（隐形屏）**'
+    : isWayland
+      ? 'Wayland（可见屏）'
+      : '未知平台参数'
+  return (
+    `\n  · 该槽位**早已在跑**，显示后端 = ${now}。` +
+    '\n  🔴 **注意**：槽位是在**启动那一刻**决定后端的，⛔ 不会热切（同 profile 不能被两个实例同时用）。' +
+    '\n  ⇒ 若此刻**锁着屏**且你需要截图：先 `release` 再 `acquire`，这一次就会按锁屏态自动换用 Xvfb。' +
+    '\n  ⇒ 或（不重启）直接 `shot` —— 原页取不到帧时它会走**补拍通道**（⚠️ 补拍是另一个实例，没有登录态）。'
+  )
 }
 
 /**
@@ -452,10 +502,14 @@ async function ensureRunning(
   const paths = slotPaths(n)
   const live = findPidsByProfile(paths.profile)
   if (live.length > 0) {
-    return { ok: true, pid: live[0]!, detail: `Slot ${slotLabel(n)} already running (pid ${live[0]})` }
+    // 🔴 2026-12-01：**已在跑的槽位不会热切后端**（同一个 profile 不能被两个实例同时用）。
+    //    而 owner 报障时，坏的那个槽位**恰恰是早就跑着的** —— 只说"已运行"会让人以为
+    //    "锁屏自动启用 Xvfb"已经生效，其实这一格对它**从来不生效**。
+    //    ⇒ 所以这里必须**主动说出**它现在跑在哪个显示后端、以及为什么没换。
+    return { ok: true, pid: live[0]!, detail: `Slot ${slotLabel(n)} already running (pid ${live[0]})${liveBackendNote(n)}` }
   }
   if (pidHint > 0 && existsSync(`/proc/${pidHint}`)) {
-    return { ok: true, pid: pidHint, detail: `Slot ${slotLabel(n)} already running (pid ${pidHint})` }
+    return { ok: true, pid: pidHint, detail: `Slot ${slotLabel(n)} already running (pid ${pidHint})${liveBackendNote(n)}` }
   }
   const wait = backoffWaitMs(root, n, Date.now())
   if (wait > 0) {
@@ -482,22 +536,29 @@ async function ensureRunning(
 }
 
 /**
- * 按**机械自动识别**的结果启动槽位（2026-12-01，owner 令「自动识别并使用，不要影响兼容性」）。
+ * 按**机械自动识别**的结果启动槽位（2026-12-01，owner 两令：
+ * 「自动识别并使用，不要影响兼容性」＋「如果启动的时候发现锁屏，则自动启用 Xvfb」）。
  *
- * 判据全在 `decideDisplayPolicy()`（纯函数、可变异）；本函数只负责"按结论去做"：
+ * 判据全在 `decideDisplayPolicy()`（纯函数、可变异）；锁屏判据在 `detectLock()`。
+ * 本函数只负责"按结论去做"：
  *   · 结论说不启用 ⇒ **原样**调用 `launchSlot(n)`，行为与改动前**逐字节相同**；
  *   · 结论说启用   ⇒ 先 `ensureXvfb()`，成功才带 `display:'xvfb'` 启动；
  *                     Xvfb 起不来 ⇒ **回落**到原样启动（⛔ 不因为虚拟屏坏了就不给槽位）。
  *
  * 🔴 回落的失效方向是选对的：宁可"看不见但仍可用"，也不"整个槽位起不来"。
+ * 🔴 **探测本身绝不阻断启动**：`detectLock()` 与 `decideDisplayPolicy()` 各自 try/catch，
+ *    任一环节抛错 ⇒ 直接原样启动（⛔ 不让"判据坏了"变成"槽位起不来"）。
  */
 async function launchSlotWithPolicy(n: number): Promise<LaunchResult> {
   let policy: DisplayPolicy
   try {
+    const lock = detectLock()
     policy = decideDisplayPolicy({
       platform: process.platform,
       xvfbBin: findXvfb(),
-      enabled: autoXvfbEnabled(),
+      mode: autoXvfbMode(),
+      lockState: lock.state,
+      lockDetail: lock.detail,
     })
   } catch {
     // 判据本身坏了 ⇒ 不能因此不给槽位（同 INV-3 方向：失效偏向"仍可用"）
