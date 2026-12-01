@@ -299,7 +299,7 @@ export interface DisplayChoice {
    * 🔴 两者**刻意不合并成 `native`**：回执要说清是哪个平台的原生栈，
    *    否则「为什么这台 mac 上没有 `--ozone-platform` 参数」又要重查一遍。
    */
-  backend: 'wayland' | 'x11' | 'cocoa' | 'native' | 'headless'
+  backend: 'wayland' | 'x11' | 'cocoa' | 'native' | 'headless' | 'xvfb'
   /** 人话说明（进日志/回执，别让下一个我重查一遍） */
   detail: string
 }
@@ -321,6 +321,15 @@ export interface DisplayChoice {
 export interface DisplayProbe {
   /** 路径是否存在（默认 `existsSync`；仅测试替换） */
   exists?: (p: string) => boolean
+  /**
+   * 🆕 **Xvfb 显示号**（2026-12-01）：给了就**强制走虚拟显示器**，⛔ 不再看 wayland/x11 socket。
+   *
+   * 🔴 为什么是显式参数而不是"自动挑一个"：槽位的核心价值是**人能在屏幕上看见它**，
+   *    而 Xvfb 是**隐形**的。⇒ 它必须是**调用方明确要的**后端，
+   *    ⛔ 不许因为"它能出帧"就悄悄接管所有槽位（那会让所有人的槽位突然看不见）。
+   * ⚠️ 传值时调用方**必须先** `ensureXvfb()` 把那个显示号起起来。
+   */
+  xvfbDisplay?: string
 }
 
 export function resolveDisplay(
@@ -348,6 +357,24 @@ export function resolveDisplay(
     return { args: [], env: { ...env }, backend: 'native', detail: winDisplayDetail() }
   }
   const exists = probe.exists ?? existsSync
+
+  // 🆕 **Xvfb 分支（2026-12-01）**：显式要求时才走（`probe.xvfbDisplay`）。
+  //
+  // 🔴 位置是承重的：它**必须在两个平台分支之后** —— Xvfb 只在 Linux 存在，
+  //    放在前面会让 mac/win 有机会落进一个"永远不成立"的分支（平台兼容性靠位置保证，⛔ 不靠自觉）。
+  // 🔴 **独占性**：Xvfb 与真实桌面**不共用** DISPLAY ⇒ 必须把 `DISPLAY` 指向虚拟屏，
+  //    否则 Chrome 仍会去连真桌面（而锁屏时那正是出不了帧的那一个）。
+  if (probe.xvfbDisplay !== undefined && probe.xvfbDisplay !== '') {
+    return {
+      args: ['--ozone-platform=x11'],
+      // ⚠️ `WAYLAND_DISPLAY` 必须**清掉**：留着它会让 Chrome 仍优先走 Wayland 后端，
+      //    于是我们又回到"锁屏出不了帧"那一档（实测过：这就是 headless-rescue 存在的原因）。
+      env: { ...env, DISPLAY: probe.xvfbDisplay, WAYLAND_DISPLAY: '' },
+      backend: 'xvfb',
+      detail: `Xvfb 虚拟显示器（${probe.xvfbDisplay}）—— 锁屏仍可出帧；⚠️ 该屏对人不可见`,
+    }
+  }
+
   const uid = process.getuid?.() ?? 1000
   const runtimeDir = env.XDG_RUNTIME_DIR ?? `/run/user/${uid}`
   const wayland = env.WAYLAND_DISPLAY ?? 'wayland-0'
@@ -464,8 +491,16 @@ export interface LaunchResult {
  * 🔴 v1.129.0：签名里**删掉了 `root`** —— 它曾是一个**完全没被读过**的参数
  *    （槽位目录已全局化，见 `home.ts`）。留着一个不读的参数是**声明与行为分叉**：
  *    下一个人读签名会以为"启动是跟着某个 CCC 走的"，而事实相反（D289 同族）。
+ *
+ * 🆕 **`opts.display`（2026-12-01）**：`'xvfb'` ⇒ 强制走虚拟显示器（锁屏仍可出帧）。
+ *    ⛔ 缺省是**不传** = 沿用既有自动判定（wayland/x11/headless）⇒ **所有既有调用点行为零变化**。
+ *    这是 owner「自动识别并使用，不要影响兼容性」在**签名**上的落法：
+ *    能力是 opt-in 的，而识别是机械的（见 `resolveSlotDisplay`）。
  */
-export function launchSlot(n: number): LaunchResult {
+export function launchSlot(
+  n: number,
+  opts: { display?: 'xvfb'; xvfbDisplay?: string } = {},
+): LaunchResult {
   const chrome = findChrome()
   if (!chrome) {
     return {
@@ -510,7 +545,7 @@ export function launchSlot(n: number): LaunchResult {
 
   const out = openSync(paths.log, 'a')
   try {
-    const disp = resolveDisplay()
+    const disp = resolveDisplay(process.env, opts.display === 'xvfb' && opts.xvfbDisplay ? { xvfbDisplay: opts.xvfbDisplay } : {})
     const child = spawn(chrome, buildArgs(n, paths, disp), {
       detached: true,
       stdio: ['ignore', out, out],

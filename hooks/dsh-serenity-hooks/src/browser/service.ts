@@ -44,7 +44,14 @@ import {
   waitCdp,
   writeSlotIdentity,
   type ProcSample,
+  type LaunchResult,
 } from './process.js'
+import {
+  decideDisplayPolicy,
+  ensureXvfb,
+  findXvfb,
+  type DisplayPolicy,
+} from './xvfb.js'
 import {
   boxCenterByBackendId,
   captureAx,
@@ -282,7 +289,7 @@ export async function acquireSlot(input: AcquireInput): Promise<AcquireResult> {
   // ① 同会话复用（防"租了两个只 release 一个"这种静默泄漏）
   const existing = findLeaseBySession(listLeases(readLedger()), input.sessionId)
   if (existing && input.sessionId !== '') {
-    const launched = ensureRunning(input.root, existing.slot, existing.pid)
+    const launched = await ensureRunning(input.root, existing.slot, existing.pid)
     if (launched.ok) {
       withLedger((lg) => {
         const cur = lg.leases[String(existing.slot)]
@@ -357,7 +364,7 @@ export async function acquireSlot(input: AcquireInput): Promise<AcquireResult> {
   }
 
   const n = picked
-  const launched = ensureRunning(input.root, n, 0)
+  const launched = await ensureRunning(input.root, n, 0)
   withLedger((lg) => {
     const cur = lg.leases[String(n)]
     if (cur) cur.pid = launched.pid || 0
@@ -417,8 +424,31 @@ function clearLaunchFailure(root: string, n: number): void {
   })
 }
 
-/** 确保槽位进程在跑（内部）：不在则起 + 等就绪 */
-function ensureRunning(root: string, n: number, pidHint: number): { ok: boolean; pid: number; detail: string } {
+/**
+ * 是否自动启用 Xvfb 后端（**默认关闭** —— 理由见 `decideDisplayPolicy` 的"为什么默认不开"）。
+ *
+ * 开关来源 = 环境变量 `SERENITY_BROWSER_XVFB`（`1`/`true` 开）。
+ * 🔴 用**环境变量而不是 CCC 配置文件**：这是**机器能力**层面的选择（这台 Linux 有没有/要不要
+ * 牺牲可见性），不是某个 CCC 的领域偏好；且它影响**全机唯一**的槽位资源。
+ * ⚠️ 读不到/空值 ⇒ 关闭（fail-safe 到"行为与改动前相同"）。
+ */
+function autoXvfbEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const v = (env.SERENITY_BROWSER_XVFB ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes'
+}
+
+/**
+ * 确保槽位进程在跑（内部）：不在则起 + 等就绪。
+ *
+ * 🆕 2026-12-01 起是 **async**：启动前要走一次 Xvfb 的机械自动识别（判据在
+ * `decideDisplayPolicy()`，那里是纯函数），而 `ensureXvfb()` 要**有界等待** socket 出现。
+ * ⚠️ 两个调用点（`acquireSlot` 的两条路径）本来就在 async 上下文里 ⇒ 无连带改动。
+ */
+async function ensureRunning(
+  root: string,
+  n: number,
+  pidHint: number,
+): Promise<{ ok: boolean; pid: number; detail: string }> {
   const paths = slotPaths(n)
   const live = findPidsByProfile(paths.profile)
   if (live.length > 0) {
@@ -438,7 +468,7 @@ function ensureRunning(root: string, n: number, pidHint: number): { ok: boolean;
         `  ⇒ Find the root cause first: \`browser_slot doctor\` for pidDrift and log paths; or use another slot.`,
     }
   }
-  const launched = launchSlot(n)
+  const launched = await launchSlotWithPolicy(n)
   if (!launched.ok) {
     const w = noteLaunchFailure(root, n)
     return {
@@ -449,6 +479,42 @@ function ensureRunning(root: string, n: number, pidHint: number): { ok: boolean;
   }
   clearLaunchFailure(root, n)
   return { ok: true, pid: launched.pid, detail: launched.detail }
+}
+
+/**
+ * 按**机械自动识别**的结果启动槽位（2026-12-01，owner 令「自动识别并使用，不要影响兼容性」）。
+ *
+ * 判据全在 `decideDisplayPolicy()`（纯函数、可变异）；本函数只负责"按结论去做"：
+ *   · 结论说不启用 ⇒ **原样**调用 `launchSlot(n)`，行为与改动前**逐字节相同**；
+ *   · 结论说启用   ⇒ 先 `ensureXvfb()`，成功才带 `display:'xvfb'` 启动；
+ *                     Xvfb 起不来 ⇒ **回落**到原样启动（⛔ 不因为虚拟屏坏了就不给槽位）。
+ *
+ * 🔴 回落的失效方向是选对的：宁可"看不见但仍可用"，也不"整个槽位起不来"。
+ */
+async function launchSlotWithPolicy(n: number): Promise<LaunchResult> {
+  let policy: DisplayPolicy
+  try {
+    policy = decideDisplayPolicy({
+      platform: process.platform,
+      xvfbBin: findXvfb(),
+      enabled: autoXvfbEnabled(),
+    })
+  } catch {
+    // 判据本身坏了 ⇒ 不能因此不给槽位（同 INV-3 方向：失效偏向"仍可用"）
+    return launchSlot(n)
+  }
+  if (!policy.useXvfb) return launchSlot(n)
+
+  const outcome = await ensureXvfb(n)
+  if (!outcome.ok) {
+    const base = launchSlot(n)
+    return {
+      ...base,
+      detail: `${base.detail}\n  ⚠️ Xvfb 未启用（${outcome.detail}）⇒ 已回落到既有显示后端`,
+    }
+  }
+  const r = launchSlot(n, { display: 'xvfb', xvfbDisplay: outcome.display })
+  return { ...r, detail: `${r.detail}\n  · ${policy.reason}${outcome.alreadyRunning ? '（复用已在跑的 Xvfb）' : ''}` }
 }
 
 /** 启动后等 CDP（由 acquire 的可选步骤调用；默认 acquire 不阻塞等） */
