@@ -14,6 +14,75 @@
 
 ---
 
+## v1.139.19 — 2026-12-01（🔴 **P0 修复**：面 C 的 `additionalContexts` 塞了裸字符串 ⇒ **加载 skill 后会话停住**）
+
+> **owner 报障原话**：「你好像搞出来bug了？会话会莫名其妙停止」，附截图：
+> **「加载 skill 会话直接停了」**（另一条 CCC 的轨迹，加载 `tg-log` 后整个轮次停住）。
+
+### 一、根因（我上一版写错了形状）
+
+v1.139.18 往 `additionalContexts` 里追加的是**裸字符串**：
+
+```ts
+return { ...ds, additionalContexts: [...existing, notice] }   // ⛔ notice 是 string
+```
+
+宿主的 `additionalContexts` 按**消息对象**解析（`{ role, content: [{type,text}], source }`），
+裸串进去那一步就坏了 ⇒ **整个轮次停住**，而且**不报错**。
+
+### 二、为什么我的 15 条测试全绿却没抓住它（这才是要紧的部分）
+
+我的断言写的是 **「里面有一句我要的话」**：
+
+```ts
+expect(out.additionalContexts?.[0]).toContain('esp-tool')   // ⛔ 裸串也能通过
+```
+
+⚠️ 那条断言对**两种形态都成立** ⇒ 它验的是"我说的话在不在"，**没验"它以什么形状存放"**。
+这正是本仓判据 ⑮ 的同族：**绿，是因为它没在问那个问题**。
+
+### 三、修法：复用本仓**唯一正确样板**，⛔ 不自己发明形状
+
+照 `seams/cognitive-trajectory-lifecycle.ts` 的 keeper 提醒（那里已在生产跑了几个月）：
+
+```ts
+const msg = toMessage(makeInjection({
+  origin: 'acc', form: 'notice',
+  summary: `skill ${skill} 的 MSM 清单`,
+  text: notice, blocks: [notice], delivery: 'this-step',
+}))
+```
+
+### 四、新增的反向钉（防复发）
+
+```ts
+expect(typeof msg).toBe('object')          // ⛔ 不许是 string
+expect(m.role).toBe('user')
+expect(Array.isArray(m.content)).toBe(true)
+expect(m.source.origin).toBe('acc')
+```
+
+**变异检验**：把实现改回裸串 ⇒ **精确红 1 条**，报错文本直接写 `expected 'string' to be 'object'`
+（即病根本身）。改回复绿。
+
+📌 **判据沉淀**：**"内容对不对"与"形状对不对"是两条判据**。
+凡往宿主的结构化字段里塞东西，断言必须**同时**覆盖形状（`typeof` / `role` / `content[]`）与内容；
+只断言内容 ⇒ 形状错了照样绿，而形状错在真机上是**停住**，不是报错。
+
+### 五、门禁
+
+typecheck ✓ ／ typecheck-host **0.2.2-rc.1** ✓ ／ test **260 files / 3997 tests** ／
+coverage **91.12%** ／ build ✓ ／ pack-check **197 文件**
+
+### 六、⚠️ 面 C 的定位澄清（回应 owner 的追问）
+
+owner 问「应当是提醒加载 skill 而不是强制帮人加载 skill 吧」——
+**面 C 本来就不帮人加载任何 skill**：它只在 `exec.name === 'skill'`（**已经加载完了**）之后追加一条清单，
+`apply` 里不调 `skill`、不改 `content`、不改控制流。
+「提醒加载」由**面 B** 负责（执行 MSM 而它的 skill 未加载时，追加 `skill <name> loads them`）。
+
+---
+
 ## v1.139.18 — 2026-12-01（**面 C**：加载 skill 后列出它持有的 MSM）
 
 > **owner 原话**：「面C实现掉」。
@@ -4519,6 +4588,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.19 | 2026-12-01 | 🔴 **P0 修复：面 C 往 `additionalContexts` 塞了裸字符串 ⇒ 加载 skill 后整个轮次停住**（owner：「你好像搞出来bug了？会话会莫名其妙停止」＋截图「加载 skill 会话直接停了」）。根因：宿主按**消息对象**解析该字段，v1.139.18 塞的是 `string` ⇒ 那一步坏掉且**不报错**。🔴 **为什么 15 条测试全绿没抓住**：我的断言是「里面有一句我要的话」（`toContain('esp-tool')`）—— **裸串也能通过**，它验的是内容、没验形状。修法：复用本仓唯一正确样板 `toMessage(makeInjection({origin:'acc',form:'notice',…,delivery:'this-step'}))`，⛔ 不自己发明形状。新增反向钉断言 `typeof === 'object'` ＋ `role` ＋ `content[]` ＋ `source.origin`；变异改回裸串 ⇒ **精确红 1 条**，报错文本直指病根 `expected 'string' to be 'object'`。📌 判据沉淀：**"内容对不对"与"形状对不对"是两条判据** —— 只断言内容，形状错了照样绿，而形状错在真机上是**停住**不是报错。门禁 test 260 files / 3997 tests ／ coverage 91.12% |
 | v1.139.18 | 2026-12-01 | 🧩 **面 C：加载 skill 后列出它持有的 MSM**（owner：「面C实现掉」）。新缝 `seams/msm-skill-notice.ts` 挂 `tools/post-execute`：`skill` 成功后退 **独立一条** `additionalContexts`（⛔ 不碰 content，那是面 B 的地盘）。🔴 **不去重是刻意的** —— owner：「skill 加载频率远低于 msm 执行频率」；对低频事件去重会把"我要再看一眼"变成沉默。**四道拒绝**：非 skill 工具／名字取不到／该 skill 无 MSM／**注册表读不到（取数域死掉）**。🔴 **变异抓出两条我自己的假绿**：① C5 靶子不够强（两次各用干净 downstream ⇒ 去重根本不触发，改成把第一次产物喂回第二次才精确红）② C7 静态钉用字面量 `'new Map('` 而变异写 `new Map<string,true>()` ⇒ **判据形态比坑窄就被绕过**（连带踩了 `URL.pathname` 与"整行剥注释"两个"绿但没读到"）⇒ 修成 `fileURLToPath` ＋ 读到自证 ＋ **正则**。判据沉淀：**静态扫描类判据必须用正则，⛔ 不用字面量子串**。门禁 test **260 files / 3996 tests** ／ coverage 91.22% ／ pack-check 197。⚠️ **面 A 仍未接**（改每轮提示词，待裁） |
 | v1.139.17 | 2026-12-01 | 🔓 **锁屏则自动启用 Xvfb**（owner：「能不能做个自动判断，如果 启动的时候发现锁屏，则自动启用Xvfb」）。🔴 **这不是推翻权衡，是把权衡消解掉**：v1.139.16 之所以默认不开，理由是"槽位价值 = 人能在屏幕上看见它"；而**锁屏那一刻"看得见"本来就不存在** ⇒ 隐形屏不牺牲任何东西。⇒ 判据：`auto` **只在可见性价值本来就为零时**生效。**锁屏探测四条通道实测**（⛔ 非照文档）：`loginctl show-session -p LockedHint` ✅ 首选（不绑桌面）／`gdbus ScreenSaver.GetActive` ✅ 回退／`dbus-send` 未用／`XDG_SESSION_ID` **本机为 null ⇒ 靠不住**。🔴 **差点踩的坑**：`loginctl` 输出**天然含 `Active=yes`** ⇒ 用 `includes('yes')` 会把**每个未锁会话判成锁屏** ⇒ 必须按行锚定 `^LockedHint=(yes\|no)$`（已提为纯函数并单独变异）。**三态 `locked\|unlocked\|unknown`，⛔ 不是 boolean**：`unknown` 按"未锁"处置，因为它若按"锁了"，会在**所有无 systemd-logind/非 GNOME 的机器上静默换隐形屏**（无声）—— 失效方向刻意选「看得见但可能截不到」（会报错）。**档位 boolean → `on\|off\|auto`**：未设 = `auto`（owner 的令靠这条才生效），**认不出的值回落 auto ⛔ 不是 on**（否则把人没要求的隐形屏打开）。🔴 **已在跑的槽位不会被热切**（同 profile 不能被两实例用）⇒ 回执**主动说出**现在跑在哪个后端＋两个补救动作，⛔ 不再只回一句 "already running"。**变异三处各精确红 1 条**；真机 `detectLock()` 走生产源码 **9ms** 返回 `unlocked`（via loginctl）。门禁 test **259 files / 3979 tests** ／ coverage 91.11% |
 | v1.139.16 | 2026-12-01 | 🖥 **锁屏截图：Xvfb 后端 ＋ 机械自动识别（Linux 专属）**（owner：「Xvfb 估计只在 linux 上有，可以做成机械的自动识别并使用，不要影响兼容性」）。🔴 **定因：上一版那句"环境限制"是错的** —— 锁屏时 **CDP 通道是活的**（`text`/`eval`/`Storage.getCookies` 正常，实测 **63 条 / 28 域**），死的只是**帧合成**；而既有 `headless-rescue` 另起**空 profile**（它自己头注写着"没有登录态"）⇒ **换掉的是身份不是显示器** ⇒ 带登录页面全白是**它的设计后果**。判据：**换显示器 ≠ 换浏览器**。修法 = 同一 profile 起在 Xvfb（`--ozone-platform=x11`）：锁屏实测 **63 条 cookie 逐数相同 ＋ 90 KB/48ms ＋ 三路变体全出帧 ＋ 滚动前后两张不同**；对照同一时段 Wayland 仍 `via headless-rescue`。**兼容性三道机械保证**：① `findXvfb()` 在 mac/win **恒 null**（反证式构造＋正控双钉）② `resolveDisplay` 平台分支在 Xvfb 分支**之前**（传了参数也不越界）③ **默认不启用**（`SERENITY_BROWSER_XVFB`），不设时行为**逐字节相同**（真机验过仍报 Wayland）。🔴 **为什么默认不开**：槽位核心价值是"人能在屏幕上看见它"，Xvfb 是**隐形屏** ⇒ 这是**权衡**，可自动识别"能不能用"，⛔ 不能自动替人决定"要不要牺牲可见性"。回落：Xvfb 起不来 ⇒ 回既有后端并说出来（⛔ 不因虚拟屏坏了就不给槽位）。**变异精确红 2 条**，并顺带抓出我自己夹具的缺陷：第一版变异跑出 **5s 超时**而非断言红，因为那条用例**没注入 `spawnFn`**、门一失效就**真起了个 `Xvfb :91`** ⇒ 判据沉淀：**变异检验不只验判据，也验夹具是否真隔离**。真机端到端（b20，走生产代码）：`:110` socket 真出现 ／ 截图 82 KB/61ms ／ 屏幕 **420×900**（b11–b20 档，⛔ 不是写死值）／ 收尾无残留。门禁 test **258 files / 3954 tests**。⚠️ 稳定性未测（未验连续跑一整天）；死路已登记：cookie 注入无头实例**不可行**（`cf_clearance` 绑 TLS 指纹/IP） |

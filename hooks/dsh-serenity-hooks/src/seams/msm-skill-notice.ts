@@ -30,6 +30,7 @@
 import { loadMsmEntries } from '../tools/msm/service.js'
 import { skillMsmNotice } from '../trajectory/msm-skill.js'
 import { cccRootForExec } from '../kernel/ccc-roots.js'
+import { makeInjection, toMessage } from '../kernel/injection.js'
 
 /** `skill` 工具的参数名（与 `surface/usage.ts` 的 `SKILL_NAME_KEYS` 同源；⛔ 不另行发明） */
 const SKILL_NAME_KEYS = ['name', 'skill', 'skillName'] as const
@@ -102,9 +103,25 @@ export function registerSkillMsmNotice(ctx: unknown, deps: SkillMsmNoticeDeps = 
       if (notice === '') return downstream
 
       // ③ 追加到 `additionalContexts`（**独立消息**），⛔ 不碰 content
+      //
+      // 🔴🔴 **必须是结构化消息，⛔ 不能塞裸字符串**（2026-12-01 真机致命缺陷的修法）：
+      //    第一版我塞的是 string → **另一个 CCC 加载 skill 后整个轮次停住**（owner 截图）。
+      //    宿主的 `additionalContexts` 按**消息对象**解析，裸串进去会让那一步读取失败。
+      //    ⇒ 照本仓既有唯一正确样板（`cognitive-trajectory-lifecycle.ts` 的 keeper 提醒）：
+      //       `toMessage(makeInjection({...}))` —— ⛔ 不自己发明形状。
+      const msg = toMessage(
+        makeInjection({
+          origin: 'acc',
+          form: 'notice',
+          summary: `skill ${skill} 的 MSM 清单`,
+          text: notice,
+          blocks: [notice],
+          delivery: 'this-step',
+        }),
+      )
       const ds = (downstream ?? {}) as { additionalContexts?: unknown[] }
       const existing = Array.isArray(ds.additionalContexts) ? ds.additionalContexts : []
-      return { ...ds, additionalContexts: [...existing, notice] }
+      return { ...ds, additionalContexts: [...existing, msg] }
     } catch {
       /* 绝不抛：本钩子挂在每轮返回路径上 */
       return downstream

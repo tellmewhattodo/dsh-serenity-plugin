@@ -62,6 +62,13 @@ function reg(entries: Entry[] = ENTRIES, root = '/ccc') {
   return { fire, onCalls }
 }
 
+/** 从一条 additionalContext 里取出正文（**结构化消息**形态；裸字符串会被判为不合格） */
+function textOf(ctx: unknown): string {
+  if (typeof ctx === 'string') return ctx // 旧形态（应已不存在，保留以便报错信息可读）
+  const c = (ctx as { content?: Array<{ text?: string }> }).content
+  return Array.isArray(c) ? c.map((b) => b.text ?? '').join('\n') : ''
+}
+
 describe('面 C 接线：注册与工具域', () => {
   it('注册到 tools/post-execute（那是唯一能返回 additionalContexts 的钩子）', () => {
     const { onCalls } = reg()
@@ -88,11 +95,11 @@ describe('🔴 C5：不去重 —— 连续两次加载同 skill，两次都追�
     }
     expect(a.additionalContexts?.length).toBe(1)
     expect(b.additionalContexts?.length).toBe(1)
-    // 逐字相同（不含任何"第几次"之类的时间性内容）
-    expect(a.additionalContexts?.[0]).toBe(b.additionalContexts?.[0])
+    // 正文逐字相同（id 是每次新生成的，⛔ 不比较整对象）
+    expect(textOf(a.additionalContexts?.[0])).toBe(textOf(b.additionalContexts?.[0]))
     // 内容确实是这个 skill 的清单
-    expect(a.additionalContexts?.[0]).toContain('esp-tool')
-    expect(a.additionalContexts?.[0]).not.toContain('map-tool')
+    expect(textOf(a.additionalContexts?.[0])).toContain('esp-tool')
+    expect(textOf(a.additionalContexts?.[0])).not.toContain('map-tool')
   })
 
   /**
@@ -110,8 +117,8 @@ describe('🔴 C5：不去重 —— 连续两次加载同 skill，两次都追�
     const first = (await fire({ name: 'skill', arguments: { name: 'home-esp32' } }, {})) as {
       additionalContexts?: string[]
     }
-    const firstNotice = first.additionalContexts?.[0] ?? ''
-    expect(firstNotice).toContain('esp-tool') // 自证前提：第一次真产出了东西
+    const firstNotice = first.additionalContexts?.[0]
+    expect(textOf(firstNotice)).toContain('esp-tool') // 自证前提：第一次真产出了东西
 
     // 第二次：把上一次的产物当作"当前上下文里已经有的内容"喂进去
     const out = (await fire(
@@ -122,7 +129,7 @@ describe('🔴 C5：不去重 —— 连续两次加载同 skill，两次都追�
 
     // ⛔ 去重会返回原样（长度 1）；正确行为是**再追加一条**（长度 2）
     expect(out.additionalContexts?.length).toBe(2)
-    expect(out.additionalContexts?.[1]).toContain('esp-tool')
+    expect(textOf(out.additionalContexts?.[1])).toContain('esp-tool')
   })
 })
 
@@ -194,7 +201,34 @@ describe('接法：⛔ 不覆盖 content，只追加 additionalContexts', () => 
     // 别人的上下文还在，我们的追加在它后面
     expect(out.additionalContexts?.[0]).toBe('别人的上下文')
     expect(out.additionalContexts?.length).toBe(2)
-    expect(out.additionalContexts?.[1]).toContain('esp-tool')
+    expect(textOf(out.additionalContexts?.[1])).toContain('esp-tool')
+  })
+
+  /**
+   * 🔴🔴 **这一条是 2026-12-01 那次真机致命缺陷的反向钉** ——
+   *
+   * 第一版往 `additionalContexts` 里塞的是**裸字符串**，结果**另一个 CCC 加载 skill 后整个轮次停住**
+   * （owner 截图：「加载 skill 会话直接停了」）。宿主的 `additionalContexts` 按**消息对象**解析，
+   * 裸串进去那一步就坏了。
+   *
+   * ⇒ 判据形态：**不许只断言"里面有一句我要的话"**（裸串也能通过那种断言 —— 第一版就是这样全绿的），
+   *   必须断言**它是个结构化消息**：有 `role`、有 `content[].text`、有 `source`。
+   */
+  it('🔴 必须是**结构化消息**，⛔ 不是裸字符串（这条防的正是"整个轮次停住"）', async () => {
+    const { fire } = reg()
+    const out = await fire({ name: 'skill', arguments: { name: 'home-esp32' } }, {}) as {
+      additionalContexts?: unknown[]
+    }
+    const msg = out.additionalContexts?.[0]
+    expect(typeof msg).toBe('object')
+    expect(typeof msg).not.toBe('string')
+    const m = msg as { role?: unknown; content?: unknown; source?: unknown }
+    expect(m.role).toBe('user')
+    expect(Array.isArray(m.content)).toBe(true)
+    expect((m.content as Array<{ type?: string; text?: string }>)[0]?.type).toBe('text')
+    expect((m.content as Array<{ text?: string }>)[0]?.text).toContain('esp-tool')
+    // source 带上我们的来源，便于宿主与排障辨认
+    expect((m.source as { origin?: string })?.origin).toBe('acc')
   })
 
   it('文案**自己站得住**（⛔ 不写"如上所示"这类依赖前文的说法）', async () => {
@@ -202,7 +236,7 @@ describe('接法：⛔ 不覆盖 content，只追加 additionalContexts', () => 
     const out = await fire({ name: 'skill', arguments: { name: 'home-esp32' } }, {}) as {
       additionalContexts?: string[]
     }
-    const text = out.additionalContexts?.[0] ?? ''
+    const text = textOf(out.additionalContexts?.[0])
     expect(text).toContain('home-esp32')
     expect(text).not.toContain('如上')
     expect(text).not.toContain('above')
