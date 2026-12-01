@@ -203,6 +203,58 @@ describe('🔴 C7 / C10：源码级的**反向钉**（这两条挡的是"以后�
   })
 })
 
+/**
+ * 🔴 C7 的**第二个靶子**：面 C 的缝（`seams/msm-skill-notice.ts`）。
+ *
+ * 只看 `msm-skill.ts` 是不够的 —— 面 C 的"不去重"是在**缝**里实现的，
+ * 而想去重的人最可能改的地方正是那里（"第二次就别再说了吧"听起来像个优化）。
+ * ⇒ 同一个判据必须扫两个文件；否则这道反向钉只挡住了半个入口。
+ */
+describe('🔴 C7 扩展到面 C 的缝（同一个坑的另一个入口）', () => {
+  // ⚠️ 必须用 `fileURLToPath`（与上方 `SRC` 同款）—— 用 `URL.pathname` 在含非 ASCII
+  //    或需要转义的路径上会给出错误的串，而 `readFileSync` 失败会被 catch 成"读到空串"⇒ 判据恒绿。
+  const seamPath = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'src', 'seams', 'msm-skill-notice.ts')
+  const seamSrc = readFileSync(seamPath, 'utf-8')
+  // 自证：真的读到了那个文件（判据 ⑮：零命中的绿不算证据）
+  if (seamSrc.length < 1000) throw new Error(`没读到 seam 源码（len=${seamSrc.length}）⇒ 判据会在空集上空转`)
+  it('自证：读到的确实是面 C 的缝（路径 + 关键词）', () => {
+    expect(seamPath).toContain('msm-skill-notice.ts')
+    expect(seamSrc).toContain('registerSkillMsmNotice')
+    expect(seamSrc).toContain('skillMsmNotice')
+  })
+  /**
+   * 剥掉**注释行及其行尾注释**（本文件的注释大量讨论"为什么不去重"）。
+   *
+   * 🔴 第一版只按"行首是否 `*`／`//`"整行丢弃 —— 那会把
+   *    `const noticed = new Map() // 说明` 这种**带行尾注释的真代码整行剜掉**，
+   *    于是变异检验下它照样绿（实测撞到：塞了 `new Map()` 仍 42 绿）。
+   *    ⇒ 判据：剥注释必须**按位置剔**，⛔ 不能按行首字符整行丢。
+   */
+  const codeOnly = (s: string): string => s
+    .split('\n')
+    // 整行注释 / 块注释续行 ⇒ 丢整行
+    .filter((l) => {
+      const t = l.trim()
+      return !(t.startsWith('*') || t.startsWith('//') || t.startsWith('/*'))
+    })
+    // 行尾注释 ⇒ 只剔掉 `//` 之后的部分（保留它前面的真代码）
+    .map((l) => l.replace(/\s\/\/.*$/, ''))
+    .join('\n')
+
+  it('面 C 的缝**不许**持有可变容器状态（去重只能有一个入口，且不在面 C）', () => {
+    const code = codeOnly(seamSrc)
+    // 🔴 **必须用正则、⛔ 不能用字面量 `'new Map('`**：带类型参数的写法 `new Map<string, true>()`
+    //    不含那个子串（实测：变异塞进真代码里而判据仍绿 —— 判据形态比坑窄，就被绕过了）。
+    for (const banned of [/new\s+(Set|Map)\s*[<(]/, /\blet\s+(cached|memo|seen)\b/]) {
+      expect(banned.test(code), `面 C 的缝出现了状态：${banned}`).toBe(false)
+    }
+  })
+
+  it('面 C 的缝**不许**判"提醒过没有"（那是面 B 的机制，面 C 刻意不用）', () => {
+    expect(codeOnly(seamSrc)).not.toMatch(/hasSkillNotice|skillNoticeMarker/)
+  })
+})
+
 describe('isRenderableName：名字进正文前的守门', () => {
   it('常规 skill 名通过', () => {
     expect(isRenderableName('home-network')).toBe(true)

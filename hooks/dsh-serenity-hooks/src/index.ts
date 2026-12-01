@@ -28,6 +28,7 @@ import { registerGuards } from './seams/guards.js'
 import { registerBootstrap } from './seams/bootstrap.js'
 import { registerKeeper } from './seams/cognitive-trajectory-lifecycle.js'
 import { registerSessionMdFullRead } from './seams/session-md-full-read.js'
+import { registerSkillMsmNotice } from './seams/msm-skill-notice.js'
 import { registerContext } from './seams/context.js'
 import { registerEntrySkillSectionGlobal } from './seams/system-prompt.js'
 import { registerCompactRetention } from './seams/compact.js'
@@ -505,6 +506,12 @@ export function apply(ctx: Context, config: Config): void {
   //    ⇒ 机械层无视 `limit`/`offset`，恒给全文；**模型的调用习惯不必改**。
   //    🔴 只改模型读的那一面（content），⛔ 不动结构化 value（那会用打断用量统计）。
   registerSessionMdFullRead(ctx)
+  // 🆕 2026-12-01（MSM × Skill 面 C，owner 六轮原话之一）：
+  //    「加载 skill 自动列出 msm 不用去重，因为 skill 加载频率远低于 msm 执行频率」
+  //    ⇒ `skill` 工具成功后，把它持有的 MSM 清单作为**独立一条** `additionalContexts` 追加。
+  //    🔴 **不去重**是刻意的：低频事件去重会把"我要再看一眼"变成沉默（判据见该文件头注）。
+  //    ⛔ 不覆盖 `content`（那是面 B 与 full-read 的地盘，各改各的字段）。
+  registerSkillMsmNotice(ctx)
   // v1.21 F3：use 激活宁静号会话时同步重命名当前 dsh 会话（在 createCognitiveTrajectoryTool 内实现，
   // naming.enabled 简单配置门控；sessionTitle 可选服务守卫）
   if (config.env) {
