@@ -28,6 +28,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { normalizeDomain } from './domain.js'
+import { matchUrlPattern } from './route-match.js'
 
 /** 单个 SKILL.md 进注入的体量上限（设计 §4.3）。超出则截断 ＋ 可见记号。 */
 export const DOMAIN_SKILL_MAX_BYTES = 8 * 1024
@@ -160,6 +161,137 @@ export interface DomainSkillHit {
   truncated: boolean
 }
 
+// ───────────────────────── 站点内按 URL 路径分层的说明书 ─────────────────────────
+//
+// owner 令（2026-12-02）：「这个机制强化下 —— 除了按站，还支持按站里的 url 支持通配」
+//
+// ## 为什么用清单而不是按路径建目录
+//
+// URL 路径不是文件系统友好的：`/tgpd/page-designer/lin_xuqiu_header/294012265579643029`
+// 每一条都建目录 ⇒ BROWSER/ 下会长出几千个没人维护的空目录。
+// 一份 `routes.json` 把"哪个 pattern 对应哪份文档"显式写在一处，人一眼能 review。
+//
+// ## 清单形状（`BROWSER/<domain>/routes.json`）
+// ```json
+// {
+//   "routes": [
+//     { "pattern": "/tgpd/page-designer/**", "file": "page-designer.md" },
+//     { "pattern": "/tgpd/*/detail/*",       "file": "detail.md", "note": "为什么这条在前面" }
+//   ]
+// }
+// ```
+// 🔴 **`file` 只接受裸文件名**（⛔ 不许 `../`、不许绝对路径）—— 与片段读取同一道逃逸守卫。
+//    否则 `{"file": "../../localstore.json"}` 就能借"读说明书"读任意文件。
+
+/** 路由清单文件名（站点目录下） */
+export const ROUTES_FILENAME = 'routes.json'
+
+/** 单条路由 */
+export interface RouteEntry {
+  pattern: string
+  file: string
+  note?: string
+}
+
+/** 一条命中的路由（含读到的正文） */
+export interface RouteHit {
+  pattern: string
+  file: string
+  path: string
+  body: string
+}
+
+/** 清单路径（不判存在） */
+export function routesPath(cccRoot: string, urlOrHost: string): string | null {
+  const d = domainDir(cccRoot, urlOrHost)
+  return d ? join(d, ROUTES_FILENAME) : null
+}
+
+/**
+ * 读该站的 `routes.json`；文件不存在 / 坏 / 非对象 ⇒ **空数组**（⛔ 不抛错）。
+ *
+ * 逐条校验，**坏的条目单独丢弃**而不是整份丢掉 —— 与访问台账「一条坏记录不带整份台账」同口径。
+ * 丢弃时**不静默**：调用方拿得到 `problems`，可以点出来（见 `loadRoutedSkills` 的返回）。
+ */
+export function readRoutes(
+  cccRoot: string,
+  urlOrHost: string,
+): { routes: RouteEntry[]; problems: string[] } {
+  const p = routesPath(cccRoot, urlOrHost)
+  if (!p) return { routes: [], problems: [] }
+  const problems: string[] = []
+  let raw: unknown
+  try {
+    if (!existsSync(p)) return { routes: [], problems: [] }
+    raw = JSON.parse(readFileSync(p, 'utf8'))
+  } catch {
+    // JSON 坏 ⇒ 整份不可用（这不是"一条坏"，是结构没了）
+    return { routes: [], problems: [`${ROUTES_FILENAME} 无法解析`] }
+  }
+  const list = (raw as { routes?: unknown })?.routes
+  if (!Array.isArray(list)) return { routes: [], problems: [`${ROUTES_FILENAME} 缺少 routes 数组`] }
+  const routes: RouteEntry[] = []
+  for (const [i, item] of list.entries()) {
+    const it = item as Partial<RouteEntry>
+    if (typeof it?.pattern !== 'string' || it.pattern === '') {
+      problems.push(`routes[${i}] 缺 pattern`)
+      continue
+    }
+    if (typeof it?.file !== 'string' || it.file === '') {
+      problems.push(`routes[${i}] 缺 file`)
+      continue
+    }
+    // 🔴 逃逸守卫：只认裸文件名（与 loadSnippet 同口径）
+    if (it.file.includes('/') || it.file.includes('\\') || it.file.includes('..')) {
+      problems.push(`routes[${i}] file 含路径分隔或 ..（拒绝）：${it.file}`)
+      continue
+    }
+    if (!it.file.endsWith('.md')) {
+      // 说明书就是 markdown；别的后缀在这条通道上没有语义
+      problems.push(`routes[${i}] file 不是 .md（拒绝）：${it.file}`)
+      continue
+    }
+    routes.push({ pattern: it.pattern, file: it.file, ...(it.note ? { note: it.note } : {}) })
+  }
+  return { routes, problems }
+}
+
+/**
+ * 读取**命中的**路径级说明书（按清单顺序，⛔ 不排序 —— 顺序是人的意图）。
+ *
+ * @param pathname URL 的 pathname（调用方先 `new URL(u).pathname`）
+ * @returns 命中的条目（含正文）；未命中 ⇒ 空数组
+ */
+export function loadRoutedSkills(
+  cccRoot: string,
+  urlOrHost: string,
+  pathname: string,
+): { hits: RouteHit[]; problems: string[] } {
+  const d = domainDir(cccRoot, urlOrHost)
+  if (!d) return { hits: [], problems: [] }
+  const { routes, problems } = readRoutes(cccRoot, urlOrHost)
+  const hits: RouteHit[] = []
+  for (const r of routes) {
+    if (!matchUrlPattern(r.pattern, pathname)) continue
+    const p = join(d, r.file)
+    let body: string
+    try {
+      if (!existsSync(p)) {
+        // 🔴 清单指了、文件不在 ⇒ **必须报**。静默跳过会让"我写了路由"与"其实没生效"同形。
+        problems.push(`pattern ${r.pattern} 指向的 ${r.file} 不存在`)
+        continue
+      }
+      body = readFileSync(p, 'utf8')
+    } catch {
+      problems.push(`pattern ${r.pattern} 的 ${r.file} 读失败`)
+      continue
+    }
+    hits.push({ pattern: r.pattern, file: r.file, path: p, body })
+  }
+  return { hits, problems }
+}
+
+
 /**
  * 读该域名的说明书；未命中 ⇒ `null`（调用方**原样返回**回执，⛔ 不加任何噪声）。
  *
@@ -189,6 +321,99 @@ export function loadDomainSkill(cccRoot: string, urlOrHost: string): DomainSkill
   const head = `\n\n──── 本站说明书（BROWSER/${normalizeDomain(urlOrHost)?.dirName ?? urlOrHost}/SKILL.md）────\n`
   return { text: head + body, path: p, truncated }
 }
+
+/**
+ * 装配**一次打开的完整说明书注入**：站点级 `SKILL.md` ＋ 命中的路径级文档。
+ *
+ * ## 预算怎么分（🔴 这是本条唯一需要想清楚的地方）
+ *
+ * 两者**共用** `DOMAIN_SKILL_MAX_BYTES`（8 KB），⛔ 不是各 8 KB —— 否则上限随层数翻倍，
+ * 而回执尾巴是**每一次 open/goto** 都要付的上下文成本。
+ *
+ * **分配顺序：路径级优先。** 理由：站点级是背景（"这站是 pdev、看不到未发布代码"），
+ * 路径级是**此刻这一页**的具体坑。打开某个具体页面时，读者更需要后者。
+ * ⇒ 先给命中的路径级全文，剩下多少给站点级；站点级若被挤掉，**必须显式说"它被挤掉了"**
+ * 并给路径 —— 静默丢掉背景会让读者以为自己已经看全了。
+ *
+ * ## 未命中零噪声（沿用设计判据 2）
+ *
+ * 两者都没命中 ⇒ 返回 `''`（调用方原样返回回执）。只有 `problems` 非空时**才**返回诊断文本：
+ * 那是"配置写错了"，与"这个站没说明书"是两件事，⛔ 不许混在一起静默掉。
+ *
+ * @param pathname URL 的 pathname
+ */
+export function loadSkillInjection(
+  cccRoot: string,
+  urlOrHost: string,
+  pathname: string,
+): string {
+  const siteLevel = loadDomainSkill(cccRoot, urlOrHost)
+  const { hits, problems } = loadRoutedSkills(cccRoot, urlOrHost, pathname)
+  const dirName = normalizeDomain(urlOrHost)?.dirName ?? urlOrHost
+
+  // 配置问题必须报（⛔ 不与"没说明书"混为一谈）
+  const diag =
+    problems.length === 0
+      ? ''
+      : `\n\n──── ⚠️ BROWSER/${dirName} 路由配置有问题（⛔ 这些规则**没有生效**）────\n` +
+        problems.map((p) => `  · ${p}\n`).join('') +
+        `  配置：${routesPath(cccRoot, urlOrHost) ?? '(无)'}\n`
+
+  if (!siteLevel && hits.length === 0) return diag
+
+  let budget = DOMAIN_SKILL_MAX_BYTES
+  const parts: string[] = []
+
+  // ① 路径级优先
+  for (const h of hits) {
+    if (budget <= 0) {
+      parts.push(
+        `\n──── ⚠️ 还有命中的路径级说明书**未注入**（预算 ${DOMAIN_SKILL_MAX_BYTES} 字节已满）────\n` +
+          `  · ${h.pattern} → ${h.path}（${Buffer.byteLength(h.body, 'utf8')} B）\n`,
+      )
+      continue
+    }
+    const bytes = Buffer.byteLength(h.body, 'utf8')
+    let body = h.body
+    let cut = false
+    if (bytes > budget) {
+      body = h.body.slice(0, budget)
+      cut = true
+    }
+    budget -= Math.min(bytes, budget)
+    parts.push(
+      `\n──── 本页说明书（${h.pattern} → BROWSER/${dirName}/${h.file}）────\n` +
+        body +
+        (cut
+          ? `\n\n──── ⚠️ 本页说明书已截断（预算 ${DOMAIN_SKILL_MAX_BYTES} 字节）────\n完整内容：${h.path}\n` +
+            `⛔ 不要以为上面就是全部。\n`
+          : ''),
+    )
+  }
+
+  // ② 站点级用剩下的预算
+  if (siteLevel) {
+    const bytes = Buffer.byteLength(siteLevel.text, 'utf8')
+    if (budget <= 0) {
+      parts.push(
+        `\n──── ⚠️ 本站说明书**未注入**（预算已被本页说明书用满）────\n` +
+          `  完整内容：${siteLevel.path}\n` +
+          `  ⛔ 它是背景知识（这站的共性坑），不是可选 —— 需要时自己 read 一次。\n`,
+      )
+    } else if (bytes > budget) {
+      parts.push(
+        siteLevel.text.slice(0, budget) +
+          `\n\n──── ⚠️ 本站说明书被本页说明书挤掉了大半（总预算 ${DOMAIN_SKILL_MAX_BYTES} 字节）────\n` +
+          `完整内容：${siteLevel.path}\n`,
+      )
+    } else {
+      parts.push(siteLevel.text)
+    }
+  }
+
+  return parts.join('') + diag
+}
+
 
 /**
  * 片段的注入尾巴（设计 §改动 3）—— **只列清单，⛔ 不注入内容、⛔ 不执行**。

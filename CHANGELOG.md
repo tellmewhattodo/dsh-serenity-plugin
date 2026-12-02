@@ -14,6 +14,56 @@
 
 ---
 
+## v1.139.20 — 2026-12-02（站点说明书**支持按 URL 路径通配**）
+
+**owner 令**：「这个机制强化下 —— 除了按站，还支持按站里的 url 支持通配」。
+
+### 加了什么
+
+`BROWSER/<domain>/` 下除站点级 `SKILL.md` 外，可再放一份 **`routes.json`**：
+
+```json
+{ "routes": [
+    { "pattern": "/tgpd/page-designer/**", "file": "page-designer.md" },
+    { "pattern": "/tgpd/*/detail/*",       "file": "detail.md" }
+] }
+```
+
+`open`/`goto` 时按**当前页面的 pathname** 匹配，命中的 `.md` 与站点级 `SKILL.md` 一起注入回执。
+
+### 三条设计裁决（都有代价，⛔ 别只看结论）
+
+1. **只支持 `*`（单段）与 `**`（零到多段）两种通配，⛔ 不做正则** ——
+   `routes.json` 是人写的配置数据，把正则放进去等于让人在配置里写可执行逻辑，
+   那是一个没人审的注入面。
+2. **必须全串匹配**（⛔ 不是子串包含）。`/api` 绝不能命中 `/api-v2-evil` ——
+   子串语义下那种错**不报错**，只会静默注入另一页的经验。
+3. **站点级与路径级共用 8 KB 预算**（⛔ 各 8 KB，否则上限随层数翻倍）。
+   **路径级优先**（具体 > 背景）；被挤掉的一方**必须在回执里显式说出来并给路径** ——
+   静默丢掉背景会让读者以为自己已经看全了。
+
+### 判据与变异
+
+新增 `route-match.test.ts`（12 例）＋ `domain-skill-routes.test.ts`（12 例）。变异各精确红：
+- `**` 不吃零段 ⇒ C4/C4b/C4c/C7 红（改 `dp[i][j-1]` 那一行）；
+- 预算改成各 8 KB ⇒ B1 红；站点级静默丢 ⇒ C1 红；
+- `file` 放行 `../` ⇒ E1 红。
+
+⚠️ **一处自纠**：本批我第一版注释把「`**` 匹配零段」指成 `dp[i][0]` 那条转移，
+变异实测**推翻了它** —— `/a/**` vs `/a` 走的是 `dp[i][j-1]`，`dp[i][0]` 只决定
+"path 一段不剩"那一列（例 `/**` vs `/`）。注释已按实测改写，并补 C4c 钉住真变异点。
+
+### 逃逸守卫
+
+`routes.json` 的 `file` 只接受**裸 `.md` 文件名**；含 `/`、`\`、`..` 或非 `.md` 一律拒绝
+并在回执里点名（⛔ 静默跳过）—— 与 `loadSnippet` 同一道守卫。
+
+### 门禁
+
+typecheck ／ typecheck-host 0.2.2-rc.1 ／ test 262 files 4021 tests ／ coverage 91.12% ／ build ／ pack-check 198。
+
+---
+
 ## v1.139.19 — 2026-12-01（🔴 **P0 修复**：面 C 的 `additionalContexts` 塞了裸字符串 ⇒ **加载 skill 后会话停住**）
 
 > **owner 报障原话**：「你好像搞出来bug了？会话会莫名其妙停止」，附截图：
@@ -4588,6 +4638,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.20 | 2026-12-02 | 站点说明书**支持按 URL 路径通配**（owner：「除了按站，还支持按站里的 url 支持通配」）。`BROWSER/<domain>/routes.json` 声明 `pattern → file`，`open`/`goto` 按当前 pathname 匹配后与站点级 `SKILL.md` 一起注入。三条裁决：① 只支持 `*`/`**`，⛔ 不做正则（配置文件不该是可执行面）② **必须全串匹配**，`/api` 不得命中 `/api-v2-evil`（子串语义的错不报错、只静默注入错经验）③ 站点级与路径级**共用** 8 KB、路径级优先，被挤掉的一方**必须显式说出来并给路径**。新增 24 例（含 3 处变异各自精确红）；`file` 逃逸守卫只认裸 `.md`。⚠️ 自纠：第一版注释把「`**` 吃零段」指成 `dp[i][0]`，变异实测推翻，已按实测改写并补 C4c 钉住真变异点 |
 | v1.139.19 | 2026-12-01 | 🔴 **P0 修复：面 C 往 `additionalContexts` 塞了裸字符串 ⇒ 加载 skill 后整个轮次停住**（owner：「你好像搞出来bug了？会话会莫名其妙停止」＋截图「加载 skill 会话直接停了」）。根因：宿主按**消息对象**解析该字段，v1.139.18 塞的是 `string` ⇒ 那一步坏掉且**不报错**。🔴 **为什么 15 条测试全绿没抓住**：我的断言是「里面有一句我要的话」（`toContain('esp-tool')`）—— **裸串也能通过**，它验的是内容、没验形状。修法：复用本仓唯一正确样板 `toMessage(makeInjection({origin:'acc',form:'notice',…,delivery:'this-step'}))`，⛔ 不自己发明形状。新增反向钉断言 `typeof === 'object'` ＋ `role` ＋ `content[]` ＋ `source.origin`；变异改回裸串 ⇒ **精确红 1 条**，报错文本直指病根 `expected 'string' to be 'object'`。📌 判据沉淀：**"内容对不对"与"形状对不对"是两条判据** —— 只断言内容，形状错了照样绿，而形状错在真机上是**停住**不是报错。门禁 test 260 files / 3997 tests ／ coverage 91.12% |
 | v1.139.18 | 2026-12-01 | 🧩 **面 C：加载 skill 后列出它持有的 MSM**（owner：「面C实现掉」）。新缝 `seams/msm-skill-notice.ts` 挂 `tools/post-execute`：`skill` 成功后退 **独立一条** `additionalContexts`（⛔ 不碰 content，那是面 B 的地盘）。🔴 **不去重是刻意的** —— owner：「skill 加载频率远低于 msm 执行频率」；对低频事件去重会把"我要再看一眼"变成沉默。**四道拒绝**：非 skill 工具／名字取不到／该 skill 无 MSM／**注册表读不到（取数域死掉）**。🔴 **变异抓出两条我自己的假绿**：① C5 靶子不够强（两次各用干净 downstream ⇒ 去重根本不触发，改成把第一次产物喂回第二次才精确红）② C7 静态钉用字面量 `'new Map('` 而变异写 `new Map<string,true>()` ⇒ **判据形态比坑窄就被绕过**（连带踩了 `URL.pathname` 与"整行剥注释"两个"绿但没读到"）⇒ 修成 `fileURLToPath` ＋ 读到自证 ＋ **正则**。判据沉淀：**静态扫描类判据必须用正则，⛔ 不用字面量子串**。门禁 test **260 files / 3996 tests** ／ coverage 91.22% ／ pack-check 197。⚠️ **面 A 仍未接**（改每轮提示词，待裁） |
 | v1.139.17 | 2026-12-01 | 🔓 **锁屏则自动启用 Xvfb**（owner：「能不能做个自动判断，如果 启动的时候发现锁屏，则自动启用Xvfb」）。🔴 **这不是推翻权衡，是把权衡消解掉**：v1.139.16 之所以默认不开，理由是"槽位价值 = 人能在屏幕上看见它"；而**锁屏那一刻"看得见"本来就不存在** ⇒ 隐形屏不牺牲任何东西。⇒ 判据：`auto` **只在可见性价值本来就为零时**生效。**锁屏探测四条通道实测**（⛔ 非照文档）：`loginctl show-session -p LockedHint` ✅ 首选（不绑桌面）／`gdbus ScreenSaver.GetActive` ✅ 回退／`dbus-send` 未用／`XDG_SESSION_ID` **本机为 null ⇒ 靠不住**。🔴 **差点踩的坑**：`loginctl` 输出**天然含 `Active=yes`** ⇒ 用 `includes('yes')` 会把**每个未锁会话判成锁屏** ⇒ 必须按行锚定 `^LockedHint=(yes\|no)$`（已提为纯函数并单独变异）。**三态 `locked\|unlocked\|unknown`，⛔ 不是 boolean**：`unknown` 按"未锁"处置，因为它若按"锁了"，会在**所有无 systemd-logind/非 GNOME 的机器上静默换隐形屏**（无声）—— 失效方向刻意选「看得见但可能截不到」（会报错）。**档位 boolean → `on\|off\|auto`**：未设 = `auto`（owner 的令靠这条才生效），**认不出的值回落 auto ⛔ 不是 on**（否则把人没要求的隐形屏打开）。🔴 **已在跑的槽位不会被热切**（同 profile 不能被两实例用）⇒ 回执**主动说出**现在跑在哪个后端＋两个补救动作，⛔ 不再只回一句 "already running"。**变异三处各精确红 1 条**；真机 `detectLock()` 走生产源码 **9ms** 返回 `unlocked`（via loginctl）。门禁 test **259 files / 3979 tests** ／ coverage 91.11% |

@@ -65,7 +65,7 @@ import { normalizeSlotId } from '../../browser/process.js'
 import { refToBackendId, renderAx } from '../../browser/ax.js'
 import { parseXY, xyFormHint } from '../../browser/coords.js'
 import { renderHit } from '../../browser/hit-test.js'
-import { loadDomainSkill, recordVisit, domainSkillPrompt, readVisits, hasDomainSkill, snippetTail } from '../../browser/domain-skill.js'
+import { loadDomainSkill, loadSkillInjection, recordVisit, domainSkillPrompt, readVisits, hasDomainSkill, snippetTail } from '../../browser/domain-skill.js'
 
 function renderText(value: unknown): ContentBlock[] {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
@@ -200,11 +200,21 @@ function domainSkillTail(root: string, url: string, sessionId: string, slot: num
   try {
     // 记账**先于**注入：即使读说明书失败，"用过这个站"这个事实也要留下（设计 §改动 2）
     recordVisit(root, url, sessionId, slot)
-    const hit = loadDomainSkill(root, url)
+    // 🔴 一次装配两层：站点级 SKILL.md ＋ 命中的路径级文档（owner 2026-12-02 令「支持按站里的 url 支持通配」）。
+    //    ⛔ 不要再调一次 loadDomainSkill —— 它现在是 loadSkillInjection 的内部一步，
+    //    两处都调会让站点级被注入两次，而且预算各自按 8 KB 算（上限翻倍）。
+    let pathname = ''
+    try {
+      pathname = new URL(url).pathname
+    } catch {
+      // URL 解析不了 ⇒ 只可能命中"无路径"的规则；传空串让 /** 之外的规则都不命中
+      pathname = ''
+    }
+    const inject = loadSkillInjection(root, url, pathname)
     // 🔴 片段清单与说明书**各自独立**：说明书没写但放了片段 ⇒ 片段清单照样出现。
     //    ⛔ 不要写成"有说明书才看片段" —— 那是两个不同的存在，互不依赖。
     const snip = snippetTail(root, url)
-    return (hit ? hit.text : '') + snip
+    return inject + snip
   } catch {
     return ''
   }
