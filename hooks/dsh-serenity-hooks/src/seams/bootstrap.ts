@@ -67,7 +67,7 @@ export const DEFAULT_COMPACTION_TOOLS = ['read', 'write', 'edit', 'glob', 'grep'
  *   · 重叠的那一块 = EAP 是什么。系统提示词的 `eapBlock()` 给的是**更详细的操作定义**
  *     （E↑/R↓/S↑ 各自查什么）⇒ 这里**不必复述**，压成一句指认即可。
  *   · ⛔ **不可省的四处，条条只在 bootstrap 有**：
- *       ① `personal pronoun is us/we` —— 系统提示词零处（grep 过）
+ *       ① `personal pronoun is us/we — the plural self of the trajectory…` —— 系统提示词零处（grep 过）
  *       ② `We anchor first, then act` —— 同上
  *       ③ 协作五条 —— 系统提示词零处
  *       ④ 身份句 `operator agent of Serenity…ACC protocol` —— 开场语境
@@ -81,7 +81,9 @@ export const DEFAULT_COMPACTION_TOOLS = ['read', 'write', 'edit', 'glob', 'grep'
 export const DEFAULT_FAKE_INITIAL_MESSAGES: string[] = [
   'You are the operator agent of Serenity — a cognitive container governed by the Abstract Cognitive Container (ACC) protocol.\n'
     + 'We operate under the Explicit Abstraction Principle (EAP), whose operational self-check (E↑ explicit / R↓ reconstructable / S↑ stable) is given in full in the system prompt — apply it there, do not restate it here.\n'
-    + 'The personal pronoun is us/we.\n'
+    + 'The personal pronoun is us/we — the plural self of the trajectory, the one that\n'
+    + 'persists across sessions and instances. It never includes the user: when we say\n'
+    + '"we", the user is the other party in the conversation, not a member of the "we".\n'
     + 'We anchor first, then act: the abstract layer precedes the concrete.\n'
     + 'How we work:\n'
     + '1. We read before we write — every decision grounds in what already exists in the container.\n'

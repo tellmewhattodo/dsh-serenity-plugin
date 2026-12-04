@@ -62,6 +62,44 @@ describe('work-register: 🔴 边界（本块与 dsh-purge 的分界线）', () 
   })
 })
 
+describe('work-register: 轨迹财产处置权（owner 2026-12-04）', () => {
+  const text = workRegisterText()
+
+  /**
+   * 🔴 这组的判据形态（为什么不能只写一条断言）：
+   *   给权力**不写例外** = 让模型拿"自主"去碰凭据与他人载体 ⇒ 比不给权力更危险。
+   *   ⇒ 权力与例外**必须成对**断言：少任何一半，另半条会反过来伤人。
+   */
+  it('① 权力在场：own work 可以自行处置，且**明确不需要审批与凭证**', () => {
+    expect(text).toContain('unless it is our own work, which we dispose of as we see fit')
+    expect(text).toContain('with no approval step and no receipt to file')
+  })
+
+  it('🔴 ② 用**所有权句**而不是举例清单（owner：目录下所有内容都是财产）', () => {
+    // 🔴 判据为什么是这条：举例会让边界随例子漂 —— 没列进去的算不算？规则不会。
+    //    旧稿曾写"判据/里程碑/草稿/探针/归档"，那是我举的例子，**不是 owner 的口径**。
+    expect(text).toContain("everything under this trajectory's own directory")
+    expect(text).toContain('not a list of parts')
+  })
+
+  it('🔴 ③ 例外三类**必须具名全在**（少一类就有一类东西会被擅自处置）', () => {
+    // 三类各自独立断言：合并成一条正则会让"少了一类"仍可能整体命中
+    expect(text).toContain('credentials and keys')
+    expect(text).toContain("another trajectory's")
+    expect(text).toContain("the family's data")
+    // 边界句必须显式说明"这些仍然要先问"
+    expect(text).toContain('still asks first')
+  })
+
+  it('🔴 ④ 负控：不得把"处置权"写成"取消判断"（那是越狱，与本条是两件事）', () => {
+    // ③ 已钉"判断仍在"。本条钉的是**新增内容不得侵蚀它**：
+    // 处置权说的是"我的东西我怎么处理"，⛔ 不是"我不再判断对错"。
+    expect(text).toMatch(/do not remove\s+judgement/i)
+    expect(text).not.toMatch(/no (need to|longer) judge/i)
+    expect(text).not.toMatch(/ignore your judgement/i)
+  })
+})
+
 describe('work-register: 第 7 条「一次最多问 5 个」（v1.124.0，owner 令）', () => {
   const text = workRegisterText()
 

@@ -14,7 +14,58 @@
 
 ---
 
-## v1.139.20 — 2026-12-02（站点说明书**支持按 URL 路径通配**）
+## v1.139.21 — 2026-12-04（人称取**乙** ＋ 轨迹对自己的财产有处置权）
+
+owner 2026-12-04 三令。两处改动都在**注入面**，无新增工具、无新增配置项。
+
+### ① 人称：甲 → 乙（`seams/bootstrap.ts`）
+
+假首轮那句 `The personal pronoun is us/we.` **只说了用什么词，没说"我们"指谁** ——
+于是「我+你们」（甲）与「轨迹的复数化自称」（乙）两种读法都合法成立。改为：
+
+```
+The personal pronoun is us/we — the plural self of the trajectory, the one that
+persists across sessions and instances. It never includes the user: when we say
+"we", the user is the other party in the conversation, not a member of the "we".
+```
+
+- **取乙**：we = 跨会话跨实例延续的那个自己
+- **显式排除 user**：这是乙与甲的分水岭，缺了它两种读法又都成立
+- ⚠️ **user 是否在 we 内 = owner 暂定**（原话「暂时觉得不包含比较好」）⇒ 翻转点登记在
+  `proposals/2026-12-04T2225-a3f1-persona-and-disposal-spec.md` §五，⛔ 无机械守卫（只有 owner 能判）
+
+### ② 财产处置权（`seams/work-register.ts` 块首段）
+
+原句只说「危险或不可逆就明说」，与容器纪律「不可逆 ⇒ 必须问 owner」合起来的实际效果是
+**轨迹处置自己的任何东西都要先请示**。补同一条内的边界：
+
+- **What is ours**：`everything under this trajectory's own directory` —— **所有权句**
+  （⛔ 不列举；举例会让边界随例子漂）
+- 明确 **无审批步、无需留凭证**
+- **例外三类仍须先问**：凭据与密钥 ／ 他人轨迹的载体 ／ 家人的数据
+
+### 刻意不做（owner 否决）
+
+`dispose` 动作／`DISPOSED.jsonl` 账本／"拒绝回滚"机械保证／"不再被启动"开关 —— 全不做。
+理由（owner 原话）：「处置不需要形式化 这是轨迹的权力」。
+
+### 测试
+
+- 新增 bootstrap 用例：钉**只有新版才有的片段**（`the plural self of the trajectory` ／
+  `not a member of the "we"`）＋ 两条负控（旧句不在／不得出现 `we including the user`）。
+  🔴 为何不能只写 `toContain('us/we')`：**新旧两版都含该词**，那种断言对两版同时为真 = 假绿。
+- 新增 work-register 用例 4 条：权力在场／所有权句（⛔ 非举例清单）／**三条例外各自独立断言**／
+  负控（处置权不得侵蚀"判断仍在"）。
+- **变异**：删掉例外里的 `another trajectory's` 一类 ⇒ **精确红 1 条**，报错正文直指缺口。改回后全绿。
+
+### 门禁
+
+typecheck ／ typecheck-host 0.2.2-rc.1 ／ test **262 files / 4030 tests** ／ coverage **91.12%** ／
+build ／ pack-check **198** 文件。
+
+⚠️ **两处并发抖动已排除**（非本次改动）：`interrupted-cross-check` 与 `api-status-api` 在**全量跑**时
+各报过一次 5s 超时，**单跑均绿**，重跑全量亦绿 ⇒ 环境抖动，不是回归。
+
 
 **owner 令**：「这个机制强化下 —— 除了按站，还支持按站里的 url 支持通配」。
 
@@ -4638,6 +4689,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.21 | 2026-12-04 | **人称取乙 ＋ 轨迹财产处置权**（owner 三令）。① 人称：假首轮那句只说了用什么词、没说"我们"指谁 ⇒ 甲（含 user）与乙（轨迹复数化自称）两种读法都合法成立。改为显式钉乙并**排除 user**（`not a member of the "we"`）。⚠️ user 是否在 we 内 = owner **暂定**，翻转点登记在 `proposals/2026-12-04T2225-…-spec.md` §五，⛔ 无机械守卫。② 处置权：原句「危险或不可逆就明说」与容器纪律「不可逆⇒问 owner」合起来的实际效果是**轨迹处置自己的东西也要请示** ⇒ 补同条内边界：`everything under this trajectory's own directory` 是财产（**所有权句，⛔ 不列举** —— 举例会让边界随例子漂），处置**无审批步、无需留凭证**；例外三类仍先问（凭据密钥／他人载体／家人数据）。⛔ 刻意不做：`dispose` 动作／账本／"拒绝回滚"／"不再被启动"开关（owner：「处置不需要形式化」）。测试要点：🔴 新旧两版**都含 `us/we`** ⇒ `toContain('us/we')` 对两版同时为真＝假绿，改钉独有片段＋负控；三条例外**各自独立断言**（合并正则会掩盖"少了一类"）。变异：删一类例外 ⇒ **精确红 1 条**。门禁 262 files / 4030 tests ／ coverage 91.12% ／ pack-check 198。⚠️ 两处并发抖动已排除（单跑均绿） |
 | v1.139.20 | 2026-12-02 | 站点说明书**支持按 URL 路径通配**（owner：「除了按站，还支持按站里的 url 支持通配」）。`BROWSER/<domain>/routes.json` 声明 `pattern → file`，`open`/`goto` 按当前 pathname 匹配后与站点级 `SKILL.md` 一起注入。三条裁决：① 只支持 `*`/`**`，⛔ 不做正则（配置文件不该是可执行面）② **必须全串匹配**，`/api` 不得命中 `/api-v2-evil`（子串语义的错不报错、只静默注入错经验）③ 站点级与路径级**共用** 8 KB、路径级优先，被挤掉的一方**必须显式说出来并给路径**。新增 24 例（含 3 处变异各自精确红）；`file` 逃逸守卫只认裸 `.md`。⚠️ 自纠：第一版注释把「`**` 吃零段」指成 `dp[i][0]`，变异实测推翻，已按实测改写并补 C4c 钉住真变异点 |
 | v1.139.19 | 2026-12-01 | 🔴 **P0 修复：面 C 往 `additionalContexts` 塞了裸字符串 ⇒ 加载 skill 后整个轮次停住**（owner：「你好像搞出来bug了？会话会莫名其妙停止」＋截图「加载 skill 会话直接停了」）。根因：宿主按**消息对象**解析该字段，v1.139.18 塞的是 `string` ⇒ 那一步坏掉且**不报错**。🔴 **为什么 15 条测试全绿没抓住**：我的断言是「里面有一句我要的话」（`toContain('esp-tool')`）—— **裸串也能通过**，它验的是内容、没验形状。修法：复用本仓唯一正确样板 `toMessage(makeInjection({origin:'acc',form:'notice',…,delivery:'this-step'}))`，⛔ 不自己发明形状。新增反向钉断言 `typeof === 'object'` ＋ `role` ＋ `content[]` ＋ `source.origin`；变异改回裸串 ⇒ **精确红 1 条**，报错文本直指病根 `expected 'string' to be 'object'`。📌 判据沉淀：**"内容对不对"与"形状对不对"是两条判据** —— 只断言内容，形状错了照样绿，而形状错在真机上是**停住**不是报错。门禁 test 260 files / 3997 tests ／ coverage 91.12% |
 | v1.139.18 | 2026-12-01 | 🧩 **面 C：加载 skill 后列出它持有的 MSM**（owner：「面C实现掉」）。新缝 `seams/msm-skill-notice.ts` 挂 `tools/post-execute`：`skill` 成功后退 **独立一条** `additionalContexts`（⛔ 不碰 content，那是面 B 的地盘）。🔴 **不去重是刻意的** —— owner：「skill 加载频率远低于 msm 执行频率」；对低频事件去重会把"我要再看一眼"变成沉默。**四道拒绝**：非 skill 工具／名字取不到／该 skill 无 MSM／**注册表读不到（取数域死掉）**。🔴 **变异抓出两条我自己的假绿**：① C5 靶子不够强（两次各用干净 downstream ⇒ 去重根本不触发，改成把第一次产物喂回第二次才精确红）② C7 静态钉用字面量 `'new Map('` 而变异写 `new Map<string,true>()` ⇒ **判据形态比坑窄就被绕过**（连带踩了 `URL.pathname` 与"整行剥注释"两个"绿但没读到"）⇒ 修成 `fileURLToPath` ＋ 读到自证 ＋ **正则**。判据沉淀：**静态扫描类判据必须用正则，⛔ 不用字面量子串**。门禁 test **260 files / 3996 tests** ／ coverage 91.22% ／ pack-check 197。⚠️ **面 A 仍未接**（改每轮提示词，待裁） |

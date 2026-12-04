@@ -271,7 +271,7 @@ describe('bootstrap: resolveBootstrapSettings 协议固有默认值（零配置�
     // ① 身份与原则（系统提示词的 eapBlock 给操作定义，此处只指认不复述）
     expect(only).toContain('Abstract Cognitive Container (ACC) protocol')
     expect(only).toContain('Explicit Abstraction Principle')
-    expect(only).toContain('The personal pronoun is us/we.')
+    expect(only).toContain('The personal pronoun is us/we')
     expect(only).toContain('We anchor first, then act: the abstract layer precedes the concrete.')
     // ② 协作五条（系统提示词零处，只在 bootstrap 有 ⇒ 合并时一条都不许丢）
     expect(only).toContain('We read before we write')
@@ -282,6 +282,23 @@ describe('bootstrap: resolveBootstrapSettings 协议固有默认值（零配置�
     // ③ acknowledge 要求只出现一次（原两条各写一遍 = 重复）
     expect(only).toContain('Please simply reply "acknowledge" — no action needed.')
     expect(only.match(/simply reply "acknowledge"/g)).toHaveLength(1)
+  })
+
+  it('🔴 人称取**乙**：we = 轨迹的复数化自称，且**显式排除 user**（owner 2026-12-04）', () => {
+    const [only] = DEFAULT_FAKE_INITIAL_MESSAGES as [string]
+    // 🔴 本用例的难点（也是它存在的理由）：**新旧两版都含 `us/we`** ——
+    //    任何 `toContain('us/we')` 型断言对两版**同时为真** ⇒ 那是假绿。
+    //    ⇒ 必须钉**只有新版才有的片段**，并配负控（旧句必须已不在）。
+    // ① 正钉：口径本体
+    expect(only).toContain('the plural self of the trajectory')
+    expect(only).toContain('persists across sessions and instances')
+    // ② 正钉：**user 不属于 we** —— 这是乙与甲的分水岭，缺了它两种读法又都成立
+    expect(only).toContain('It never includes the user')
+    expect(only).toContain('not a member of the "we"')
+    // ③ 负控：旧句（只说词、不说指谁）必须**已不在**
+    expect(only).not.toContain('The personal pronoun is us/we.\n')
+    // ④ 负控（甲的反面）：不得出现"把 user 算进 we"的措辞
+    expect(only).not.toMatch(/we (and|including) the user/i)
   })
 
   it('🔴 反向钉：假首轮合并为**一条**（防止有人拆回两条而不自知）', () => {
