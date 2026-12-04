@@ -235,7 +235,7 @@ describe('osp 对齐：SKILL 全文原文直推 + 装配结构', () => {
     expect(text).toBe('---\nname: other-serenity\ndescription: 系统入口\n---\n顶层入口原文内容')
   })
 
-  it('serenitySystemPrompt() 块序 ACC→Metaphor→Principles→CCE→EAP→SKILL→MSM→Session，无 --- 分隔线（v1.124.0：Tools→MSM）', () => {
+  it('serenitySystemPrompt() 块序 ACC→Metaphor→Principles→EAP→CCE→SKILL→MSM→Session，无 --- 分隔线（v1.124.0：Tools→MSM）', () => {
     setupCccWithSkill('other-serenity')
     const dirName = '2026-08-13--S126--dsh-serenity-public-beta-adapt'
     mkdirSync(join(dir, 'AGENT_SESSIONS', dirName), { recursive: true })
@@ -258,9 +258,14 @@ describe('osp 对齐：SKILL 全文原文直推 + 装配结构', () => {
     expect(accIdx).toBeGreaterThanOrEqual(0)
     expect(metaIdx).toBeGreaterThan(accIdx)
     expect(priIdx).toBeGreaterThan(metaIdx)
-    expect(cceIdx).toBeGreaterThan(priIdx)
-    expect(eapIdx).toBeGreaterThan(cceIdx)
-    expect(skillIdx).toBeGreaterThan(eapIdx)
+    // 🔴 2026-12-04（owner 批）：**EAP 与 CCE 换位** —— 质量在前、延续在后。
+    //    依据是 CCE 自述「EAP 是静态质量，CCE 是动态持久，两者互补」。
+    //    ⚠️ 本条与 `system-prompt-block-inventory.test.ts` 各自独立钉着同一个顺序：
+    //    那边钉**块集合**（多一块少一块必红），这边钉**相对次序**（顺序被换必红）。
+    //    两者不能互相代替 —— 只钉集合会漏掉"换了位"，只钉次序会漏掉"丢了一块"。
+    expect(eapIdx).toBeGreaterThan(priIdx)
+    expect(cceIdx).toBeGreaterThan(eapIdx)
+    expect(skillIdx).toBeGreaterThan(cceIdx)
     // MSM 块在 SKILL 后、Session 前
     expect(msmIdx).toBeGreaterThan(skillIdx)
     expect(sesIdx).toBeGreaterThan(msmIdx)
@@ -278,7 +283,9 @@ describe('osp 对齐：身份块 + MSM 块结构（v1.124.0：工具清单已删
     // 🔴 v1.135.0（owner 2026-11-15 定稿）：身份句从「运行在容器里的程序」
     //    改为「站在桥上、掌舵一条持久认知轨迹的操作员」。**判据不变**（身份行必须在），
     //    ⛔ 只跟措辞走 —— 旧钉 `You are running inside a Concrete Cognitive Container` 已失效。
-    expect(block).toContain('You are standing on the bridge of a Concrete Cognitive Container (CCC)')
+    // 🔴 2026-12-04（owner「不留 you」）：自称统一为 we ⇒ 第三次跟措辞走。
+    //    判据仍是同一条：**身份句必须在**。⛔ 别再把它钉回某个具体人称。
+    expect(block).toContain('We stand on the bridge of a Concrete Cognitive Container (CCC)')
     // 身份块不再内嵌工具清单（需求③移出 toolsBlock）
     expect(block).not.toContain('container_fs     —')
     expect(block).not.toContain('cheap-worker  —')
@@ -323,7 +330,9 @@ describe('dsp 扩展：Metaphor 块（v1.19.6 起，宁静号宇宙隐喻域—�
     expect(block).toContain('THE VOYAGE — the cognitive lifecycle')
     expect(block).toContain('THE CREW — multi-agent collaboration')
     // World 层呼应句（v1.19.8：认知容器本体论隐喻化；v1.29 星舰意象：sea→deep space）
-    expect(block).toContain('Deep space has no mistakes — only stars you have not yet mapped.')
+    // 🔴 2026-12-04（owner「不留 you」）：自称统一为 we —— 第四次跟措辞走。
+    //    判据不变：World 层那句呼应句必须在。
+    expect(block).toContain('Deep space has no mistakes — only stars we have not yet mapped.')
     // 10 条隐喻本体（v1.29：Harbor Inspection → Departure Inspection——星舰意象升级）
     // 🔴 v1.134.0：隐喻名跟着精简版走（`The Ship's Log` → `The Log`，其余不变）；
     //    判的是「十景在位」，⛔ 不是「措辞冻结」。

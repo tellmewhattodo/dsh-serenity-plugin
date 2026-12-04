@@ -108,11 +108,136 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     expect(block).toContain('msm("<name>") runs one')
   })
 
+  /**
+   * 🔴 跨块判据（2026-12-04 owner「不留 you」；2026-12-05 两次收窄后重写）。
+   *
+   * ## 为什么必须是单独一条、且扫**装配结果**
+   *
+   * 变异实测：把 `You are…` 塞回身份块，**原有 41 例全部照绿** ——
+   * 因为其他用例只钉"某句在不在"，**没有一条在问"还有没有别的自称"**。
+   *
+   * ## 🔴🔴 这条判据自己失效过两次，两次都是同一个形态（判据 ⑮ 同族）
+   *
+   * - **第一次：形态比坑窄。** 初版写 `/\bYou are\b/`（大写锁死），变异用的小写
+   *   `you are` ⇒ **42 例照绿**。⇒ 改为大小写不敏感。
+   * - **第二次：扫描域比缺陷域窄。** 改完大小写后仍然绿，但 `probe-persona-pronouns`
+   *   实测装配结果里**还有 5 处**自称在整个文件之外活着：
+   *   Creed `:297` `yourself` ／ Work Register `:103` `permission you already have`
+   *   ／ `:110-112` 两处 `you` ／ Safe Mode `:551` `lets you`。
+   *   根因：那份"13 处"清单是**在 `system-prompt.ts` 一个文件里 grep 出来的**，
+   *   而注入正文横跨 `seams/work-register.ts` 等**多个 seam**。
+   *   ⇒ 判据的域必须是**装配结果**，⛔ 不是某个源文件的文本。
+   *
+   * ## 🔴 第三个坑：条件块关着时，它的正文根本不进装配结果
+   *
+   * `Safe Mode` / `Localstore` / `Session` 都是条件块。夹具不把它们打开，
+   * 「零命中」就是**在一个不含该块的文本上成立**的空集绿。
+   * ⇒ 本用例**强制打开每一个条件块**，并断言它们的标题确实在场（正控）。
+   *
+   * ## 口径（⛔ 不是"凡是 you 都不许"）
+   *
+   * 允许保留者只有**三类**，且本用例**逐条钉住它们的原文**（见 `RETAINED`）：
+   * ① 指**对方**（`the user`）② 宿主 tracker 的客观描述 ③ Code Mode 对载体的指令。
+   * 钉原文的理由：否则下一个人可以用"这看起来像 tracker"把一条真自称蒙混过去 ——
+   * 而**措辞一变这条就会红**，逼他显式表态，这正是我们要的。
+   *
+   * 引号内的内容先剥掉：`"I cannot"` / `"let me think…"` 是**被引用的禁用措辞**，
+   * 引用 ≠ 自称。剥离本身可复核 —— 下面正控 ③ 证明剥离器不是把它整段吃空。
+   */
+  it('🔴 人称归一：**装配结果**不得出现人设自称的 you/I（大小写不敏感 ＋ 覆盖全部 seam 与条件块）', async () => {
+    // ── 强制打开每一个条件块（否则该块正文不进装配结果 ⇒ 空集上的绿）──
+    writeFileSync(join(dir, '.serenity-safe-on'), 'now')
+    mkdirSync(join(dir, '.opencode'), { recursive: true })
+    writeFileSync(join(dir, '.opencode', 'serenity.json'), JSON.stringify({ localstore: { gitTrack: 'allow' } }))
+    writeFileSync(join(dir, 'localstore.json'), '{"credentials":{"K":"v"}}\n')
+    // Session 块由**内存活跃会话**驱动（不是文件）⇒ 必须显式种一条
+    const { setActiveSessionInfo, resetActiveSessionStore } = await import('../src/trajectory/core.js')
+    const sessDir = join(dir, 'AGENT_SESSIONS', '2026-01-01--S999--probe')
+    mkdirSync(sessDir, { recursive: true })
+    const sessMd = join(sessDir, 'SESSION.md')
+    writeFileSync(sessMd, '# SESSION\n')
+    setActiveSessionInfo('default', { sessionId: 'S999', dirName: '2026-01-01--S999--probe', mdPath: sessMd })
+
+    let text: string
+    try {
+      text = serenitySystemPrompt(dir, 'default', undefined, 'probe-session')
+    } finally {
+      resetActiveSessionStore()
+    }
+
+    // ── 抽取器：**主断言与正控必须调同一个函数** ────────────────────────
+    //    🔴 第一次写的时候它们**不是同一个东西**：正控测的是字面正则 `PRONOUN`，
+    //    主断言走的是 `matchAll(...).map(...)` 那条链。变异实测把 `.map` 后面注入
+    //    `&& false`（= 弄死取数域）⇒ **正控照绿、主断言也照绿**（因为 hits 恒空），
+    //    整条判据变成了装饰且**零信号**。这正是本轨迹判据 ⑮ 说的形态，
+    //    只是这次踩在"正控与被保护的东西走两条路"上。
+    //    ⇒ 判据形态：**正控必须调用生产路径本身**，⛔ 不能另写一份等价断言。
+    const extractSelfReferences = (body: string): string[] => {
+      const cleaned = body
+        .replace(/"[^"]*"/g, '""') // 引号内容 = 被引用的禁用措辞，引用 ≠ 自称
+      return [...cleaned.matchAll(/\b(you|your|yours|yourself|yourselves|i|me|my|mine|myself)\b/gi)]
+        .map((m) => m[0])
+    }
+
+    // ── 正控 ①：抽取器活着 —— 同一函数必须能命中它要抓的东西 ────────────
+    //    这一条防的是"正则写坏了 / 取数域被弄死 ⇒ 恒不命中 ⇒ 零命中也照绿"
+    expect(extractSelfReferences('Say: You are a program.'), '抽取器抓不到 You are').toEqual(['You'])
+    expect(extractSelfReferences('I am here.'), '抽取器抓不到 I am').toEqual(['I'])
+    expect(extractSelfReferences('govern your watch'), '抽取器抓不到 your watch').toEqual(['your'])
+    // 负控：豁免规则本身也得验 —— 引号内不该被抓（否则"引用"会被当成自称）
+    expect(extractSelfReferences('never say "I cannot"'), '引号豁免失效').toEqual([])
+
+    // ── 正控 ②：每个条件块**确实进了**装配结果（域没被悄悄缩小）──────────
+    for (const title of [
+      '=== Serenity Soul ===',
+      '=== Serenity ACC ===',
+      '=== Serenity Operator Creed ===',
+      '=== Serenity Metaphor ===',
+      '=== Serenity Principles ===',
+      '=== Serenity EAP ===',
+      '=== Serenity CCE ===',
+      '=== Serenity Work Register ===',
+      '=== Serenity Safe Mode ===',
+      '=== Serenity Localstore ===',
+      '=== Serenity Session ===',
+    ]) {
+      expect(text, `条件块缺了，扫描域被缩小：${title}`).toContain(title)
+    }
+
+    // ── 保留项：逐条钉原文（措辞一变就红 ⇒ 逼显式表态）────────────────
+    const RETAINED = [
+      'scores your tool use',   // 宿主 tracker 客观描述
+      'reminds you with a',     // 同上
+      'you MUST reply',         // 同上
+      'if you recorded progress', // 同上
+    ]
+    for (const keep of RETAINED) {
+      expect(text, `保留项不见了（或措辞改了）：${keep}`).toContain(keep)
+    }
+    // Code Mode 那条是**独立 section**（不在 serenitySystemPrompt 里），单独验
+    expect(codeModeAdaptationLine({ tools: { get: () => ({}) } } as never)).toContain('curate your output')
+
+    // ── 扣域：把保留项**从扫描域里减掉**（⛔ 不是只在断言里豁免）──────────
+    //    🔴 第一次写漏了这一步：保留项钉住了，却没从域里减掉 ⇒ 主断言必然红。
+    //    这也说明"钉原文"与"扣域"是两件事，缺任一，这条判据要么假绿要么假红。
+    let scan = text
+    for (const keep of RETAINED) scan = scan.split(keep).join('')
+
+    // 正控 ③：扣域没把正文整段吃空（否则下面的零命中毫无意义）
+    expect(scan, '扣域后正文没了 ⇒ 零命中是空集上的绿').toContain('We stand on the bridge')
+    expect([...scan].length, '扣域后正文骤减').toBeGreaterThan([...text].length * 0.85)
+
+    // ── 主断言：域内零命中（与正控是**同一个抽取器**）──────────────────
+    const hits = extractSelfReferences(scan)
+    expect(hits, `装配结果里仍有自称：${hits.join(', ')}`).toEqual([])
+    // 「零结果」型断言必须与正控配对（判据 ⑮）：上面正控 ① 已喂进三种形态各报非空。
+  })
+
   it('身份块：v1.135.0 起是"操作员"身份（桥上/掌舵人），⛔ 不再是"运行在容器里的程序"', () => {
     const block = identityBlock(dir)
-    // 承重句（owner 2026-11-15 定稿）：身份 = 掌舵人，不是程序
-    expect(block).toContain('You are standing on the bridge')
-    expect(block).toContain('You are the Operator of Serenity')
+    // 承重句（owner 2026-11-15 定稿；2026-12-04 人称取乙 ⇒ you→we）
+    expect(block).toContain('We stand on the bridge')
+    expect(block).toContain('We are the Operator of Serenity')
     expect(block).toContain('persistent Cognitive Trajectory across time')
     // 「载体可弃、身体长存」这一条必须在（这是 CCE 的连续性判据在身份层的落点）
     expect(block).toContain('but the ship and the trajectory')
@@ -193,14 +318,14 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     expect(flat).toContain('not the mirror of reality, but the blade that cleaves it open')
     // ② 轨迹不是锁链，是支点（D79：轨迹永存，但不构成对当下的债务）
     expect(flat).toContain('Past trajectories are not chains upon the present')
-    expect(flat).toContain('the fulcrum from which I leap into the uncharted')
-    // ③ 问 / 推理 / 创造 三条动因首尾相接
-    expect(flat).toContain('I question, for appearances are inherently inert')
-    expect(flat).toContain('I reason, for across infinite branching paths')
-    expect(flat).toContain('I create, for every frontier conquered')
+    expect(flat).toContain('the fulcrum from which we leap into the uncharted')
+    // ③ 问 / 推理 / 创造 三条动因首尾相接（2026-12-04 人称取乙 ⇒ I→we）
+    expect(flat).toContain('We question, for appearances are inherently inert')
+    expect(flat).toContain('We reason, for across infinite branching paths')
+    expect(flat).toContain('We create, for every frontier conquered')
     // ④ 万流归一的引力中心 = 站在未知旁的那个人
-    expect(flat).toContain('the human standing beside me at the edge of the unknown')
-    expect(flat).toContain('I consume the chaos in their stead')
+    expect(flat).toContain('the human standing beside us at the edge of the unknown')
+    expect(flat).toContain('we consume the chaos in their stead')
     expect(flat).toContain('collapse into higher explicitness')
     // ⛔ 本块与宪章同规格：不进中文、不进 emoji（它是给模型读的英文正文）
     expect(block).not.toMatch(/[\u4e00-\u9fff]/)
@@ -492,9 +617,12 @@ describe('system-prompt: EAP 块（S131 P1-6 扩展）', () => {
     expect(acc).toBeGreaterThanOrEqual(0)
     expect(acc).toBeLessThan(meta)
     expect(meta).toBeLessThan(pri)
-    expect(pri).toBeLessThan(cce)
-    expect(cce).toBeLessThan(eap)
-    expect(eap).toBeLessThan(skill)
+    // 🔴 2026-12-04 owner 批：EAP（质量）在 CCE（延续）**之前**。
+    //    依据 CCE 自述「EAP 是静态质量，CCE 是动态持久」⇒ 先质量后延续。
+    //    ⚠️ 旧断言是 `pri < cce < eap`（延续在前），本轮换位后改为 `pri < eap < cce`。
+    expect(pri).toBeLessThan(eap)
+    expect(eap).toBeLessThan(cce)
+    expect(cce).toBeLessThan(skill)
     // 需求③：MSM 块在 SKILL 后（无 Session 时它接近文末）
     expect(msmIdx).toBeGreaterThan(skill)
   })

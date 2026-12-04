@@ -103,8 +103,10 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
       'Serenity Operator Creed',
       'Serenity Metaphor',
       'Serenity Principles',
-      'Serenity CCE',
+      // 🔴 2026-12-04：EAP 与 CCE **换位** —— 质量在前、延续在后
+      //    （CCE 自述「EAP 是静态质量，CCE 是动态持久，两者互补」⇒ 先质量后延续）
       'Serenity EAP',
+      'Serenity CCE',
       'Serenity Work Register',
       'Serenity MSM',
     ])
@@ -130,9 +132,10 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
       'Serenity Operator Creed',
       'Serenity Metaphor',
       'Serenity Principles',
-      'Serenity CCE',
+      // 🔴 2026-12-04：EAP 与 CCE 换位（见上一条用例的同一判据）
       'Serenity EAP',
-      // humor 在 EAP 之后、persona 之前（先立标准，再路过闲笔，最后谈表达）
+      'Serenity CCE',
+      // humor 在 EAP/CCE 之后、persona 之前（先立标准，再路过闲笔，最后谈表达）
       'Serenity Humor',
       'Serenity Persona',
       'Serenity Work Register',
