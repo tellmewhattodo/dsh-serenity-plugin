@@ -30,11 +30,12 @@ const H = {
   cce: '=== Serenity CCE ===',
   eap: '=== Serenity EAP ===',
   traj: '=== Serenity Trajectory Prompt ===',
-  // 🔴 v1.124.0：原 `tools: '=== Serenity Tools ==='`（工具清单块）已随 owner 令删除，
-  //    该位置只剩 MSM 调用示例，标题随之改为 `Serenity MSM`。
-  //    ⚠️ 本常量在这里的作用是**块尾锚点**（"轨迹提示词排在它之前"）——
-  //    换成 MSM 标题后语义不变：轨迹提示词仍在工具/协议层之前。
-  tools: '=== Serenity MSM ===',
+  // 🔴 2026-12-05：原 `tools: '=== Serenity MSM ==='`（工具参考块）已随 owner 令**整块删除**。
+  //    它原先在这里的作用是**块尾锚点**（"轨迹提示词排在它之前"）。
+  //    ⛔ **不要为了保住这条断言而凭空造一个块** —— 删块后装配序是：
+  //      … → SKILL 全文 → 轨迹提示词（append/late）→ Session（条件）→ 完
+  //    ⇒ 本夹具（无入口 skill、无活跃会话）下，轨迹提示词**就是最后一个内容块**。
+  //    判据因此改成"它排在四个约束块之后"（= append 的 late 位），见下面 `assertTrajIsLate()`。
 }
 const CONSTRAINT_HEADERS = [H.metaphor, H.principles, H.cce, H.eap]
 
@@ -60,6 +61,30 @@ function makeTrajectory(opts: { prompt?: string; injection?: unknown } = {}): st
 
 /** 按块标记取装配结果 */
 const assemble = (): string => serenitySystemPrompt(ccc, 'scope-x', DIR)
+
+/**
+ * 🔴 **"轨迹提示词站在第 ⑧ 位"的可执行判据**（2026-12-05 改写）
+ *
+ * 旧形态拿 `H.tools`（工具参考块）当**块尾锚点**：`indexOf(traj) < indexOf(tools)`。
+ * 那块已整块删除 ⇒ 旧断言要么恒红，要么（若写成 `=== -1` 参与比较）恒绿。
+ *
+ * ⛔ **不能改成"它就在文末"** —— 那是**本夹具的巧合**（无入口 skill、无活跃会话），
+ *    不是装配契约。换一个带 SKILL 的 CCC，它就落在中间了。
+ * ⇒ 判据取**真正承载语义的那一半**：它必须排在**四个约束块之后**（= append 的 `late` 位），
+ *    且**晚于身份块**。这才是"第 ⑧ 位"这句话能兑现的部分。
+ */
+function assertTrajIsLate(text: string): void {
+  const iTraj = text.indexOf(H.traj)
+  expect(iTraj, '轨迹提示词整段不见了').toBeGreaterThan(0)
+  for (const h of CONSTRAINT_HEADERS) {
+    const i = text.indexOf(h)
+    // 约束块可能被 replace 掉（此时 i = -1）⇒ 只对**在场**的那些比先后
+    if (i >= 0) expect(iTraj, `轨迹提示词必须在 ${h} 之后（late 位）`).toBeGreaterThan(i)
+  }
+  expect(iTraj, '轨迹提示词必须在身份块之后').toBeGreaterThan(text.indexOf(H.acc))
+  // 反面钉：工具参考块确实不在装配里了（⛔ 别顺手加回来 —— owner 2026-12-05 令）
+  expect(text).not.toContain('=== Serenity MSM ===')
+}
 
 describe('planPromptInjection：纯判决（不读盘、不打日志）', () => {
   it('没写 prompt 段 ⇒ append / 空替换集 / 第 ⑧ 位 / 零告警（**默认行为逐字不变**）', () => {
@@ -115,14 +140,14 @@ describe('planPromptInjection：纯判决（不读盘、不打日志）', () => 
 })
 
 describe('装配：append（缺省）与 replace 两个模式', () => {
-  it('缺省（无 trajectory.json）⇒ 四块齐在，轨迹提示词在第 ⑧ 位（EAP 之后、Tools 之前）', () => {
+  it('缺省（无 trajectory.json）⇒ 四块齐在，轨迹提示词在第 ⑧ 位（EAP 之后、块尾）', () => {
     makeTrajectory({ prompt: '这是我的章法' })
     const text = assemble()
     for (const h of CONSTRAINT_HEADERS) expect(text, `缺块：${h}`).toContain(h)
     expect(text).toContain(H.acc)
     expect(text).toContain('这是我的章法')
     expect(text.indexOf(H.eap)).toBeLessThan(text.indexOf(H.traj))
-    expect(text.indexOf(H.traj)).toBeLessThan(text.indexOf(H.tools))
+    assertTrajIsLate(text)
   })
 
   it('🔴 replace ⇒ 四个约束块**消失**，轨迹提示词紧随身份之后，身份块**仍在**', () => {
@@ -131,9 +156,9 @@ describe('装配：append（缺省）与 replace 两个模式', () => {
     for (const h of CONSTRAINT_HEADERS) expect(text, `本应被替换却仍在：${h}`).not.toContain(h)
     expect(text).toContain(H.acc)
     expect(text).toContain('这是我的章法')
-    // 位置：身份 → 我的章法 → 其余（工具块殿后）
+    // 位置：身份 → 我的章法 → 其余（replace 模式下它站到被取代块的原位 = constraint 位）
     expect(text.indexOf(H.acc)).toBeLessThan(text.indexOf(H.traj))
-    expect(text.indexOf(H.traj)).toBeLessThan(text.indexOf(H.tools))
+    assertTrajIsLate(text)
   })
 
   it('replace + 只点名 `cce` ⇒ 其余三块照常注入（细粒度替换）', () => {

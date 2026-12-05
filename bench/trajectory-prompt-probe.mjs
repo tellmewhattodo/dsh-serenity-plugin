@@ -8,8 +8,10 @@
  *  J1 容器层在：`=== Serenity ACC ===` 与 `=== Serenity EAP ===` 都出现
  *  J2 轨迹提示词在：`=== Serenity Trajectory Prompt ===` 出现，且**紧跟标题的第一行**
  *     与该轨迹 PROMPT.md 的第一行正文逐字相同
- *  J3 **顺序**：ACC → EAP → Trajectory Prompt → Tools（先容器、再质量、再章程、最后工具参考）
+ *  J3 **顺序**：ACC → EAP → Trajectory Prompt（先容器、再质量、最后章程）
  *  J4 无该轨迹 ⇒ 第 ⑧ 段消失（反向控制：证明它来自轨迹，不是恒有的噪声）
+ *  J6 **工具参考块已删除**（2026-12-05 owner 令）：`=== Serenity MSM ===` 必须**不存在**
+ *      （反向控制：证明删块真的落到了发布物里，⛔ 不是只在源码里改了）
  *
  * 用法：node bench/trajectory-prompt-probe.mjs <CCC 根> <轨迹目录名> [对比用轨迹目录名]
  * 退出码：0 全过 ／ 1 有失败 ／ 2 参数错
@@ -86,13 +88,15 @@ if (hasPromptFile) {
 const iAcc = withTraj.indexOf('=== Serenity ACC ===')
 const iEap = withTraj.indexOf('=== Serenity EAP ===')
 const iTraj = withTraj.indexOf('=== Serenity Trajectory Prompt ===')
-// 🔴 v1.124.0：工具清单块已删（owner 令"省点空间"），该位置只剩 MSM 调用示例 ⇒ 标题改 `Serenity MSM`。
-//    ⚠️ 漏改这里的后果：`indexOf` 恒 -1 ⇒ 断言 `iEap < iTools` 变成 `iEap < -1` 恒假，探针**恒红**；
-//    反之若哪个断言写成 `> iTools`，会变成**恒绿**（-1 小于一切）。两种都失去判别力。
+// 🔴 2026-12-05：工具参考块（`=== Serenity MSM ===`）已随 owner 令**整块删除**。
+//    ⚠️ 这里原先有个 `iMsm` 当块尾锚点。删块后它恒 -1 ⇒ 若保留 `iEap < iMsm` 会**恒红**，
+//    而若写成 `> iMsm` 会**恒绿**（-1 小于一切）。两种都失去判别力 ⇒ 直接改成反向控制（J6）。
 const iMsm = withTraj.indexOf('=== Serenity MSM ===')
-check('J3 顺序 ACC → EAP → Trajectory Prompt → MSM',
-  iMsm > 0 && iAcc >= 0 && iAcc < iEap && (iTraj < 0 || iEap < iTraj) && iEap < iMsm,
-  `acc=${iAcc} eap=${iEap} traj=${iTraj} msm=${iMsm}`)
+check('J3 顺序 ACC → EAP → Trajectory Prompt',
+  iAcc >= 0 && iAcc < iEap && (iTraj < 0 || iEap < iTraj),
+  `acc=${iAcc} eap=${iEap} traj=${iTraj}`)
+check('J6 工具参考块已删除（`=== Serenity MSM ===` 不存在）',
+  iMsm === -1, iMsm === -1 ? '' : `仍在 index ${iMsm} —— 发布物没跟上源码`)
 
 // ── 反向控制：不给轨迹 ⇒ 第 ⑧ 段消失 ──
 const noTraj = build(root, 'probe-scope', undefined)

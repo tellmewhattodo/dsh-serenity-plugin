@@ -12,7 +12,8 @@
  * 🔴 ① 不是假设，它**已经发生过一次**：`src/seams/system-prompt.ts` 头部那段块清单注释
  * （`1. ACC / 2. Metaphor / … / 7b. Tools / 8. Session`，自称"8 块五层"）
  * **已经与真实装配脱节** —— 它不含 Soul、Creed、Work Register；且仍写着 `Serenity Tools`
- * （该标题已于 v1.124.0 改为 `Serenity MSM`，旧标题现在恒不存在）。**没有任何测试因此变红。**
+ * （该标题已于 v1.124.0 改为 `Serenity MSM`，而 `Serenity MSM` 又于 2026-12-05 整块删除）。
+ * **没有任何测试因此变红。**
  * ⇒ 这就是"自由新增的块"在真实世界里的形态：**描述装配的那份清单先漂了，而门禁不响**。
  *
  * ## 为什么用「标题集合」而不是「整段文本的哈希/快照」（butler 提议的是后者）
@@ -91,7 +92,7 @@ afterEach(() => {
 })
 
 describe('system-prompt 装配：块清单闭合（多一个/少一个都必须红）', () => {
-  it('🔴 缺省配置：装配出的标题序列**恰好**是这九个，且按此序', () => {
+  it('🔴 缺省配置：装配出的标题序列**恰好**是这八个，且按此序', () => {
     // 缺省态：workRegister 缺省**开**（config.ts:150），humor 缺省关，persona 空，
     //        无 `.serenity-safe-on` ⇒ Safe Mode 不出现；无 `localstore.json` ⇒ Localstore 不出现；
     //        无活跃会话 ⇒ Session 不出现；未传 dirName ⇒ 无 Trajectory Prompt。
@@ -108,7 +109,7 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
       'Serenity EAP',
       'Serenity CCE',
       'Serenity Work Register',
-      'Serenity MSM',
+      // 🔴 2026-12-05：`Serenity MSM` 已整块删除（owner 令：tool schema 已交代用法）⇒ 缺省态 9 → 8。
     ])
     // 正控：SKILL 段**没有标题标记**（注入的是 SKILL.md 原文）⇒ 它天然抓不到，
     // 故单独钉一次，避免"SKILL 被整段丢掉而集合不变"这种假绿。
@@ -142,7 +143,7 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
       // 运行时状态块：Safe Mode 在前、Localstore 在后（state 由二者 join 而来）
       'Serenity Safe Mode',
       'Serenity Localstore',
-      'Serenity MSM',
+      // 🔴 2026-12-05：`Serenity MSM` 已删 ⇒ 条件全开 13 → 12。
     ])
   })
 
@@ -151,6 +152,13 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
     // 一旦有人把标题改回去，报错会直接说是哪一格坏了，而不是让人对着一长串 diff 找。
     const text = serenitySystemPrompt(dir)
     expect(headingsIn(text)).not.toContain('Serenity Tools')
+  })
+
+  it('🔴 反面钉：`Serenity MSM` 标题**必须不存在**（2026-12-05 整块删除，⛔ 别顺手加回来）', () => {
+    // 与上一条同族：`toEqual` 已经能抓到，这条专门给失败信息 ——
+    // 若有人把工具参考块加回装配，报错会直接点出是哪一块，而不是让人对一长串 diff。
+    const text = serenitySystemPrompt(dir)
+    expect(headingsIn(text)).not.toContain('Serenity MSM')
   })
 })
 

@@ -9,7 +9,7 @@
  * 🔴🔴 **两个计数必须分开看，⛔ 别把它们当成同一个数** —— 2026-11-27 由 butler 追问逼出，实测确认：
  *   · **specs 的「8 块」= 内容骨架的层计数**，它**没有收进** v1.135.0 之后新增的三块无条件内容
  *     （Soul ／ Operator Creed ／ Work Register）⇒ 它是**落后于实现的**，按它数装配会少数三块。
- *   · **`tests/system-prompt-block-inventory.test.ts` 的「9 / 13」= 标题串的个数**（缺省态 9、条件全开 13）。
+ *   · **`tests/system-prompt-block-inventory.test.ts` 的「8 / 12」= 标题串的个数**（缺省态 8、条件全开 12）。
  *   两者**不是同一分类法**，也**不能互相推导**：一个是"内容骨架"的层，一个是"装配产物里出现了几个
  *   `=== Serenity … ===`"。⇒ 要判装配，**只信那条 `toEqual`**；要判分层学术口径，去 specs。
  *   ⚠️ 我此前把这一行写成「8 块五层」而下面是 0/1b/5b/c/d 的编号 ⇒ **那正是下面「这份清单会漂」那段控诉的形态**：
@@ -30,7 +30,6 @@
  *   6. `=== Serenity Safe Mode ===`（条件）— 安全模式（`.serenity-safe-on` 存在时才有）
  *      `=== Serenity Localstore ===`（条件）— 本地凭据策略（`localstore.json` 存在时才有）
  *   7. SKILL.md 全文                   — 该 CCC 顶层入口 skill 全量原文（不截断）
- *   7b. `=== Serenity MSM ===`         — **只剩 MSM 调用示例**（v1.124.0：工具清单已删，标题随内容改）
  *   8. `=== Serenity Session ===`（条件）— 活跃会话（id + dirName + mdPath + todowrite 首位约定）
  *   ＋ `=== Serenity Trajectory Prompt ===`（条件）— 按 `trajectory.json` 的 prompt 段决定 append / replace
  *
@@ -123,7 +122,7 @@ function sanitizeSkillContent(content: string): string {
 // ── Induction 装配块（8 块骨架五层 + Metaphor 渲染层；逐字对齐 opencode-serenity-plugin compacting.ts system.transform）──
 
 /**
- * 1) 身份块：ACC 身份 + CCC 名（需求③ S142：工具清单移出为独立 toolsBlock 放装配末尾——身份先行、工具参考殿后）
+ * 1) 身份块：ACC 身份 + CCC 名（**v1.124.0 起不含工具清单**；工具参考块已于 2026-12-05 整块删除）
  *
  * 🔴 **v1.124.0（owner 2026-11-09 令）��「删掉与宿主重复的工具面叙述」** —— 两处删除，判据同一条：
  * **工具面在宿主 schema 与 `REGISTERED_TOOLS` 里各有一份权威，提示词里再抄一份 → 工具退役时会静默撒谎**（D151 同族）。
@@ -347,42 +346,24 @@ export function creedBlock(): string {
   ].join('\n')
 }
 
-/**
- * 工具块（需求③ S142 用户拍板：工具列表移装配末尾 + MSM 调用示例）：
- * 原 accBlock 内嵌 13 行工具清单 → 独立成块放装配末尾（SKILL 后、Session 前）。
- * 身份先行（认知轨迹开头不被清单干扰）、工具参考殿后（需要时再看）。
- *
- * 🔴🔴 **v1.124.0（owner 2026-11-09 令「dsh 自身的提示词能不能不要注入了，省点空间」）：
- * 10 行工具清单整块删除，只留 MSM 调用示例。** 判据三条，都是可复算的：
- *  1. **它是第二真相源**：工具面已有两份权威 —— 宿主注入的工具 schema、`kernel/invariant.ts`
- *     的 `REGISTERED_TOOLS`。清单是第三份抄本 ⇒ 工具改名/退役时**没人会记得改这里**，
- *     于是它对模型**静默撒谎**（D151 同族：错的指引比没有指引更坏）。
- *  2. **它提供不了 schema 提供不了的信息**：`msm`、`container_fs` 等每一行的内容
- *     （子命令、flag、返回形态）都在 schema 与 `--help` 里，且那里才是可执行的真身。
- *  3. **实测体量**：本块 3,451 chars（2026-11-09 本机称重，含 10 行清单）。
- * 📌 **如实登记代价（D255：条件与保证同句说）**：删掉清单后，模型失去"一眼看到全部 ACC 工具名"的入口。
- * 但那个入口**本来就不可靠**（清单长期滞后：`ontology` / `serenity-skill-creator` / `reconstruct`
- * 三者的增减史里，本块都曾落后于 `REGISTERED_TOOLS`）。可靠的替代路径 = 宿主工具 schema（每轮都在），
- * 且 `msm()` 无参仍给出 CCC 层目录。
- *
- * ⚠️ **标题从 `=== Serenity Tools ===` 改为 `=== Serenity MSM ===`**：块里已经没有工具清单了，
- * 仍叫 "Tools" 会让模型按"工具总表"来读这段（E↑：标题是这段文字的唯一预告）。
- * 牵连的读数器（`tests/system-prompt.test.ts` / `tests/osp-alignment.test.ts` /
- * `tests/trajectory-prompt-injection.test.ts` / `bench/trajectory-prompt-probe.mjs`）**同批改** ——
- * 漏改一个就会得到一个**永远找不到该标题**的探针（`indexOf === -1`）。
- */
-export function toolsBlock(): string {
-  return [
-    '',
-    '=== Serenity MSM ===',
-    'MSM call (registered CCC MSMs — a layer of their own, not covered by the platform tool schema):',
-    '  Execute:       msm("<name>", ["<arg1>", "<arg2>"])   — run a registered MSM directly (partial name returns matching candidates)',
-    '  Inspect:       msm("<name>", [], inspect=true)       — view that MSM\'s usage/flags without running',
-    '  Index:         msm()                                 — summary of registered MSMs by skill',
-    '  Manage:        container_admin msm register|deregister|check (registry is ACC-managed — never edit mech-registry.json directly)',
-    '',
-  ].join('\n')
-}
+// ── 🔴 **`toolsBlock` 已于 2026-12-05 整体删除**（owner：「msm 的使用方法 tool 已经交代了，可以考虑干掉」）──
+//
+// 这块的历史：v1.124.0 删掉 13 行工具清单后，它只剩 5 行 MSM 调用示例
+// （`Execute` / `Inspect` / `Index` / partial-name / `Manage`）。owner 2026-12-05 令把剩下这 5 行也砍掉。
+//
+// **为什么砍得掉（逐条对读过 `tools/msm/index.ts` 的 `defineTool` schema，⛔ 不是凭感觉）**：
+//   · `Execute` / `Inspect` / `Index` / partial-name 四条 ⇒ tool 的 `description` 与参数说明**已逐条覆盖**
+//     ⇒ 这四条是**第二真相源**，与 v1.124.0 删清单是同一条判据（D151 族：抄本会在真身改动时静默撒谎）。
+//   · ⚠️ **只有 `Manage: container_admin msm register|deregister|check — never edit mech-registry.json directly`
+//     那一条 tool schema 里没有** ⇒ 删块时**必须**把它搬进 `tools/msm/index.ts` 的 description，
+//     否则「注册表由 ACC 管」这条约束会随块一起消失，**且零信号**（已同批搬，勿再搬回）。
+//
+// 🔴 **别把这块加回来**：工具用法归 tool schema，容器纪律归 tool description。
+//    提示词里再抄一份 ⇒ 工具改名/加参数时这里会滞后，而**没有任何测试会因此变红**。
+//
+// 牵连读数器（已同批改）：`tests/system-prompt.test.ts` ／ `tests/osp-alignment.test.ts` ／
+// `tests/system-prompt-block-inventory.test.ts` ／ `tests/trajectory-prompt-injection.test.ts` ／
+// `bench/trajectory-prompt-probe.mjs`。
 
 /** 2) CCE 块：逐字对齐 osp（CCE 5 行为约束 + H_op 操作熵） */
 export function cceBlock(): string {
@@ -542,27 +523,25 @@ export function safeModeBlock(root: string): string {
     blacklist.length > 0
       ? `\nActive blacklist rules: ${blacklist.map((b) => b.message ?? b.pattern).join(', ')}`
       : ''
+  // 🔴 2026-12-05 大砍（owner：「本质上就是告知 LLM bash 没了不要尝试」）。
+  //    删掉的是**劝慰性散文**（unattended-capable／guards are not chains／ballast／
+  //    Behavior constraints 那句复述）——它们不承载任何可执行信息。
+  //    ⛔ **保留的三条各有理由，别顺手删**：
+  //      ① `${shellToolNameFor()}` —— **平台相关**（Windows 是 `pwsh`），
+  //         写死 `bash` 会让 Windows 上的模型读到一句关于不存在工具的说明（D151 族）；
+  //      ② `blacklist` —— **动态数据**（来自 CCC 配置），不是固定文案；
+  //      ③ `governance files` 与「其余读写工具照常可用」—— 前者是保护面，后者是
+  //         "别把安全模式当成只读"这个**反向误解**的唯一一句澄清。
   return [
     '',
     '=== Serenity Safe Mode ===',
-    'Safe mode is ON (enabled by the user). It makes the vessel unattended-capable —',
-    'the hull holds its course without a watch on deck: we may work with fuller',
-    'freedom, pushing work forward autonomously without pausing for approval at',
-    'every step. The guards are not chains; they are the ballast that lets us',
-    'sail unaccompanied.',
+    'Safe mode is ON (enabled by the user) — work autonomously without pausing for approval.',
     '',
-    'Operational details:',
-    // 🔴 2026-11-24：shell 工具名是**平台相关**的（Windows 是 `pwsh`）。
-    //    写死 `bash` 会让 Windows 上的模型读到一句关于不存在的工具的说明，
-    //    而真正被禁的那件东西没被点名（D151 同族：退役/错位词条是零信号熵）。
-    `- ${shellToolNameFor()} is disabled (hidden and blocked)`,
+    `- ${shellToolNameFor()} is disabled (hidden and blocked) — do not try to run it`,
     '- blacklist rules apply to file paths',
     '- CCC governance files (.serenity, .serenity-safe-on) are protected from agent writes',
     '- other read/write tools remain available, subject to path-escape and blacklist guards',
     blacklistNote,
-    '',
-    'Behavior constraints: do not attempt to bypass restrictions; do not write to',
-    'blacklisted paths or governance files.',
     '',
   ].join('\n')
 }
@@ -683,14 +662,12 @@ export function sessionBlock(root: string, scope: string = DEFAULT_SESSION_SCOPE
 
 /**
  * 完整系统提示词注入文本（v1.19.8 结构精简，S142 重建视角 R↓）：
- * 身份（ACC）→ 世界模型（Metaphor）→ 信念/边界（Principles）→ 时间约束（CCE）
- * → 质量（EAP）→ 状态（SafeMode/Localstore）→ CCC 上下文（SKILL）→ 工具参考（Tools）→ 会话（Session）。
- * 认知展开顺序：我是谁 → 我所在的世界 → 为什么 → 如何一致 → 产物标准 → 当前状态 → 上下文 → 工具参考 → 会话。
+ * 身份（ACC）→ 世界模型（Metaphor）→ 信念/边界（Principles）→ 质量（EAP）
+ * → 时间约束（CCE）→ 状态（SafeMode/Localstore）→ CCC 上下文（SKILL）→ 会话（Session）。
+ * 认知展开顺序：我是谁 → 我所在的世界 → 为什么 → 如何一致 → 产物标准 → 当前状态 → 上下文 → 会话。
  *
- * 需求③（S142 用户拍板）：工具清单从 accBlock 移出为独立 toolsBlock，
- * 放 SKILL 后 Session 前（工具参考殿后，身份先行不被清单干扰）。
- * 🔴 **v1.124.0**：那块清单**已被 owner 令删掉**（判据见 `toolsBlock` 头部），
- * 现在该位置只剩 MSM 调用示例（标题也改成 `=== Serenity MSM ===`）。
+ * 🔴 **2026-12-05：原先 SKILL 与 Session 之间还有一块 `toolsBlock`（工具参考殿后），已整块删除**
+ * （owner：「msm 的使用方法 tool 已经交代了」）。判据与牵连读数器见 `toolsBlock` 处那段注释。
  *
  * v1.23.1 persona（彩蛋）：persona.mode 配置 → EAP 块替换为 Persona 块（输出约束），
  * Principles 剥离 MSM 原则段（指令遵循约束）——用户文本承接两处风格；本体论/关系段/
@@ -792,8 +769,9 @@ export function serenitySystemPrompt(
   // 追加形态：位置刻意在容器上下文（⑦）之后、轨迹方法论（§serenity-trajectory-skills，order -45）之前：
   // 先知道容器与语境，再说"我是谁、怎么做"，最后才是方法论与工具细节。
   if (plan.promptPosition === 'late' && trajPrompt !== '') parts.push(trajPrompt)
-  // 需求③：工具参考块殿后（SKILL 后、Session 前）——身份先行、工具清单独立成块
-  parts.push(toolsBlock())
+  // 🔴 2026-12-05：这里原先 `parts.push(toolsBlock())`（工具参考块殿后）。整块已删（见 `toolsBlock` 处注释）。
+  //    ⛔ **不要为了"位置留白"再 push 一个空串** —— `parts.join('\n\n')` 会把空串变成连续空行，
+  //    而块清单判据只看标题，抓不到这种噪声。
   const session = sessionBlock(root, scope)
   if (session) parts.push(session)
   // 对齐 osp：块间以空行分隔（osp 逐项 push output.system，host 以换行拼接；不加 `---` 分隔线）

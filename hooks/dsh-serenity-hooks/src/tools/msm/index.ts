@@ -168,7 +168,11 @@ export const msmTool = defineTool({
     'Execute a registered CCC MSM (Mech & Semi-Mech). ' +
     'msm(name, args) runs it directly; name not found returns matching candidates; ' +
     'inspect=true shows usage/flags without running; no args returns a summary index. ' +
-    'The full CCC MSM list is discoverable via partial-name matching or the index.',
+    'The full CCC MSM list is discoverable via partial-name matching or the index. ' +
+    // 🔴 2026-12-05：这句原先只写在系统提示词的 `Serenity MSM` 块里，而那块已被删除
+    //    （owner：tool description 已经交代了用法）⇒ **它必须搬到这里**，否则
+    //    「注册表由 ACC 管、别手改」这条约束会随那块一起消失（零信号）。
+    'The registry itself is managed by container_admin msm register|deregister|check — never edit mech-registry.json directly.',
   parameters: {
     name: {
       type: 'string',

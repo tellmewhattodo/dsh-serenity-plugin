@@ -10,7 +10,6 @@ import {
   identityBlock,
   soulBlock,
   creedBlock,
-  toolsBlock,
   cceBlock,
   principlesBlock,
   eapBlock,
@@ -351,24 +350,24 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     expect(iAcc, 'ACC 身份必须在 Creed 之前').toBeLessThan(iCreed)
   })
 
-  it('toolsBlock：只剩 MSM 调用示例，⛔ 不含工具清单（v1.124.0：清单是第二真相源，已删）', () => {
-    const block = toolsBlock()
-    // 标题随内容改（块里已无工具清单，仍叫 Tools 会让模型按"工具总表"来读）
-    expect(block).toContain('=== Serenity MSM ===')
-    expect(block).not.toContain('=== Serenity Tools ===')
-    expect(block).not.toContain('The ACC (this plugin) provides the following built-in tools')
-    // 🔴 判据本体：**逐行清单形态**必须消失。用"行首两个空格 + 工具名 + 空格/破折号"
-    // 这个形态判，⛔ 不用"block 里出现了 container_fs 这个词"——因为 MSM 那几行
-    // 合法地提到 `container_admin`（Manage 行）。形态判据才是"清单走了"的证据。
-    for (const tool of ['container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm', 'praxis', 'ontology', 'serenity-skill-creator', 'localstore']) {
-      expect(block, `工具清单行仍在：${tool}`).not.toMatch(new RegExp(`^ {2}${tool}\\s+—`, 'm'))
-    }
-    expect(block).not.toContain('cheap-worker')
-    // MSM 单入口调用留存（当年真机踩出来的，不是清单的一部分）
-    expect(block).toContain('msm("')
-    expect(block).toContain('inspect=true')
-    expect(block).toContain('container_admin msm register|deregister|check')
-    expect(block).toContain('never edit mech-registry.json directly')
+  /**
+   * 🔴 **2026-12-05：`toolsBlock` 整块删除**（owner：「msm 的使用方法 tool 已经交代了」）。
+   *
+   * 本用例从"块里还剩什么"改成**"块必须不存在"** —— 这是判据形态的改变，⛔ 不是删掉一条判据：
+   *  · 旧形态（`toContain('=== Serenity MSM ===')`）在块删掉后**恒红**；
+   *  · 若直接把它删掉，就再没有任何东西拦着"有人顺手把工具参考块加回装配"。
+   * ⇒ 改成**反面钉**：装配结果里必须**没有**该标题。
+   * ⚠️ 与之配套的另一半在 `system-prompt-block-inventory.test.ts` 的 `toEqual`（块集合闭合），
+   *    那边管"多一块就红"，这边管"多的是哪一块，报错直接点名"。
+   */
+  it('🔴 toolsBlock 已删除：装配结果里**不含** `=== Serenity MSM ===`（2026-12-05 owner 令）', () => {
+    setupCccWithSkill('other-serenity')
+    const text = serenitySystemPrompt(dir)
+    expect(text).not.toContain('=== Serenity MSM ===')
+    expect(text).not.toContain('=== Serenity Tools ===')
+    // 正控：装配确实产出了内容（防"整个函数返回空串"式假绿）
+    expect(text).toContain('=== Serenity ACC ===')
+    expect(text.length).toBeGreaterThan(500)
   })
 
   it('CCE 块：5 行为约束 + H_op（逐字对齐 osp）', () => {
@@ -598,7 +597,7 @@ describe('system-prompt: EAP 块（S131 P1-6 扩展）', () => {
     expect(block).toContain('external reconstructability')
   })
 
-  it('serenitySystemPrompt 块序 ACC→Metaphor→Principles→CCE→EAP→SKILL→MSM→Session（v1.124.0：Tools→MSM）', () => {
+  it('serenitySystemPrompt 块序 ACC→Metaphor→Principles→EAP→CCE→SKILL（2026-12-05：MSM 块已删）', () => {
     setupCccWithSkill('other-serenity')
     const text = serenitySystemPrompt(dir)
     const acc = text.indexOf('=== Serenity ACC ===')
@@ -607,13 +606,12 @@ describe('system-prompt: EAP 块（S131 P1-6 扩展）', () => {
     const cce = text.indexOf('=== Serenity CCE ===')
     const eap = text.indexOf('=== Serenity EAP ===')
     const skill = text.indexOf('顶层入口原文内容')
-    // 🔴 v1.124.0：该块标题从 `Serenity Tools` 改为 `Serenity MSM`（块里已无工具清单）。
-    //    ⚠️ 这里必须断言 **> 0** 而不是只比大小：`indexOf === -1` 会让后面所有
-    //    `toBeLessThan/toBeGreaterThan` 的**不等式比较意义**——旧标题的 -1 恰好"小于一切"
-    //    （若它被当成"块在此处"就会得到一串假绿）。
-    const msmIdx = text.indexOf('=== Serenity MSM ===')
-    expect(msmIdx).toBeGreaterThan(0)
-    expect(text.indexOf('=== Serenity Tools ===')).toBe(-1)
+    // 🔴 2026-12-05：`Serenity MSM` 块整块删除 ⇒ 这里**不再有 msmIdx**。
+    //    ⚠️ 历史教训仍在（⛔ 别把它写成 `indexOf(...) === -1` 参与大小比较）：
+    //    `indexOf === -1` 会让后面所有不等式比较**失去意义**——旧标题的 -1 恰好"小于一切"，
+    //    若它被当成"块在此处"就会得到一串假绿。缺块要单独用 `not.toContain` 断言。
+    expect(text).not.toContain('=== Serenity MSM ===')
+    expect(text).not.toContain('=== Serenity Tools ===')
     expect(acc).toBeGreaterThanOrEqual(0)
     expect(acc).toBeLessThan(meta)
     expect(meta).toBeLessThan(pri)
@@ -623,8 +621,6 @@ describe('system-prompt: EAP 块（S131 P1-6 扩展）', () => {
     expect(pri).toBeLessThan(eap)
     expect(eap).toBeLessThan(cce)
     expect(cce).toBeLessThan(skill)
-    // 需求③：MSM 块在 SKILL 后（无 Session 时它接近文末）
-    expect(msmIdx).toBeGreaterThan(skill)
   })
 })
 
@@ -663,8 +659,17 @@ describe('system-prompt: 运行时状态动态块（S134 v1.16.12）', () => {
     expect(b).toContain('bash is disabled')
     expect(b).toContain('blacklist rules apply')
     expect(b).toContain('governance files')
-    expect(b).toContain('do not attempt to bypass')
-    // write/edit 保留的表述（与 guards.ts SAFE_MODE_DENY_TOOLS 只含 bash 一致；v1.19.8 重排为 Operational details）
+    // 🔴 2026-12-05：owner 令砍掉劝慰性散文（unattended-capable／guards are not chains／ballast），
+    //    以及末尾整段 `Behavior constraints: do not attempt to bypass restrictions; …`。
+    //    ⛔ **判据不删，改成反面钉** —— 那段散文若被谁"顺手"加回来，这里必须红：
+    //    它不只是长，它把「bash 没了别试」这条唯一可执行信息**稀释在一段气氛里**。
+    expect(b).not.toContain('do not attempt to bypass')
+    expect(b).not.toContain('unattended-capable')
+    expect(b).not.toContain('guards are not chains')
+    expect(b).not.toContain('ballast')
+    // 🔴 砍散文时必须留下的那条**可执行**信息：别去试它（⛔ 别连它一起砍）
+    expect(b).toContain('do not try to run it')
+    // write/edit 保留的表述（与 guards.ts SAFE_MODE_DENY_TOOLS 只含 bash 一致）
     expect(b).toContain('other read/write tools remain available')
     expect(b).toContain('remain available')
   })

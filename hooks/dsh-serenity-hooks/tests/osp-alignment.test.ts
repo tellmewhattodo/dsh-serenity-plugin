@@ -30,7 +30,6 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   identityBlock,
-  toolsBlock,
   cceBlock,
   principlesBlock,
   sessionBlock,
@@ -235,7 +234,7 @@ describe('osp 对齐：SKILL 全文原文直推 + 装配结构', () => {
     expect(text).toBe('---\nname: other-serenity\ndescription: 系统入口\n---\n顶层入口原文内容')
   })
 
-  it('serenitySystemPrompt() 块序 ACC→Metaphor→Principles→EAP→CCE→SKILL→MSM→Session，无 --- 分隔线（v1.124.0：Tools→MSM）', () => {
+  it('serenitySystemPrompt() 块序 ACC→Metaphor→Principles→EAP→CCE→SKILL→Session，无 --- 分隔线（2026-12-05：MSM 块已删）', () => {
     setupCccWithSkill('other-serenity')
     const dirName = '2026-08-13--S126--dsh-serenity-public-beta-adapt'
     mkdirSync(join(dir, 'AGENT_SESSIONS', dirName), { recursive: true })
@@ -249,12 +248,11 @@ describe('osp 对齐：SKILL 全文原文直推 + 装配结构', () => {
     const cceIdx = text.indexOf('=== Serenity CCE ===')
     const eapIdx = text.indexOf('=== Serenity EAP ===')
     const skillIdx = text.indexOf('顶层入口原文内容')
-    // 🔴 v1.124.0：工具清单块已删，标题随之改为 `Serenity MSM`（块里只剩 MSM 调用示例）。
-    //    ⚠️ 见 system-prompt.test.ts 同处注释：`-1` 会让不等式比较失去意义 ⇒ 先断言 > 0。
-    const msmIdx = text.indexOf('=== Serenity MSM ===')
     const sesIdx = text.indexOf('=== Serenity Session ===')
-    expect(msmIdx).toBeGreaterThan(0)
-    expect(text.indexOf('=== Serenity Tools ===')).toBe(-1)
+    // 🔴 2026-12-05：`Serenity MSM` 块整块删除 ⇒ 不再有 msmIdx 参与比较。
+    //    ⚠️ 历史教训：`-1` 会让不等式比较失去意义（-1 小于一切）⇒ 缺块只用 `not.toContain` 断言。
+    expect(text).not.toContain('=== Serenity MSM ===')
+    expect(text).not.toContain('=== Serenity Tools ===')
     expect(accIdx).toBeGreaterThanOrEqual(0)
     expect(metaIdx).toBeGreaterThan(accIdx)
     expect(priIdx).toBeGreaterThan(metaIdx)
@@ -266,15 +264,14 @@ describe('osp 对齐：SKILL 全文原文直推 + 装配结构', () => {
     expect(eapIdx).toBeGreaterThan(priIdx)
     expect(cceIdx).toBeGreaterThan(eapIdx)
     expect(skillIdx).toBeGreaterThan(cceIdx)
-    // MSM 块在 SKILL 后、Session 前
-    expect(msmIdx).toBeGreaterThan(skillIdx)
-    expect(sesIdx).toBeGreaterThan(msmIdx)
+    // Session 块在 SKILL 之后（MSM 块原先夹在两者之间，已删）
+    expect(sesIdx).toBeGreaterThan(skillIdx)
     expect(text).not.toContain('---\n\n')
     expect(text).not.toContain('# CCC 入口技能')
   })
 })
 
-describe('osp 对齐：身份块 + MSM 块结构（v1.124.0：工具清单已删）', () => {
+describe('osp 对齐：身份块（工具清单 v1.124.0 已删；MSM 块 2026-12-05 整块删除）', () => {
   it('identityBlock() 含身份行/CCC/MSM 发现行，不含平台工具句与工具清单（v1.124.0 删两处）', () => {
     const block = identityBlock(dir)
     expect(block).toContain(`ACC: dsh-serenity-hooks v${ACC_VERSION}`)
@@ -303,21 +300,29 @@ describe('osp 对齐：身份块 + MSM 块结构（v1.124.0：工具清单已删
     expect(block).not.toContain('(see the "Serenity Tools" heading below)')
   })
 
-  it('toolsBlock() 只剩 MSM 单入口示例，⛔ 无工具清单（v1.124.0：清单是第二真相源）', () => {
-    const block = toolsBlock()
-    expect(block).toContain('=== Serenity MSM ===')
-    expect(block).not.toContain('=== Serenity Tools ===')
-    // 形态判据：行首两空格 + 工具名 + `—` 的**清单行**必须一条不剩。
-    // ⛔ 不要用"block 提到 container_admin"来判 —— MSM 的 Manage 行合法地提到它。
-    for (const tool of ['container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm', 'praxis', 'ontology', 'serenity-skill-creator', 'localstore']) {
-      expect(block, `工具清单行仍在：${tool}`).not.toMatch(new RegExp(`^ {2}${tool}\\s+—`, 'm'))
-    }
-    expect(block).not.toContain('cheap-worker')
-    // msm 单入口调用留存（替代旧 3 步协议）
-    expect(block).toContain('msm("')
-    expect(block).toContain('inspect=true')
-    expect(block).toContain('container_admin msm register|deregister|check')
-    expect(block).toContain('mech-registry.json')
+  /**
+   * 🔴 **2026-12-05：`toolsBlock` 整块删除**（owner：「msm 的使用方法 tool 已经交代了」）。
+   *
+   * 判据形态改变，⛔ 不是删掉一条判据：
+   *  · 旧形态（`toContain('=== Serenity MSM ===')`）在块删掉后**恒红**；
+   *  · 直接删掉它 ⇒ 再没有任何东西拦着"把工具参考块加回装配"。
+   * ⇒ 改成**反面钉**（装配结果不含该标题）＋ **归属钉**（那条唯一 tool schema 覆盖不到的约束
+   *    必须还在，只是搬到了 `tools/msm/index.ts` 的 description 里）。
+   *    ⚠️ 后半条是本轮最容易丢的东西：删块时若忘了搬，那条约束会**随块一起消失且零信号**（D151 族）。
+   */
+  it('🔴 toolsBlock 已删除（装配不含 MSM 块），而「注册表由 ACC 管」的约束**搬到了 msm tool description**', async () => {
+    const text = serenitySystemPrompt(dir)
+    expect(text).not.toContain('=== Serenity MSM ===')
+    expect(text).not.toContain('=== Serenity Tools ===')
+    // 正控：装配确实产出了内容（防"整个函数返回空串"式假绿）
+    expect(text).toContain('=== Serenity ACC ===')
+    expect(text.length).toBeGreaterThan(500)
+
+    // 归属钉：唯一 tool schema 覆盖不到的那一条，必须在 tool 自述里
+    const { msmTool } = await import('../src/tools/msm/index.js')
+    const desc = (msmTool as unknown as { description: string }).description
+    expect(desc).toContain('container_admin msm register|deregister|check')
+    expect(desc).toContain('never edit mech-registry.json directly')
   })
 })
 

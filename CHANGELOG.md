@@ -14,6 +14,85 @@
 
 ---
 
+## v1.139.24 — 2026-12-05（提示词瘦身：**MSM 块整块删除** ＋ Safe Mode 砍劝慰散文）
+
+owner 三令里的 ②③。三令原文：
+
+> 「Serenity Operator Creed 可以减少，里面应当有些内容 模型本身就知道，感觉可以和 Serenity Principles 合并写更好；
+> Serenity Safe Mode 太长了，本质上就是告知LLM bash没了不要尝试；msm 的使用方法tool已经交代了，可以考虑干掉」
+
+本版落「Safe Mode」与「msm 干掉」两项；Creed×Principles 合并（①）**未动**，另出对比稿。
+
+### ① `toolsBlock` **整个函数删除**（⛔ 不是留空壳）
+
+v1.124.0 已删掉 13 行工具清单，块里只剩 5 行 MSM 调用示例。本版把这 5 行也删掉，
+**函数本体一并移除**（留一个恒返回 `''` 的 `@deprecated` 空壳 = 给下一个人一个"这里还能加东西"的假入口）。
+
+判据：逐条对读 `tools/msm/index.ts` 的 `defineTool` schema ——
+
+| 原块里的行 | tool 侧是否已有 |
+|---|---|
+| `Execute: msm("<name>", ["<args>"])` | ✅ description ＋ `name`/`args` 参数说明 |
+| `Inspect: msm(..., inspect=true)` | ✅ `inspect` 参数说明 |
+| `Index: msm()` 无参给目录 | ✅ description 明写 "no args returns a summary index" |
+| partial-name 返回候选 | ✅ `name` 参数说明 |
+| **`Manage: container_admin msm register\|deregister\|check`（⛔ 别手改注册表）** | ❌ **没有** |
+
+🔴 **前四行是第二真相源**（tool 自述已覆盖），**最后一行不是**。
+⇒ 删块的同时把那句**搬进 tool description**，否则「注册表由 ACC 管」这条约束会
+**随块一起消失，且零信号**（D151 族：退役词条是零信号熵）。
+并在 `tests/osp-alignment.test.ts` 留一条**归属钉**：断言那句确实在 `msmTool.description` 里。
+
+### ② `safeModeBlock` 砍劝慰散文
+
+删掉的是**不承载可执行信息**的部分：`unattended-capable` 那段氛围、`guards are not chains / ballast`
+的比喻、以及末尾整段 `Behavior constraints: do not attempt to bypass restrictions; …`（它是上面几行的复述）。
+
+⛔ **保留的三条各有理由，别顺手删**：
+
+| 保留项 | 为什么不是散文 |
+|---|---|
+| `${shellToolNameFor()}` | **平台相关**（Windows 是 `pwsh`）。写死 `bash` 会让 Windows 上的模型读到一句关于**不存在的工具**的说明（D151 族） |
+| `blacklist` 动态行 | **数据**，来自 CCC 配置，不是固定文案 |
+| `governance files` ＋「其余读写工具照常可用」 | 前者是保护面；后者是「别把安全模式当成只读」这个**反向误解**的唯一一句澄清 |
+
+那条唯一可执行的信息保留并前移：`— do not try to run it`。
+
+### ③ 牵连读数器同批改（⛔ 漏一个就得到恒红或恒绿的探针）
+
+| 文件 | 改动 |
+|---|---|
+| `tests/system-prompt-block-inventory.test.ts` | 两处 `toEqual` 各删一项（**缺省 9→8**、**条件全开 13→12**）＋ 新增反面钉 `not.toContain('Serenity MSM')` |
+| `tests/system-prompt.test.ts` | `toolsBlock` 用例**改形态**（"块里有什么" → "块必须不存在"）＋ 块序用例删 `msmIdx` ＋ SafeMode 断言改反面钉 |
+| `tests/osp-alignment.test.ts` | 块序用例删 `msmIdx`；`toolsBlock()` 用例改成「装配不含块 ＋ 那句约束在 description 里」 |
+| `tests/trajectory-prompt-injection.test.ts` | `H.tools` 锚点整块消失 ⇒ 新增 `assertTrajIsLate()` 替掉两条 `indexOf(traj) < indexOf(tools)` |
+| `bench/trajectory-prompt-probe.mjs` | J3 去掉 `iMsm` 比较；**新增 J6 反向控制**（发布物里该标题必须不存在） |
+| `src/seams/system-prompt.ts` 头注 | 块清单删 `7b.` 行、计数 `9/13` → `8/12`（**头注是第二份手写副本，有闸钉着**） |
+
+⚠️ 有一处**刻意不写成 `indexOf(...) === -1` 参与大小比较**：`-1` 小于一切，
+会让后续所有不等式断言**失去判别力**（本仓已踩过）。缺块一律用 `not.toContain`。
+
+### 验收
+
+- 门禁六项全绿：typecheck ／ typecheck-host(0.2.2-rc.1) ／ test **262 files / 4033** ／
+  coverage **91.13%** ／ build ／ pack-check **198**。
+- **变异检验（双向都做，各自精确红）**：
+
+| 变异 | 结果 |
+|---|---|
+| 把 `=== Serenity MSM ===` 块加回 `parts.push(...)` | **红 6 条**（块清单 ×2 ＋ 新反面钉 ＋ **头注闭合** ＋ system-prompt ×2） |
+| 删掉 `— do not try to run it` | **精确红 1 条** |
+| 把 `Behavior constraints: do not attempt to bypass…` 加回 | **精确红 1 条** |
+
+⇒ **删多了红、加回来也红**：两个方向都有闸，不是单向装饰。
+
+### 诚实边界
+
+⛔ **本版未做真机入站验收**（须人触发）。「测试绿」只证明装配函数吐出的文本变了，
+**证明不了正在跑的宿主加载了它**（D141）。真机读回注入文本另做。
+
+---
+
 ## v1.139.23 — 2026-12-05（`Xvfb` 后端：把「socket 文件存在」当成「server 活着」）
 
 butler 报的缺陷，我复核后**根因与它猜的形态不同**，但比它描述的更糟。
@@ -4817,7 +4896,9 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
-| v1.139.23 | 2026-12-05 | **`Xvfb` 后端把「socket 文件存在」当成「server 活着」**（butler 报障，我复核后根因与它猜的不同、但更糟）。`ensureXvfb` 判「已在跑」用 `exists('/tmp/.X11-unix/X<n>')`，而 X server 被 SIGKILL／容器重启后 socket **留在盘上**。真机实测（正控＋负控同时在场）：`X0/X1/X93` 文件在且**真能连**，`X91/X92/X94` 文件在但**连接 ENOENT**；而 `b1` 的 display 恰是 `:91` ⇒ 恒返回 `alreadyRunning: true` ⇒ Chrome 拿死 `DISPLAY` 启动即 `Missing X server or $DISPLAY`。🔴 **为什么能活这么久**：回执字段是 `alreadyRunning`，读起来像"复用一个在跑的好资源"——**坏消息被写成了好消息的形状** ⇒ 验这个后端**只认「display 真能连」，⛔ 不看回执有没有报错**。修法：新增 `isDisplayLive()` 真做 unix socket 连接（800ms 有界）；`ensureXvfb` 改 `exists()` 短路 ＋ `probeLive()` 确认，残留则清件后真 spawn。🔴 **残件要清两个**：`X<n>` **与** `/tmp/.X<n>-lock` —— 只清 socket 会因"显示号被占"让 spawn 永远失败。验收：单测 25 例（含新回归钉）＋ **变异精确红 1 条**（判定改恒真）＋ **真机**（生产代码）：`:91` 修前连不上 ⇒ `ok=true/alreadyRunning=false/pid 2395336/103ms` ⇒ 修后真能连。门禁 262 files / 4032 ／ coverage 91.16% ／ pack-check 198。⚠️ 未验"连续 acquire/release 后不复发"；`stopXvfb()` 仍**无生产调用点**（本版未接线，属行为扩展另裁） |。v1.139.21 的改动清单与验收判据都只覆盖 `system-prompt.ts` 一个文件，而每轮注入的正文**横跨多个 seam** ⇒ 实漏 5 处自称（Creed `yourself`／Safe Mode `lets you`／Work Register 三条 `you`，后者在**另一个文件**且缺省**是开的**）。旧判据四处失效，逐条做了变异实证：① `\bYou are\b` 大小写锁死 ⇒ 小写变异 42 例照绿 ② 抽取域比缺陷域窄 ⇒ 5 处全漏 ③ 条件块（Safe Mode／Localstore／Session）关着时正文不进结果 ⇒ 空集绿，改为**强制打开并断言标题在场** ④ 🔴 **正控测字面正则、主断言走 `matchAll` 链 ⇒ 两条路**：把 `.map` 后注入 `&& false`（弄死取数域）**第一跑没红**，判据自身成了装饰；改为正控与主断言**调同一个抽取器**，同一变异遂**精确红 1 条**（红在正控，正是它的职责）。保留项（宿主 tracker 4 处 `you`）改为**钉原文 ＋ 从域里减掉**（只豁免不扣域 ⇒ 主断言必红），引号内 `"I cannot"` 类**被引用的禁用措辞**按同原则剥离并配负控。变异五处各自精确红（含 M2 打在另一个 seam —— **旧判据结构上抓不到那一格**）。`osp-alignment` 三处旧钉跟措辞走：**先证明块没丢**（块清单缺省 9／全开 12 逐块对读），**才**更新断言。门禁 262 files / 4031 tests ／ coverage 91.12% ／ pack-check 198。⚠️ 纯措辞＋测试域，无行为变更，但**改了每轮注入文本** ⇒ 仍须装机＋重启＋真机读回 |
+| v1.139.24 | 2026-12-05 | **提示词瘦身：`toolsBlock` 整块删除 ＋ Safe Mode 砍劝慰散文**（owner：「msm 的使用方法tool已经交代了，可以考虑干掉」「Safe Mode 太长了，本质上就是告知LLM bash没了不要尝试」）。① `toolsBlock` **连函数一起删**（⛔ 不留恒空壳——空壳是"这里还能加东西"的假入口）。判据 = 逐条对读 `tools/msm/index.ts` 的 schema：5 行里 **4 行 tool 自述已覆盖**，**只有 `container_admin msm register\|deregister\|check — never edit mech-registry.json directly` 没有** ⇒ 那句**搬进 tool description**，否则「注册表由 ACC 管」会**随块静默消失**（D151 族），并留**归属钉**断言它在 description 里。② `safeModeBlock` 删 `unattended-capable` 氛围段／`guards are not chains / ballast` 比喻／末尾 `Behavior constraints: do not attempt to bypass…` 整段复述；⛔ **保留三条各有理由**：`shellToolNameFor()`（**平台相关**，Windows=`pwsh`，写死 bash 就是 D151 族）／`blacklist`（**动态数据**）／`governance files` ＋「其余读写工具照常可用」（**反向误解**的唯一澄清）。可执行信息前移为 `— do not try to run it`。③ 牵连读数器同批改：块清单 `toEqual` **9→8 / 13→12**、`H.tools` 锚点整块消失（新增 `assertTrajIsLate()`）、bench 探针 J3 去 `iMsm` ＋ **新增 J6 反向控制**、头注计数 `9/13`→`8/12`。⚠️ 缺块一律用 `not.toContain`，⛔ 不写 `indexOf(...) === -1` 参与大小比较（`-1` 小于一切 ⇒ 后续不等式失去判别力）。**变异双向各精确红**：加回块 ⇒ 红 6 条（含头注闭合）／删掉 `do not try to run it` ⇒ 红 1 条／加回 `Behavior constraints` ⇒ 红 1 条。门禁 262 files / 4033 ／ coverage 91.13% ／ pack-check 198。⚠️ **未做真机入站验收**（须人触发）—— 测试绿只证明装配函数变了，证明不了宿主加载了它（D141） |
+| v1.139.23 | 2026-12-05 | **`Xvfb` 后端把「socket 文件存在」当成「server 活着」**（butler 报障，我复核后根因与它猜的不同、但更糟）。`ensureXvfb` 判「已在跑」用 `exists('/tmp/.X11-unix/X<n>')`，而 X server 被 SIGKILL／容器重启后 socket **留在盘上**。真机实测（正控＋负控同时在场）：`X0/X1/X93` 文件在且**真能连**，`X91/X92/X94` 文件在但**连接 ENOENT**；而 `b1` 的 display 恰是 `:91` ⇒ 恒返回 `alreadyRunning: true` ⇒ Chrome 拿死 `DISPLAY` 启动即 `Missing X server or $DISPLAY`。🔴 **为什么能活这么久**：回执字段是 `alreadyRunning`，读起来像"复用一个在跑的好资源"——**坏消息被写成了好消息的形状** ⇒ 验这个后端**只认「display 真能连」，⛔ 不看回执有没有报错**。修法：新增 `isDisplayLive()` 真做 unix socket 连接（800ms 有界）；`ensureXvfb` 改 `exists()` 短路 ＋ `probeLive()` 确认，残留则清件后真 spawn。🔴 **残件要清两个**：`X<n>` **与** `/tmp/.X<n>-lock` —— 只清 socket 会因"显示号被占"让 spawn 永远失败。验收：单测 25 例（含新回归钉）＋ **变异精确红 1 条**（判定改恒真）＋ **真机**（生产代码）：`:91` 修前连不上 ⇒ `ok=true/alreadyRunning=false/pid 2395336/103ms` ⇒ 修后真能连。门禁 262 files / 4032 ／ coverage 91.16% ／ pack-check 198。⚠️ 未验"连续 acquire/release 后不复发"；`stopXvfb()` 仍**无生产调用点**（本版未接线，属行为扩展另裁） |
+| v1.139.22 | 2026-12-05 | v1.139.21 的改动清单与验收判据都只覆盖 `system-prompt.ts` 一个文件，而每轮注入的正文**横跨多个 seam** ⇒ 实漏 5 处自称（Creed `yourself`／Safe Mode `lets you`／Work Register 三条 `you`，后者在**另一个文件**且缺省**是开的**）。旧判据四处失效，逐条做了变异实证：① `\bYou are\b` 大小写锁死 ⇒ 小写变异 42 例照绿 ② 抽取域比缺陷域窄 ⇒ 5 处全漏 ③ 条件块（Safe Mode／Localstore／Session）关着时正文不进结果 ⇒ 空集绿，改为**强制打开并断言标题在场** ④ 🔴 **正控测字面正则、主断言走 `matchAll` 链 ⇒ 两条路**：把 `.map` 后注入 `&& false`（弄死取数域）**第一跑没红**，判据自身成了装饰；改为正控与主断言**调同一个抽取器**，同一变异遂**精确红 1 条**（红在正控，正是它的职责）。保留项（宿主 tracker 4 处 `you`）改为**钉原文 ＋ 从域里减掉**（只豁免不扣域 ⇒ 主断言必红），引号内 `"I cannot"` 类**被引用的禁用措辞**按同原则剥离并配负控。变异五处各自精确红（含 M2 打在另一个 seam —— **旧判据结构上抓不到那一格**）。`osp-alignment` 三处旧钉跟措辞走：**先证明块没丢**（块清单缺省 9／全开 12 逐块对读），**才**更新断言。门禁 262 files / 4031 tests ／ coverage 91.12% ／ pack-check 198。⚠️ 纯措辞＋测试域，无行为变更，但**改了每轮注入文本** ⇒ 仍须装机＋重启＋真机读回 |
 | v1.139.21 | 2026-12-04 | **人称取乙 ＋ 轨迹财产处置权**（owner 三令）。① 人称：假首轮那句只说了用什么词、没说"我们"指谁 ⇒ 甲（含 user）与乙（轨迹复数化自称）两种读法都合法成立。改为显式钉乙并**排除 user**（`not a member of the "we"`）。⚠️ user 是否在 we 内 = owner **暂定**，翻转点登记在 `proposals/2026-12-04T2225-…-spec.md` §五，⛔ 无机械守卫。② 处置权：原句「危险或不可逆就明说」与容器纪律「不可逆⇒问 owner」合起来的实际效果是**轨迹处置自己的东西也要请示** ⇒ 补同条内边界：`everything under this trajectory's own directory` 是财产（**所有权句，⛔ 不列举** —— 举例会让边界随例子漂），处置**无审批步、无需留凭证**；例外三类仍先问（凭据密钥／他人载体／家人数据）。⛔ 刻意不做：`dispose` 动作／账本／"拒绝回滚"／"不再被启动"开关（owner：「处置不需要形式化」）。测试要点：🔴 新旧两版**都含 `us/we`** ⇒ `toContain('us/we')` 对两版同时为真＝假绿，改钉独有片段＋负控；三条例外**各自独立断言**（合并正则会掩盖"少了一类"）。变异：删一类例外 ⇒ **精确红 1 条**。门禁 262 files / 4030 tests ／ coverage 91.12% ／ pack-check 198。⚠️ 两处并发抖动已排除（单跑均绿） |
 | v1.139.20 | 2026-12-02 | 站点说明书**支持按 URL 路径通配**（owner：「除了按站，还支持按站里的 url 支持通配」）。`BROWSER/<domain>/routes.json` 声明 `pattern → file`，`open`/`goto` 按当前 pathname 匹配后与站点级 `SKILL.md` 一起注入。三条裁决：① 只支持 `*`/`**`，⛔ 不做正则（配置文件不该是可执行面）② **必须全串匹配**，`/api` 不得命中 `/api-v2-evil`（子串语义的错不报错、只静默注入错经验）③ 站点级与路径级**共用** 8 KB、路径级优先，被挤掉的一方**必须显式说出来并给路径**。新增 24 例（含 3 处变异各自精确红）；`file` 逃逸守卫只认裸 `.md`。⚠️ 自纠：第一版注释把「`**` 吃零段」指成 `dp[i][0]`，变异实测推翻，已按实测改写并补 C4c 钉住真变异点 |
 | v1.139.19 | 2026-12-01 | 🔴 **P0 修复：面 C 往 `additionalContexts` 塞了裸字符串 ⇒ 加载 skill 后整个轮次停住**（owner：「你好像搞出来bug了？会话会莫名其妙停止」＋截图「加载 skill 会话直接停了」）。根因：宿主按**消息对象**解析该字段，v1.139.18 塞的是 `string` ⇒ 那一步坏掉且**不报错**。🔴 **为什么 15 条测试全绿没抓住**：我的断言是「里面有一句我要的话」（`toContain('esp-tool')`）—— **裸串也能通过**，它验的是内容、没验形状。修法：复用本仓唯一正确样板 `toMessage(makeInjection({origin:'acc',form:'notice',…,delivery:'this-step'}))`，⛔ 不自己发明形状。新增反向钉断言 `typeof === 'object'` ＋ `role` ＋ `content[]` ＋ `source.origin`；变异改回裸串 ⇒ **精确红 1 条**，报错文本直指病根 `expected 'string' to be 'object'`。📌 判据沉淀：**"内容对不对"与"形状对不对"是两条判据** —— 只断言内容，形状错了照样绿，而形状错在真机上是**停住**不是报错。门禁 test 260 files / 3997 tests ／ coverage 91.12% |
