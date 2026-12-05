@@ -92,7 +92,7 @@ afterEach(() => {
 })
 
 describe('system-prompt 装配：块清单闭合（多一个/少一个都必须红）', () => {
-  it('🔴 缺省配置：装配出的标题序列**恰好**是这八个，且按此序', () => {
+  it('🔴 缺省配置：装配出的标题序列**恰好**是这七个，且按此序', () => {
     // 缺省态：workRegister 缺省**开**（config.ts:150），humor 缺省关，persona 空，
     //        无 `.serenity-safe-on` ⇒ Safe Mode 不出现；无 `localstore.json` ⇒ Localstore 不出现；
     //        无活跃会话 ⇒ Session 不出现；未传 dirName ⇒ 无 Trajectory Prompt。
@@ -101,7 +101,8 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
     expect(headingsIn(text)).toEqual([
       'Serenity Soul',
       'Serenity ACC',
-      'Serenity Operator Creed',
+      // 🔴 2026-12-05：`Serenity Operator Creed` 整块删除（owner 裁「同意C 执行」）⇒ 缺省态 8 → 7。
+      //    判据并进 Principles 的 "Before calling work done" 一节（⛔ 不另起块）。
       'Serenity Metaphor',
       'Serenity Principles',
       // 🔴 2026-12-04：EAP 与 CCE **换位** —— 质量在前、延续在后
@@ -109,7 +110,7 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
       'Serenity EAP',
       'Serenity CCE',
       'Serenity Work Register',
-      // 🔴 2026-12-05：`Serenity MSM` 已整块删除（owner 令：tool schema 已交代用法）⇒ 缺省态 9 → 8。
+      // 🔴 2026-12-05：`Serenity MSM` 已整块删除（owner 令：tool schema 已交代用法）⇒ 再减一块。
     ])
     // 正控：SKILL 段**没有标题标记**（注入的是 SKILL.md 原文）⇒ 它天然抓不到，
     // 故单独钉一次，避免"SKILL 被整段丢掉而集合不变"这种假绿。
@@ -130,7 +131,7 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
     expect(headingsIn(text)).toEqual([
       'Serenity Soul',
       'Serenity ACC',
-      'Serenity Operator Creed',
+      // 🔴 2026-12-05：Creed 整块删除 ⇒ 条件全开 12 → 11
       'Serenity Metaphor',
       'Serenity Principles',
       // 🔴 2026-12-04：EAP 与 CCE 换位（见上一条用例的同一判据）
@@ -159,6 +160,14 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
     // 若有人把工具参考块加回装配，报错会直接点出是哪一块，而不是让人对一长串 diff。
     const text = serenitySystemPrompt(dir)
     expect(headingsIn(text)).not.toContain('Serenity MSM')
+  })
+
+  it('🔴 反面钉：`Serenity Operator Creed` 标题**必须不存在**（2026-12-05 合并进 Principles）', () => {
+    // owner 裁「同意C 执行」⇒ Creed 整块删除，判据并进 Principles 的
+    // "Before calling work done" 一节。⛔ 别把它当"反正内容还在"就加回一块：
+    // 内容已有家，再加一块 = 同一件事说第二遍，而**没有任何判据会因此变红**。
+    const text = serenitySystemPrompt(dir)
+    expect(headingsIn(text)).not.toContain('Serenity Operator Creed')
   })
 })
 

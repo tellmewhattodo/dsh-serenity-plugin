@@ -14,6 +14,79 @@
 
 ---
 
+## v1.139.25 — 2026-12-05（Creed 整块删除，判据并入 Principles —— owner 三令 ③）
+
+owner 原话（2026-12-05 逐字）：
+
+> 「**Serenity Operator Creed 可以减少，里面应当有些内容 模型本身就知道，感觉可以和 Serenity Principles 合并写更好**」
+
+当日裁：**「同意C 执行」**（C = 合并 ＋ 保留"交付前五问"形态）。
+
+### 实测底数（⛔ 不是"我觉得重复"）
+
+| 读数 | 值 |
+|---|---|
+| 合并前 | Creed **4,609 B** ＋ Principles 1,353 B = **5,962 B** |
+| 合并后 | Principles **2,468 B** |
+| **净省** | **3,494 B / 每轮（−58.6%）** |
+| 逐字重复 | **0** |
+| **术语级重复** | **9 / 13 条判据**在别的块里已有家（WorkRegister 4 ／ EAP 2 ／ Principles 2 ／ Metaphor 1） |
+
+🔴 **第一版探针报「0 条重复」，那个结论是错的**：它按**整串**匹配，而
+Creed ① `never re-ask for permissions already granted` 与 WorkRegister 4
+`Do not ask again for permission we already have` 是同一件事，**两串一个词也不共享**
+（`re-ask` vs `ask again`、`granted` vs `have`）。
+⇒ **找"重复"的单位是术语，⛔ 不是整串**（与 D339 同族；判据 ⑮ 的"尺子太窄"形态，
+不是取数域死了 —— 探针读到了东西，只是读得太粗）。
+
+### 改了什么
+
+- **`creedBlock()` 整个函数删除**（标题 ＋ 819 B 散文铺垫 ＋ 3,549 B 五条 ＋ 232 B 收束段）。
+- `principlesBlock()` 新增 `Before calling work done, answer these` 一节：**5 个疑问句**。
+  🔴 **只搬"问题形态"，⛔ 不搬那五段话** —— 形态是 Creed 唯一不可替代的东西：
+  Principles 原本全是陈述句，判据若也写成陈述句，就从 **exam 退化成 encouragement**
+  （而那正是 owner 嫌它啰嗦的那一类）。
+- **owner 未答第二问 ⇒ 取我报的默认：3 句承重句全留**（`scarcest fuel` ／
+  `a family member lives with the consequence` ／ `Not this, but that`），各压成一行。
+- 装配序因此少一位：**Soul → ACC 身份 → Metaphor → …**。该位**空着**，⛔ 不要补块。
+
+### 判据形态的变化（⛔ 不是删掉判据）
+
+| 旧 | 新 |
+|---|---|
+| `creedBlock()` 里断言标题/五条/收束句 | 函数没了 ⇒ 连编译都过不去 |
+| —— | **反面钉**：装配结果**不含** `=== Serenity Operator Creed ===` |
+| —— | **归属钉**：5 个疑问句 ＋ 3 句承重句 ＋ 4 条实质内容**必须在 Principles 里** |
+
+第 2 条是本轮最容易丢的：删块时若**只删不搬**，判据会随块一起消失且零信号（D151 族）。
+
+### 验收
+
+- 门禁六项全绿：typecheck ／ typecheck-host(0.2.2-rc.1) ／ test **262 files / 4034** ／
+  coverage **91.12%** ／ build ／ pack-check **198**。
+- **变异双向各精确红**：
+
+| 变异 | 结果 |
+|---|---|
+| 把 Creed 块加回 `parts.push(...)` | **红 6 条**（块清单 ×2 ＋ 新反面钉 ＋ **头注闭合** ＋ system-prompt ×2） |
+| 从 Principles 里**删掉**那 5 个疑问句（= 只删不搬） | **精确红 1 条**（归属钉，报「交付前五问缺失 —— 判据没搬过来」） |
+
+### 两处自纠（如实登记）
+
+1. **第一版把五问写成 `I`/`my`** ⇒ 撞上人称归一判据（装配结果零自称），红 2 条。
+   Creed 原文用的是 `I cannot` 这类**被引用**形态，我照抄成了第一人称。已全改 `we/our`。
+2. **头注里我写了反引号包住的旧标题字面量** ⇒ 头注闸把反引号里的 `Serenity …` 当成
+   "应当存在的块"，于是要求一个**已删除**的块存在，红 1 条。
+   ⇒ 删掉的块在头注里**只留中文名，不留标题串**。这条值得记住：
+   **"记录删除"与"断言存在"共用一个抽取器时，记录本身会变成假阳性源。**
+
+### 诚实边界
+
+⛔ **未做真机入站验收**（须人触发）—— 门禁绿只证明装配函数吐出的文本变了，
+**证明不了正在跑的宿主加载了它**（D141）。真机读回另做。
+
+---
+
 ## v1.139.24 — 2026-12-05（提示词瘦身：**MSM 块整块删除** ＋ Safe Mode 砍劝慰散文）
 
 owner 三令里的 ②③。三令原文：
@@ -4896,6 +4969,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.25 | 2026-12-05 | **Creed 整块删除，判据并入 Principles**（owner：「Serenity Operator Creed 可以减少…感觉可以和 Serenity Principles 合并写更好」⇒ 裁「同意C 执行」）。净省 **3,494 B / 每轮（−58.6%）**：合并前 Creed 4,609 ＋ Principles 1,353 = 5,962 B ⇒ 合并后 Principles 2,468 B。① `creedBlock()` **连函数一起删**（标题＋819 B 散文铺垫＋3,549 B 五条＋232 B 收束段）。② `principlesBlock()` 新增 `Before calling work done, answer these` 一节：**5 个疑问句**——🔴 **只搬"问题形态"，⛔ 不搬那五段话**，因为形态是 Creed 唯一不可替代的东西（Principles 原本全是陈述句；判据若也写成陈述句就从 **exam 退化成 encouragement**，而那正是 owner 嫌啰嗦的那一类）。③ owner 未答第二问 ⇒ 取我报的默认：**3 句承重句全留**（`scarcest fuel`／`a family member lives with the consequence`／`Not this, but that`），各压成一行。④ 装配序少一位：Soul → ACC 身份 → Metaphor → …，该位**空着，⛔ 不要补块**。🔴🔴 **最值钱的判据：找"重复"的单位是术语，⛔ 不是整串** —— 第一版探针按整串匹配报「15 条判据 0 条重复」，**那是错的**：Creed ① `never re-ask for permissions already granted` 与 WorkRegister 4 `Do not ask again for permission we already have` 是同一件事，而**两串一个词也不共享**（`re-ask` vs `ask again`、`granted` vs `have`）；改术语级实测 = **13 条里 9 条已有家**（WorkRegister 4／EAP 2／Principles 2／Metaphor 1）。判据形态从"块里有什么"改成 **反面钉（不含该标题）＋ 归属钉（5 问＋3 句＋4 条实质内容必须在 Principles 里）**——后者专防"只删不搬"（D151 族）。**变异双向各精确红**：加回块 ⇒ 红 6 条（含头注闭合）／删掉 5 问 ⇒ 精确红 1 条（报"判据没搬过来"）。两处自纠：① 五问第一版写成 `I`/`my` ⇒ 撞人称归一判据红 2 条，已改 `we/our`；② 头注写了反引号包住的旧标题 ⇒ 头注闸把"记录删除"当成"断言存在"，红 1 条 ⇒ 删掉的块只留中文名。门禁 262 files / 4034 ／ coverage 91.12% ／ pack-check 198。⚠️ 未做真机入站验收（D141） |
 | v1.139.24 | 2026-12-05 | **提示词瘦身：`toolsBlock` 整块删除 ＋ Safe Mode 砍劝慰散文**（owner：「msm 的使用方法tool已经交代了，可以考虑干掉」「Safe Mode 太长了，本质上就是告知LLM bash没了不要尝试」）。① `toolsBlock` **连函数一起删**（⛔ 不留恒空壳——空壳是"这里还能加东西"的假入口）。判据 = 逐条对读 `tools/msm/index.ts` 的 schema：5 行里 **4 行 tool 自述已覆盖**，**只有 `container_admin msm register\|deregister\|check — never edit mech-registry.json directly` 没有** ⇒ 那句**搬进 tool description**，否则「注册表由 ACC 管」会**随块静默消失**（D151 族），并留**归属钉**断言它在 description 里。② `safeModeBlock` 删 `unattended-capable` 氛围段／`guards are not chains / ballast` 比喻／末尾 `Behavior constraints: do not attempt to bypass…` 整段复述；⛔ **保留三条各有理由**：`shellToolNameFor()`（**平台相关**，Windows=`pwsh`，写死 bash 就是 D151 族）／`blacklist`（**动态数据**）／`governance files` ＋「其余读写工具照常可用」（**反向误解**的唯一澄清）。可执行信息前移为 `— do not try to run it`。③ 牵连读数器同批改：块清单 `toEqual` **9→8 / 13→12**、`H.tools` 锚点整块消失（新增 `assertTrajIsLate()`）、bench 探针 J3 去 `iMsm` ＋ **新增 J6 反向控制**、头注计数 `9/13`→`8/12`。⚠️ 缺块一律用 `not.toContain`，⛔ 不写 `indexOf(...) === -1` 参与大小比较（`-1` 小于一切 ⇒ 后续不等式失去判别力）。**变异双向各精确红**：加回块 ⇒ 红 6 条（含头注闭合）／删掉 `do not try to run it` ⇒ 红 1 条／加回 `Behavior constraints` ⇒ 红 1 条。门禁 262 files / 4033 ／ coverage 91.13% ／ pack-check 198。⚠️ **未做真机入站验收**（须人触发）—— 测试绿只证明装配函数变了，证明不了宿主加载了它（D141） |
 | v1.139.23 | 2026-12-05 | **`Xvfb` 后端把「socket 文件存在」当成「server 活着」**（butler 报障，我复核后根因与它猜的不同、但更糟）。`ensureXvfb` 判「已在跑」用 `exists('/tmp/.X11-unix/X<n>')`，而 X server 被 SIGKILL／容器重启后 socket **留在盘上**。真机实测（正控＋负控同时在场）：`X0/X1/X93` 文件在且**真能连**，`X91/X92/X94` 文件在但**连接 ENOENT**；而 `b1` 的 display 恰是 `:91` ⇒ 恒返回 `alreadyRunning: true` ⇒ Chrome 拿死 `DISPLAY` 启动即 `Missing X server or $DISPLAY`。🔴 **为什么能活这么久**：回执字段是 `alreadyRunning`，读起来像"复用一个在跑的好资源"——**坏消息被写成了好消息的形状** ⇒ 验这个后端**只认「display 真能连」，⛔ 不看回执有没有报错**。修法：新增 `isDisplayLive()` 真做 unix socket 连接（800ms 有界）；`ensureXvfb` 改 `exists()` 短路 ＋ `probeLive()` 确认，残留则清件后真 spawn。🔴 **残件要清两个**：`X<n>` **与** `/tmp/.X<n>-lock` —— 只清 socket 会因"显示号被占"让 spawn 永远失败。验收：单测 25 例（含新回归钉）＋ **变异精确红 1 条**（判定改恒真）＋ **真机**（生产代码）：`:91` 修前连不上 ⇒ `ok=true/alreadyRunning=false/pid 2395336/103ms` ⇒ 修后真能连。门禁 262 files / 4032 ／ coverage 91.16% ／ pack-check 198。⚠️ 未验"连续 acquire/release 后不复发"；`stopXvfb()` 仍**无生产调用点**（本版未接线，属行为扩展另裁） |
 | v1.139.22 | 2026-12-05 | v1.139.21 的改动清单与验收判据都只覆盖 `system-prompt.ts` 一个文件，而每轮注入的正文**横跨多个 seam** ⇒ 实漏 5 处自称（Creed `yourself`／Safe Mode `lets you`／Work Register 三条 `you`，后者在**另一个文件**且缺省**是开的**）。旧判据四处失效，逐条做了变异实证：① `\bYou are\b` 大小写锁死 ⇒ 小写变异 42 例照绿 ② 抽取域比缺陷域窄 ⇒ 5 处全漏 ③ 条件块（Safe Mode／Localstore／Session）关着时正文不进结果 ⇒ 空集绿，改为**强制打开并断言标题在场** ④ 🔴 **正控测字面正则、主断言走 `matchAll` 链 ⇒ 两条路**：把 `.map` 后注入 `&& false`（弄死取数域）**第一跑没红**，判据自身成了装饰；改为正控与主断言**调同一个抽取器**，同一变异遂**精确红 1 条**（红在正控，正是它的职责）。保留项（宿主 tracker 4 处 `you`）改为**钉原文 ＋ 从域里减掉**（只豁免不扣域 ⇒ 主断言必红），引号内 `"I cannot"` 类**被引用的禁用措辞**按同原则剥离并配负控。变异五处各自精确红（含 M2 打在另一个 seam —— **旧判据结构上抓不到那一格**）。`osp-alignment` 三处旧钉跟措辞走：**先证明块没丢**（块清单缺省 9／全开 12 逐块对读），**才**更新断言。门禁 262 files / 4031 tests ／ coverage 91.12% ／ pack-check 198。⚠️ 纯措辞＋测试域，无行为变更，但**改了每轮注入文本** ⇒ 仍须装机＋重启＋真机读回 |

@@ -9,7 +9,6 @@ import {
   serenitySystemPrompt,
   identityBlock,
   soulBlock,
-  creedBlock,
   cceBlock,
   principlesBlock,
   eapBlock,
@@ -187,10 +186,12 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     expect(extractSelfReferences('never say "I cannot"'), '引号豁免失效').toEqual([])
 
     // ── 正控 ②：每个条件块**确实进了**装配结果（域没被悄悄缩小）──────────
+    //    🔴 2026-12-05：`Serenity Operator Creed` 已从这张表里**移除** —— 块删了。
+    //    ⚠️ 移除它是对的（它确实不在装配里了），但**必须同时**在下面用反面钉确认它不在，
+    //       否则"从扫描域里删掉一项"与"这一项漏扫了"在读数上不可分（判据 ⑮）。
     for (const title of [
       '=== Serenity Soul ===',
       '=== Serenity ACC ===',
-      '=== Serenity Operator Creed ===',
       '=== Serenity Metaphor ===',
       '=== Serenity Principles ===',
       '=== Serenity EAP ===',
@@ -250,50 +251,54 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     expect(block).not.toContain('AGENT_SESSIONS/2026-08-14--S134')
   })
 
-  it('creedBlock：标题 + 三段承重句 + 五条品质 + 收束句（v1.135.0）', () => {
-    const block = creedBlock()
-    expect(block).toContain('=== Serenity Operator Creed ===')
-    // ① 三段承重句：主语必须是**会承担后果的人**，⛔ 不是系统自身
-    expect(block).toContain('Not a tool that answers — a mind that judges')
-    expect(block).toContain('read by someone who cannot check it')
-    expect(block).toContain('A family member will live with the consequence')
-    expect(block).toContain('Neither can audit the work')
-    expect(block).toContain('So we begin from the person, not from the task')
-    // ② 过渡行：把"义务"焊到"五条"上（没有它，五条会被读成另一段清单）
-    //    🔴 形态判据：⛔ 不能用 `---` 包起来 —— 装配层有一条机器契约
-    //    「提示词里不得出现 `---\n\n`」（那是 YAML frontmatter 分隔线的形状）。
-    //    我的第一版写成 `--- What that obliges ---` 正好撞上它，已改冒号式。
-    expect(block).toContain('What that obliges:')
-    expect(block).not.toContain('---\n\n')
-    // ③ 五条品质：编号连续 1~5（机械判据：漏一条就断号）
-    for (const n of [1, 2, 3, 4, 5]) {
-      expect(block, `第 ${n} 条缺失`).toContain(`\n${n}. `)
-    }
-    // ④ 每条的关键判据必须在（判据不在 = 退回"五条箴言"）
-    expect(block).toContain('at most five numbered questions')
-    expect(block).toContain('bulkheaded corridor')
-    expect(block).toContain('skip abstraction levels')
-    expect(block).toContain('preserve the blueprint over the statue')
-    expect(block).toContain('enforce machinery before')
-    // ⑤ 收束句
-    expect(block).toContain('Not this, but that')
-    // ⛔ emoji 禁令同样适用于本块
-    expect(block).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
-    // ⛔ 中文四字锚点**不进**装配缝（纯装饰，与 emoji 同族；它在 docs/operator-charter.md 里）
-    expect(block).not.toMatch(/[\u4e00-\u9fff]/)
-  })
-
-  it('creedBlock 在装配里：紧随身份块，且在一切可替换块之前', () => {
+  /**
+   * 🔴 **2026-12-05：`creedBlock` 整块删除**（owner 裁「同意C 执行」）。
+   *
+   * 判据形态改变，⛔ 不是删掉一条判据：
+   *  · 旧形态（`creedBlock()` 里断言标题/五条/收束句）在函数删掉后**连编译都过不去**；
+   *  · 直接整段删掉 ⇒ 再没有任何东西拦着"有人把宪章加回装配"，也没有东西保证
+   *    **判据真的搬进了 Principles**。
+   * ⇒ 拆成两条：**① 装配里必须没有该标题**（反面钉）；**② 搬过去的东西必须在 Principles 里**（归属钉）。
+   *    第 ② 条是本轮最容易丢的：删块时若只删不搬，判据会**随块一起消失且零信号**（D151 族）。
+   */
+  it('🔴 Creed 已删除：装配结果里**不含** `=== Serenity Operator Creed ===`（2026-12-05 owner 裁 C）', () => {
     setupCccWithSkill('other-serenity')
     const text = serenitySystemPrompt(dir)
+    expect(text).not.toContain('=== Serenity Operator Creed ===')
+    // 正控：装配确实产出了内容（防"整个函数返回空串"式假绿）
+    expect(text).toContain('=== Serenity ACC ===')
+    expect(text.length).toBeGreaterThan(500)
+  })
+
+  it('🔴 Creed 的判据**搬进了 Principles**：交付前五问 ＋ 三句承重句都在（⛔ 删块不能只删不搬）', () => {
+    const block = principlesBlock(dir)
+    // ① 形态：五个**疑问句**（Creed 唯一不可替代的是 exam 形态，⛔ 不是那五段话）
+    const questions = block.split('\n').filter((l) => l.trimStart().startsWith('·') || /^\s+·/.test(l))
+    expect(questions.length, '交付前五问缺失 —— 判据没搬过来').toBeGreaterThanOrEqual(5)
+    // ② 三句承重句（owner 未答第二问 ⇒ 取我报的默认：全留）
+    const flat = block.replace(/\s+/g, ' ')
+    expect(flat).toContain('scarcest fuel')
+    expect(flat).toContain('a family member lives with the consequence')
+    expect(flat).toContain('Not this, but that')
+    // ③ 那五条判据的**实质内容**必须还在（只留疑问句壳子＝丢了判据）
+    expect(flat).toContain('pivot and report what changed')
+    expect(flat).toContain('vague word')
+    expect(flat).toContain('without a single guess')
+    expect(flat).toContain('machinery carry the routine')
+    // ④ 反面钉：⛔ 不许在 Principles 里另起一个 Creed 标题（那是把块搬了个家，不是合并）
+    expect(block).not.toContain('=== Serenity Operator Creed ===')
+  })
+
+  it('装配顺序：Soul → ACC 身份（Creed 那一位已空，⛔ 不要补块）', () => {
+    setupCccWithSkill('other-serenity')
+    const text = serenitySystemPrompt(dir)
+    const iSoul = text.indexOf('=== Serenity Soul ===')
     const iAcc = text.indexOf('=== Serenity ACC ===')
-    const iCreed = text.indexOf('=== Serenity Operator Creed ===')
-    const iMeta = text.indexOf('=== Serenity Metaphor ===')
-    expect(iAcc).toBeGreaterThan(-1)
-    expect(iCreed).toBeGreaterThan(iAcc)
-    expect(iMeta).toBeGreaterThan(iCreed)
-    // 判据：宪章的**标题**必须在 EAP 之前（EAP 是它的下层判据，不是它的后置）
-    expect(text.indexOf('=== Serenity EAP ===')).toBeGreaterThan(iCreed)
+    expect(iSoul).toBeGreaterThan(-1)
+    expect(iSoul, 'Soul 必须在 ACC 身份之前').toBeLessThan(iAcc)
+    // 2026-12-05：原先这里还断言 `iAcc < iCreed`；Creed 块已删 ⇒ 该断言随之消失。
+    // ⛔ 不要为了"保持断言数量"把它换成别的块 —— 那是给判据凑数。
+    expect(text.indexOf('=== Serenity Operator Creed ===')).toBe(-1)
   })
 
   /**
@@ -337,17 +342,6 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     expect(flat, 'inherently 丢了 ⇒ "看起来对不能当结论"失去本性依据').toContain('inherently inert')
     // ② `trajectories`：必须是**特指轨迹**，⛔ 不能泛化成 "the past"
     expect(flat, 'trajectories 丢了 ⇒ D79「轨迹不构成对当下的债务」被泛化掉').toContain('Past trajectories')
-  })
-
-  it('🔴 装配顺序：Soul → ACC 身份 → Creed（先答"我是什么"，再答"我在哪"，最后"凭什么下判断"）', () => {
-    setupCccWithSkill('other-serenity')
-    const text = serenitySystemPrompt(dir)
-    const iSoul = text.indexOf('=== Serenity Soul ===')
-    const iAcc = text.indexOf('=== Serenity ACC ===')
-    const iCreed = text.indexOf('=== Serenity Operator Creed ===')
-    expect(iSoul).toBeGreaterThan(-1)
-    expect(iSoul, 'Soul 必须在 ACC 身份之前').toBeLessThan(iAcc)
-    expect(iAcc, 'ACC 身份必须在 Creed 之前').toBeLessThan(iCreed)
   })
 
   /**
