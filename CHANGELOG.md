@@ -14,6 +14,76 @@
 
 ---
 
+## v1.139.26 — 2026-12-06（tool 面精简 A 档：删零信息与设计理由）
+
+owner 原话：「现在开始按照我们新的提示词思路，看看 tool 的内容，目前规模太大了 考虑优化和精简」
+⇒ 裁 **A 档**。同一句还纠正了我一处前提：**「ACC 没有任何 skill 和 references，无法迁移」** ——
+已核实为真（ACC 里只有 `assets/` 与 `docs/`，无 skill 层）⇒ **凡"外移"方案结构上不可行**，
+只能**就地删**。本版据此只做"删"，⛔ 不做"搬"。
+
+### 先说一个否定结果（它决定了本版怎么做）
+
+我本想照搬 ③（Creed 合并）那把尺子：**靠"这件事已经有家"来删**。
+**实测推翻了**：术语级 10 组探针，tool description 与系统提示词的**重合 = 0**。
+看上去"提示词里也讲过"的东西（载体／释放／边界），在提示词里讲的是**别的话**。
+⇒ 工具面没有"删重复"这层肉，必须换判据：
+**「模型调这个动作时，需不需要读到它」**。按它量，`cognitive_trajectory` 有 37% 是
+**本体论 + 纯指针**（调用时用不上）—— 那就是 A 档的靶子。
+
+### 删了什么（五处，逐条有判据）
+
+| # | 删的东西 | chars | 判据 |
+|---|---|---:|---|
+| 1 | `Required and optional parameters are stated on each parameter below; read those rather than this description.` | ~109 | **纯指针**：占空间只为说"别读这里"，而 schema 本来就把参数列在下面 |
+| 2 | `Three axioms hold.` / `Three rules are immutable.` 两个编号引子 | ~14 | 编号引子**指向的段落还在**，引子本身不承载信息 |
+| 3 | 顶层描述里那份**动作清单**（`list, show, create, use, rebuild…`） | ~146 | **同一事实的第二份**：`action` 参数描述里已逐条列出（工具内部重复，⛔ 不是与提示词重复） |
+| 4 | ZOOM 的设计理由（"bigger 不等于 more information"、100×40 vs 400×160 的例子） | ~330 | **理由属知识，不属调用契约**。保留决定"怎么调"的三件：ref 从哪来／回执怎么读／参数在哪 |
+| 5 | `(v1.130.0)` / `(v1.139.12)` 这类**版本号** | ~30 | 对调用方零信息（不改变怎么调）；版本属 CHANGELOG |
+
+⚠️ **退役动作那段是"砍叙述、留路标"，⛔ 不是整段删** —— 我第一版把它整段删了，
+`trajectory-tool.test.ts` 当场红：`expect(actionDesc).toMatch(/RETIRED/)`。
+那条判据是对的（没有路标，模型会一直找一个不存在的入口）⇒ 改为一句
+`Not available: … RETIRED — continued automatically by the wake scheduler`。
+
+### 体量读数（同一探针，改前 → 改后）
+
+| 工具 | 改前 | 改后 | 变化 |
+|---|---:|---:|---:|
+| cognitive_trajectory | 9,175 | 7,986 | −1,189 |
+| browser_slot | 7,496 | 7,269 | −227 |
+| **工具面合计** | **29,213** | **27,797** | **−1,416（−4.8%）** |
+
+### 判据机（新文件 `verify-tool-slimming.dev.test.ts`，20 条）
+
+- **17 条"必须保留"**：永不删除轨迹／永不编辑 SESSION.md／不替代 CRO／身份=代号／
+  一会话一轨迹／回执不证明对方跑了／send-later 不自动建载体／选动作规则／授权约束／退役路标
+  ＋ zoom 的 natural·INTERPOLATED 两条回执／ref 来源 `ax --visual`／释放义务／dialog dismiss／
+  upload 限根内／站点说明书机制。**每一条都指得出"删了就是丢能力"**。
+- **10 条"必须不在"**（叙述回填闸）：那五处删掉的东西**不许被下一次重构无声加回来**。
+
+**变异双向各精确红**：
+删 `never edits the content of SESSION.md` ＋ `never schedules recurring work` ⇒ **精确红 2 条**；
+把纯指针句加回 ⇒ **精确红 1 条**。
+
+### 一处自纠（本版第三次同形态，已升为默认步骤）
+
+回填闸第一版扫**整份源码** ⇒ 把我自己注释里引用的 `(v1.130.0)`（"我删了这种版本号"）
+判成违规，**假红**。根因：**"记录删除"与"断言存在"共用一个扫描域时，记录本身成了假阳性源**。
+⇒ 抽取器**先剥整行注释**再扫字面量。这是该形态在本轨迹一天内**第三次**，已统一为默认步骤。
+
+### 门禁
+
+typecheck ／ typecheck-host(0.2.2-rc.1) ／ test **262 files / 4034 tests** ／
+coverage **91.13%** ／ build ／ pack-check **198**；browser-slot 专项 **309 例**全绿
+（该文件有"构造期编译陷阱"——`defineTool` 创建时就编译，写错一句整个工具在真机上不存在）。
+
+### 诚实边界
+
+⛔ **本版未做真机入站验收**（须人触发）。schema 是**宿主注入**的，静态扫描证明不了
+"模型真的看到了新描述"（D141）—— 真机读回另做。
+
+---
+
 ## v1.139.25 — 2026-12-05（Creed 整块删除，判据并入 Principles —— owner 三令 ③）
 
 owner 原话（2026-12-05 逐字）：
@@ -4969,6 +5039,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.26 | 2026-12-06 | **tool 面精简 A 档：删零信息与设计理由**（owner：「看看 tool 的内容，目前规模太大了 考虑优化和精简」⇒ 裁 A；同一句还纠正「**ACC 没有任何 skill 和 references，无法迁移**」—— 已核实为真，ACC 只有 `assets/` 与 `docs/`，无 skill 层 ⇒ **凡"外移"方案结构上不可行，只能就地删**）。🔴 **先说否定结果**：我本想照搬 ③ 那把尺子（靠"这件事已经有家"来删），**实测推翻** —— 术语级 10 组探针，tool description 与系统提示词**重合 = 0**（看上去"提示词也讲过"的东西，实际讲的是别的话）⇒ 工具面没有"删重复"这层肉，换判据为**「模型调这个动作时需不需要读到它」**。按它量 `cognitive_trajectory` 有 **37% 是本体论＋纯指针**（调用时用不上），那就是靶子。删五处：① 纯指针句 `Required and optional parameters are stated on each parameter below…`（~109）② `Three axioms hold.`/`Three rules are immutable.` 两个编号引子（~14）③ 顶层描述里那份**动作清单**（~146，`action` 参数里已逐条列出 —— **工具内部重复**，⛔ 不是与提示词重复）④ ZOOM 的设计理由（~330，保留决定"怎么调"的三件：ref 从哪来／回执怎么读／参数在哪）⑤ `(v1.130.0)`/`(v1.139.12)` 版本号（~30）。⚠️ **退役动作那段是"砍叙述留路标"⛔ 不是整段删** —— 我第一版整段删了，`trajectory-tool.test.ts` 当场红（`toMatch(/RETIRED/)`），那条判据是对的（没有路标模型会一直找不存在的入口）。体量 **29,213 → 27,797（−1,416 / −4.8%）**：cognitive_trajectory 9,175→7,986，browser_slot 7,496→7,269。新判据机 `verify-tool-slimming.dev.test.ts` **20 条**（17 条"必须保留"＋10 条"必须不在"的回填闸），**变异双向各精确红**：删两条硬约束 ⇒ 红 2 ／ 加回纯指针 ⇒ 红 1。自纠：回填闸第一版扫整份源码 ⇒ 把我自己注释里引用的 `(v1.130.0)` 判成违规（假红）⇒ 抽取器先剥整行注释；**"记录删除"与"断言存在"共用扫描域时记录本身成假阳性源**，该形态一天内第三次，已统一为默认步骤。门禁 262 files / 4034 ／ coverage 91.13% ／ pack-check 198 ／ browser-slot 专项 309 例。⚠️ 未做真机入站验收（D141，schema 由宿主注入） |
 | v1.139.25 | 2026-12-05 | **Creed 整块删除，判据并入 Principles**（owner：「Serenity Operator Creed 可以减少…感觉可以和 Serenity Principles 合并写更好」⇒ 裁「同意C 执行」）。净省 **3,494 B / 每轮（−58.6%）**：合并前 Creed 4,609 ＋ Principles 1,353 = 5,962 B ⇒ 合并后 Principles 2,468 B。① `creedBlock()` **连函数一起删**（标题＋819 B 散文铺垫＋3,549 B 五条＋232 B 收束段）。② `principlesBlock()` 新增 `Before calling work done, answer these` 一节：**5 个疑问句**——🔴 **只搬"问题形态"，⛔ 不搬那五段话**，因为形态是 Creed 唯一不可替代的东西（Principles 原本全是陈述句；判据若也写成陈述句就从 **exam 退化成 encouragement**，而那正是 owner 嫌啰嗦的那一类）。③ owner 未答第二问 ⇒ 取我报的默认：**3 句承重句全留**（`scarcest fuel`／`a family member lives with the consequence`／`Not this, but that`），各压成一行。④ 装配序少一位：Soul → ACC 身份 → Metaphor → …，该位**空着，⛔ 不要补块**。🔴🔴 **最值钱的判据：找"重复"的单位是术语，⛔ 不是整串** —— 第一版探针按整串匹配报「15 条判据 0 条重复」，**那是错的**：Creed ① `never re-ask for permissions already granted` 与 WorkRegister 4 `Do not ask again for permission we already have` 是同一件事，而**两串一个词也不共享**（`re-ask` vs `ask again`、`granted` vs `have`）；改术语级实测 = **13 条里 9 条已有家**（WorkRegister 4／EAP 2／Principles 2／Metaphor 1）。判据形态从"块里有什么"改成 **反面钉（不含该标题）＋ 归属钉（5 问＋3 句＋4 条实质内容必须在 Principles 里）**——后者专防"只删不搬"（D151 族）。**变异双向各精确红**：加回块 ⇒ 红 6 条（含头注闭合）／删掉 5 问 ⇒ 精确红 1 条（报"判据没搬过来"）。两处自纠：① 五问第一版写成 `I`/`my` ⇒ 撞人称归一判据红 2 条，已改 `we/our`；② 头注写了反引号包住的旧标题 ⇒ 头注闸把"记录删除"当成"断言存在"，红 1 条 ⇒ 删掉的块只留中文名。门禁 262 files / 4034 ／ coverage 91.12% ／ pack-check 198。⚠️ 未做真机入站验收（D141） |
 | v1.139.24 | 2026-12-05 | **提示词瘦身：`toolsBlock` 整块删除 ＋ Safe Mode 砍劝慰散文**（owner：「msm 的使用方法tool已经交代了，可以考虑干掉」「Safe Mode 太长了，本质上就是告知LLM bash没了不要尝试」）。① `toolsBlock` **连函数一起删**（⛔ 不留恒空壳——空壳是"这里还能加东西"的假入口）。判据 = 逐条对读 `tools/msm/index.ts` 的 schema：5 行里 **4 行 tool 自述已覆盖**，**只有 `container_admin msm register\|deregister\|check — never edit mech-registry.json directly` 没有** ⇒ 那句**搬进 tool description**，否则「注册表由 ACC 管」会**随块静默消失**（D151 族），并留**归属钉**断言它在 description 里。② `safeModeBlock` 删 `unattended-capable` 氛围段／`guards are not chains / ballast` 比喻／末尾 `Behavior constraints: do not attempt to bypass…` 整段复述；⛔ **保留三条各有理由**：`shellToolNameFor()`（**平台相关**，Windows=`pwsh`，写死 bash 就是 D151 族）／`blacklist`（**动态数据**）／`governance files` ＋「其余读写工具照常可用」（**反向误解**的唯一澄清）。可执行信息前移为 `— do not try to run it`。③ 牵连读数器同批改：块清单 `toEqual` **9→8 / 13→12**、`H.tools` 锚点整块消失（新增 `assertTrajIsLate()`）、bench 探针 J3 去 `iMsm` ＋ **新增 J6 反向控制**、头注计数 `9/13`→`8/12`。⚠️ 缺块一律用 `not.toContain`，⛔ 不写 `indexOf(...) === -1` 参与大小比较（`-1` 小于一切 ⇒ 后续不等式失去判别力）。**变异双向各精确红**：加回块 ⇒ 红 6 条（含头注闭合）／删掉 `do not try to run it` ⇒ 红 1 条／加回 `Behavior constraints` ⇒ 红 1 条。门禁 262 files / 4033 ／ coverage 91.13% ／ pack-check 198。⚠️ **未做真机入站验收**（须人触发）—— 测试绿只证明装配函数变了，证明不了宿主加载了它（D141） |
 | v1.139.23 | 2026-12-05 | **`Xvfb` 后端把「socket 文件存在」当成「server 活着」**（butler 报障，我复核后根因与它猜的不同、但更糟）。`ensureXvfb` 判「已在跑」用 `exists('/tmp/.X11-unix/X<n>')`，而 X server 被 SIGKILL／容器重启后 socket **留在盘上**。真机实测（正控＋负控同时在场）：`X0/X1/X93` 文件在且**真能连**，`X91/X92/X94` 文件在但**连接 ENOENT**；而 `b1` 的 display 恰是 `:91` ⇒ 恒返回 `alreadyRunning: true` ⇒ Chrome 拿死 `DISPLAY` 启动即 `Missing X server or $DISPLAY`。🔴 **为什么能活这么久**：回执字段是 `alreadyRunning`，读起来像"复用一个在跑的好资源"——**坏消息被写成了好消息的形状** ⇒ 验这个后端**只认「display 真能连」，⛔ 不看回执有没有报错**。修法：新增 `isDisplayLive()` 真做 unix socket 连接（800ms 有界）；`ensureXvfb` 改 `exists()` 短路 ＋ `probeLive()` 确认，残留则清件后真 spawn。🔴 **残件要清两个**：`X<n>` **与** `/tmp/.X<n>-lock` —— 只清 socket 会因"显示号被占"让 spawn 永远失败。验收：单测 25 例（含新回归钉）＋ **变异精确红 1 条**（判定改恒真）＋ **真机**（生产代码）：`:91` 修前连不上 ⇒ `ok=true/alreadyRunning=false/pid 2395336/103ms` ⇒ 修后真能连。门禁 262 files / 4032 ／ coverage 91.16% ／ pack-check 198。⚠️ 未验"连续 acquire/release 后不复发"；`stopXvfb()` 仍**无生产调用点**（本版未接线，属行为扩展另裁） |

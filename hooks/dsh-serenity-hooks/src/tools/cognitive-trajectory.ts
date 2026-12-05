@@ -502,15 +502,19 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
   //    🔴 判据守恒：66 条语义逐条仍在（校验件 = AGENT_SESSIONS/S142 的 prompt-cost11.dev.test.ts）。
   description: [
     'A cognitive trajectory is a durable body — its SESSION.md — that outlives every conversation carrying it.',
-    'Three axioms hold. The trajectory is the subject and the conversation is only its carrier, so rebuilding the carrier leaves SESSION.md byte for byte identical. A trajectory has no lifecycle: it never completes, closes, or expires, and its age never counts against it — only where it is stored changes, so archiving removes it from the active list without touching its directory. And identity is the code, the fixed `YYYY-MM-DD--<code>[--<desc>]` segment of the directory name, never the summary or the title; create --id chooses it.',
+    'The trajectory is the subject and the conversation is only its carrier, so rebuilding the carrier leaves SESSION.md byte for byte identical. A trajectory has no lifecycle: it never completes, closes, or expires, and its age never counts against it — only where it is stored changes, so archiving removes it from the active list without touching its directory. Identity is the code, the fixed `YYYY-MM-DD--<code>[--<desc>]` segment of the directory name, never the summary or the title; create --id chooses it.',
     'What this tool never does: it never deletes a trajectory, never edits the content of SESSION.md, and never schedules recurring work, because that belongs to cro-guide.',
     'A trajectory is a directory under AGENT_SESSIONS/ holding a SESSION.md, a carrier is a dsh session bound to one, and the binding declaration is the file current.dsh_session_bind inside the trajectory: one file per trajectory, a single slot, never a table.',
-    'Three rules are immutable. A session belongs to at most one trajectory for its whole life, so use refuses a session already carrying another, and there is no override flag — to give another trajectory a carrier, open a new session. A trajectory has at most one current carrier, and the binding declaration is the only truth about which, so other open sessions are simply unbound; never infer a binding from a session looking active. A declaration whose session no longer exists counts as unbound, and no cleanup is required, because a stale declaration deliberately records who carried the trajectory last.',
-    'Actions are grouped by effect, and the grouping answers one question: would this change what I am bound to? The lifecycle group does change this conversation\'s binding — list, show, create, use, rebuild, and archive, where archiving is one-way, never overwrites, and leaves content untouched. The delivery group sends one message to another trajectory and leaves your own binding alone — send-now and send-later. One action is a reference rather than an operation: cro-guide explains how to give a trajectory its own program deciding when it should be woken.',
+    'A session belongs to at most one trajectory for its whole life, so use refuses a session already carrying another, and there is no override flag — to give another trajectory a carrier, open a new session. A trajectory has at most one current carrier, and the binding declaration is the only truth about which, so other open sessions are simply unbound; never infer a binding from a session looking active. A declaration whose session no longer exists counts as unbound, and no cleanup is required, because a stale declaration deliberately records who carried the trajectory last.',
+    // 🔴 2026-12-06：这一段原先复述了 `action` 参数里已经逐条列出的动作分组（两处同一事实）。
+    //    保留**分组判据**（那句"按会不会改变我的绑定"），⛔ 删掉动作清单一半 —— 清单只在参数描述里留一份。
+    'Actions are grouped by effect, and the grouping answers one question: would this change what I am bound to?',
     'Choose by rule, not by guess. Not yet bound and starting new work: create, which activates itself at once when there is no prior binding. Already bound and recording a separate future line: also create, since that leaves your binding intact and you can activate it later with send-now. Want this conversation to move: use, and treat its refusal — when the session already carries another trajectory — as the design rather than an error to work around. Want another trajectory to act: send-now, whose target needs no prior setup, since a live session is created, bound, and injected when none exists.',
     'Read a receipt for no more than it says. send-now returns a synchronous receipt meaning the message was injected and the turn started; it never means the target ran or replied, and to prove the target moved you must read its SESSION.md. send-now never queues behind the current turn — a busy target is steered mid-turn while an idle one starts at once. send-later is fire-and-forget by design, with no receipt and no recall.',
     'The asymmetry is deliberate: send-now may create a missing carrier, send-later never does, because scheduling work for a trajectory that never existed is almost always a mistyped name. A carrier guard applies to send-now: it creates a carrier automatically only for a trajectory that has never had one, and otherwise refuses, either because a declaration exists but its session is gone or because the declared session cannot be resolved at all — one trajectory keeps one carrier.',
-    'Required and optional parameters are stated on each parameter below; read those rather than this description.',
+    // 🔴 2026-12-06 删：原先这里有一句 `Required and optional parameters are stated on each parameter
+    //    below; read those rather than this description.` —— 它是**纯指针**（109 chars 只为说"别读这里"），
+    //    而 schema 本身就把参数列在下面；说完这句反而多占一段。
     'Two rules of conduct, not operations. create and send-now both cost real work and must serve a human intent, so call create only when the user asked for a new line of work or confirmed one — never to tidy up and never to pre-provision what nobody requested; when in doubt, ask. That is etiquette with a cost rather than a mechanical gate. And to describe yourself rather than operate: your own charter in PROMPT.md, a resident declaration through resident.serves in trajectory.json, and self-restriction by tool and model whitelists all live in container_admin config docs trajectory-self — read that chapter before changing any file in your own directory.',
   ].join('\n\n'),
   parameters: {
@@ -519,7 +523,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
       enum: [...COGNITIVE_TRAJECTORY_ACTIONS],
       required: true,
       description: [
-        'Subcommand — grouped by effect (see Tier 3 of the description).',
+        'Subcommand — grouped by effect.',
         'LIFECYCLE (changes THIS conversation\'s binding):',
         'list (inventory + stats) / show (a code, dir name, or fuzzy keyword) /',
         'create (new trajectory; --id sets its code. Activates itself when you have no binding, otherwise leaves your binding untouched and tells you how to activate it) /',
@@ -530,8 +534,12 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
         'send-now (deliver RIGHT NOW; the target needs no prior setup — if it has no live session, one is created and bound automatically) /',
         'send-later (one future instant + one message; fire-and-forget, and it does NOT auto-create a target).',
         'REFERENCE: cro-guide (no parameters: prints the CRO programming guide, including a ready-to-use sample snapshot) /',
-        'resident (READ-ONLY: the roster of trajectories that declared themselves RESIDENT — "I am here, this is what I am good at, come bother me". It lists each code with its own `serves` sentence, plus any code that wrote `resident` without `serves` (half a declaration is worse than none: people ask, then find they asked the wrong one). ⚠️ Residency is NOT a resource state — it does not mean "never sleeps" or "never destroyed"; a trajectory permanently exists either way. It governs BEING FOUND, not being kept alive, and it never touches the scheduler).',
-        'INSPECTION: none — the two inspection actions (`interrupted` and `continue-all-interrupted`) were RETIRED on 2026-11-15. Detecting and continuing unfinished sessions is now done automatically by the container\'s wake scheduler (a 60s tick), not by this tool. Do not try to reach them through this tool: they are not accepted, and reaching for them is not work you need to do — the backstop already runs without being asked.',
+        'resident (READ-ONLY: the roster of trajectories that declared themselves RESIDENT, each with its own `serves` sentence. Residency governs BEING FOUND, not being kept alive — it never touches the scheduler).',
+        // 🔴 2026-12-06：这一段原先 300+ chars，把两个**已退役**动作的历史、日期、以及
+        //    "别去调它们"的劝告全写了一遍。**route 保留，叙述砍掉**：
+        //    判据在 tests/trajectory-tool.test.ts（要求出现 RETIRED ＋ scheduler）——
+        //    没有路标，模型会一直找一个不存在的入口；但"为什么退役/哪天退役"属 CHANGELOG。
+        'Not available: the `interrupted` / `continue-all-interrupted` actions are RETIRED — unfinished sessions are continued automatically by the container\'s wake scheduler (60s tick). Do not call them; there is nothing to call.',
       ].join(' '),
     },
     name: { type: 'string', description: 'show/use/archive/uid identifier — a trajectory code (S### or a custom code) / dir name / legacy UID / fuzzy keyword' },
