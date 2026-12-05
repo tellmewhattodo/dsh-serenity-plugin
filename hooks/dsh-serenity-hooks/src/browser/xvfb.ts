@@ -30,8 +30,9 @@
  * ③ **同一个 profile 不能被两个实例同时用**。Xvfb 后端是**槽位启动时**的选择，
  *    ⛔ 不是"截图时旁挂一个实例" —— 那会抢 profile，Chrome 会拒绝或产生两个真相源。
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, unlinkSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { SLOT_RESOLUTION } from './state.js'
@@ -108,9 +109,68 @@ export interface XvfbDeps {
   pollMs?: number
   /** 屏幕尺寸（默认取 `SLOT_RESOLUTION(slot)`；仅测试注入） */
   resolution?: { width: number; height: number }
+  /**
+   * 可注入：**判「这个 display 上真有 server 活着」**（默认真做一次 unix socket 连接）。
+   *
+   * 🔴 2026-12-05 新增。此前用 `exists(sock)` 判存活，而**socket 文件会残留** ——
+   *    见 `isDisplayLive` 的头注（那是本轮修的真缺陷）。
+   * ⚠️ 测试要注入它：默认实现会真连 socket，在无 X 的环境里恒 false（那正是我们要的语义）。
+   */
+  probeLive?: (display: string) => Promise<boolean>
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * **这个 X display 上真有一个 server 在应答吗？** —— 真做一次 unix socket 连接。
+ *
+ * ## 🔴 为什么不能用 `exists('/tmp/.X11-unix/X<n>')`（2026-12-05 修的真缺陷）
+ *
+ * 实测读数（`probe-xvfb-stale-socket`，本机同时有正控与负控）：
+ *
+ * | socket | `exists()` | 真连接 |
+ * |---|---|---|
+ * | `X0` / `X1` / `X93` | true | ✅ CONNECTED |
+ * | `X91` / `X92` / `X94` | **true** | 🔴 **ENOENT** |
+ *
+ * X server 被 SIGKILL／容器重启后，`/tmp/.X11-unix/X<n>` 会**留在盘上**。
+ * ⇒ `exists()` 对**三个死 display 全返回真** ⇒ `ensureXvfb()` 恒报 `alreadyRunning: true`
+ * ⇒ Chrome 拿着一个没有 server 的 `DISPLAY` 启动 ⇒ `Missing X server or $DISPLAY`。
+ *
+ * 🔴 **为什么这个错误能活这么久**：回执里状态是 `alreadyRunning`，
+ *    读起来像「复用了一个在跑的好资源」——**坏消息被写成了好消息的形状**。
+ *    而 `b1` 的 display 恰好是 `:91`（`90 + slot`），正是那三个残留之一。
+ *
+ * ⚠️ 失效方向：**连不上就按"没在跑"处置** ⇒ 走 spawn 分支。
+ *    比"以为在跑"安全得多：宁可多起一个（随后被 socket 占位挡住并如实报错），
+ *    也不能把死 display 交给 Chrome。
+ */
+export async function isDisplayLive(display: string, timeoutMs = 800): Promise<boolean> {
+  const sock = xSocketPath(display)
+  return await new Promise<boolean>((resolve) => {
+    let settled = false
+    const done = (v: boolean): void => {
+      if (settled) return
+      settled = true
+      try { c.destroy() } catch { /* 忽略 */ }
+      resolve(v)
+    }
+    const c = connect(sock)
+    c.setTimeout(timeoutMs)
+    c.on('connect', () => done(true))
+    c.on('error', () => done(false))
+    c.on('timeout', () => done(false))
+  })
+}
+
+/** 尽力删掉一个残留 socket（失败无所谓：它只是个文件，删不掉也不影响后续判定） */
+function removeStaleSocket(display: string): void {
+  try { unlinkSync(xSocketPath(display)) } catch { /* 忽略：不存在或无权限 */ }
+  // 🔴 `-lock` 也要清：Xvfb 见到 `/tmp/.X<n>-lock` 会认为"显示号已被占"并**拒绝启动**，
+  //    于是清掉 socket 反而让 spawn 永远失败（实测本机 `/tmp/.X91-lock` 是 12-02 的残留）。
+  //    ⇒ 两个残件必须**一起**清，只清一个会在"残留"与"起不来"之间来回摆。
+  try { unlinkSync(`/tmp/.X${display.slice(1)}-lock`) } catch { /* 忽略：没有就算了 */ }
+}
 
 /**
  * 确保某槽位的 Xvfb 在跑（**幂等**：已在跑就直接复用，⛔ 不重复起）。
@@ -136,9 +196,21 @@ export async function ensureXvfb(slot: number, deps: XvfbDeps = {}): Promise<Xvf
   const pidPath = xvfbPidPath(slot, deps.homeDir)
 
   // 已在跑 ⇒ 直接复用（幂等）
+  //
+  // 🔴 2026-12-05：**判据从 `exists(sock)` 换成 `probeLive(display)`**。
+  //    `exists(sock)` 会把「12-02 留下的残留 socket」判成"在跑"（实测三个死 display 全部真值为真），
+  //    于是本函数恒返回 `alreadyRunning: true`，而 Chrome 启动即 `Missing X server`。
+  //    详细读数与推理见 `isDisplayLive` 头注。
+  //    ⚠️ **两者都要**：先用 `exists` 做一个便宜的短路（没 socket 就一定没在跑，省一次连接），
+  //       再真连一次确认 —— ⛔ 不能只用 `exists`。
   if (exists(sock)) {
-    const pid = readPid(pidPath)
-    return { ok: true, display, pid, alreadyRunning: true }
+    const probeLive = deps.probeLive ?? isDisplayLive
+    if (await probeLive(display)) {
+      const pid = readPid(pidPath)
+      return { ok: true, display, pid, alreadyRunning: true }
+    }
+    // 文件在、server 不在 ⇒ **残留**。清掉它，否则 spawn 会因"显示号被占"起不来。
+    removeStaleSocket(display)
   }
 
   const home = deps.homeDir ?? join(homedir(), '.dsh', 'serenity-browser-slots')

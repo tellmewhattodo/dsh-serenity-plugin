@@ -213,19 +213,55 @@ describe('ensureXvfb / stopXvfb：幂等 + 分级失败', () => {
     if (!r.ok) expect(r.detail).toContain(XVFB_CANDIDATES[0])
   })
 
-  it('socket 已在 ⇒ **复用**，⛔ 不再 spawn（幂等）', async () => {
+  it('socket 已在 **且真能连** ⇒ **复用**，⛔ 不再 spawn（幂等）', async () => {
     let spawned = 0
     const fakeSpawn = (() => { spawned++; return { pid: 4242, unref: () => {} } }) as never
     const r = await ensureXvfb(2, {
       platform: 'linux',
       // 二进制"在" ＋ 目标 socket 也"在"
       exists: (p) => p === XVFB_CANDIDATES[0] || p === xSocketPath(xvfbDisplayFor(2)),
+      // 🔴 2026-12-05：**必须注入 probeLive** —— 判「已在跑」从 `exists()` 改成了"真连一次"。
+      //    不注入会走默认实现（去连一个测试里根本不存在的假路径）⇒ 恒 false ⇒ 本条用例必红。
+      //    ⚠️ 这不是"迁就实现"：`exists()` 判存活**本身就是缺陷**，见下一条用例。
+      probeLive: async () => true,
       spawnFn: fakeSpawn,
       homeDir: '/tmp/xvfb-mem',
     })
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.alreadyRunning).toBe(true)
     expect(spawned).toBe(0)
+  })
+
+  it('🔴 socket 文件在**但连不上**（残留）⇒ ⛔ 不当"已在跑"，且清掉残留后真 spawn', async () => {
+    // 2026-12-05 修的真缺陷回归钉：
+    // 实测本机 `X91/X92/X94` 三个 socket 文件都在盘上，而 server 早已死（连接 ENOENT）——
+    // 旧判据 `exists(sock)` 把它们全判成"已在跑" ⇒ Chrome 拿到死 DISPLAY ⇒ `Missing X server`。
+    let spawned = 0
+    const fakeSpawn = (() => { spawned++; return { pid: 7777, unref: () => {} } }) as never
+    const sockPath = xSocketPath(xvfbDisplayFor(2))
+    let sockExists = true // 一开始"文件还在"
+    const r = await ensureXvfb(2, {
+      platform: 'linux',
+      exists: (p) => {
+        if (p === XVFB_CANDIDATES[0]) return true
+        if (p === sockPath) return sockExists
+        return false
+      },
+      // server 已死 ⇒ 连不上
+      probeLive: async () => false,
+      spawnFn: ((_b: string, _a: string[]) => {
+        spawned++
+        sockExists = true // spawn 之后"新" socket 出现（配合下一轮的 exists）
+        return { pid: 7777, unref: () => {} }
+      }) as never,
+      homeDir: '/tmp/xvfb-mem',
+      waitMs: 400,
+      pollMs: 20,
+    })
+    // 关键断言：**没有**把它当成 alreadyRunning
+    if (r.ok) expect(r.alreadyRunning).toBe(false)
+    expect(r.ok).toBe(true)
+    expect(spawned).toBe(1) // 真的起了，而不是"复用"一个死 display
   })
 
   it('socket 不在 ⇒ spawn，并在 socket 出现后 ok（有界轮询，⛔ 不固定 sleep）', async () => {
