@@ -591,6 +591,42 @@ describe('system-prompt: EAP 块（S131 P1-6 扩展）', () => {
     expect(block).toContain('external reconstructability')
   })
 
+  /**
+   * 🔴 2026-12-07 owner 令「增加些人文主义的跳跃性」⇒ 钉住「管辖范围」这一节。
+   *
+   * 判据分两层（照本轨迹 D337：正控必须与主断言走同一条代码路径）：
+   *   ① **在场**：三问都在，且「管辖范围」那句在（说明 EAP 只管留下的东西）；
+   *   ② **形态**：三条必须是问句 —— 若被改成陈述句，跳跃就从 exam 退化成 decoration。
+   *
+   * ⚠️ **这一条无法证明「模型真的会跳」** —— 它只证明"要求在场且形态正确"。
+   * 真效果只能由人读一轮对话判断（⛔ 别把它当"跳跃性已生效"的证据）。
+   */
+  it('eapBlock 含「只管留下的东西」管辖范围句 ＋ 三条跳跃问句（2026-12-07）', () => {
+    const block = eapBlock()
+
+    // ① 管辖范围句（这是整条改动的承重句，删了它就退回"什么都管"）
+    expect(block).toContain('not the road we took to reach it')
+
+    // ② 三条问句的**特征词**（各取一个不可替换的锚，而不是整句 ——
+    //    整句匹配会在改一个字时红，而那时判据其实仍然成立）
+    // 🔴 大小写敏感陷阱：首问句以 `Whose` 开头（大写 W）—— 直接 `toContain('whose ...')`
+    //    会漏。本轨迹已记录过同族错误（判据形态比坑窄 = 假绿），故这里一律**先归一大小写**。
+    const flat = block.toLowerCase()
+    expect(flat).toContain('whose actual life')
+    expect(flat).toContain('already has this shape')
+    expect(flat).toContain('own break is a hypothesis')
+
+    // ③ 形态：这三条必须是**问句**。
+    //    ⚠️ 第一版按"行尾是不是 `?`"判 —— **实测红**：问句在装配里是**折行**的
+    //    （`…from somewhere we would` / `not normally look?`），行尾判据抓不到。
+    //    改成按"这一节里问号个数"判 —— 折行不影响计数。
+    const leapSection = block.slice(block.indexOf('carry its own fuse'))
+    const questionMarks = (leapSection.match(/\?/g) ?? []).length
+    expect(questionMarks).toBe(3)
+    // 反控：若这节被整段删掉，`slice` 会得到空串 ⇒ 问号数为 0 ⇒ 上面的断言会红。
+    // 这条反控不需要额外代码，但必须在注释里说清，否则读者以为 `.toBe(3)` 恒真。
+  })
+
   it('serenitySystemPrompt 块序 ACC→Metaphor→Principles→EAP→CCE→SKILL（2026-12-05：MSM 块已删）', () => {
     setupCccWithSkill('other-serenity')
     const text = serenitySystemPrompt(dir)

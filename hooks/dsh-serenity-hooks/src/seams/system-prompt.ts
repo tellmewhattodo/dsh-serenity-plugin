@@ -393,6 +393,25 @@ export function personaBlock(mode: string, overrideText: string): string {
  * EAP 自检提示块（DSH 扩展，无 osp 对应——osp 无此块）。
  * 每次输出前的机械自检清单，强化 EAP 表现（E↑ 显式/R↓ 可重建/S↑ 稳定）。
  * 独立块而非塞进 CCE/Constraints：后两者受 osp-alignment 逐字节断言约束。
+ *
+ * ## 🔴 2026-12-07 owner 令「增加些人文主义的跳跃性」⇒ 本块加「管辖范围」一节
+ *
+ * **改的是压制源，不是加一块新块。** 诊断：本块此前无差别地管"怎么想"与"怎么交"
+ * ⇒ 每一轮都被推成台账（四张表连着），而那正是 owner 说的"说得太像报告"。
+ *
+ * **机制（一句话）**：EAP 约束的是**留下的东西**，不是**走去那里的路**。
+ * 路上允许跳跃；但落地前跳跃必须自带引信 —— 即**点名它在哪儿失效**。
+ * ⇒ 点明了失效点的跳跃不是猜测，是带引信的假设（接得上既有的「待验命题」桶）。
+ *
+ * 🔴 **两条形态判据（照 D-record 的既有教训，⛔ 别改成陈述句）**：
+ *   ① 三条必须是**问句** —— 写成陈述句就从 exam 退化成 encouragement
+ *      （Creed 那次的判据，见 `principlesBlock` 上方注释）；
+ *   ② 三条的主语必须**落在人身上或别处的世界**上，⛔ 不是"再想想还有没有别的可能"
+ *      这种空转 —— 前者可被下一句接住，后者不可。
+ *
+ * ⚠️ **已知代价（如实登记）**：本块正文 ~480 → ~1,090 字符，**每请求注入**。
+ * 换来的是"表达层松绑"，而它**无法由测试证明生效** —— 测试只能钉住文字在场
+ * （见 `tests/system-prompt.test.ts` 的变异检验）。真效果只能靠人读一轮对话判断。
  */
 export function eapBlock(): string {
   return [
@@ -407,6 +426,15 @@ export function eapBlock(): string {
     '    no level-skipping (align the upper layer before descending)',
     '  • S↑ Stable — structures regenerate repeatably, no reliance on implicit',
     '    context',
+    '',
+    'This governs what we leave behind, not the road we took to reach it. On the',
+    'road, leap — and before a leap lands in the artifact, make it carry its own fuse:',
+    '  · Whose actual life does this abstraction touch, and what would that person',
+    '    say if they read it?',
+    '  · What else in the world already has this shape — from somewhere we would',
+    '    not normally look?',
+    '  · Where exactly does that shape break? Name the point. A leap that names its',
+    '    own break is a hypothesis; one that does not is only a guess.',
     '',
   ].join('\n')
 }
