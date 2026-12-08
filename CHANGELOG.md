@@ -14,6 +14,75 @@
 
 ---
 
+## v1.139.29 — 2026-12-09（CRO 重做：库与 runner 进 ACC，判据只写纯函数；旧文件成门反馈）
+
+owner 五句令，逐次纠正了我三个错方案：
+
+1. 「cro 的编写难度过高了。需要降低」——起因
+2. 「**你在干啥这东西要做到acc层的**」——我先把库放到 CCC 侧，错
+3. 「**啥玩意cro程序是acc调用的 直接闭包丢进去不就行了**」——我又改成"展开到 CCC"，还是错
+4. 「**runner 不支持配置 只保留runner一种形态。静默兼容历史，老版本cro脚本运行后注入轨迹提示轨迹按新版本重写**」
+5. 「**旧脚本也没必要兼容了。可以报错直接触发轨迹去改哦 这样合理。相当于一种门反馈了 一个由文件触发的门反馈 有意思**」
+6. 「**cro运行报错则直接注入告知轨迹报错了 轨迹就会自己改好了**」
+
+### 形态：从"交付一个程序"变成"交一个纯函数"
+
+```ts
+// AGENT_SESSIONS/<轨迹>/cro-rule.ts —— 全文
+export default ({ snap, state, lib }) => {
+  if (lib.isBusy(snap)) return { wake: false, reason: '已在干活' }
+  const r = lib.intervalDue(snap, state, { key: 'hourly', everyMinutes: 60 })
+  if (!r.due) return { wake: false, reason: r.reason }
+  lib.markIntervalFired(snap, state, { key: 'hourly' })
+  return { wake: true, prompt: '要说的那句话', reason: r.reason }
+}
+```
+
+读 stdin／拼 JSON／写 stdout／校验输出全由 ACC 的 runner 代劳。
+新增两个**独立打包产物**（CCC 里一个文件都不落）：
+
+| 产物 | 源 | 作用 |
+|---|---|---|
+| `lib/cro-lib.js` | `src/cro/lib.ts` | 算子库：state 读写／isBusy／localClock／hourInWindow／intervalDue／markIntervalFired／formatDecision |
+| `lib/cro-runner.js` | `src/cro/rule-entry.ts` | 子进程入口：读快照 → 加载判据 → 调用 → 校验 → 序列化 |
+
+库与 runner 的绝对路径经 **env**（`CRO_LIB_PATH` / `CRO_RUNNER_PATH`）交给子进程——
+CRO 判据是独立进程，**没有 npm 解析面**，写死包名会在换机那天静默断掉。
+
+### 旧形态 = 门（不再是"兼容"）
+
+`continuous-re-occurrence.ts` **不再执行**。它的存在本身是判据：ACC 注入「你该改门了」给轨迹本身。
+理由：静默兼容会让那套样板永久没人动（实测 12 份里 5 份连自测都没有）。
+
+### 三条实测抓到的坑（都写进了 `cro/runner.ts` 的注释）
+
+1. **扫描域一改，旧轨迹就彻底消失** —— 只认 `cro-rule.ts` 的话，旧轨迹连"被门挡住"都收不到，
+   门反馈在设计上就是空转。⇒ 补 `listLegacyCroCognitiveTrajectories`，调度器两批并扫。
+2. **通知不能复用唤起模板** —— 门反馈起初走 `buildCroWakeText`，正文写成
+   「本轨迹自带的 CRO 程序判定：**现在该唤起**」，而实际是「你的判据坏了」= **一条假陈述**。
+   ⇒ 新增 `buildCroNoticeText` ＋ `[CRO 判据待修]` 标记。`[CRO 唤起]` 已写进 specs 契约，混用即违约。
+3. **提示不能拼进用户原话** —— 实测把迁移提示拼进去，6 字唤醒语变 834 字，
+   且让流水 `promptDigest` 记录一句用户没说过的话（被 `wake-registry` 门禁抓到）。
+
+### 节流
+
+坏判据每 60s 失败一次 ⇒ 同类通知**6 小时至多一次**，落在该轨迹 `cro-failure-notice.json`，
+按 kind（`failure` / `legacy`）分账、互不影响。读不到状态 ⇒ fail-open（宁可多提示，不咽掉坏消息）。
+
+### 正确性验证
+
+- 测试 **4110 条全绿**；coverage 90.99%
+- **变异检验 11 条逐条被抓**（每条都对应一种真实错法）：边界 `>` vs `≥`／跨午夜用当日分钟数／
+  记账键名写错／窗口闭区间／跨午夜分支写反／缺时刻回落挂钟／坏 state 抛错／不校验空 prompt／
+  isBusy 恒 false…… ＋ 正控（未变异副本必须绿）
+- 端到端**真 spawn** 已通：判据文件真被 runner 加载并返回决定
+
+### 指南
+
+§2 重写：只有一个文件名、一种形态；附 `lib` 算子表与「每 60 分钟提醒」的完整写法。
+
+---
+
 ## v1.139.28 — 2026-12-08（Principles 加「少写注释、至多两句」）
 
 owner 原话：「ACC核心提示词加一句约束，写代码的时候少写注释，如果写，控制在两句话内」。
@@ -5145,6 +5214,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.29 | 2026-12-09 | **CRO 重做：库与 runner 进 ACC，判据只写纯函数；旧文件成门反馈**（owner 五句令，逐次纠正我三个错方案：「**这东西要做到 acc 层的**」→「**CRO 程序是 ACC 调用的，直接丢进去不就行了**」→「**只保留 runner 一种形态**」→「**旧脚本也没必要兼容了…相当于一个由文件触发的门反馈**」→「**报错直接注入，轨迹就会自己改好了**」）。① **形态**：`cro-rule.ts` 交纯函数 `({snap,state,lib}) => ({wake,prompt?,reason?})`，读 stdin／拼 JSON／写 stdout 全由 runner 代劳。② **两个独立打包产物**（CCC 里一个文件都不落）：`lib/cro-lib.js`（算子库：state／isBusy／localClock／hourInWindow／intervalDue／markIntervalFired／formatDecision）＋ `lib/cro-runner.js`（子进程入口）。路径经 **env** 传递 —— 判据是独立进程、**没有 npm 解析面**，写死包名换机即静默断。③ **旧形态＝门**：`continuous-re-occurrence.ts` 不再执行，改为注入「你该改门了」；理由 = 静默兼容会让那套样板永久没人动（实测 12 份里 5 份连自测都没有）。🔴 **三条实测抓到**：ⓐ 扫描域一改旧轨迹就**彻底消失**、连门反馈都收不到 ⇒ 补 `listLegacyCroCognitiveTrajectories`，两批并扫（否则这个设计是空转）；ⓑ 门反馈起初复用 `buildCroWakeText`，正文写成「**现在该唤起**」而实际是「你的判据坏了」= **假陈述** ⇒ 新增 `buildCroNoticeText` ＋ `[CRO 判据待修]` 标记（`[CRO 唤起]` 已进 specs 契约，混用即违约）；ⓒ 提示**不能拼进用户原话** —— 拼进去 6 字变 834 字，且污染流水 `promptDigest`。④ **节流**：坏判据每 60s 失败一次 ⇒ 同类通知 6h 至多一次，按 kind 分账，读不到状态 fail-open。⑤ **正确性验证**：**4110 条全绿**／coverage 90.99%／**11 条变异逐条被抓**（边界 `>` vs `≥`／跨午夜用当日分钟数／记账键名写错／窗口闭区间／跨午夜分支写反／缺时刻回落挂钟／坏 state 抛错／不校验空 prompt／isBusy 恒 false）＋正控；端到端**真 spawn** 已通。⑥ 指南 §2 重写（唯一形态 ＋ lib 算子表 ＋ 间隔触发完整写法） |
 | v1.139.28 | 2026-12-08 | **Principles 加「少写注释、至多两句」**（owner：「ACC核心提示词加一句约束，写代码的时候少写注释，如果写，控制在两句话内」）。落点 = `principlesBlock()` 的 `Style:` 段**之后**（同属"怎么表达"）：`Code comments: write few. When one is needed, hold it to two sentences. Say what the code cannot say itself — the reason, the trap, the rejected alternative; never a restatement of what the next line already does.` 🔴 **为什么不止写"两句"**：只说条数，最省事的做法是写一句废话（`// increment i`）——**条数达标，等于没写**；补下半句要求说**代码自己说不出来的**（理由／坑／被否方案）。判据 = **在场**（`Code comments:` ＋ `write few` ＋ `two sentences` 三者缺一即红）＋ **归属**（必须在 `Style:` 之后，⛔ 散落别处）。**两个变异靶各精确红 1 条**：① 语义反转 `hold it to as long as you like` ② 只删"两句"那半句。🔴 **顺带撞出一件事**：变异 ① 里的 `you` **当场触发 v1.139.21 的人称归一判据**（`you` 零容忍）⇒ **往提示词加英文先自查人称**；这不是噪声，是那道门在工作。体量 **+204 chars**／每请求注入。门禁 262/4036 ／ coverage 91.16% ／ pack-check 198 |
 | v1.139.27 | 2026-12-07 | **EAP 加「管辖范围」：跳跃性落在路上，不在产物里**（owner：「修订下我们 acc 的提示词来增加些人文主义的跳跃性，给我个方向性的建议」⇒ 我给 A/B/C 三个方向，owner 裁 **「B 尝试下」**）。🔴 **诊断 = 改压制源，不是加新块**：Soul 是唯一美学块却写"炽烈地认知"而非"游戏性地联想"，而 EAP 此前**无差别同时管"怎么想"与"怎么交"** ⇒ 每轮被推成台账（我连续四张表格就是它的产物）。机制一句话：**EAP 约束的是留下的东西，不是走去那里的路**；路上允许跳跃，但落地前跳跃必须**自带引信**（点名它在哪儿失效）⇒ 点了的跳跃**不是猜测而是带引信的假设**，接得上既有的「待验命题」桶（过去只装被容忍的，现在装被要求的）。加三问，各自锚在人/别处世界：① `Whose actual life does this abstraction touch…`（接 Principles 的 `a family member`）② `What else in the world already has this shape…`（跳跃本身）③ `Where exactly does that shape break? Name the point. A leap that names its own break is a hypothesis; one that does not is only a guess.`（**承重句**，把跳跃与猜测分开的唯一判据）。🔴 **两条形态判据**：必须是**问句**（陈述句就从 exam 退化成 encouragement，Creed 同款判据）＋ 主语必须落在人/别处世界（⛔ "再想想还有没有别的可能"是空转）。体量 **566 → 1,072 chars（+506）／每轮 +1.56%**。**两个变异靶各精确红 1 条**：语义反转（`not` → `and also`）／删中间一问。⚠️ **判据设计当场栽两次**：① 大小写锁死（`Whose` 大 W，`toContain('whose')` 漏 ⇒ 改 `toLowerCase()`）② **按行尾 `?` 判问句实测红**（装配里问句**折行**）⇒ 改成数该节 `?` 个数。⚠️ **无法自证生效：测试只证明"要求在场且形态正确"，证明不了模型真的会跳** —— 真效果只能人读对话判断，⛔ 别把绿读成"已生效"。门禁 262 files / 4035 ／ coverage 91.09% ／ pack-check 198 |
 | v1.139.26 | 2026-12-06 | **tool 面精简 A 档：删零信息与设计理由**（owner：「看看 tool 的内容，目前规模太大了 考虑优化和精简」⇒ 裁 A；同一句还纠正「**ACC 没有任何 skill 和 references，无法迁移**」—— 已核实为真，ACC 只有 `assets/` 与 `docs/`，无 skill 层 ⇒ **凡"外移"方案结构上不可行，只能就地删**）。🔴 **先说否定结果**：我本想照搬 ③ 那把尺子（靠"这件事已经有家"来删），**实测推翻** —— 术语级 10 组探针，tool description 与系统提示词**重合 = 0**（看上去"提示词也讲过"的东西，实际讲的是别的话）⇒ 工具面没有"删重复"这层肉，换判据为**「模型调这个动作时需不需要读到它」**。按它量 `cognitive_trajectory` 有 **37% 是本体论＋纯指针**（调用时用不上），那就是靶子。删五处：① 纯指针句 `Required and optional parameters are stated on each parameter below…`（~109）② `Three axioms hold.`/`Three rules are immutable.` 两个编号引子（~14）③ 顶层描述里那份**动作清单**（~146，`action` 参数里已逐条列出 —— **工具内部重复**，⛔ 不是与提示词重复）④ ZOOM 的设计理由（~330，保留决定"怎么调"的三件：ref 从哪来／回执怎么读／参数在哪）⑤ `(v1.130.0)`/`(v1.139.12)` 版本号（~30）。⚠️ **退役动作那段是"砍叙述留路标"⛔ 不是整段删** —— 我第一版整段删了，`trajectory-tool.test.ts` 当场红（`toMatch(/RETIRED/)`），那条判据是对的（没有路标模型会一直找不存在的入口）。体量 **29,213 → 27,797（−1,416 / −4.8%）**：cognitive_trajectory 9,175→7,986，browser_slot 7,496→7,269。新判据机 `verify-tool-slimming.dev.test.ts` **20 条**（17 条"必须保留"＋10 条"必须不在"的回填闸），**变异双向各精确红**：删两条硬约束 ⇒ 红 2 ／ 加回纯指针 ⇒ 红 1。自纠：回填闸第一版扫整份源码 ⇒ 把我自己注释里引用的 `(v1.130.0)` 判成违规（假红）⇒ 抽取器先剥整行注释；**"记录删除"与"断言存在"共用扫描域时记录本身成假阳性源**，该形态一天内第三次，已统一为默认步骤。门禁 262 files / 4034 ／ coverage 91.13% ／ pack-check 198 ／ browser-slot 专项 309 例。⚠️ 未做真机入站验收（D141，schema 由宿主注入） |
