@@ -23,6 +23,7 @@ vi.mock('@deepseek-ai/dsh-tools', () => ({ defineTool: (o: unknown) => o }))
 
 import { runDiag, renderDiag } from '../src/tools/diag/service.js'
 import { CRO_FILENAME } from '../src/cro/core.js'
+import { CRO_RULE_FILENAME } from '../src/cro/runner.js'
 
 let dir: string
 
@@ -136,14 +137,22 @@ describe('diag: runDiag 装配 + 渲染', () => {
 })
 
 describe('diag: ② CRO 已启用轨迹（owner 2026-11-01 要求）', () => {
-  it('目录里有 continuous-re-occurrence.ts ⇒ 列出该轨迹', async () => {
+  it('目录里有 cro-rule.ts ⇒ 列出该轨迹（2026-12-09 起唯一形态）', async () => {
     const traj = join(dir, 'AGENT_SESSIONS', '2026-01-01--S900--cro')
     mkdirSync(traj, { recursive: true })
-    writeFileSync(join(traj, CRO_FILENAME), '// cro')
+    writeFileSync(join(traj, CRO_RULE_FILENAME), 'export default () => ({ wake: false })\n')
     const r = await runDiag(fakeCtx() as never, dir)
     expect(r.cro).toEqual(['2026-01-01--S900--cro'])
     expect(renderDiag(r)).toContain('2026-01-01--S900--cro')
     expect(renderDiag(r)).toContain('② CRO 已启用轨迹')
+  })
+
+  it('🔴 只有旧形态文件 ⇒ **不算已启用**（它已被门挡住，不再执行）', async () => {
+    const traj = join(dir, 'AGENT_SESSIONS', '2026-01-01--S902--legacy')
+    mkdirSync(traj, { recursive: true })
+    writeFileSync(join(traj, CRO_FILENAME), '// 旧形态')
+    const r = await runDiag(fakeCtx() as never, dir)
+    expect(r.cro).toEqual([])
   })
 
   it('无 CRO ⇒ 空数组，且渲染显式说明"无"（不是沉默）', async () => {
@@ -156,12 +165,12 @@ describe('diag: ② CRO 已启用轨迹（owner 2026-11-01 要求）', () => {
     // 正控：同一个文件放在正经轨迹名下**能**被列出（否则本用例可能只是"文件没写进去"）
     const real = join(dir, 'AGENT_SESSIONS', '2026-01-01--S901--real')
     mkdirSync(real, { recursive: true })
-    writeFileSync(join(real, CRO_FILENAME), '// cro')
+    writeFileSync(join(real, CRO_RULE_FILENAME), 'export default () => ({ wake: false })\n')
     // 三个不该被算进去的
     for (const name of ['_archived', '_shared-knowledge', '.hidden']) {
       const d = join(dir, 'AGENT_SESSIONS', name)
       mkdirSync(d, { recursive: true })
-      writeFileSync(join(d, CRO_FILENAME), '// cro')
+      writeFileSync(join(d, CRO_RULE_FILENAME), 'export default () => ({ wake: false })\n')
     }
     const r = await runDiag(fakeCtx() as never, dir)
     expect(r.cro).toEqual(['2026-01-01--S901--real'])

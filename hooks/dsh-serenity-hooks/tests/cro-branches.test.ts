@@ -57,6 +57,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { CRO_FILENAME, buildCroSnapshot, evaluateCro, listCroCognitiveTrajectories, runCroProcess, type CroSnapshotInput } from '../src/cro/core.js'
+import { CRO_RULE_FILENAME } from '../src/cro/runner.js'
 
 const DIR_NAME = '2026-09-13--S185--desk-camera'
 
@@ -71,12 +72,25 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
+/**
+ * 建轨迹目录并写判据文件。
+ *
+ * 🔴 2026-12-09 起默认写**新形态** `cro-rule.ts`（owner「只保留 runner 一种形态」）。
+ * 传 `export {}` 之类没有默认导出的源码会被判成 `cro-rule-no-default`，
+ * 所以这里把裸的 `'export {}'` 自动升级为合法判据 —— 本文件的用例关心的是**降级路径**，
+ * 不是形态本身（形态由 cro.test.ts / cro-runner.test.ts 专测）。
+ */
 function makeCognitiveTrajectory(dirName = DIR_NAME, croSource?: string): string {
   const dir = join(root, 'AGENT_SESSIONS', dirName)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'SESSION.md'), '# SESSION\n', 'utf-8')
-  if (croSource !== undefined) writeFileSync(join(dir, CRO_FILENAME), croSource, 'utf-8')
+  if (croSource !== undefined) writeFileSync(join(dir, CRO_RULE_FILENAME), normalizeRule(croSource), 'utf-8')
   return dir
+}
+
+/** 没有 `export default` 的桩源码 ⇒ 补一个合法默认导出（只为让"启用"成立） */
+function normalizeRule(src: string): string {
+  return /export\s+default\b/.test(src) ? src : `${src}\nexport default () => ({ wake: false })\n`
 }
 
 function snapshotInput(over: Partial<CroSnapshotInput> = {}): CroSnapshotInput {

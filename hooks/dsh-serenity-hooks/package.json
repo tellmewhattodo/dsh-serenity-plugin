@@ -25,6 +25,8 @@
     "lib/index.js",
     "lib/client.js",
     "lib/invariant.js",
+    "lib/cro-lib.js",
+    "lib/cro-runner.js",
     "lib/*.js",
     "lib/*.d.ts",
     "lib/**/*.d.ts",

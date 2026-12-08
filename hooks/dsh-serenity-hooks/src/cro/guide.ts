@@ -80,7 +80,46 @@ export const CRO_GUIDE = `CRO（Continuous Re-Occurrence · 持续再发生）�
 · **执行者** = ACC 的唤醒调度器（每 5 分钟一次 tick）
 
 ## 2. 文件放哪、叫什么
-  <CCC 根>/AGENT_SESSIONS/<轨迹目录>/continuous-re-occurrence.ts
+
+  <CCC 根>/AGENT_SESSIONS/<轨迹目录>/cro-rule.ts     ← 🔴 唯一形态
+
+🔴 **只有一个文件名，一种形态。** 你是轨迹、不是传输层：**不读 stdin、不拼 JSON、不写 stdout** ——
+那些由 ACC 的 runner 代劳，你只交一个纯函数。
+
+⚠️ **旧形态 \`continuous-re-occurrence.ts\` 已不再执行**（owner 2026-12-09 判它形同门禁）：
+文件在 ⇒ ACC 不跑它，而是把「该改门了」这句话注入给你，你自己去改。
+所以那 12 份旧程序**不是"还能跑"**，而是**每次 tick 都在提醒你改写**。
+
+  // AGENT_SESSIONS/<你的目录>/cro-rule.ts —— 全文就这些
+  export default ({ snap, state, lib }) => {
+    if (lib.isBusy(snap)) return { wake: false, reason: '已在干活' }
+    const r = lib.intervalDue(snap, state, { key: 'hourly', everyMinutes: 60 })
+    return r.due
+      ? { wake: true, prompt: '要说的那句话', reason: r.reason }
+      : { wake: false, reason: r.reason }
+  }
+
+**\`lib\` 给什么**（都在 \`lib\` 上，⛔ 不用自己 import 任何东西）：
+
+| 算子 | 作用 |
+|---|---|
+| \`readState(snap)\` / \`writeState(snap, v)\` | 读写该轨迹的 \`cro-state.json\`（坏文件不抛） |
+| \`isBusy(snap)\` | 有载体在跑 ⇒ true（会话活着 ≠ 在干活） |
+| \`localClock(snap)\` | 取当地时刻；**取不到返回 null**（fail-closed，⛔ 不回落本机时钟） |
+| \`hourInWindow(h, start, end)\` | 小时窗口，end 开区间，支持跨午夜 |
+| **\`intervalDue(snap, state, {key, everyMinutes})\`** | **间隔触发**（最常被手写错的一条） |
+| \`markIntervalFired(snap, state, {key})\` | 到期后记账，⛔ 忘了它会无限重复叫 |
+| \`formatDecision(d)\` | runner 已代劳，一般不用直接调 |
+
+**间隔触发的完整写法**（这就是「每 60 分钟提醒我」的全部代码）：
+
+  export default ({ snap, state, lib }) => {
+    const r = lib.intervalDue(snap, state, { key: 'hourly', everyMinutes: 60 })
+    if (!r.due) return { wake: false, reason: r.reason }
+    lib.markIntervalFired(snap, state, { key: 'hourly' })   // ← 必须，否则每分钟都叫
+    return { wake: true, prompt: '该查一下了', reason: r.reason }
+  }
+
 
 🔴 **文件名必须全写**（不许用缩写）。
 🔴 **程序只有一个**：**文件在 = 启用；文件不在 = 禁用**。

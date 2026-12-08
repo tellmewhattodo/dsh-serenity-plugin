@@ -34,7 +34,8 @@ import { buildCarrierOpening, deliverCarrierOpening } from '../trajectory/user-c
 import { listBoundSessionIds, appendBound, carrierState } from '../trajectory/bound.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
 import { hasSessionLogById, sessionsRootDir } from '../trajectory/cleanup.js'
-import { evaluateCro, listCroCognitiveTrajectories, readCroSnapshotInput, renderCroOutcome, resolveCroHostBinding } from '../cro/core.js'
+import { evaluateCro, listCroCognitiveTrajectories, listLegacyCroCognitiveTrajectories, readCroSnapshotInput, renderCroOutcome, resolveCroHostBinding } from '../cro/core.js'
+import { markCroFailureNotified, markNotified, shouldNotify, shouldNotifyCroFailure } from '../cro/failure-notice.js'
 import { listRunningSessionIds, runningCarriersOf } from '../cro/turns.js'
 import { appendCroWakeLog } from '../cro/log.js'
 import { createResumeOne, projectDirNameForCwd, scanInterruptedSessions } from '../trajectory/interrupted.js'
@@ -991,6 +992,23 @@ export function buildCroWakeText(dirName: string, mdPath: string, prompt: string
 }
 
 /**
+ * **通知**（不是唤起）的正文 —— owner 2026-12-09 的两个门反馈走这条。
+ *
+ * 🔴 为什么必须与 {@link buildCroWakeText} 分开：
+ * 实测把门反馈塞进那条模板，正文会写成「**本轨迹自带的 CRO 程序判定：现在该唤起**」
+ * 而实际是「你的判据坏了，去改」—— 那是**一条假陈述**，
+ * 而 `[CRO 唤起]` 这个标记已写进 specs 契约，要求不得与另两种措辞混用。
+ * ⇒ 通知有自己的标记 `[CRO 判据待修]`：读到它的人一眼知道**这不是"有事找你"，是"你的代码有问题"**。
+ */
+export function buildCroNoticeText(kind: string, body: string): string {
+  return [
+    `[CRO 判据待修] ${kind}。当前时间：${localHuman()}（当地时区）。`,
+    '',
+    body,
+  ].join('\n')
+}
+
+/**
  * 投递一条 CRO 唤起（**fire-and-forget**，与 {@link deliverWake} 同层）。
  *
  * · **取用通路复用** {@link acquireWakeAgent}（live 优先 → 冷载入）：这是调度器侧唯一的
@@ -1184,11 +1202,15 @@ async function runCroPhase(ctx: unknown, root: string, registry: WakeEntry[], lo
   }
   let dirs: string[]
   try {
-    dirs = listCroCognitiveTrajectories(root)
+    // 🔴 新旧两批都要扫：
+    //    · 有 `cro-rule.ts` 的 ⇒ 正常评估；
+    //    · **只有旧名**的 ⇒ 也要被扫到，否则它连"被门挡住"这件事都不会被告知，
+    //      而门反馈的全部意义就是**让旧代码有人去改**（owner 2026-12-09）。
+    dirs = [...new Set([...listCroCognitiveTrajectories(root), ...listLegacyCroCognitiveTrajectories(root)])].sort()
   } catch {
     return // 扫描失败 ⇒ 静默跳过本 tick 的 CRO（不影响既有链路）
   }
-  if (dirs.length === 0) return // 常态（还没有轨迹写 CRO 程序）：代价 = 一次 readdir
+  if (dirs.length === 0) return // 常态（还没有轨迹写判据）：代价 = 一次 readdir
   const nowMs = Date.now()
   const s = wakeSchedulerState()
   const scheduler = { armed: s.armed, enabled: s.enabled, ticks: s.ticks, lastSkipReason: s.lastSkipReason }
@@ -1272,6 +1294,29 @@ async function runCroPhase(ctx: unknown, root: string, registry: WakeEntry[], lo
         return 'wake'
       } else if (outcome.status === 'skipped') {
         log.push(`· ${root}: ${renderCroOutcome(dirName, outcome)}`)
+        /**
+         * 🔴 **判据坏了要通知轨迹本身**（owner 2026-12-09：
+         * 「旧脚本也没必要兼容了。可以报错直接触发轨迹去改哦…一个由文件触发的门反馈」＋
+         *  「cro运行报错则直接注入告知轨迹报错了 轨迹就会自己改好了」）。
+         *
+         * 旧行为只 push 一行日志 ⇒ 判据坏掉后**轨迹永远不知道**，而它正是唯一能修的人。
+         *
+         * 🔴 **走通知通道（`buildCroNoticeText`），⛔ 不走唤起模板**：
+         * 唤起模板的第一句是「现在该唤起」，用它来送"你的代码坏了"是**一条假陈述**
+         * （实测踩过：门反馈被包装成「本轨迹自带的 CRO 程序判定：现在该唤起」）。
+         *
+         * ⚠️ **节流**：坏判据每 60s 失败一次 ⇒ 不节流会刷爆。同一轨迹 6h 至多一次，
+         * 落在 `cro-failure-notice.json`。写不进去不影响投递（旁路容忍铁律）。
+         */
+        if (outcome.failureNotice && shouldNotifyCroFailure(root, dirName, nowMs)) {
+          const kind = outcome.code === 'cro-legacy-gated' ? '判据是旧形态，已停止执行' : '判据执行失败'
+          const text = buildCroNoticeText(kind, outcome.failureNotice)
+          const res = await deliverCroWake(ctx, root, dirName, text, kind)
+          log.push(
+            `· ${root}: ${dirName}: CRO 通知已注入轨迹（${res.ok ? '已投递' : `投递未成功：${res.detail}`}）`,
+          )
+          if (res.ok) markCroFailureNotified(root, dirName, nowMs)
+        }
         return 'skip'
       } else if (outcome.status === 'no-wake') {
         /**

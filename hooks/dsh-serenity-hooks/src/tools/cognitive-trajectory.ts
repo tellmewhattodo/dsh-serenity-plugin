@@ -511,6 +511,12 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
     'Actions are grouped by effect, and the grouping answers one question: would this change what I am bound to?',
     'Choose by rule, not by guess. Not yet bound and starting new work: create, which activates itself at once when there is no prior binding. Already bound and recording a separate future line: also create, since that leaves your binding intact and you can activate it later with send-now. Want this conversation to move: use, and treat its refusal — when the session already carries another trajectory — as the design rather than an error to work around. Want another trajectory to act: send-now, whose target needs no prior setup, since a live session is created, bound, and injected when none exists.',
     'Read a receipt for no more than it says. send-now returns a synchronous receipt meaning the message was injected and the turn started; it never means the target ran or replied, and to prove the target moved you must read its SESSION.md. send-now never queues behind the current turn — a busy target is steered mid-turn while an idle one starts at once. send-later is fire-and-forget by design, with no receipt and no recall.',
+    // 🔴 2026-12-08 owner 令：「send-later 是可以用于等待的，这个在 tool 中强调下，目前我们轨迹规划时间的能力不太好」
+    //    诊断：此前 send-later 在这里只被描述成"投递"（fire-and-forget），**"等待原语"这层用途一个字都没有**
+    //    ⇒ 轨迹普遍不知道"有上界的等待"该由谁承担，于是要么原地空转查同一个读数，要么把"要不要等"丢回给 owner。
+    //    这一段补的就是那层：**等待不是只有 send-now 一种，send-later 才是真正等得起的那个**。
+    'Waiting is a first-class use of send-later, not a workaround. When something has a bounded but unknown delay — npm propagation, a background job, a cache warming, a human who must answer — the right move is to schedule yourself a wake at a time you estimate, then END THE TURN. Come back and read the outcome. Do not spin: repeatedly re-reading the same measurement neither advances it nor changes its answer, and it burns the one resource you cannot restock. Do not hand the wait back to the human either — "shall I wait, or will you?" spends their attention on a decision that has only one sensible answer. Estimate the bound generously, say what you expect to see when you wake, and let the scheduler carry the interval. This is also how the ordinary self-addressed wake works: schedule yourself, finish the turn, and let the wake start the next one — nobody else has to ask you to continue.',
+    'Set the wake to the time you actually expect the condition to hold, not to the moment you stopped checking. A wake that fires too early costs one extra look; a wake set at the far end of a generous bound costs nothing but wall time. If the condition turns out to be wrong when you wake, the correct response is to reschedule with a new estimate and say what changed — never to fall back on polling.',
     'The asymmetry is deliberate: send-now may create a missing carrier, send-later never does, because scheduling work for a trajectory that never existed is almost always a mistyped name. A carrier guard applies to send-now: it creates a carrier automatically only for a trajectory that has never had one, and otherwise refuses, either because a declaration exists but its session is gone or because the declared session cannot be resolved at all — one trajectory keeps one carrier.',
     // 🔴 2026-12-06 删：原先这里有一句 `Required and optional parameters are stated on each parameter
     //    below; read those rather than this description.` —— 它是**纯指针**（109 chars 只为说"别读这里"），
@@ -532,7 +538,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
         'archive (move a trajectory to the archived area; one-way, refuses to overwrite, content untouched — --dryRun previews).',
         'DELIVERY (sends one message to ANOTHER cognitive trajectory; your binding is unchanged):',
         'send-now (deliver RIGHT NOW; the target needs no prior setup — if it has no live session, one is created and bound automatically) /',
-        'send-later (one future instant + one message; fire-and-forget, and it does NOT auto-create a target).',
+        'send-later (one future instant + one message; fire-and-forget, and it does NOT auto-create a target. 🔴 This is also THE waiting primitive: for any bounded-but-unknown delay, schedule yourself a wake and end the turn — do not spin on the same reading, and do not ask the human whether to wait).',
         'REFERENCE: cro-guide (no parameters: prints the CRO programming guide, including a ready-to-use sample snapshot) /',
         'resident (READ-ONLY: the roster of trajectories that declared themselves RESIDENT, each with its own `serves` sentence. Residency governs BEING FOUND, not being kept alive — it never touches the scheduler).',
         // 🔴 2026-12-06：这一段原先 300+ chars，把两个**已退役**动作的历史、日期、以及
@@ -550,10 +556,10 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
     issue: { type: 'string', description: 'create: ticket number (e.g. apaas-26116; dir named YYYY-MM-DD--<issue>; mutually exclusive with desc)' },
     goal: { type: 'string', description: 'create: one-sentence goal (optional)' },
     summary: { type: 'string', description: 'content summary ≤20 chars (REQUIRED for use and create — create exempts --dry-run preview and --issue sessions) — appended to the dsh session title as S###-YYYY-MM-DD-<summary>; the S### id and date stay server-derived; sanitized/truncated server-side' },
-    force: { type: 'boolean', description: 'use: RETIRED (2026-10-20) — one session belongs to one cognitive trajectory for life, so switching is refused unconditionally. The flag is still ACCEPTED so that an old call gets an explanation instead of an "unknown argument" error; it never overrides the guard.' },
+    force: { type: 'boolean', description: 'use: RETIRED (2026-10-20) — switching is refused unconditionally; the flag still parses so an old call gets an explanation, never an override.' },
     dryRun: { type: 'boolean', description: 'create: preview mode (no actual changes).' },
     target: { type: 'string', description: 'send-later/send-now: target cognitive trajectory (S### or AGENT_SESSIONS directory name)' },
-    at: { type: 'string', description: 'send-later: future instant (RFC3339 with timezone, or relative +30m / +2h)' },
+    at: { type: 'string', description: 'send-later: future instant (RFC3339 with timezone, or relative +30m / +2h). 🔴 For WAITING, set this to when you expect the condition to hold — then end the turn instead of polling.' },
     message: { type: 'string', description: 'send-later/send-now: the single message delivered to the target cognitive trajectory. send-now may create and bind a carrier ONLY when the target has never had one — acceptable only for a delivery the user actually wants made (user-intent-driven), never for speculatively starting work.' },
     replyRequested: {
       type: 'boolean',

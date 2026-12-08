@@ -546,6 +546,45 @@ describe('cognitive_trajectory：use —— advisoryHint（只提示不阻断）
 describe('cognitive_trajectory：send-later（renderWakeEntry）', () => {
   const at = (): string => new Date(Date.now() + 3_600_000).toISOString()
 
+  /**
+   * 🔴 2026-12-08 owner 令：「send-later 是可以用于等待的，这个在 tool 中强调下，
+   * 目前我们轨迹规划时间的能力不太好」。
+   *
+   * 判据分两层（承本轨迹 ⑮：抽取式判据必须问"读到东西了吗"）：
+   *   ① **等待语义在场**：description 必须把 send-later 说成**等待原语**，
+   *      且点名两条禁止（原地空转 ／ 把"要不要等"丢回给人）—— 只写"可以等待"不够，
+   *      不写禁止项时，模型仍会回到"反复查同一个读数"的旧行为。
+   *   ② **参数面同步**：`at` 的描述也要带上这层 —— 因为参数描述是调用时真正被读的那一份
+   *      （D310 同族：读而没说 = 半个功能）。
+   *
+   * ⚠️ 这条**证明不了模型真的会等** —— 它只证明"要求已经在模型读得到的位置"。
+   */
+  it('description 把 send-later 说成等待原语，且点名两条禁止（2026-12-08 owner 令）', () => {
+    const desc = String(tool.description ?? '')
+    const flat = desc.toLowerCase()
+
+    // ① 等待语义
+    expect(flat).toContain('waiting is a first-class use of send-later')
+
+    // ② 两条禁止必须各自在场（合并成一句会掩盖漏掉一条）
+    expect(flat).toContain('do not spin')
+    expect(flat).toContain('do not hand the wait back to the human')
+
+    // ③ 收尾动作必须写出来：排完就结束这一轮
+    expect(flat).toContain('end the turn')
+
+    // ④ 参数面同步（调用时被读的那一份；D310：读而没说 = 半个功能）
+    const atDesc = String((tool.parameters as { at?: { description?: string } }).at?.description ?? '').toLowerCase()
+    expect(atDesc).toContain('waiting')
+    expect(atDesc).toContain('end the turn')
+
+    // ⑤ 动作清单摘要里也带一句（摘要是最容易被照抄的位置，D224）
+    const actionDesc = String(
+      (tool.parameters as { action?: { description?: string } }).action?.description ?? '',
+    ).toLowerCase()
+    expect(actionDesc).toContain('the waiting primitive')
+  })
+
   it('缺 target/at/message 任一 ⇒ 抛（三个都点名）', async () => {
     await expect(run({ action: 'send-later', at: at(), message: 'm' })).rejects.toThrow(/requires target/)
     await expect(run({ action: 'send-later', target: 'S900', message: 'm' })).rejects.toThrow(/requires target/)

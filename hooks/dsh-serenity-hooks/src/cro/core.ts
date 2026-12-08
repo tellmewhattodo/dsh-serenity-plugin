@@ -46,8 +46,18 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { resolveInside } from '../kernel/ccc.js'
+import {
+  CRO_LEGACY_FILENAME,
+  CRO_RULE_FILENAME,
+  croFailureNotice,
+  legacyGateNotice,
+  looksLikeRuleFile,
+  readRuleSource,
+  runCroRule,
+} from './runner.js'
 import { sessionsRoot } from '../trajectory/core.js'
 import { readTrajectoryFile, TRAJECTORY_FILENAME } from '../trajectory/policy/files.js'
 import { isoLocal } from '../kernel/time.js'
@@ -285,10 +295,25 @@ export function croScriptPath(root: string, dirName: string): string {
   return resolveInside(root, join('AGENT_SESSIONS', dirName, CRO_FILENAME))
 }
 
-/** CRO 是否启用（**判据 = 文件在不在**；设计 §2.1：无 enabled 字段、无注册表） */
+/**
+ * 判据文件路径：`<CCC 根>/AGENT_SESSIONS/<dirName>/cro-rule.ts`（唯一形态）。
+ *
+ * ⚠️ 路径逃逸校验（`resolveInside`）：`dirName` 来自配置/工具入参，
+ * 必须确保解析后仍在 CCC 根内。**抛错由调用方吞**。
+ */
+export function croRulePath(root: string, dirName: string): string {
+  return resolveInside(root, join('AGENT_SESSIONS', dirName, CRO_RULE_FILENAME))
+}
+
+/**
+ * CRO 是否启用（**判据 = 判据文件在不在**；无 enabled 字段、无注册表）。
+ *
+ * 🔴 2026-12-09 起只认 `cro-rule.ts`：旧名 `continuous-re-occurrence.ts` 不再启用任何东西，
+ * 它只是"该改门了"的信号（见 `evaluateCro` 的 legacy 分支）。
+ */
 export function isCroEnabled(root: string, dirName: string): boolean {
   try {
-    return existsSync(croScriptPath(root, dirName))
+    return existsSync(croRulePath(root, dirName))
   } catch {
     return false // 路径逃逸 ⇒ 视为未启用（不抛）
   }
@@ -539,9 +564,42 @@ export function listCroCognitiveTrajectories(root: string): string[] {
     if (!e.isDirectory()) continue
     if (e.name.startsWith('_') || e.name.startsWith('.')) continue // 系统/隐藏目录不是轨迹
     try {
-      if (existsSync(join(rootDir, e.name, CRO_FILENAME))) out.push(e.name)
+      // 🔴 只认 cro-rule.ts。旧名轨迹**不进入扫描** ⇒ 它连"被评估"都不会，
+      //    也就收不到门反馈 —— 所以下面还要单独扫一遍旧名（见 legacyScanned）。
+      if (existsSync(join(rootDir, e.name, CRO_RULE_FILENAME))) out.push(e.name)
     } catch {
       /* 单条读不到 ⇒ 跳过该条，不影响其余（不抛） */
+    }
+  }
+  return out.sort()
+}
+
+/**
+ * 扫描**只有旧形态文件**的轨迹（用于投递"该改门了"的反馈）。
+ *
+ * 🔴 为什么必须单独扫：`listCroCognitiveTrajectories` 只认 `cro-rule.ts`，
+ * 若旧轨迹因此被彻底遗忘，它们就**永远收不到门反馈**，旧代码也就永远没人改 ——
+ * 那正好抵消了 owner「由文件触发的门反馈」这个设计的全部意义。
+ */
+export function listLegacyCroCognitiveTrajectories(root: string): string[] {
+  const rootDir = sessionsRoot(root)
+  let entries: Dirent[]
+  try {
+    entries = readdirSync(rootDir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const out: string[] = []
+  for (const e of entries) {
+    if (!e.isDirectory()) continue
+    if (e.name.startsWith('_') || e.name.startsWith('.')) continue
+    try {
+      const legacy = join(rootDir, e.name, CRO_LEGACY_FILENAME)
+      const modern = join(rootDir, e.name, CRO_RULE_FILENAME)
+      // 只报"旧的在、新的没有"的；两者都在 ⇒ 过渡态，新形态已生效，不打扰
+      if (existsSync(legacy) && !existsSync(modern)) out.push(e.name)
+    } catch {
+      /* 跳过该条，不抛 */
     }
   }
   return out.sort()
@@ -568,23 +626,56 @@ export async function runCroProcess(
     ['bun', [scriptAbs]],
     [process.execPath, [scriptAbs]],
   ]
+  const env = croLibEnv()
   for (const [cmd, args] of runners) {
-    const res = await runCroOnce(cmd, args, stdinJson, timeoutMs)
+    const res = await runCroOnce(cmd, args, stdinJson, timeoutMs, env)
     if (!res.ok && res.code === 'ENOENT') continue // 该 runner 不存在 ⇒ 试下一个
     return res
   }
   return { ok: false, stdout: '', error: 'CRO 执行失败（bun 与 node 均不可用）', code: 'cro-no-runner' }
 }
 
+/** 库模块在本包内的相对位置（打包产物 `lib/cro-lib.js`，与本模块同级） */
+export const CRO_LIB_BASENAME = 'cro-lib.js'
+
+/**
+ * 把库的**绝对路径**经 env 交给 CRO 程序（`CRO_LIB_PATH`）。
+ *
+ * 为什么是 env 而不是让程序 `import '@shgroup/dsh-serenity-hooks/...'`：
+ * CRO 程序是独立进程，**没有 npm 解析面**（装机路径随 npm/profile/平台而变），
+ * 写死包名会在换机那天静默断掉。env 永远指向**本 ACC 自己那一份**
+ * ⇒ 升级一起升、回滚一起回滚，且 CCC 里不落任何副本。
+ *
+ * 取不到（例如源码态直跑）⇒ 不注入，程序侧的 `loadCroLib()` 会抛明话。
+ */
+function croLibEnv(): Record<string, string> {
+  const env = { ...process.env } as Record<string, string>
+  try {
+    // 本模块编译后位于 lib/ 下，库与它同级 ⇒ 用自身目录定位，⛔ 不猜 npm 根
+    const here = dirname(fileURLToPath(import.meta.url))
+    const candidate = join(here, CRO_LIB_BASENAME)
+    if (existsSync(candidate)) env.CRO_LIB_PATH = candidate
+  } catch {
+    /* 定位失败 ⇒ 不注入（程序侧会明确报错，⛔ 不静默降级） */
+  }
+  return env
+}
+
 /** 单次 spawn（Promise 化 + 超时 kill + 输出截断 + **绝不抛**） */
-function runCroOnce(cmd: string, args: string[], stdinJson: string, timeoutMs: number): Promise<CroRunResult> {
+function runCroOnce(
+  cmd: string,
+  args: string[],
+  stdinJson: string,
+  timeoutMs: number,
+  env: Record<string, string> = { ...process.env } as Record<string, string>,
+): Promise<CroRunResult> {
   return new Promise((resolvePromise) => {
     let settled = false
     let stdout = ''
     let stderr = ''
     let child: ReturnType<typeof spawn> | null = null
     try {
-      child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env } })
+      child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env })
     } catch (err) {
       return resolvePromise({ ok: false, stdout: '', error: String(err), code: 'SPAWN_ERR' })
     }
@@ -712,9 +803,15 @@ export function readCroSnapshotInput(
 /** 一次 CRO 评估的结果（四态，调用方按 status 分派） */
 export type CroOutcome =
   | { status: 'disabled'; detail: string }
-  | { status: 'skipped'; detail: string; code?: string }
-  | { status: 'no-wake'; decision: CroDecision; detail: string }
-  | { status: 'wake'; decision: CroDecision; prompt: string; detail: string }
+  | {
+      status: 'skipped'
+      detail: string
+      code?: string
+      /** 失败也要能被轨迹看见：带注入文本（由调度器投递） */
+      failureNotice?: string
+    }
+  | { status: 'no-wake'; decision: CroDecision; detail: string; legacyNotice?: string }
+  | { status: 'wake'; decision: CroDecision; prompt: string; detail: string; legacyNotice?: string }
 
 /** 评估依赖（可注入 ⇒ 单测无需真实 spawn/fs） */
 export interface CroDeps {
@@ -741,14 +838,45 @@ export async function evaluateCro(
   deps: CroDeps = {},
 ): Promise<CroOutcome> {
   let scriptAbs: string
+  let ruleAbs: string
   try {
     scriptAbs = croScriptPath(root, dirName)
+    ruleAbs = resolveInside(root, join('AGENT_SESSIONS', dirName, CRO_RULE_FILENAME))
   } catch (err) {
-    // 路径逃逸 ⇒ 视为未启用（不抛；响亮日志）
     return { status: 'disabled', detail: `CRO 路径非法（须在 CCC 根内）：${String((err as Error)?.message ?? err)}` }
   }
-  if (!existsSync(scriptAbs)) {
-    return { status: 'disabled', detail: `未启用（无 ${CRO_FILENAME}）` }
+  const hasRuleFile = existsSync(ruleAbs)
+  const hasLegacy = existsSync(scriptAbs)
+  if (!hasRuleFile && !hasLegacy) {
+    return { status: 'disabled', detail: `未启用（无 ${CRO_RULE_FILENAME}）` }
+  }
+  /**
+   * 🔴 **旧形态 = 门**（owner 2026-12-09「一个由文件触发的门反馈」）。
+   *
+   * 旧程序**不再执行**：它挡住的是它自己，而 ACC 把"该改门了"注入给轨迹。
+   * 为什么不再兼容：静默照跑会让那套样板永久没人动（实测 12 份里有 5 份连自测都没有）。
+   *
+   * ⚠️ **新形态优先**：同目录两个都在时，只要 `cro-rule.ts` 合法就跑新的，
+   * 旧文件的存在不阻塞（这正是"先抄进新函数、最后才删旧文件"的过渡态）。
+   */
+  if (!hasRuleFile) {
+    return {
+      status: 'skipped',
+      detail: `旧形态 ${CRO_LEGACY_FILENAME} 已不再执行，请改写为 ${CRO_RULE_FILENAME}`,
+      code: 'cro-legacy-gated',
+      failureNotice: legacyGateNotice(dirName),
+    }
+  }
+  const ruleIsNew = looksLikeRuleFile(readRuleSource(ruleAbs))
+  // 有 cro-rule.ts 却不合法 ⇒ 明确报错，⛔ 不静默回落旧脚本
+  //（否则"改写完了"与"改写根本没生效"在读数上完全一样）
+  if (!ruleIsNew) {
+    return {
+      status: 'skipped',
+      detail: `${CRO_RULE_FILENAME} 存在但没有 \`export default\` —— 判据必须导出函数`,
+      code: 'cro-rule-no-default',
+      failureNotice: croFailureNotice(dirName, 'cro-rule-no-default', '未找到 `export default` 导出的判据函数'),
+    }
   }
   const snapshot = buildCroSnapshot(snapshotInput)
   let stdinJson: string
@@ -757,14 +885,26 @@ export async function evaluateCro(
   } catch (err) {
     return { status: 'skipped', detail: `快照序列化失败：${String((err as Error)?.message ?? err)}`, code: 'cro-snapshot' }
   }
-  const runner = deps.runner ?? runCroProcess
-  const run = await runner(scriptAbs, stdinJson, deps.timeoutMs ?? CRO_TIMEOUT_MS)
+  // 可注入 seam 保留（单测据此捕获 spawn，避免真实子进程 flake）
+  const run = await (deps.runner ?? runCroRule)(ruleAbs, stdinJson, deps.timeoutMs ?? CRO_TIMEOUT_MS)
   if (!run.ok) {
-    return { status: 'skipped', detail: run.error ?? 'CRO 执行失败', ...(run.code ? { code: run.code } : {}) }
+    // 🔴 失败也要能被轨迹看见（owner 2026-12-08）：只记流水 ⇒ 轨迹永远不知道它坏了。
+    //    返回 `skipped` 同时带上 prompt，由调度器决定投递（见 `scheduler.ts` 的 failure 分支）。
+    return {
+      status: 'skipped',
+      detail: run.error ?? 'CRO 执行失败',
+      ...(run.code ? { code: run.code } : {}),
+      failureNotice: croFailureNotice(dirName, run.code, run.error ?? '（无错误文本）'),
+    }
   }
   const parsed = parseCroOutput(run.stdout)
   if (!parsed.ok) {
-    return { status: 'skipped', detail: parsed.detail ?? parsed.error, code: parsed.error }
+    return {
+      status: 'skipped',
+      detail: parsed.detail ?? parsed.error,
+      code: parsed.error,
+      failureNotice: croFailureNotice(dirName, parsed.error, parsed.detail ?? String(parsed.error)),
+    }
   }
   const decision = parsed.decision
   if (!decision.wake) {

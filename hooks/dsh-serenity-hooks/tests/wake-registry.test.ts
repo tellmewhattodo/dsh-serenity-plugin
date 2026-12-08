@@ -33,6 +33,7 @@ import {
 import { buildWakeText, deliverWake, registerWakeScheduler, resolveWakeTarget, sendToCognitiveTrajectory, wakeSchedulerState, __resetWakeSchedulerStateForTest } from '../src/wake/scheduler.js'
 import { listBoundSessionIds } from '../src/trajectory/bound.js'
 import { CRO_FILENAME, CRO_HOST_FILENAME } from '../src/cro/core.js'
+import { CRO_RULE_FILENAME } from '../src/cro/runner.js'
 // 标题判据（D182）：期望值**现算**，不抄字符串——抄一份就是第二真相源
 import { namingTitleFor, parseTrajectoryCode } from '../src/trajectory/core.js'
 import { croWakeLogPath, loadCroWakeLog } from '../src/cro/log.js'
@@ -141,9 +142,14 @@ async function waitFor(pred: () => boolean, ms = 8_000): Promise<void> {
   while (!pred() && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 25))
 }
 
-/** 往轨迹目录里写一份 CRO 程序（`continuous-re-occurrence.ts` = 启用判据） */
+/**
+ * 往轨迹目录里写一份 CRO 判据（`cro-rule.ts` = 唯一形态，启用判据）。
+ *
+ * 🔴 2026-12-09 起：旧名 `continuous-re-occurrence.ts` **不再执行**，它只触发"该改门了"的通知。
+ * 本组用例测的是投递/流水/铁律 ⇒ 必须用新形态，否则测到的是门反馈而不是投递。
+ */
 function writeCro(dirName: string, source: string): void {
-  writeFileSync(join(root, 'AGENT_SESSIONS', dirName, CRO_FILENAME), source, 'utf-8')
+  writeFileSync(join(root, 'AGENT_SESSIONS', dirName, CRO_RULE_FILENAME), source, 'utf-8')
 }
 
 /**
@@ -161,12 +167,21 @@ function writeCroHostBinding(host: string = hostname(), dirName = DIR_NAME): voi
   writeFileSync(join(dir, CRO_HOST_FILENAME), `${host}\n`, 'utf-8')
 }
 
-/** 一份"吐固定决策"的 CRO 程序（**纯 JS 写在 .ts 里**：多 runner 下都能跑，同 `cro.test.ts` 手法） */
+/**
+ * 一份"吐固定决策"的判据（**新形态**：只交纯函数）。
+ *
+ * 🔴 2026-12-09 起 CRO 只有一种形态：`cro-rule.ts` 导出 `({snap,state,lib}) => 决定`。
+ * 旧写法（自己读 stdin／写 stdout）**不再执行**，只会触发"该改门了"的通知。
+ *
+ * ⚠️ 本函数仍保留 `dir=…` 回填：它是"快照真的经 stdin 送到了判据"的**机械判据**
+ * （取不到 `snap.identity.dirName` 就拼不出这一段）。
+ */
 function croProgram(decisionJson: string): string {
   return (
-    "let s='';process.stdin.on('data',d=>{s+=d}).on('end',()=>{const o=JSON.parse(s);" +
-    `const d=${decisionJson};d.reason=(d.reason||'')+' dir='+o.identity.dirName;` +
-    'process.stdout.write(JSON.stringify(d))})'
+    'export default ({ snap }) => {\n' +
+    `  const d = ${decisionJson}\n` +
+    "  return { ...d, reason: (d.reason || '') + ' dir=' + snap.identity.dirName }\n" +
+    '}\n'
   )
 }
 
@@ -1095,8 +1110,14 @@ describe('🔴 CRO 与调度器集成（设计 §5 铁律 / §6.3 不落表）',
     //    这与 v1.42.0 那条「tick 类用例必须先让被测 CCC 可被发现」同族：**都是测试脚手架的同步问题**。
     await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).length > 0)
     // ① 既有链路**照常工作**：到点条目仍被投递
-    expect(sent, 'CRO 报错绝不能让到点唤醒投不出去').toHaveLength(1)
-    expect(sent[0]).toContain('到点干活')
+    // 🔴 2026-12-09 起会有**第 2 条**：判据坏掉时 ACC 会把"该修了"注入给轨迹本身
+    //    （owner「由文件触发的门反馈」＋「报错直接注入」）。所以判据从"只有 1 条"改成
+    //    「**到点那条一定在**，且额外那条只可能是判据通知」。
+    const timed = sent.filter((s) => s.includes('到点干活'))
+    const notices = sent.filter((s) => !s.includes('到点干活'))
+    expect(timed, 'CRO 报错绝不能让到点唤醒投不出去').toHaveLength(1)
+    expect(notices, '额外那条只能是判据待修通知').toHaveLength(1)
+    expect(notices[0]).toContain('[CRO 判据待修]')
     // ② 条目照常结案清除（既有语义不受影响）
     expect(listWakes(root).entries).toHaveLength(0)
     // ③ CRO 的失败**被看见**（不是静默吞掉）——留痕在 tick 日志里

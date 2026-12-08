@@ -41,7 +41,16 @@ const CSS_VIRTUAL_PREFIX = '\0sp-css:'
 export default [
   {
     // Node half
-    entry: { index: 'src/index.ts', invariant: 'src/kernel/invariant.ts' },
+    // 🔴 `cro-lib` 必须是**独立产物**：CRO 程序以 env 拿到它的绝对路径后自己 import
+    //    （见 `src/cro/core.ts` 的 `croLibEnv()`）。若被内联进 index.js，
+    //    CCC 里的程序就 import 不到了一个独立文件 ⇒ 库形同不存在。
+    entry: {
+      index: 'src/index.ts',
+      invariant: 'src/kernel/invariant.ts',
+      'cro-lib': 'src/cro/lib.ts',
+      // runner 入口：ACC spawn 它、把轨迹的判据文件当参数传进去
+      'cro-runner': 'src/cro/rule-entry.ts',
+    },
     outDir: 'lib',
     format: ['esm'],
     platform: 'node',

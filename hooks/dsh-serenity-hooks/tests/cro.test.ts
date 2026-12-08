@@ -31,20 +31,38 @@ import {
   type CroRunner,
   type CroSnapshotInput,
 } from '../src/cro/core.js'
+import { CRO_LEGACY_FILENAME, CRO_RULE_FILENAME } from '../src/cro/runner.js'
 
 const DIR_NAME = '2026-09-13--S185--desk-camera'
 const NOW = 1_789_800_000_000
 
 let root: string
 
-/** 在 CCC 根下建一条轨迹目录（可选写入 CRO 程序） */
-function makeCognitiveTrajectory(dirName = DIR_NAME, croSource?: string): string {
+/**
+ * 在 CCC 根下建一条轨迹目录。
+ *
+ * 🔴 **2026-12-09 起默认写新形态 `cro-rule.ts`**（owner「只保留 runner 一种形态」）。
+ * 大多数用例只关心"判据判定成什么"，不关心形态；旧形态由专属用例单独覆盖。
+ */
+function makeCognitiveTrajectory(dirName = DIR_NAME, ruleSource?: string): string {
   const dir = join(root, 'AGENT_SESSIONS', dirName)
   mkdirSync(join(dir, 'references'), { recursive: true })
   writeFileSync(join(dir, 'SESSION.md'), '# SESSION\n', 'utf-8')
-  if (croSource !== undefined) writeFileSync(join(dir, CRO_FILENAME), croSource, 'utf-8')
+  if (ruleSource !== undefined) writeFileSync(join(dir, CRO_RULE_FILENAME), ruleSource, 'utf-8')
   return dir
 }
+
+/** 写一份旧形态程序（专供"门挡住旧形态"用例） */
+function makeLegacyProgram(dirName = DIR_NAME): string {
+  const dir = join(root, 'AGENT_SESSIONS', dirName)
+  mkdirSync(join(dir, 'references'), { recursive: true })
+  writeFileSync(join(dir, 'SESSION.md'), '# SESSION\n', 'utf-8')
+  writeFileSync(join(dir, CRO_LEGACY_FILENAME), "process.stdout.write('{\"wake\":false}')\n", 'utf-8')
+  return dir
+}
+
+/** 所有用例的默认判据源码：只导出函数，判定行为由注入的 runner 决定 */
+const RULE_STUB = 'export default ({ snap }) => ({ wake: false, reason: String(!!snap) })\n'
 
 /** 一份最小可用的快照输入 */
 function snapshotInput(over: Partial<CroSnapshotInput> = {}): CroSnapshotInput {
@@ -76,11 +94,12 @@ afterEach(() => {
 // ── §2 位置与形态 ──
 
 describe('CRO: 位置与形态（设计 §2）', () => {
-  it('入口文件名是全写（所有者令，不许改缩写）', () => {
-    expect(CRO_FILENAME).toBe('continuous-re-occurrence.ts')
+  it('新形态文件名 = cro-rule.ts（唯一形态）；旧名只作门信号', () => {
+    expect(CRO_RULE_FILENAME).toBe('cro-rule.ts')
+    expect(CRO_LEGACY_FILENAME).toBe('continuous-re-occurrence.ts')
   })
 
-  it('路径约定 = <CCC 根>/AGENT_SESSIONS/<目录名>/continuous-re-occurrence.ts', () => {
+  it('路径约定 = <CCC 根>/AGENT_SESSIONS/<目录名>/continuous-re-occurrence.ts（旧路径，仍用于门判定）', () => {
     expect(croScriptPath(root, DIR_NAME)).toBe(join(root, 'AGENT_SESSIONS', DIR_NAME, CRO_FILENAME))
   })
 
@@ -89,9 +108,7 @@ describe('CRO: 位置与形态（设计 §2）', () => {
   })
 
   it('🔴 启用判据 = 文件在不在（无 enabled 字段、无注册表）', () => {
-    makeCognitiveTrajectory(DIR_NAME) // 不写 CRO 文件
-    expect(isCroEnabled(root, DIR_NAME)).toBe(false)
-    writeFileSync(join(root, 'AGENT_SESSIONS', DIR_NAME, CRO_FILENAME), 'export {}', 'utf-8')
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     expect(isCroEnabled(root, DIR_NAME)).toBe(true)
   })
 
@@ -101,14 +118,14 @@ describe('CRO: 位置与形态（设计 §2）', () => {
 })
 
 describe('CRO: 启用轨迹扫描（listCroCognitiveTrajectories，调度器每 tick 用）', () => {
-  it('只列出**有** CRO 文件的轨迹（无注册表 ⇒ 靠扫目录）', () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
-    makeCognitiveTrajectory('2026-09-14--S186--no-cro') // 不写 CRO 文件
+  it('只列出**有**判据文件的轨迹（无注册表 ⇒ 靠扫目录）', () => {
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
+    makeCognitiveTrajectory('2026-09-14--S186--no-cro') // 不写判据文件
     expect(listCroCognitiveTrajectories(root)).toEqual([DIR_NAME])
   })
 
   it('🔴 跳过 `_` / `.` 前缀目录（_archived/_轨迹约束-logs/_weixin-logs 不是轨迹）', () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     const sys = join(root, 'AGENT_SESSIONS', '_archived', '2026-01-01--S001--old')
     mkdirSync(sys, { recursive: true })
     writeFileSync(join(sys, CRO_FILENAME), 'export {}', 'utf-8')
@@ -119,14 +136,14 @@ describe('CRO: 启用轨迹扫描（listCroCognitiveTrajectories，调度器每 
   })
 
   it('顶层文件（非目录）被跳过', () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     writeFileSync(join(root, 'AGENT_SESSIONS', 'stray.md'), 'x', 'utf-8')
     expect(listCroCognitiveTrajectories(root)).toEqual([DIR_NAME])
   })
 
   it('排序稳定（同 tick 顺序可比对）', () => {
-    makeCognitiveTrajectory('2026-09-13--S185--b', 'export {}')
-    makeCognitiveTrajectory('2026-09-13--S185--a', 'export {}')
+    makeCognitiveTrajectory('2026-09-13--S185--b', RULE_STUB)
+    makeCognitiveTrajectory('2026-09-13--S185--a', RULE_STUB)
     expect(listCroCognitiveTrajectories(root)).toEqual(['2026-09-13--S185--a', '2026-09-13--S185--b'])
   })
 
@@ -341,16 +358,21 @@ describe('CRO: 评估四态（§5）', () => {
   })
 
   it('🔴 程序抛错/非 0 ⇒ skipped（**跳过本轮**，不影响既有机制）', async () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     const out = await evaluateCro(root, DIR_NAME, snapshotInput(), {
       runner: async () => ({ ok: false, stdout: '', error: 'boom', code: 'cro-exit-nonzero' }),
     })
     expect(out.status).toBe('skipped')
-    if (out.status === 'skipped') expect(out.code).toBe('cro-exit-nonzero')
+    if (out.status === 'skipped') {
+      expect(out.code).toBe('cro-exit-nonzero')
+      // 🔴 失败必须能被轨迹看见（owner 2026-12-09：报错直接注入，它就会自己改好）
+      expect(out.failureNotice).toContain('运行失败')
+      expect(out.failureNotice).toContain('boom')
+    }
   })
 
   it('输出是垃圾 ⇒ skipped（含稳定码）', async () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     const out = await evaluateCro(root, DIR_NAME, snapshotInput(), {
       runner: async () => ({ ok: true, stdout: 'garbage', error: null }),
     })
@@ -359,7 +381,7 @@ describe('CRO: 评估四态（§5）', () => {
   })
 
   it('wake=false ⇒ no-wake', async () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     const out = await evaluateCro(root, DIR_NAME, snapshotInput(), {
       runner: async () => ({ ok: true, stdout: '{"wake":false,"reason":"天还没亮"}', error: null }),
     })
@@ -367,17 +389,69 @@ describe('CRO: 评估四态（§5）', () => {
     if (out.status === 'no-wake') expect(out.detail).toBe('天还没亮')
   })
 
-  it('🟢 wake=true ⇒ wake + prompt 透传', async () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
+  it('🟢 wake=true ⇒ prompt **逐字透传**（⛔ 不被任何提示污染）', async () => {
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     const out = await evaluateCro(root, DIR_NAME, snapshotInput(), {
       runner: async () => ({ ok: true, stdout: '{"wake":true,"prompt":"该醒了"}', error: null }),
     })
     expect(out.status).toBe('wake')
-    if (out.status === 'wake') expect(out.prompt).toBe('该醒了')
+    if (out.status === 'wake') {
+      // 🔴 prompt 必须是**判据原话**，一个字都不许多 ——
+      //    曾把迁移提示拼进去，实测让流水里的 promptDigest 记录一句用户没说过的话。
+      expect(out.prompt).toBe('该醒了')
+      expect('legacyNotice' in out).toBe(false)
+    }
   })
 
-  it('🔴 喂进去的是**快照 JSON**（程序真能拿到轨迹状态）', async () => {
-    makeCognitiveTrajectory(DIR_NAME, 'export {}')
+  it('🔴 新形态（cro-rule.ts，export default）⇒ 走真实 runner 并拿到判据的决定', async () => {
+    makeCognitiveTrajectory(
+      DIR_NAME,
+      'export default ({ snap }) => ((snap.body?.sessionMdBytes ?? 0) > 1000\n' +
+        "  ? { wake: true, prompt: '该整理了', reason: '日志过大' }\n" +
+        "  : { wake: false, reason: '还行' })\n",
+    )
+    const out = await evaluateCro(root, DIR_NAME, snapshotInput({ sessionMdBytes: 9999 }))
+    expect(out.status).toBe('wake')
+    if (out.status === 'wake') expect(out.prompt).toBe('该整理了')
+  }, 30_000)
+
+  it('🔴 cro-rule.ts 但**没有** export default ⇒ 明确跳过并注入失败说明', async () => {
+    makeCognitiveTrajectory(DIR_NAME, 'const x = 1\n')
+    const out = await evaluateCro(root, DIR_NAME, snapshotInput(), { runner: neverRun })
+    expect(out.status).toBe('skipped')
+    if (out.status === 'skipped') {
+      expect(out.code).toBe('cro-rule-no-default')
+      expect(out.failureNotice).toContain('export default')
+    }
+  })
+
+  it('🔴 只有旧形态 ⇒ **门挡住**：不执行，而是注入"该改门了"', async () => {
+    makeLegacyProgram(DIR_NAME)
+    const out = await evaluateCro(root, DIR_NAME, snapshotInput(), { runner: neverRun })
+    expect(out.status).toBe('skipped')
+    if (out.status === 'skipped') {
+      expect(out.code).toBe('cro-legacy-gated')
+      // 门反馈必须说清"哪个文件在挡路"并给出新写法
+      expect(out.failureNotice).toContain(CRO_LEGACY_FILENAME)
+      expect(out.failureNotice).toContain(CRO_RULE_FILENAME)
+      expect(out.failureNotice).toContain('export default')
+    }
+  })
+
+  it('🟢 新旧并存 ⇒ 新形态优先，旧文件不阻塞（过渡态）', async () => {
+    makeLegacyProgram(DIR_NAME)
+    writeFileSync(
+      join(root, 'AGENT_SESSIONS', DIR_NAME, CRO_RULE_FILENAME),
+      "export default () => ({ wake: true, prompt: '走新的' })\n",
+      'utf-8',
+    )
+    const out = await evaluateCro(root, DIR_NAME, snapshotInput())
+    expect(out.status).toBe('wake')
+    if (out.status === 'wake') expect(out.prompt).toBe('走新的')
+  }, 30_000)
+
+  it('🔴 喂进去的是**快照 JSON**（判据真能拿到轨迹状态）', async () => {
+    makeCognitiveTrajectory(DIR_NAME, RULE_STUB)
     let seen = ''
     await evaluateCro(root, DIR_NAME, snapshotInput({ runningSessionIds: ['s1'] }), {
       runner: async (_p, stdin) => {
@@ -396,13 +470,12 @@ describe('CRO: 评估四态（§5）', () => {
     expect(out.status).toBe('disabled')
   })
 
-  it('🟢 端到端：真实 spawn 一个程序并拿到唤起决定', async () => {
+  it('🟢 端到端：真实 spawn runner ＋ 真实判据文件，拿到判据的决定', async () => {
     makeCognitiveTrajectory(
       DIR_NAME,
-      'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{' +
-        'const o=JSON.parse(s);' +
-        'const tooBig=(o.body.sessionMdBytes??0)>1000;' +
-        'process.stdout.write(JSON.stringify(tooBig?{wake:true,prompt:"先整理",reason:"日志过大"}:{wake:false}))})\n',
+      'export default ({ snap }) => ((snap.body?.sessionMdBytes ?? 0) > 1000\n' +
+        "  ? { wake: true, prompt: '先整理', reason: '日志过大' }\n" +
+        "  : { wake: false })\n",
     )
     const out = await evaluateCro(root, DIR_NAME, snapshotInput({ sessionMdBytes: 9999 }))
     expect(out.status).toBe('wake')
