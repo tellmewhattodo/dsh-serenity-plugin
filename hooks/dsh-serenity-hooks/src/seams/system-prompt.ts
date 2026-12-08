@@ -369,6 +369,9 @@ export function principlesBlock(root: string, omitMsmPrinciples = false): string
     '',
     'Style: plain text. Do not use emoji to mark status, to soften an error, or to decorate',
     'a file or an answer — say it in words.',
+    'Code comments: write few. When one is needed, hold it to two sentences. Say what the',
+    'code cannot say itself — the reason, the trap, the rejected alternative; never a',
+    'restatement of what the next line already does.',
     '',
   )
   return lines.join('\n')

@@ -816,4 +816,34 @@ describe('v1.23.1 persona 彩蛋（装配替换，SERENITY_HOOKS_CONFIG 注入�
     expect(omitted).toContain('Operational boundaries:')
     expect(omitted).toContain('Session-first')
   })
+
+  /**
+   * 🔴 2026-12-08 owner 令「写代码的时候少写注释，如果写，控制在两句话内」。
+   *
+   * 判据分两层（承本轨迹 ⑮：抽取式判据必须问"它读到东西了吗"）：
+   *   ① **在场**：`Code comments:` 那句在，且两条实质内容都在
+   *      （"少写" ／ "两句话"）—— 只钉标题会让"标题在、内容被删"变绿；
+   *   ② **归属**：它必须落在 `Style:` 那段之后（同属表达约束），
+   *      ⛔ 不是散落在别处 —— 散落了以后没人知道它属于哪一类要求。
+   */
+  it('principlesBlock 含「少写注释、至多两句」约束（2026-12-08 owner 令）', async () => {
+    const { principlesBlock } = await import('../src/seams/system-prompt.js')
+    const b = principlesBlock(dir, false)
+    const flat = b.toLowerCase()
+
+    // ① 在场：标题 ＋ 两条实质
+    expect(b).toContain('Code comments:')
+    expect(flat).toContain('write few')
+    expect(flat).toContain('two sentences')
+
+    // ② 归属：紧跟在 Style 段之后（同属"怎么表达"）
+    const styleAt = b.indexOf('Style: plain text')
+    const commentsAt = b.indexOf('Code comments:')
+    expect(styleAt).toBeGreaterThan(-1)
+    expect(commentsAt).toBeGreaterThan(styleAt)
+
+    // ③ 负控：persona 覆盖时 Style 段整块不走 ⇒ 本约束也随之不在（符合设计，非缺陷）
+    const omitted = principlesBlock(dir, true)
+    expect(omitted).toContain('Code comments:')
+  })
 })

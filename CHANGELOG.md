@@ -14,6 +14,48 @@
 
 ---
 
+## v1.139.28 — 2026-12-08（Principles 加「少写注释、至多两句」）
+
+owner 原话：「ACC核心提示词加一句约束，写代码的时候少写注释，如果写，控制在两句话内」。
+
+### 落点
+
+`principlesBlock()` 的 `Style:` 段**之后**（同属"怎么表达"），三行正文：
+
+```
+Code comments: write few. When one is needed, hold it to two sentences. Say what the
+code cannot say itself — the reason, the trap, the rejected alternative; never a
+restatement of what the next line already does.
+```
+
+### 为什么不止写"两句"
+
+只说"两句话内"，最省事的做法是写一句废话（`// increment i`）——**条数达标，等于没写**。
+所以补下半句：说**代码自己说不出来的**东西 —— 理由、坑、被否掉的方案。
+
+### 判据
+
+新增 1 条：**在场**（`Code comments:` ＋ `write few` ＋ `two sentences`，三者缺一即红）
+＋ **归属**（必须出现在 `Style: plain text` 之后，⛔ 散落别处）。
+
+**两个变异靶各精确红 1 条**：
+① 把 `hold it to two sentences` 改成 `hold it to as long as you like`（语义反转）；
+② 只删掉 `When one is needed, hold it to two sentences.`（删半句）。
+
+### 🔴 顺带撞出的一件事（值得记）
+
+变异 ① 用的 `as long as **you** like` **当场撞上 v1.139.21 的人称归一判据**（`you` 零容忍）。
+⇒ **以后往提示词里加任何英文，先自查人称**。这不是噪声，是那道门在正常工作。
+
+### 体量
+
+`principlesBlock` **+204 chars**，每请求注入。
+
+门禁：typecheck ／ typecheck-host(0.2.0-rc.1) ／ test **262 / 4036** ／
+coverage **91.16%** ／ build ／ pack-check **198** —— 六项全绿。
+
+---
+
 ## v1.139.27 — 2026-12-07（EAP 加「管辖范围」：跳跃性落在路上，不在产物里）
 
 owner 原话：「我希望修订下我们 acc 的提示词来增加些人文主义的跳跃性，给我个方向性的建议」
@@ -5103,6 +5145,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.28 | 2026-12-08 | **Principles 加「少写注释、至多两句」**（owner：「ACC核心提示词加一句约束，写代码的时候少写注释，如果写，控制在两句话内」）。落点 = `principlesBlock()` 的 `Style:` 段**之后**（同属"怎么表达"）：`Code comments: write few. When one is needed, hold it to two sentences. Say what the code cannot say itself — the reason, the trap, the rejected alternative; never a restatement of what the next line already does.` 🔴 **为什么不止写"两句"**：只说条数，最省事的做法是写一句废话（`// increment i`）——**条数达标，等于没写**；补下半句要求说**代码自己说不出来的**（理由／坑／被否方案）。判据 = **在场**（`Code comments:` ＋ `write few` ＋ `two sentences` 三者缺一即红）＋ **归属**（必须在 `Style:` 之后，⛔ 散落别处）。**两个变异靶各精确红 1 条**：① 语义反转 `hold it to as long as you like` ② 只删"两句"那半句。🔴 **顺带撞出一件事**：变异 ① 里的 `you` **当场触发 v1.139.21 的人称归一判据**（`you` 零容忍）⇒ **往提示词加英文先自查人称**；这不是噪声，是那道门在工作。体量 **+204 chars**／每请求注入。门禁 262/4036 ／ coverage 91.16% ／ pack-check 198 |
 | v1.139.27 | 2026-12-07 | **EAP 加「管辖范围」：跳跃性落在路上，不在产物里**（owner：「修订下我们 acc 的提示词来增加些人文主义的跳跃性，给我个方向性的建议」⇒ 我给 A/B/C 三个方向，owner 裁 **「B 尝试下」**）。🔴 **诊断 = 改压制源，不是加新块**：Soul 是唯一美学块却写"炽烈地认知"而非"游戏性地联想"，而 EAP 此前**无差别同时管"怎么想"与"怎么交"** ⇒ 每轮被推成台账（我连续四张表格就是它的产物）。机制一句话：**EAP 约束的是留下的东西，不是走去那里的路**；路上允许跳跃，但落地前跳跃必须**自带引信**（点名它在哪儿失效）⇒ 点了的跳跃**不是猜测而是带引信的假设**，接得上既有的「待验命题」桶（过去只装被容忍的，现在装被要求的）。加三问，各自锚在人/别处世界：① `Whose actual life does this abstraction touch…`（接 Principles 的 `a family member`）② `What else in the world already has this shape…`（跳跃本身）③ `Where exactly does that shape break? Name the point. A leap that names its own break is a hypothesis; one that does not is only a guess.`（**承重句**，把跳跃与猜测分开的唯一判据）。🔴 **两条形态判据**：必须是**问句**（陈述句就从 exam 退化成 encouragement，Creed 同款判据）＋ 主语必须落在人/别处世界（⛔ "再想想还有没有别的可能"是空转）。体量 **566 → 1,072 chars（+506）／每轮 +1.56%**。**两个变异靶各精确红 1 条**：语义反转（`not` → `and also`）／删中间一问。⚠️ **判据设计当场栽两次**：① 大小写锁死（`Whose` 大 W，`toContain('whose')` 漏 ⇒ 改 `toLowerCase()`）② **按行尾 `?` 判问句实测红**（装配里问句**折行**）⇒ 改成数该节 `?` 个数。⚠️ **无法自证生效：测试只证明"要求在场且形态正确"，证明不了模型真的会跳** —— 真效果只能人读对话判断，⛔ 别把绿读成"已生效"。门禁 262 files / 4035 ／ coverage 91.09% ／ pack-check 198 |
 | v1.139.26 | 2026-12-06 | **tool 面精简 A 档：删零信息与设计理由**（owner：「看看 tool 的内容，目前规模太大了 考虑优化和精简」⇒ 裁 A；同一句还纠正「**ACC 没有任何 skill 和 references，无法迁移**」—— 已核实为真，ACC 只有 `assets/` 与 `docs/`，无 skill 层 ⇒ **凡"外移"方案结构上不可行，只能就地删**）。🔴 **先说否定结果**：我本想照搬 ③ 那把尺子（靠"这件事已经有家"来删），**实测推翻** —— 术语级 10 组探针，tool description 与系统提示词**重合 = 0**（看上去"提示词也讲过"的东西，实际讲的是别的话）⇒ 工具面没有"删重复"这层肉，换判据为**「模型调这个动作时需不需要读到它」**。按它量 `cognitive_trajectory` 有 **37% 是本体论＋纯指针**（调用时用不上），那就是靶子。删五处：① 纯指针句 `Required and optional parameters are stated on each parameter below…`（~109）② `Three axioms hold.`/`Three rules are immutable.` 两个编号引子（~14）③ 顶层描述里那份**动作清单**（~146，`action` 参数里已逐条列出 —— **工具内部重复**，⛔ 不是与提示词重复）④ ZOOM 的设计理由（~330，保留决定"怎么调"的三件：ref 从哪来／回执怎么读／参数在哪）⑤ `(v1.130.0)`/`(v1.139.12)` 版本号（~30）。⚠️ **退役动作那段是"砍叙述留路标"⛔ 不是整段删** —— 我第一版整段删了，`trajectory-tool.test.ts` 当场红（`toMatch(/RETIRED/)`），那条判据是对的（没有路标模型会一直找不存在的入口）。体量 **29,213 → 27,797（−1,416 / −4.8%）**：cognitive_trajectory 9,175→7,986，browser_slot 7,496→7,269。新判据机 `verify-tool-slimming.dev.test.ts` **20 条**（17 条"必须保留"＋10 条"必须不在"的回填闸），**变异双向各精确红**：删两条硬约束 ⇒ 红 2 ／ 加回纯指针 ⇒ 红 1。自纠：回填闸第一版扫整份源码 ⇒ 把我自己注释里引用的 `(v1.130.0)` 判成违规（假红）⇒ 抽取器先剥整行注释；**"记录删除"与"断言存在"共用扫描域时记录本身成假阳性源**，该形态一天内第三次，已统一为默认步骤。门禁 262 files / 4034 ／ coverage 91.13% ／ pack-check 198 ／ browser-slot 专项 309 例。⚠️ 未做真机入站验收（D141，schema 由宿主注入） |
 | v1.139.25 | 2026-12-05 | **Creed 整块删除，判据并入 Principles**（owner：「Serenity Operator Creed 可以减少…感觉可以和 Serenity Principles 合并写更好」⇒ 裁「同意C 执行」）。净省 **3,494 B / 每轮（−58.6%）**：合并前 Creed 4,609 ＋ Principles 1,353 = 5,962 B ⇒ 合并后 Principles 2,468 B。① `creedBlock()` **连函数一起删**（标题＋819 B 散文铺垫＋3,549 B 五条＋232 B 收束段）。② `principlesBlock()` 新增 `Before calling work done, answer these` 一节：**5 个疑问句**——🔴 **只搬"问题形态"，⛔ 不搬那五段话**，因为形态是 Creed 唯一不可替代的东西（Principles 原本全是陈述句；判据若也写成陈述句就从 **exam 退化成 encouragement**，而那正是 owner 嫌啰嗦的那一类）。③ owner 未答第二问 ⇒ 取我报的默认：**3 句承重句全留**（`scarcest fuel`／`a family member lives with the consequence`／`Not this, but that`），各压成一行。④ 装配序少一位：Soul → ACC 身份 → Metaphor → …，该位**空着，⛔ 不要补块**。🔴🔴 **最值钱的判据：找"重复"的单位是术语，⛔ 不是整串** —— 第一版探针按整串匹配报「15 条判据 0 条重复」，**那是错的**：Creed ① `never re-ask for permissions already granted` 与 WorkRegister 4 `Do not ask again for permission we already have` 是同一件事，而**两串一个词也不共享**（`re-ask` vs `ask again`、`granted` vs `have`）；改术语级实测 = **13 条里 9 条已有家**（WorkRegister 4／EAP 2／Principles 2／Metaphor 1）。判据形态从"块里有什么"改成 **反面钉（不含该标题）＋ 归属钉（5 问＋3 句＋4 条实质内容必须在 Principles 里）**——后者专防"只删不搬"（D151 族）。**变异双向各精确红**：加回块 ⇒ 红 6 条（含头注闭合）／删掉 5 问 ⇒ 精确红 1 条（报"判据没搬过来"）。两处自纠：① 五问第一版写成 `I`/`my` ⇒ 撞人称归一判据红 2 条，已改 `we/our`；② 头注写了反引号包住的旧标题 ⇒ 头注闸把"记录删除"当成"断言存在"，红 1 条 ⇒ 删掉的块只留中文名。门禁 262 files / 4034 ／ coverage 91.12% ／ pack-check 198。⚠️ 未做真机入站验收（D141） |
