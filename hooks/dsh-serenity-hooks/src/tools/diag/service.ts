@@ -19,7 +19,9 @@
  *       ——**独立进程看不到运行时**，这正是本段存在的理由
  *   ①b 唤醒时钟 —— `containerClocks().wake`（唤醒调度器进程内快照：武装态/计数/上次跳过原因）
  *   ②  CRO 已注册清单 —— `listCroCognitiveTrajectories(root)`（v1.106.0 新增，owner 要求）
- *       **CRO 没有注册表**（见 `cro/core.ts` 文件头）：`continuous-re-occurrence.ts` 文件存在即启用
+ *       **CRO 没有注册表**（见 `cro/core.ts` 文件头）：`cro-rule.ts` 文件存在即启用
+ *       （旧名 `continuous-re-occurrence.ts` 自 2026-12-09 起**不再启用任何东西**，
+ *       它只作为"该改门了"的信号出现）
  *       ⇒ 本段是那个"隐式事实"的**唯一可见出口**。运维看不到它，就只能靠翻目录猜。
  *   ③  唤醒注册表 —— `wake-registry.json` 的**在办条目** ＋ **未来与已过期分开列**（v1.106.0）
  *       🔴 2026-09-19 §0Q 甲案：终态条目**结案即清除** ⇒ 本段只列在办项，不再是"历史全量"。
@@ -103,7 +105,7 @@ export interface DiagReport {
   clocks: {
     wake: ClockState
   }
-  /** 启用了 CRO 的轨迹目录名（`continuous-re-occurrence.ts` 存在即启用；CRO 无注册表） */
+  /** 启用了 CRO 的轨迹目录名（`cro-rule.ts` 存在即启用；CRO 无注册表） */
   cro: string[]
   wakes: {
     /** 注册表文件路径问题（读不到时非空——不得静默） */
@@ -230,7 +232,7 @@ export function renderDiag(r: DiagReport): string {
   // ② CRO 已注册（owner 2026-11-01：要看见哪些轨迹挂了 CRO）
   //    🔴 措辞用"已启用"而非"已注册"——CRO **没有注册表**，启用判据 = 目录下有那个文件。
   //       写成"注册"会让下一个人去搜索一个不存在的注册表。
-  lines.push(`── ② CRO 已启用轨迹（判据：目录下有 continuous-re-occurrence.ts；无注册表）──`)
+  lines.push(`── ② CRO 已启用轨迹（判据：目录下有 cro-rule.ts；无注册表）──`)
   if (r.cro.length === 0) lines.push('（无——本 CCC 没有轨迹启用 CRO）')
   else {
     lines.push(`共 ${r.cro.length} 条:`)

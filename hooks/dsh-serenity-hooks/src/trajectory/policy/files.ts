@@ -14,7 +14,7 @@
  * <轨迹目录>/
  *   SESSION.md                 ← 轨迹的身体（不动）
  *   PROMPT.md                  ← 章程（不动）
- *   continuous-re-occurrence.ts← CRO 程序（不动）
+ *   cro-rule.ts                ← CRO 判据（纯函数，不动）
  *   trajectory.json            ← 🆕 声明面：约束 ＋ 旧标识(code) ＋ cro.host
  *   cro-wake-log.log           ← CRO 流水（高频追加，**刻意不并入**）
  * ```

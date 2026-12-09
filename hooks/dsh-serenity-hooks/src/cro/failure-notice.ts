@@ -37,6 +37,17 @@ interface NoticeState {
 /** 通知类别：失败注入与旧形态重写提示各自独立节流 */
 export type NoticeKind = 'failure' | 'legacy'
 
+/**
+ * 由 CRO 结果码判出**节流桶**（不是文案标签 —— 两者曾是同一个变量，正是缺陷根源）。
+ *
+ * 🔴 为什么要单独一个函数：原来调用点直接把文案写成 `kind` 并同时拿它当桶键，
+ * 结果两处都恒传 `'failure'`，`legacy` 桶**永远不会被写**（真机实测 12 份状态文件零命中）。
+ * ⇒ 判据：**可测的判定集中在这里**，调用点只搬运它的返回值，别再就地拼。
+ */
+export function noticeKindFor(code: string | undefined): NoticeKind {
+  return code === 'cro-legacy-gated' ? 'legacy' : 'failure'
+}
+
 /** 该轨迹的节流状态文件路径（路径非法 ⇒ 空串） */
 function stateFile(root: string, dirName: string): string {
   try {

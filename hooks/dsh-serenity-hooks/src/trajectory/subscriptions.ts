@@ -13,7 +13,7 @@
  *
  * | 机制 | 主语 | 判据 |
  * |---|---|---|
- * | **CRO** | **自己**决定把自己叫起来（自编程） | `continuous-re-occurrence.ts` 文件存在 |
+ * | **CRO** | **自己**决定把自己叫起来（自编程） | `cro-rule.ts` 文件存在 |
  * | **本模块** | **别人**干完活了，通知我（互观察） | CCC 配置 `trajectorySubscriptions` |
  * | `send-later` | 我预约未来的某一刻 | `wake-registry.json` 的 `at` |
  *

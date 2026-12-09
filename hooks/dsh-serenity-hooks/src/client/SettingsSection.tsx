@@ -272,10 +272,11 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
             control={<Toggle checked={croOn} onChange={(on) => toggle('croEnabled', on)} />}
             detail={
               <div className="ss-detailStack">
-                <p className="ss-detailIntro">{'轨迹目录下放一个 continuous-re-occurrence.ts，调度器每 5 分钟跑它一次，由这段程序决定要不要唤、何时唤、唤的时候说什么。\n' +
-                  '· 程序文件在即启用，不必在此配置；本开关只是总闸\n' +
+                <p className="ss-detailIntro">{'轨迹目录下放一个 cro-rule.ts（只写一个纯函数），调度器每 5 分钟跑它一次，由这段判据决定要不要唤、何时唤、唤的时候说什么。\n' +
+                  '· 判据文件在即启用，不必在此配置；本开关只是总闸\n' +
+                  '· 旧形态 continuous-re-occurrence.ts 已不再执行（它只会被提示改写）\n' +
                   '· 关掉只停 CRO 阶段：定时唤醒（send-later）、即时投递（send-now）与唤醒表投递照常\n' +
-                  '· 没有程序文件的轨迹本来就不参与'}
+                  '· 没有判据文件的轨迹本来就不参与'}
                 </p>
               </div>
             }

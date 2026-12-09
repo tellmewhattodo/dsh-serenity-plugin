@@ -25,10 +25,12 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildCroSnapshot, CRO_FILENAME, CRO_TIMEOUT_MS } from '../src/cro/core.js'
+import { buildCroSnapshot, CRO_TIMEOUT_MS } from '../src/cro/core.js'
 import {
   CRO_GUIDE,
   CRO_SAMPLE_SNAPSHOT_INPUT,
+  CRO_LEGACY_FILENAME,
+  CRO_RULE_FILENAME,
   croGuidePayload,
   renderCroSampleSnapshot,
 } from '../src/cro/guide.js'
@@ -62,7 +64,7 @@ describe('CRO 指南: 出口形状（guide 老套路，设计 §8.1）', () => {
       }
       const out = await tool.execute({ action: 'cro-guide' }, { agent: { session: { header: { cwd: root } } } })
       expect(out).toBe(CRO_GUIDE) // 逐字同源（不是另抄一份）
-      expect(out as string).toContain(CRO_FILENAME)
+      expect(out as string).toContain(CRO_RULE_FILENAME)
       expect(out as string).toContain(SAMPLE_TEXT) // 样例快照随之到达用户
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -181,8 +183,13 @@ describe('CRO 指南: 骨架点名的字段路径在真快照里真的存在', (
   })
 
   it('🔴 指南正文确实点名了这两个路径（否则上面两条钉的是"我猜的路径"）', () => {
-    expect(CRO_GUIDE).toContain('s.body.sessionMdBytes')
-    expect(CRO_GUIDE).toContain('s.binding.runningSessionIds')
+    // 🔴 2026-12-09：新形态从 `snap` 参数取，⛔ 不再是旧形态的 `s.`
+    expect(CRO_GUIDE).toContain('snap.body.sessionMdBytes')
+    expect(CRO_GUIDE).toContain('snap.binding.runningSessionIds')
+    // 反向：旧前缀不许作为"照抄示范"出现在可执行段落里
+    const actionable = CRO_GUIDE.slice(CRO_GUIDE.indexOf('## 5. 骨架'))
+    expect(actionable).not.toMatch(/\bs\.body\./)
+    expect(actionable).not.toMatch(/\bs\.binding\./)
   })
 })
 
@@ -210,9 +217,31 @@ describe('CRO 指南: owner 两条明示要求（2026-09-19）', () => {
 })
 
 describe('CRO 指南: 与实现常量一致（防"文档说 60 秒、代码是 30 秒"）', () => {
-  it('正式入口文件名 = CRO_FILENAME 常量，且正文出现该全名', () => {
-    expect(CRO_FILENAME).toBe('continuous-re-occurrence.ts')
-    expect(CRO_GUIDE).toContain(CRO_FILENAME)
+  /**
+   * 🔴🔴 2026-12-09 翻转：原来这里断言 `CRO_FILENAME` = 旧名且指南**必须**含它。
+   * 语义翻转（旧形态不再执行）之后，那条断言**反过来锁住了错误** ——
+   * 指南改对就变红，于是整份 §3~§8 的旧形态正文一直没有被清算。
+   * ⇒ 现在钉的是**唯一形态**的名字，且**禁止**把旧名当正式入口推荐。
+   */
+  it('正式入口文件名 = CRO_RULE_FILENAME 常量，且正文出现该全名', () => {
+    expect(CRO_RULE_FILENAME).toBe('cro-rule.ts')
+    expect(CRO_GUIDE).toContain(CRO_RULE_FILENAME)
+  })
+
+  it('🔴 正文不许把旧形态当正式名推荐（只许作为"已不再执行/⛔别改"出现）', () => {
+    // 旧名**必须**被提到（否则读者不知道自己手上的东西失效了），
+    // 但每一处出现都必须是**否定语境**：紧邻"不再执行"或"⛔ … 改"这类禁语。
+    expect(CRO_GUIDE).toContain(CRO_LEGACY_FILENAME)
+    expect(CRO_GUIDE).toContain('不再执行')
+    const actionable = CRO_GUIDE.slice(CRO_GUIDE.indexOf('## 5. 骨架'))
+    // 逐行判：出现旧名的行，必须同时含否定词（禁语）= 警告句，而不是"照这个做"的示范。
+    const linesWithLegacy = actionable
+      .split('\n')
+      .filter((l) => l.includes(CRO_LEGACY_FILENAME))
+    expect(linesWithLegacy.length).toBeGreaterThan(0) // 警告必须在场（否则读者无从知道）
+    for (const line of linesWithLegacy) {
+      expect(line).toMatch(/⛔|不要|不再|别/)
+    }
   })
 
   it('硬超时数值与 CRO_TIMEOUT_MS 一致（正文写 60 秒）', () => {
@@ -220,9 +249,20 @@ describe('CRO 指南: 与实现常量一致（防"文档说 60 秒、代码是 3
     expect(CRO_GUIDE).toContain(`${CRO_TIMEOUT_MS / 1000} 秒`)
   })
 
-  it('输出契约两字段（wake / prompt）在正文里写全，`reason` 标为可选', () => {
-    for (const k of ['"wake"', '"prompt"', '"reason"']) expect(CRO_GUIDE).toContain(k)
-    expect(CRO_GUIDE).toContain('可选')
+  /**
+   * 🔴 2026-12-09 同步改写：新形态下"输出契约"是**返回对象**，不是"往 stdout 写 JSON"。
+   * 原断言钉的是 `'"wake"'`（带引号的 JSON 字面量），在新正文里已不成立 ——
+   * 而那正是**该变的**：旧断言的形态本身就在描述旧实现。
+   */
+  it('输出契约三字段（wake / prompt / reason）在正文里写全，`reason` 标为建议填', () => {
+    for (const k of ['wake', 'prompt', 'reason']) expect(CRO_GUIDE).toContain(k)
+    expect(CRO_GUIDE).toMatch(/建议填|强烈建议/)
+  })
+
+  it('🔴 新形态的关键差异在正文里说清（纯函数 / 不碰 stdin / 不写 stdout）', () => {
+    expect(CRO_GUIDE).toContain('export default')
+    expect(CRO_GUIDE).toMatch(/不写 stdout|⛔ 不写 stdout/)
+    expect(CRO_GUIDE).toMatch(/不需要读 stdin|⛔ 不写 stdout/)
   })
 
   /**

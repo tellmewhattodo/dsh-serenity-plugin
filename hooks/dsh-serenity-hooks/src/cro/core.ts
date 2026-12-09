@@ -26,8 +26,10 @@
  *
  * ## 位置与形态（设计 §2）
  *
- * `<CCC 根>/AGENT_SESSIONS/<轨迹目录>/continuous-re-occurrence.ts`
- * · **文件名全写**（所有者令）；· **程序只有一个**：**文件在 = 启用，不在 = 禁用**（无 enabled 字段、无注册表）。
+ * `<CCC 根>/AGENT_SESSIONS/<轨迹目录>/cro-rule.ts`
+ * · 🔴 **唯一形态**（2026-12-09）：只交一个纯函数。
+ * · 旧名 `continuous-re-occurrence.ts` **不再执行**，它只作为"该改门了"的信号（见 `cro/runner.ts`）。
+ * · **文件在 = 启用，不在 = 禁用**（无 enabled 字段、无注册表）。
  *
  * ## 🔴 运行契约 = B 案（**ACC 只 spawn，从不 import**）
  *
@@ -283,7 +285,7 @@ export interface CroRunResult {
 export type CroRunner = (scriptAbs: string, stdinJson: string, timeoutMs: number) => Promise<CroRunResult>
 
 /**
- * CRO 程序路径：`<CCC 根>/AGENT_SESSIONS/<dirName>/continuous-re-occurrence.ts`。
+ * CRO 判据路径：`<CCC 根>/AGENT_SESSIONS/<dirName>/cro-rule.ts`（旧形态路径见 `croScriptPath`）。
  *
  * ⚠️ 路径逃逸校验（`resolveInside`）：`dirName` 来自配置/工具入参，
  * 必须确保解析后仍在 CCC 根内（同 `im/hook.ts:160` 手法）。**抛错由调用方吞**。
@@ -537,7 +539,7 @@ export function parseCroHostBinding(raw: string): string | null {
  *
  * ## 判据与形态（R↓）
  * · 判据 = **文件在不在**（同 §2.1）——**没有注册表**，所以"谁启用了"只能靠**扫目录**：
- *   `AGENT_SESSIONS/` 下每个目录查一次 `<目录>/continuous-re-occurrence.ts`。
+ *   `AGENT_SESSIONS/` 下每个目录查一次 `<目录>/cro-rule.ts`（旧名由 `listLegacyCroCognitiveTrajectories` 单扫）。
  * · **一次 readdir + 每个目录一次 existsSync**：N 条轨迹的代价是 O(N) 次 `stat`，
  *   每 5min 一次 —— 与既有 `listSessions` 同量级，可接受。
  * · 跳过 **`_` 前缀**（`_archived` / `_轨迹约束-logs` / `_weixin-logs` = 系统与日志目录）

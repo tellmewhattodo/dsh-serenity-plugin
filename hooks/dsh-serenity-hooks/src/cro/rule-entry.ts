@@ -66,7 +66,10 @@ async function main(): Promise<void> {
   }
   const rule = mod.default
   if (typeof rule !== 'function') {
-    die('判据文件必须 `export default` 一个函数 —— 若这是旧形态程序，请改名回 continuous-re-occurrence.ts')
+    die(
+      '判据文件必须 `export default` 一个函数 —— 详见 cognitive_trajectory 的 cro-guide 动作' +
+        '（⚠️ 旧形态 continuous-re-occurrence.ts 已不再执行，⛔ 别改回那个名字：改了也不会生效）',
+    )
   }
 
   // ── 3. 读 state（进函数之前就读好，函数里不必操心 IO） ──

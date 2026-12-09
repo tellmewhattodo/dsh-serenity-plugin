@@ -106,8 +106,9 @@ interface SerenitySimpleSettings {
   // 旧配置残留这些键 ⇒ **静默忽略**（schemastery 非 strict，同 `rebuildEnabled` 的处置）。
   /** **CRO（轨迹自编程唤起）总开关**（2026-09-21 所有者令新增；**缺省开**）。
    *
-   *  CRO = 轨迹目录下放一个 `continuous-re-occurrence.ts`，由 ACC 的 5min tick spawn，
-   *  由**程序**决定"要不要唤、何时唤、唤起的提示词是什么"。
+   *  CRO = 轨迹目录下放一个 `cro-rule.ts`（只写一个纯函数），由 ACC 的 5min tick spawn，
+   *  由**判据**决定"要不要唤、何时唤、唤起的提示词是什么"。
+   *  （旧名 `continuous-re-occurrence.ts` 自 2026-12-09 起不再执行，只作为"该改门了"的信号）
    *  缺省开的理由：① 已在生产稳定运行（S151 / S185）；② 默认存在感为零（没有程序文件的轨迹
    *  本来就不参与）；③ 缺省关会让"已上线的程序突然不跑"。
    *  **只关 CRO 阶段**：`send-later` / `send-now` / 唤醒表投递**照常**。

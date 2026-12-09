@@ -134,8 +134,8 @@ export const MANUALS: readonly ManualEntry[] = [
     id: 'cro',
     title: 'CRO 编写指南',
     audience: '要给自己写 CRO 程序（决定什么时候该被唤醒）的轨迹',
-    when: '要让某条轨迹定时自查、或要改已存在的 `continuous-re-occurrence.ts` 时',
-    summary: 'CRO 程序的结构 ／ 快照里给了什么 ／ 什么算"该唤起" ／ 写好怎么验',
+    when: '要让某条轨迹定时自查、或要改已存在的 `cro-rule.ts`（或把旧形态改写成它）时',
+    summary: '判据的结构（纯函数）／ 快照里给了什么 ／ 什么算"该唤起" ／ 写好怎么验',
     carrier: { kind: 'native', entry: 'cognitive_trajectory cro-guide' },
   },
   {

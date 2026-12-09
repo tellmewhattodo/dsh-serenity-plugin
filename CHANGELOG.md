@@ -14,6 +14,67 @@
 
 ---
 
+## v1.139.30 — 2026-12-09（v1.139.29 的收尾：两个真缺陷 —— 节流桶是死的 ＋ 指南还在教旧形态）
+
+v1.139.29 落地后一小时的**真机验收**撞出来的两个缺陷。**都是"语义翻转了、但配套没跟"**，
+不是新功能。
+
+### ① `legacy` 节流桶从来没被写过（真机取证）
+
+`cro-failure-notice.json` 里 `NoticeKind = 'failure' | 'legacy'`、注释写着"各 kind 各自记账"、
+`cro-failure-notice.test.ts` 还专门有一条"两类通知各自节流"的断言 —— **三处都声明了它**。
+但调度器两处**恒传 `'failure'`**：
+
+```ts
+// 修前（wake/scheduler.ts）
+if (outcome.failureNotice && shouldNotifyCroFailure(root, dirName, nowMs)) { … }
+if (res.ok) markCroFailureNotified(root, dirName, nowMs)
+```
+
+- **证据**：12 条旧轨迹的 `cro-failure-notice.json` 全部只有 `kinds.failure`，
+  `grep '"legacy"'` 全域**零命中**。
+- **后果（这才是重点）**：门反馈（"你该改门了"）与失败提示（"你改错了"）
+  **共用一个 6h 窗口** —— 而它们恰好是连着发生的两步：
+  ① 收到门反馈 ⇒ ② 照提示改成 `cro-rule.ts` 但写错了 ⇒ 「你刚按我说的改、但改错了」
+  **被门反馈的窗口吞掉最多 6 小时**。那正是这个功能存在的理由（"坏了没信号"）。
+- **修法**：新增 `noticeKindFor(code)` 作**唯一映射点**，调用点只搬运它的返回值；
+  `shouldNotify`/`markNotified` 收下真实的桶键。
+- **为什么之前的测试没抓住**：它测的是**函数本身**（传对 kind 就绿），
+  而缺陷在**调用点**。⇒ 新增一组**调用点测试**，含端到端复现（门反馈之后紧跟的失败必须还能发）。
+
+### ② 指南 §3~§8 整段还在教旧形态（会把人引向死路）
+
+`CRO_GUIDE` 是**活的**（`cognitive_trajectory cro-guide` 逐字返回）。它 §0~§2b 是新形态，
+**§3 之后整段没改**：§3「从 stdin 喂给你」、§4「向 stdout 写 JSON」、
+§5 骨架是 `process.stdin.on(...)`、§6 用旧 schema 路径（`s.*`）、
+**§8.1 教人「绿了改名为 `continuous-re-occurrence.ts` ⇒ 这一刻才生效」**
+—— 而那个名字**永远不生效，且零信号**（本版刚把它变成门）。
+
+其余同形态回显面一并清：
+`dashboard diag` 第②段标签、`rule-entry.ts` 的运行时错误提示（原先反向指导人改回旧名）、
+设置面板正文（用户直接看见）、`surface/settings.ts`、`tools/manuals.ts`、
+`trajectory/subscriptions.ts`、`tools/trajectory-constraint-admin.ts`、
+`trajectory/policy/files.ts`、`trajectory/core.ts`、`cro/core.ts` 三处注释。
+
+- **为什么没被抓**：`cro-guide.test.ts` 断言指南**必须**含旧文件名、且必须含 `.dev.ts` → "绿了再改名"
+  那条旧流程 ⇒ **指南改对就变红**。语义翻转后，这些断言从"守门"变成了"锁门"。
+  ⇒ 同一批把断言翻转：现在钉 `cro-rule.ts`，并**逐行判**旧名的出现必须带禁语（`⛔|不要|不再|别`）。
+- `guide.ts` 原来导出的 `CRO_FILENAME`（= 旧名）改为导出 `CRO_RULE_FILENAME` / `CRO_LEGACY_FILENAME`。
+
+### 变异检验（两个靶，各自精确红）
+
+| 靶 | 弄坏什么 | 结果 |
+|---|---|---|
+| ① | `noticeKindFor` 恒返回 `'failure'`（= 回到缺陷形态） | 精确红 **2** 条（含端到端复现那条） |
+| ② | 把 §5 骨架的文件名改回 `continuous-re-occurrence.ts` | 精确红 **1** 条（骨架里出现旧名且无禁语） |
+
+### 门禁
+
+typecheck ／ typecheck-host（宿主 0.2.2-rc.1，node ＋ client 各 0 错）／ test **4115** ／
+coverage 90.96% ／ build（含产物核对：`lib/index.js` 里 §8.1 的警告句在位）／ pack-check 204。
+
+---
+
 ## v1.139.29 — 2026-12-09（CRO 重做：库与 runner 进 ACC，判据只写纯函数；旧文件成门反馈）
 
 owner 五句令，逐次纠正了我三个错方案：
@@ -5214,6 +5275,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.30 | 2026-12-09 | **v1.139.29 的收尾：两个真缺陷 —— 节流桶是死的 ＋ 指南还在教旧形态**。都是"语义翻转了、配套没跟"。① **`legacy` 节流桶从来没被写过**：类型／注释／测试三处都声明"两类各自记账"，但调度器两处**恒传 `'failure'`**（真机取证：12 份 `cro-failure-notice.json` 只有 `kinds.failure`，`grep '"legacy"'` 全域零命中）。后果 = 门反馈占住 `failure` 桶 ⇒ 「你刚按我说的改、但改错了」**被吞最多 6h**，而那正是这功能存在的理由。修 = 新增 `noticeKindFor(code)` 作唯一映射点 ＋ 补**调用点测试**（原测试测的是函数本身，缺陷在调用点 —— D338 同族）。② **指南 §3~§8 整段还在教旧形态**：`CRO_GUIDE` 是活的（`cro-guide` 逐字返回），而 §3「从 stdin 喂给你」／§4「向 stdout 写 JSON」／§5 骨架 `process.stdin.on`／§6 旧 schema `s.*`／**§8.1「改名成 `continuous-re-occurrence.ts` ⇒ 这一刻才生效」** —— 那个名字**永不生效且零信号**。同批清 12 处回显面（`dashboard diag` 标签／`rule-entry.ts` 的反向指导／设置面板正文等）。🔴 **为什么没被抓**：`cro-guide.test.ts` 断言指南**必须**含旧文件名 ⇒ **改对就变红**，语义翻转后断言从"守门"变成"锁门" ⇒ 同批翻转断言（逐行判旧名必须带禁语）。**两个变异靶各自精确红**（映射改回恒 `'failure'` ⇒ 红 2；骨架文件名改回旧名 ⇒ 红 1）。门禁 test **4115** ／ coverage 90.96% ／ pack-check 204 |
 | v1.139.29 | 2026-12-09 | **CRO 重做：库与 runner 进 ACC，判据只写纯函数；旧文件成门反馈**（owner 五句令，逐次纠正我三个错方案：「**这东西要做到 acc 层的**」→「**CRO 程序是 ACC 调用的，直接丢进去不就行了**」→「**只保留 runner 一种形态**」→「**旧脚本也没必要兼容了…相当于一个由文件触发的门反馈**」→「**报错直接注入，轨迹就会自己改好了**」）。① **形态**：`cro-rule.ts` 交纯函数 `({snap,state,lib}) => ({wake,prompt?,reason?})`，读 stdin／拼 JSON／写 stdout 全由 runner 代劳。② **两个独立打包产物**（CCC 里一个文件都不落）：`lib/cro-lib.js`（算子库：state／isBusy／localClock／hourInWindow／intervalDue／markIntervalFired／formatDecision）＋ `lib/cro-runner.js`（子进程入口）。路径经 **env** 传递 —— 判据是独立进程、**没有 npm 解析面**，写死包名换机即静默断。③ **旧形态＝门**：`continuous-re-occurrence.ts` 不再执行，改为注入「你该改门了」；理由 = 静默兼容会让那套样板永久没人动（实测 12 份里 5 份连自测都没有）。🔴 **三条实测抓到**：ⓐ 扫描域一改旧轨迹就**彻底消失**、连门反馈都收不到 ⇒ 补 `listLegacyCroCognitiveTrajectories`，两批并扫（否则这个设计是空转）；ⓑ 门反馈起初复用 `buildCroWakeText`，正文写成「**现在该唤起**」而实际是「你的判据坏了」= **假陈述** ⇒ 新增 `buildCroNoticeText` ＋ `[CRO 判据待修]` 标记（`[CRO 唤起]` 已进 specs 契约，混用即违约）；ⓒ 提示**不能拼进用户原话** —— 拼进去 6 字变 834 字，且污染流水 `promptDigest`。④ **节流**：坏判据每 60s 失败一次 ⇒ 同类通知 6h 至多一次，按 kind 分账，读不到状态 fail-open。⑤ **正确性验证**：**4110 条全绿**／coverage 90.99%／**11 条变异逐条被抓**（边界 `>` vs `≥`／跨午夜用当日分钟数／记账键名写错／窗口闭区间／跨午夜分支写反／缺时刻回落挂钟／坏 state 抛错／不校验空 prompt／isBusy 恒 false）＋正控；端到端**真 spawn** 已通。⑥ 指南 §2 重写（唯一形态 ＋ lib 算子表 ＋ 间隔触发完整写法） |
 | v1.139.28 | 2026-12-08 | **Principles 加「少写注释、至多两句」**（owner：「ACC核心提示词加一句约束，写代码的时候少写注释，如果写，控制在两句话内」）。落点 = `principlesBlock()` 的 `Style:` 段**之后**（同属"怎么表达"）：`Code comments: write few. When one is needed, hold it to two sentences. Say what the code cannot say itself — the reason, the trap, the rejected alternative; never a restatement of what the next line already does.` 🔴 **为什么不止写"两句"**：只说条数，最省事的做法是写一句废话（`// increment i`）——**条数达标，等于没写**；补下半句要求说**代码自己说不出来的**（理由／坑／被否方案）。判据 = **在场**（`Code comments:` ＋ `write few` ＋ `two sentences` 三者缺一即红）＋ **归属**（必须在 `Style:` 之后，⛔ 散落别处）。**两个变异靶各精确红 1 条**：① 语义反转 `hold it to as long as you like` ② 只删"两句"那半句。🔴 **顺带撞出一件事**：变异 ① 里的 `you` **当场触发 v1.139.21 的人称归一判据**（`you` 零容忍）⇒ **往提示词加英文先自查人称**；这不是噪声，是那道门在工作。体量 **+204 chars**／每请求注入。门禁 262/4036 ／ coverage 91.16% ／ pack-check 198 |
 | v1.139.27 | 2026-12-07 | **EAP 加「管辖范围」：跳跃性落在路上，不在产物里**（owner：「修订下我们 acc 的提示词来增加些人文主义的跳跃性，给我个方向性的建议」⇒ 我给 A/B/C 三个方向，owner 裁 **「B 尝试下」**）。🔴 **诊断 = 改压制源，不是加新块**：Soul 是唯一美学块却写"炽烈地认知"而非"游戏性地联想"，而 EAP 此前**无差别同时管"怎么想"与"怎么交"** ⇒ 每轮被推成台账（我连续四张表格就是它的产物）。机制一句话：**EAP 约束的是留下的东西，不是走去那里的路**；路上允许跳跃，但落地前跳跃必须**自带引信**（点名它在哪儿失效）⇒ 点了的跳跃**不是猜测而是带引信的假设**，接得上既有的「待验命题」桶（过去只装被容忍的，现在装被要求的）。加三问，各自锚在人/别处世界：① `Whose actual life does this abstraction touch…`（接 Principles 的 `a family member`）② `What else in the world already has this shape…`（跳跃本身）③ `Where exactly does that shape break? Name the point. A leap that names its own break is a hypothesis; one that does not is only a guess.`（**承重句**，把跳跃与猜测分开的唯一判据）。🔴 **两条形态判据**：必须是**问句**（陈述句就从 exam 退化成 encouragement，Creed 同款判据）＋ 主语必须落在人/别处世界（⛔ "再想想还有没有别的可能"是空转）。体量 **566 → 1,072 chars（+506）／每轮 +1.56%**。**两个变异靶各精确红 1 条**：语义反转（`not` → `and also`）／删中间一问。⚠️ **判据设计当场栽两次**：① 大小写锁死（`Whose` 大 W，`toContain('whose')` 漏 ⇒ 改 `toLowerCase()`）② **按行尾 `?` 判问句实测红**（装配里问句**折行**）⇒ 改成数该节 `?` 个数。⚠️ **无法自证生效：测试只证明"要求在场且形态正确"，证明不了模型真的会跳** —— 真效果只能人读对话判断，⛔ 别把绿读成"已生效"。门禁 262 files / 4035 ／ coverage 91.09% ／ pack-check 198 |

@@ -35,7 +35,8 @@ import { listBoundSessionIds, appendBound, carrierState } from '../trajectory/bo
 import { hostAliveProbe } from '../trajectory/alive.js'
 import { hasSessionLogById, sessionsRootDir } from '../trajectory/cleanup.js'
 import { evaluateCro, listCroCognitiveTrajectories, listLegacyCroCognitiveTrajectories, readCroSnapshotInput, renderCroOutcome, resolveCroHostBinding } from '../cro/core.js'
-import { markCroFailureNotified, markNotified, shouldNotify, shouldNotifyCroFailure } from '../cro/failure-notice.js'
+import { markNotified, noticeKindFor, shouldNotify } from '../cro/failure-notice.js'
+import type { NoticeKind } from '../cro/failure-notice.js'
 import { listRunningSessionIds, runningCarriersOf } from '../cro/turns.js'
 import { appendCroWakeLog } from '../cro/log.js'
 import { createResumeOne, projectDirNameForCwd, scanInterruptedSessions } from '../trajectory/interrupted.js'
@@ -940,8 +941,9 @@ async function collectWakeCccs(ctx: unknown): Promise<string[]> {
 // ── CRO（Continuous Re-Occurrence · 持续再发生；设计 `docs/cro-design.md`，S142 §7.8）──
 //
 // 归属（所有者 2026-09-19 定）：**机制属 ACC，程序属 CCC**。本文件持有"调度"那一面：
-// 每 tick 对**每条启用了 CRO 的轨迹**跑它自带的 `continuous-re-occurrence.ts`，
-// 按它的判定投递。**ACC 只 spawn，从不 import** 用户的 TS（设计 §2.3 B 案）。
+// 每 tick 对**每条启用了 CRO 的轨迹**跑它自带的 `cro-rule.ts`（旧名 continuous-re-occurrence.ts
+// 自 2026-12-09 起**不再执行**，只作为"该改门了"的信号），按它的判定投递。
+// **ACC 只 spawn，从不 import** 用户的 TS（设计 §2.3 B 案）。
 
 /**
  * CRO 唤起消息正文（**刻意不复用** {@link buildWakeText} / {@link buildSendText}）。
@@ -1307,15 +1309,24 @@ async function runCroPhase(ctx: unknown, root: string, registry: WakeEntry[], lo
          *
          * ⚠️ **节流**：坏判据每 60s 失败一次 ⇒ 不节流会刷爆。同一轨迹 6h 至多一次，
          * 落在 `cro-failure-notice.json`。写不进去不影响投递（旁路容忍铁律）。
+         *
+         * 🔴🔴 **两条通知各记各的桶**（2026-12-09 修，真机验收撞出的缺陷）：
+         * 这里原先两处都传 `'failure'`，于是「该改门了」（`legacy`）与「你改错了」（`failure`）
+         * **共用一个 6h 窗口** —— 而那恰好是会连着发生的两步：先收到门反馈、照提示改成
+         * `cro-rule.ts`、但写错了 ⇒ 「你刚按我说的改、但改错了」这句话被门反馈的窗口吞掉。
+         * 类型／注释／`cro-failure-notice.test.ts` 三处都声明了"各自记账"，
+         * **但测试测的是函数本身，⛔ 不是调用点**（D338：测试的域 ≠ 缺陷的域）。
          */
-        if (outcome.failureNotice && shouldNotifyCroFailure(root, dirName, nowMs)) {
-          const kind = outcome.code === 'cro-legacy-gated' ? '判据是旧形态，已停止执行' : '判据执行失败'
+        const noticeKind: NoticeKind = noticeKindFor(outcome.code)
+        if (outcome.failureNotice && shouldNotify(root, dirName, nowMs, noticeKind)) {
+          const kind =
+            outcome.code === 'cro-legacy-gated' ? '判据是旧形态，已停止执行' : '判据执行失败'
           const text = buildCroNoticeText(kind, outcome.failureNotice)
           const res = await deliverCroWake(ctx, root, dirName, text, kind)
           log.push(
             `· ${root}: ${dirName}: CRO 通知已注入轨迹（${res.ok ? '已投递' : `投递未成功：${res.detail}`}）`,
           )
-          if (res.ok) markCroFailureNotified(root, dirName, nowMs)
+          if (res.ok) markNotified(root, dirName, nowMs, noticeKind)
         }
         return 'skip'
       } else if (outcome.status === 'no-wake') {

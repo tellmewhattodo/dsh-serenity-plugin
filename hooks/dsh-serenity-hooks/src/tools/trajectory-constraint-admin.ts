@@ -42,7 +42,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
     ├─ SESSION.md      ← its persistent body (this IS the workspace — nothing is auto-created)
     ├─ PROMPT.md       ← its charter (see trajectory-self; NOT copied here)
     ├─ ${TRAJECTORY_CONSTRAINT_FILENAME}          ← its declaration (this file is what makes it a 轨迹约束)
-    └─ continuous-re-occurrence.ts  ← optional CRO program (spawned, never imported)
+    └─ cro-rule.ts       ← optional CRO rule (spawned as a pure function, never imported)
 
   The older names ${TRAJECTORY_LEGACY_FILENAMES.map((n) => `\`${n}\``).join(' / ')} are still READ
   (the family is checked in that order) — writing goes to \`${TRAJECTORY_FILENAME}\` only.

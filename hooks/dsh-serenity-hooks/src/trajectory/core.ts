@@ -71,7 +71,7 @@ import { readTrajectoryFile } from './policy/files.js'
  * 2026-09-20（CRO 落地，owner 令「搞定了发一版」）：新增 **`cro-guide`** —— CRO
  *   （Continuous Re-Occurrence，`docs/cro-design.md`）的**编写指南**出口。
  *   判据（R↓，为何挂在本工具而不新增域）：CRO 程序**放在轨迹自己的目录里**
- *   （`<轨迹目录>/continuous-re-occurrence.ts`）⇒ 「怎么写它」是**逐轨迹**的知识，
+ *   （`<轨迹目录>/cro-rule.ts`）⇒ 「怎么写它」是**逐轨迹**的知识，
  *   而**管轨迹的人正是用本工具的人**；挂这儿 = 设计 §9-5 的"**既有 guide 位置、不新增域**"。
  *   ⚠️ 本动作**纯读**（输出指南正文，不碰 fs、不碰注册表）。
  * 2026-10-20（D173 兑现，owner 令）：「常驻」= 轨迹的**自我声明**，落地为 **`resident`** 只读动作。
