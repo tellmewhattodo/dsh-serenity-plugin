@@ -34,13 +34,57 @@ export default defineConfig({
         'src/client/**',
         'src/**/*.d.ts',
       ],
-      // 阈值（2026-09-05 首份基线：全仓 80.88/78.04/80.81/80.88——设 60 留补测空间同时防倒退；
-      // 低洼模块 api 21/gateway 27/opencode-skills 31/tools 壳 50-60 逐批补测后收紧到 70+/80+）
+      // ── 阈值：**分档**（2026-12-11，owner 授权「尽可能高程度的工程化」）──────────────
+      //
+      // ## 为什么改（实测底数，⛔ 不是感觉）
+      // 旧值 `statements 60 / branches 55 / functions 55 / lines 60`，而实测
+      // **statements 91.02 / branches 85.99 / functions 90.5** ⇒ 阈值比实际低 **31 个点**。
+      // **一个比实际低 31 个点的门禁等于没有门禁**：掉 30 个点都不会红。
+      //
+      // ## 为什么不能简单拉高全局（这是我本来想做、被数据推翻的那版）
+      // 159 个文件的分布不是"大家都 90+"，而是一条**双峰**：
+      //   · 中位数 lines **98.15** / 90 分位 **100**（绝大多数模块几乎全覆盖）
+      //   · 但 `src/browser/**` 22 个文件实测只有 **74.18 / 80.33 / 64.14**
+      //   · 且 `src/tools/browser-slot/index.ts` **35.66**（⚠️ 它不在 `src/browser/` 下）
+      // ⇒ 单一全局阈值只能迁就尾巴（定在 35 附近）⇒ 对那 90% 毫无约束。**这正是旧门禁失效的机制。**
+      //
+      // ## 分档怎么分（数字全部来自 `coverage/coverage-final.json` 的实测，不是拍的）
+      // vitest 1.6.1 的真实语义（`dist/coverage.js:102`）：**glob 命中的文件会从全局域剔除**，
+      // 各档独立核验汇总值。⇒ 下面每一档的余量都算过：
+      //   · browser 档  实测 74.18/74.18/80.33/64.14 ⇒ 阈值 60/60/65/45（余量 +14/+14/+15/+19）
+      //   · 全局档（136 文件去掉 browser 与 cro 入口）实测 ≈94.1/94.1/86.7/95.2
+      //     ⇒ 阈值 90/90/80/85（余量 ≈+4.1/+4.1/+6.7/+10.2）
+      //
+      // ## 🔴 `src/cro/rule-entry.ts` 为什么单列成 0
+      // 它是**子进程入口**（`process.exit` ＋ 读 stdin）。单测里 import 它会立刻执行 `main()`，
+      // 因此**测试永远看不见它的覆盖率** —— 不是"没测"，是**测不到**（同一问题的子进程端到端在
+      // `cro.test.ts` 里用真 spawn 验过）。把它留在全局档里就等于让一个 0% 的文件
+      // 拖低全部 136 个文件的平均，那是**读数污染**，不是质量信号。
+      // ⚠️ 诚实边界：这意味着**它没有行级判据**。要补只能靠子进程端到端（已有 1 条），
+      //    ⛔ 不能靠"提高阈值"补 —— 阈值管不到测不到的东西。
       thresholds: {
-        statements: 60,
-        branches: 55,
-        functions: 55,
-        lines: 60,
+        statements: 90,
+        branches: 80,
+        functions: 85,
+        lines: 90,
+        'src/browser/**': {
+          statements: 60,
+          branches: 65,
+          functions: 45,
+          lines: 60,
+        },
+        'src/tools/browser-slot/**': {
+          statements: 30,
+          branches: 70,
+          functions: 15,
+          lines: 30,
+        },
+        'src/cro/rule-entry.ts': {
+          statements: 0,
+          branches: 0,
+          functions: 0,
+          lines: 0,
+        },
       },
     },
   },

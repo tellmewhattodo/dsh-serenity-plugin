@@ -13,9 +13,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 import {
   buildCroSnapshot,
   CRO_FILENAME,
@@ -36,6 +36,8 @@ import { CRO_LEGACY_FILENAME, CRO_RULE_FILENAME } from '../src/cro/runner.js'
 const DIR_NAME = '2026-09-13--S185--desk-camera'
 const NOW = 1_789_800_000_000
 
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+let t: TempDir
 let root: string
 
 /**
@@ -84,11 +86,12 @@ function snapshotInput(over: Partial<CroSnapshotInput> = {}): CroSnapshotInput {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'cro-test-'))
+  t = makeTempCcc('cro-test-')
+  root = t.path
 })
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
+  t.cleanup()
 })
 
 // ── §2 位置与形态 ──

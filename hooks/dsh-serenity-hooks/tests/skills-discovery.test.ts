@@ -1,18 +1,20 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { findEntrySkill, findEntrySkills, findSkillMd, truncateContent } from '../src/skills/discovery.js'
+import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改 —— 换的只是"怎么造世界"）。
+let t: TempDir
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'skill-disc-'))
-  writeFileSync(join(dir, '.serenity'), 'test')
+  t = makeTempCcc('skill-disc-')
+  dir = t.path
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 describe('skills-discovery: 入口 skill 发现', () => {

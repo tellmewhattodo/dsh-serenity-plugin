@@ -14,6 +14,113 @@
 
 ---
 
+## v1.139.31 — 2026-12-11（工程化：测试夹具收口 ＋ 覆盖率门禁复活 ＋ 入口注入化 ＋ 三条工具面缺陷）
+
+owner 2026-12-11：「尽可能高程度的工程化程度，并不破坏当前的功能，为未来的开发和升级做准备；请大胆的做」。
+本版**没有新功能**，全部是**让门禁重新有判别力**、**让测不到的东西变成测得到**。
+
+### ① 测试夹具收口（`tests/helpers/` 从 2 个文件 → 5 个 ＋ 17 条自测）
+
+**实测底数**：267 个测试文件里 **141 个各自手写** `mkdtemp → 造世界 → rmSync`
+（`mkdtempSync(join(tmpdir(),` 实测 213 处命中），而 `helpers/` 复用率只有 **8.7%**。
+
+新增（**只读判据一条没改，只换"怎么造世界"**）：
+
+| 模块 | 收什么 |
+|---|---|
+| `helpers/temp-dir.ts` | `makeTempDir` / `withTempDir` / `makeTempCcc` / `withTempCcc` |
+| `helpers/env-isolation.ts` | `captureEnv` / `useTempHooksConfig` / `useTempDshHome` |
+| `helpers/ccc-fixture.ts` | 轨迹目录名、`serenity.json` 两处位置、安全模式标记、`AGENT_SESSIONS` 骨架 |
+
+🔴 **`temp-dir` 封住三种真实会坏的形态**：`rmSync` 写在 `afterEach` 之外（失败即漏清理）／
+`force: true` 漏写（目录已不存在时抛错，把通过的用例变红）／前缀没写（`/tmp` 里认不出源头）。
+
+🔴 **`env-isolation` 封住一个症状离真因极远的坑**：`process.env.X = undefined` 在 Node 里
+**不会删键**，而是写成字符串 `"undefined"` ⇒ 后续用例读到 `SERENITY_HOOKS_CONFIG="undefined"`。
+它用「记下键是否存在」而非「记下值」来还原。
+
+`tests/helpers-self-test.test.ts` **17 条**（夹具是放大器：对了放大判据，错了放大噪音）；
+**变异两靶各自精确红**：`cleanup` 永不清理 ⇒ 红 4；`delete` → `= undefined` ⇒ 红 3。
+
+### ② 覆盖率门禁从"装饰"变回"门禁"（分档阈值）
+
+**旧阈值 `statements 60 / branches 55 / functions 55 / lines 60`，实测 91.02/85.99/90.5**
+⇒ 比实际低 **31 个点** ⇒ **掉 30 个点都不会红**。一个低 31 个点的门禁等于没有门禁。
+
+⚠️ **先量分布再定阈值，结果推翻"统一拉高"的想法**：分布是**双峰**，不是"大家都 90+"——
+中位数 lines **98.15**、90 分位 **100**，但 `src/browser/**` 22 个文件只有
+**74.18 / 80.33 / 64.14**，且 `src/tools/browser-slot/index.ts` **35.66**（⚠️ 它不在 `browser/` 下）。
+单一全局阈值只能迁就尾巴 ⇒ 对那 90% 毫无约束。
+
+⇒ **分档**（数字全部来自 `coverage/coverage-final.json` 实测）：
+
+| 档 | 阈值 | 实测余量 |
+|---|---|---|
+| 全局（136 文件） | 90/90/80/85 | +5.2/+5.2/+6.7/+11.1 |
+| `src/browser/**`（22） | 60/60/65/45 | +14/+14/+15/+19 |
+| `src/tools/browser-slot/**` | 30/30/70/15 | +5.7/+5.7/+5/+2.7 |
+| `src/cro/rule-entry.ts` | 0/0/0/0 | 见 ③ |
+
+**变异验证**：全局拉到 99 ⇒ **精确红 4 条**，且读数显示"全局域实测 95.2"（分档前是 91.01）
+⇒ **证明 glob 剔除真的生效了**，不是我以为它生效。
+
+### ③ CRO 入口注入化：把「测不到」和「没测」分开
+
+`src/cro/rule-entry.ts` 实测 **0%**。它并非没测（`cro.test.ts` 有真 spawn 端到端），
+而是**子进程入口 import 即执行 `main()`** ⇒ 行覆盖看不见。
+
+抽取分两步，**第二步是被读数逼出来的**（记下来，因为"我当时的推断"是错的）：
+
+1. 先抽纯校验 → `src/cro/rule-contract.ts`（`parseSnapshot` / `checkRuleExport` /
+   `normalizeDecision` / `serializeDecision`）。**这个文件 100%**，但**入口仍 0%/103 条**
+   —— 我断言"入口只剩接线、分支趋近于零"**被数据否掉**。
+2. 于是把接线也做成**注入式** → `src/cro/rule-run.ts`：`argv` / `readStdin` / `loadModule` /
+   `exists` / `write` / `fail` 全部注入。6 条错误分支（缺参数／文件不存在／快照非法／
+   模块加载失败／缺 default／判据抛错）**终于可以在进程内逐条钉**（`tests/cro/rule-run.test.ts` 10 条）。
+
+⚠️ **诚实边界**：`rule-entry.ts` **仍是 0%** —— 子进程入口的结构性上限，不是缺陷。
+逻辑已全部在 `rule-contract.ts`(100%) 与 `rule-run.ts`。⛔ 不能靠提高阈值补（阈值管不到测不到的东西）。
+
+🔴 **真机验证（行为逐字未变）**：用**构建产物 `lib/cro-runner.js`** 真 spawn 真判据，七条全过
+（wake 两态 ＋ 判据抛错 ＋ 缺 default ＋ 快照非法 ＋ 无参数 ＋ 文件不存在），
+**错误文案／退出码／输出格式一个字未改**。
+
+### ④ 测试卫生机械门禁（`tests/test-hygiene.test.ts` ＋ 基线）
+
+把"新代码必须用共享夹具"变成机械事实：① 不在基线里的文件 ⇒ 不得手写 `mkdtempSync`；
+② 基线里已迁完的 ⇒ **红**（要求删掉，清单只减不增）；③ 基线里的文件必须真实存在。
+
+🔴 **它第一次跑就抓出我自己三个错**：第一版手抄 141 个文件名 ⇒ 拼错一个（`ost-alignment`）、
+多登一个（根本没 `mkdtemp`）、重复一个。
+⇒ **手抄的豁免面一定会漂** ⇒ 改成**扫描生成**基线（`tests/test-hygiene-baseline.json`）。
+**变异验证**：新建一个手写 `mkdtempSync` 的文件 ⇒ **精确红 1 条**。
+
+### ⑤ 三条工具面缺陷（`scripts/dsp-develop.ts`，不进 npm 包）
+
+1. 🔴 **`typecheck --host` 曾被静默忽略**：它一声不响跑普通 typecheck并印「✓ 通过」
+   ⇒ 看上去"验了宿主面"，实际一次都没验。**比报错更坏：连"参数不认"都不说。**
+   ⇒ 现在任何附加参数**显式拒绝并指路**（真入口 = `typecheck-host <ver>`）。
+2. **`--help` 缺 `typecheck-host`**：而 `--list` 与 dispatcher 都有 ⇒ 三处口径不一，已补齐。
+3. **`typecheck-scripts` 存量 4 条类型错误清零**（它不是"假阳"）：
+   - `node:zlib` 的 zstd 三兄弟是 Node 22.15+ 才有的，`@types/node@20` 无声明
+     ⇒ 改为**窄接口取 ＋ 运行时探测**（老 Node 走既有的 `hasZstd=false` 分档），
+     ⛔ 不用 `@ts-expect-error` 把红压掉；
+   - `scripts/` 的 `.ts` 后缀 import 是**刻意写法**（node strip-types 要求）⇒ 补 `--allowImportingTsExtensions`。
+
+### ⑥ 测试侧两条红（交接时留下的，均在测试侧）
+
+- `host-contract.test.ts` 的 anyOf 反向钉：探针给 anyOf 故障的 id 是 `<svc>.<族名>`，测试却按服务名找
+  ⇒ `find` **结构上恒 undefined**。修 = 前缀匹配 ＋ 再加一条更紧的 `toBe('synth.synth-family')`。
+- `lazy-service-access.test.ts` 正控 ③：前提字面量在靶文件里不存在 ⇒ **这条红是对的**（拒绝空转）。
+  修 = 不再手抄名字，改成**从文件派生**（未剥噪声时必须抓得到 ＋ 剥后一个都不抓）。
+
+### 门禁
+
+test **4167** ／ coverage **91.16%（分档）** ／ pack-check **206** ／ typecheck ／
+typecheck-host **0.2.2-rc.1** ／ build ／ **typecheck-scripts 首次全绿**（8 个 .ts，strict）。
+
+---
+
 ## v1.139.30 — 2026-12-09（v1.139.29 的收尾：两个真缺陷 —— 节流桶是死的 ＋ 指南还在教旧形态）
 
 v1.139.29 落地后一小时的**真机验收**撞出来的两个缺陷。**都是"语义翻转了、但配套没跟"**，
@@ -5275,6 +5382,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.139.31 | 2026-12-11 | **工程化（无新功能）：夹具收口 ＋ 覆盖率门禁复活 ＋ 入口注入化 ＋ 三条工具面缺陷**。owner「尽可能高程度的工程化程度，并不破坏当前的功能…请大胆的做」。① **夹具收口**：实测 267 个测试文件里 **141 个各自手写** `mkdtemp 三件套`、`helpers/` 复用率仅 **8.7%** ⇒ 新增 `helpers/{temp-dir,env-isolation,ccc-fixture}.ts` ＋ 自测 17 条（变异两靶：`cleanup` 永不清理 ⇒ 红 4；`delete` → `= undefined` ⇒ 红 3）。② **覆盖率门禁复活**：旧阈值比实测低 **31 个点**（= 掉 30 点都不红）⇒ 先量分布发现是**双峰**（中位数 98.15 vs `src/browser/**` 74），单一阈值只能迁就尾巴 ⇒ 改**分档**（全局 90/90/80/85 ／ browser 60/60/65/45 ／ browser-slot 30/30/70/15 ／ `cro/rule-entry` 0），数字全部由 `coverage-final.json` 实测算出；变异（拉到 99）精确红 4 条且证明 glob 剔除真生效（全局域 91.01 → 95.2）。③ **入口注入化**：`rule-entry.ts` 实测 0%（子进程入口 import 即执行）⇒ 先抽 `rule-contract.ts`（**100%**，但入口**仍 0%/103 条 ⇒ 我的推断被数据否掉**）⇒ 再把接线注入成 `rule-run.ts`，6 条错误分支在进程内逐条钉。⚠️ 入口仍 0% 是结构性上限，如实登记不粉饰。④ **测试卫生机械门禁**：基线**扫描生成**（手抄 141 个名字当场被自己抓出三个错：拼错／多登／重复）；变异：新建手写 `mkdtempSync` ⇒ 精确红 1 条。⑤ **三条工具面缺陷**：`typecheck --host` **曾静默忽略参数并照印"通过"**（比报错更坏）⇒ 改显式拒绝指路；`--help` 缺 `typecheck-host`（三处口径不一）⇒ 补齐；`typecheck-scripts` 存量 4 条类型错误清零（`node:zlib` zstd 是 Node 22.15+ 而 `@types/node@20` 无声明 ⇒ 窄接口＋运行时探测，⛔ 不用 `@ts-expect-error` 压红）。⑥ 交接留下的两条测试红（anyOf id 形态 ＋ 正控前提空转）。🔴 **真机验证（不破坏功能的证据）**：用**构建产物** `lib/cro-runner.js` 真 spawn 真判据，**七条全过**，错误文案／退出码／输出格式**逐字未变**。门禁 test **4167** ／ coverage **91.16%** ／ pack-check **206** ／ typecheck-host **0.2.2-rc.1** ／ **typecheck-scripts 首次全绿** |
 | v1.139.30 | 2026-12-09 | **v1.139.29 的收尾：两个真缺陷 —— 节流桶是死的 ＋ 指南还在教旧形态**。都是"语义翻转了、配套没跟"。① **`legacy` 节流桶从来没被写过**：类型／注释／测试三处都声明"两类各自记账"，但调度器两处**恒传 `'failure'`**（真机取证：12 份 `cro-failure-notice.json` 只有 `kinds.failure`，`grep '"legacy"'` 全域零命中）。后果 = 门反馈占住 `failure` 桶 ⇒ 「你刚按我说的改、但改错了」**被吞最多 6h**，而那正是这功能存在的理由。修 = 新增 `noticeKindFor(code)` 作唯一映射点 ＋ 补**调用点测试**（原测试测的是函数本身，缺陷在调用点 —— D338 同族）。② **指南 §3~§8 整段还在教旧形态**：`CRO_GUIDE` 是活的（`cro-guide` 逐字返回），而 §3「从 stdin 喂给你」／§4「向 stdout 写 JSON」／§5 骨架 `process.stdin.on`／§6 旧 schema `s.*`／**§8.1「改名成 `continuous-re-occurrence.ts` ⇒ 这一刻才生效」** —— 那个名字**永不生效且零信号**。同批清 12 处回显面（`dashboard diag` 标签／`rule-entry.ts` 的反向指导／设置面板正文等）。🔴 **为什么没被抓**：`cro-guide.test.ts` 断言指南**必须**含旧文件名 ⇒ **改对就变红**，语义翻转后断言从"守门"变成"锁门" ⇒ 同批翻转断言（逐行判旧名必须带禁语）。**两个变异靶各自精确红**（映射改回恒 `'failure'` ⇒ 红 2；骨架文件名改回旧名 ⇒ 红 1）。门禁 test **4115** ／ coverage 90.96% ／ pack-check 204 |
 | v1.139.29 | 2026-12-09 | **CRO 重做：库与 runner 进 ACC，判据只写纯函数；旧文件成门反馈**（owner 五句令，逐次纠正我三个错方案：「**这东西要做到 acc 层的**」→「**CRO 程序是 ACC 调用的，直接丢进去不就行了**」→「**只保留 runner 一种形态**」→「**旧脚本也没必要兼容了…相当于一个由文件触发的门反馈**」→「**报错直接注入，轨迹就会自己改好了**」）。① **形态**：`cro-rule.ts` 交纯函数 `({snap,state,lib}) => ({wake,prompt?,reason?})`，读 stdin／拼 JSON／写 stdout 全由 runner 代劳。② **两个独立打包产物**（CCC 里一个文件都不落）：`lib/cro-lib.js`（算子库：state／isBusy／localClock／hourInWindow／intervalDue／markIntervalFired／formatDecision）＋ `lib/cro-runner.js`（子进程入口）。路径经 **env** 传递 —— 判据是独立进程、**没有 npm 解析面**，写死包名换机即静默断。③ **旧形态＝门**：`continuous-re-occurrence.ts` 不再执行，改为注入「你该改门了」；理由 = 静默兼容会让那套样板永久没人动（实测 12 份里 5 份连自测都没有）。🔴 **三条实测抓到**：ⓐ 扫描域一改旧轨迹就**彻底消失**、连门反馈都收不到 ⇒ 补 `listLegacyCroCognitiveTrajectories`，两批并扫（否则这个设计是空转）；ⓑ 门反馈起初复用 `buildCroWakeText`，正文写成「**现在该唤起**」而实际是「你的判据坏了」= **假陈述** ⇒ 新增 `buildCroNoticeText` ＋ `[CRO 判据待修]` 标记（`[CRO 唤起]` 已进 specs 契约，混用即违约）；ⓒ 提示**不能拼进用户原话** —— 拼进去 6 字变 834 字，且污染流水 `promptDigest`。④ **节流**：坏判据每 60s 失败一次 ⇒ 同类通知 6h 至多一次，按 kind 分账，读不到状态 fail-open。⑤ **正确性验证**：**4110 条全绿**／coverage 90.99%／**11 条变异逐条被抓**（边界 `>` vs `≥`／跨午夜用当日分钟数／记账键名写错／窗口闭区间／跨午夜分支写反／缺时刻回落挂钟／坏 state 抛错／不校验空 prompt／isBusy 恒 false）＋正控；端到端**真 spawn** 已通。⑥ 指南 §2 重写（唯一形态 ＋ lib 算子表 ＋ 间隔触发完整写法） |
 | v1.139.28 | 2026-12-08 | **Principles 加「少写注释、至多两句」**（owner：「ACC核心提示词加一句约束，写代码的时候少写注释，如果写，控制在两句话内」）。落点 = `principlesBlock()` 的 `Style:` 段**之后**（同属"怎么表达"）：`Code comments: write few. When one is needed, hold it to two sentences. Say what the code cannot say itself — the reason, the trap, the rejected alternative; never a restatement of what the next line already does.` 🔴 **为什么不止写"两句"**：只说条数，最省事的做法是写一句废话（`// increment i`）——**条数达标，等于没写**；补下半句要求说**代码自己说不出来的**（理由／坑／被否方案）。判据 = **在场**（`Code comments:` ＋ `write few` ＋ `two sentences` 三者缺一即红）＋ **归属**（必须在 `Style:` 之后，⛔ 散落别处）。**两个变异靶各精确红 1 条**：① 语义反转 `hold it to as long as you like` ② 只删"两句"那半句。🔴 **顺带撞出一件事**：变异 ① 里的 `you` **当场触发 v1.139.21 的人称归一判据**（`you` 零容忍）⇒ **往提示词加英文先自查人称**；这不是噪声，是那道门在工作。体量 **+204 chars**／每请求注入。门禁 262/4036 ／ coverage 91.16% ／ pack-check 198 |

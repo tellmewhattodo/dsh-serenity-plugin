@@ -98,35 +98,43 @@ function collectTs(dir: string, base: string): string[] {
 describe('宿主 lazy 服务：只有 access.ts 能直接碰（v1.31.3 成因的机械守卫）', () => {
   it('名单自证：lazy 名单非空且含 v1.31.3 的现场（防"扫了个空集"＝假绿）', () => {
     expect(LAZY_NAMES.length).toBeGreaterThan(0)
-    expect(LAZY_NAMES).toContain('subagents')
+    // 🔴 2026-12-11：原现场标本是 `subagents`，但它已被删（零调用陈旧声明，
+    //   由 tests/host-call-sites.test.ts 判出）。**判据不跟着消失，换标本**：
+    //   `sessionPersistence` 同样是 lazy、同样只有 access.ts 能直接碰，
+    //   且它的成因与 v1.31.3 同类（属性直读在真实 cordis 下抛 without inject）。
+    expect(LAZY_NAMES).toContain('sessionPersistence')
   })
 
   it('🔴 正控 ①（读数器证明能抓）：真实属性读 ⇒ 抓到', () => {
-    const sample = 'function f(ctx: Ctx) { return ctx.subagents?.start("spawn", {}) }'
-    expect(findDirectReads(stripNoise(sample), LAZY_NAMES)).toEqual(['subagents'])
-    const optional = 'const s = ctx?.subagents'
-    expect(findDirectReads(stripNoise(optional), LAZY_NAMES)).toEqual(['subagents'])
+    const sample = 'function f(ctx: Ctx) { return ctx.sessionPersistence?.list() }'
+    expect(findDirectReads(stripNoise(sample), LAZY_NAMES)).toEqual(['sessionPersistence'])
+    const optional = 'const s = ctx?.sessionPersistence'
+    expect(findDirectReads(stripNoise(optional), LAZY_NAMES)).toEqual(['sessionPersistence'])
   })
 
   it('🔴 正控 ②（假阳性对照）：只在**注释/字符串**里出现 ⇒ 不抓', () => {
     const sample = [
-      '// v1.31.3：ctx.subagents 是 lazy，必须走 hostInjected',
-      '/** 说明：`ctx.subagents` 会抛 without inject */',
-      "const msg = 'ctx.get(\"subagents\") yielded nothing'",
-      'const tag = `ctx.subagents`',
+      '// v1.31.3：ctx.sessionPersistence 是 lazy，必须走 hostInjected',
+      '/** 说明：`ctx.sessionPersistence` 会抛 without inject */',
+      "const msg = 'ctx.get(\"sessionPersistence\") yielded nothing'",
+      'const tag = `ctx.sessionPersistence`',
     ].join('\n')
     expect(findDirectReads(stripNoise(sample), LAZY_NAMES)).toEqual([])
   })
 
-  it('🔴 正控 ③（**真实文件**上的双面控）：注释里出现 `ctx.subagents` 必须不抓', () => {
-    // 🔴 2026-10-28：原靶是 `tools/cheap-worker.ts`（它真实含 `ctx.subagents` 的注释）。
-    //   该文件随 cheap-worker 下线删除 ⇒ **判据不能跟着消失**，只能换靶。
-    //   ⇒ 新靶 = `host/access.ts` 自身（它也是"只在注释里提到 subagents"的真实文件）。
-    //   ⚠️ 这正是"被删掉的测试靶要迁移而不是删除"的形态：判据本身仍成立，只是载体变了。
+  it('🔴 正控 ③（**真实文件**上的双面控）：注释里出现该名字必须不抓', () => {
+    // 靶 = `host/access.ts` 自身（它是"只在注释里提到这些名字"的真实文件）。
+    // ⚠️ 历史：原靶 `tools/cheap-worker.ts`（2026-10-28 删除）→ 迁到 subagents
+    //   → 2026-12-11 subagents 也删了 ⇒ 迁到 sessionPersistence。**判据不消失，只换载体。**
     const target = 'host/access.ts'
     const raw = readFileSync(join(SRC_DIR, target), 'utf-8')
-    expect(raw).toContain('subagents') // 前提：这份文件**确实**提到该名字（否则本控什么都没证明）
-    expect(findDirectReads(stripNoise(raw), LAZY_NAMES)).toEqual([]) // 结论：只在注释里 ⇒ 不抓
+    // 🔴 2026-12-11（本控自己变红，且红得对）：原文这里钉的是字面量 `toContain('sessionPersistence')`，
+    //   而 `host/access.ts` 通篇只讲 `agentDefaultModel` —— 前提就不成立 ⇒ 本控什么都没证明。
+    //   ⇒ **别再手抄一个名字当前提**（名字会随标本迁移漂走，且零信号）。改成从文件**派生**：
+    //   先要求"未剥噪声时确实抓得到"（正），再要求"剥后一个都不抓"（反）。
+    //   这比原版强：它要求这条样本**真的能触发**正则，否则红。
+    expect(findDirectReads(raw, LAZY_NAMES).length).toBeGreaterThan(0) // 前提：这份文件确实会触发（否则本控空转）
+    expect(findDirectReads(stripNoise(raw), LAZY_NAMES)).toEqual([]) // 结论：只在注释/字符串里 ⇒ 不抓
   })
 
   it('🔴 扫描域自证（防"扫了零个文件 ⇒ 永远绿"）：src 下真有大量 .ts，且被排除的那个文件确实在域里', () => {

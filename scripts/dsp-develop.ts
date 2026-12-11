@@ -216,7 +216,28 @@ function fail(msg: string, code = 1): never {
 
 // ── 子命令 ──
 
-function cmdTypecheck(): void {
+/**
+ * cmdTypecheck — hooks 双面 typecheck（node ＋ client）。
+ *
+ * 🔴 **2026-12-11：本命令不再静默忽略参数**（实测付过代价）：
+ * 我曾传 `typecheck --host` 想验宿主面，它**一声不响地跑了普通 typecheck 并按绿**，
+ * 回执照样印「✓ typecheck 通过」⇒ 看上去"我验了宿主面"，实际一次都没验。
+ * 这比报错更坏：**它连"参数不认"都不说**（D144「参数传对了≠效果达成了」的加强版）。
+ *
+ * ⇒ 现在任何附加参数都会被**显式拒绝并指路**。真入口是 `typecheck-host <ver>`（先 `host-fetch`）。
+ */
+function cmdTypecheck(rest: readonly string[] = []): void {
+  const extra = rest.filter((a) => !a.startsWith('-'))
+  const flags = rest.filter((a) => a.startsWith('-'))
+  if (rest.length > 0) {
+    fail(
+      `typecheck 不接受参数（收到：${[...flags, ...extra].join(' ')}）。\n`
+      + '  · 想验**宿主版本面** ⇒ `dsp-develop typecheck-host <x.y.z[-rc.n]>`（先跑 `host-fetch <ver>`）\n'
+      + '  · 想验**开发脚本**自身类型 ⇒ `dsp-develop typecheck-scripts`\n'
+      + '  ⛔ 本命令不会"带参数照跑"—— 那会让你以为验了另一件事。',
+      2,
+    )
+  }
   if (!existsSync(join(HOOKS_DIR, 'tsconfig.json'))) fail(`hooks 目录缺失: ${HOOKS_DIR}`, 2)
   const tscBin = join(REPO_ROOT, 'node_modules', '.bin', 'tsc')
   const r = run(tscBin, ['-p', 'tsconfig.json', '--noEmit'], { cwd: HOOKS_DIR, quiet: true })
@@ -291,6 +312,10 @@ function cmdTypecheckScripts(strict: boolean): void {
     '--esModuleInterop',
     '--skipLibCheck',
     '--types', 'node',
+    // 🔴 2026-12-11：`.ts` 后缀的 import 是本目录的**刻意写法**（见文件头第 38-43 行：
+    //   node strip-types 要求扩展名齐全，bun 也认）⇒ 必须开这个开关，否则 tsc 报 TS5097。
+    //   ⚠️ 这不是"放宽判据"：它让 tsc 承认一种**已经在用的合法写法**，其余 strict 一档不降。
+    '--allowImportingTsExtensions',
     ...(strict ? ['--strict'] : []),
     ...files,
   ]
@@ -3980,7 +4005,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const [sub, ...rest] = process.argv.slice(2)
   try {
     switch (sub) {
-      case 'typecheck': cmdTypecheck(); break
+      case 'typecheck': cmdTypecheck(rest); break
       case 'typecheck-scripts': cmdTypecheckScripts(!rest.includes('--no-strict')); break
       case 'typecheck-cli': cmdTypecheckCli(); break
       case 'typecheck-host': cmdTypecheckHost(rest[0]); break
@@ -4105,9 +4130,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       case '-h':
       case undefined:
         console.log(`dsp-develop — dsh-serenity-plugin 开发操作 MSM（safe-mode 白名单通道）
-用法: dsp-develop <typecheck|typecheck-scripts|typecheck-cli（🔴 已退役）|test|coverage|build|status|commit|push|version|bump|deploy|npm-install|lockfile|restart-web|job|pack-check|readme-sync|publish|github-push|squash-history> [args]
-  typecheck             tsc --noEmit（hooks 的 node + client 两面）
+用法: dsp-develop <typecheck|typecheck-scripts|typecheck-host <ver>|typecheck-cli（🔴 已退役）|test|coverage|build|status|commit|push|version|bump|deploy|npm-install|lockfile|restart-web|job|pack-check|readme-sync|publish|github-push|squash-history> [args]
+  typecheck             tsc --noEmit（hooks 的 node + client 两面）。🔴 **不接受参数**（2026-12-11：曾静默忽略 --host 并照印"通过"）
   typecheck-scripts [--no-strict]  tsc --noEmit 覆盖 scripts/*.ts（开发工具面；默认 strict。A26-c）
+  typecheck-host <ver>  用**仓库内解包的宿主**（先跑 host-fetch <ver>）对类型面做对账；两份派生 tsconfig，产物不进仓
   typecheck-cli         🔴 已退役（恒 exit 2）：对象 = 仓库根包 src/（安装器 CLI ／ init 向导 ／ 技能模板），2026-09-28 随该族整体删除
   test [--filter <p>]   vitest run
   coverage              vitest run --coverage（阈值门禁见 vitest.config.ts）

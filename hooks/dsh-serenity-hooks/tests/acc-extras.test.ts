@@ -3,16 +3,17 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 vi.mock('@deepseek-ai/dsh-tools', () => ({
   defineTool: (opts: unknown) => opts,
 }))
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 import { runMsm, MSM_GUIDE, MSM_ACTIONS } from '../src/tools/msm/service.js'
 import { EAP_PAPER_ASSET, eapPaperPath, loadEapPaper, resetEapCache } from '../src/tools/eap.js'
 import { CCE_CONTENT } from '../src/tools/cce.js'
 import { NEAT_CONTENT } from '../src/tools/neat.js'
 import { resolveSerenityEnv } from '../src/seams/env.js'
 
+let t: TempDir
 let dir: string
 
 /**
@@ -34,13 +35,13 @@ const HAS_BUN = ((): boolean => {
 })()
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'acc-extras-'))
-  // 需求⑤a：注册表单级化——cccName（.serenity 首行）= t → 聚合档 .opencode/skills/t/references/mech-registry.json
-  writeFileSync(join(dir, '.serenity'), 't')
+  // 🔴 2026-12-11：造世界改用共享夹具（需求⑤a 的 `.serenity` 首行语义不变，值仍是 't'）
+  t = makeTempCcc('acc-extras-', 't')
+  dir = t.path
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 describe('msm: guide + 协议 flag + path-arg', () => {

@@ -21,6 +21,7 @@ import {
   probeHostContract,
   summarizeHostContract,
 } from '../src/host/contract.js'
+import type { HostServiceContract } from '../src/host/contract.js'
 
 /**
  * 一个"档内"的宿主版本字面量，**从档表派生**（v1.31.6 起派生；0.2.0-rc.1 适配轮改从 `VERIFIED_HOST_BANDS`）。
@@ -121,34 +122,56 @@ describe('host-contract: 探针（服务与成员）', () => {
   // `startActivation`，旧名只作回退。契约当时把 `start` 钉成"必须有" ⇒
   // **每次 health 都印一句具体但虚假的「委派不可用」**，
   // 而 S151 实测委派真跑正常。⇒ 这三条钉住"同族任一可用即通过"。
+  //
+  // 🔴 **2026-12-11 载体迁移（判据保留，标本换）**：原来这三条拿 `subagents` 当标本，
+  //   而它作为「零调用陈旧声明」被 `tests/host-call-sites.test.ts` 判出并删除。
+  //   ⚠️ **跟着删测试就糟了**：`anyOf` 是**契约机制**，不与某个服务共存亡 ——
+  //   删了标本等于让机制失去全部判据（下次改坏 anyOf 分支不会有任何红）。
+  //   ⇒ 改成喂**合成契约**（`probeHostContract` 第三个参数），只测机制、不依赖真实服务。
+  //   历史标本链：cheap-worker（2026-10-28 删）→ subagents（2026-12-11 删）→ 合成契约。
 
-  it('🔴 anyOf：只有 startActivation（新宿主）⇒ 不报 subagents 故障', () => {
-    const ctx = completeHost()
-    const sub = (ctx.get as (n: string) => unknown)('subagents') as Record<string, unknown>
-    delete sub.start // 模拟 0.2.1-rc.*+：旧名没了
-    const report = probeHostContract(ctx, IN_RANGE_HOST)
-    expect(report.issues.filter((i) => i.id.startsWith('subagents'))).toEqual([])
+  /** 合成一条 anyOf 契约：服务 `synthSvc`，成员 `newName` / `oldName` 同族 */
+  const SYNTH: readonly HostServiceContract[] = [
+    {
+      id: 'synth',
+      name: 'synthSvc',
+      access: 'lazy',
+      callSites: [],
+      members: [
+        { name: 'newName', kind: 'function', anyOf: 'synth-family' },
+        { name: 'oldName', kind: 'function', anyOf: 'synth-family' },
+      ],
+      impact: '（合成条目的 impact，仅供测试）',
+      required: false,
+    },
+  ]
+
+  /** 造一个只提供 `synthSvc` 的 ctx */
+  const synthHost = (svc: Record<string, unknown>): unknown => ({
+    get: (n: string) => (n === 'synthSvc' ? svc : undefined),
   })
 
-  it('🔴 anyOf：只有 start（旧宿主）⇒ 同样不报故障（双向都算）', () => {
-    const ctx = completeHost()
-    const sub = (ctx.get as (n: string) => unknown)('subagents') as Record<string, unknown>
-    delete sub.startActivation // 模拟 0.1.7-rc.* / 0.2.0-rc.*：新名还没来
-    const report = probeHostContract(ctx, IN_RANGE_HOST)
-    expect(report.issues.filter((i) => i.id.startsWith('subagents'))).toEqual([])
+  it('🔴 anyOf：只有 newName ⇒ 不报故障', () => {
+    const report = probeHostContract(synthHost({ newName: () => 1 }), IN_RANGE_HOST, SYNTH)
+    expect(report.issues.filter((i) => i.id === 'synth')).toEqual([])
+  })
+
+  it('🔴 anyOf：只有 oldName ⇒ 同样不报故障（双向都算）', () => {
+    const report = probeHostContract(synthHost({ oldName: () => 1 }), IN_RANGE_HOST, SYNTH)
+    expect(report.issues.filter((i) => i.id === 'synth')).toEqual([])
   })
 
   it('🔴 anyOf 反向钉（防"永远绿"）：两个名字都缺 ⇒ 必须报故障，且 detail 点名整族', () => {
-    const ctx = completeHost()
-    const sub = (ctx.get as (n: string) => unknown)('subagents') as Record<string, unknown>
-    delete sub.start
-    delete sub.startActivation
-    const report = probeHostContract(ctx, IN_RANGE_HOST)
-    const issue = report.issues.find((i) => i.id.startsWith('subagents'))
+    const report = probeHostContract(synthHost({}), IN_RANGE_HOST, SYNTH)
+    // ⚠️ 探针给 anyOf 故障的 id 是 `<svc>.<族名>`（`contract.ts` 的 `${svc.id}.${member.anyOf}`），
+    //    不是 `<svc>`。2026-12-11 迁移时按服务名找 ⇒ `find` 恒 undefined，红在**判据自己身上**。
+    //    保留前缀匹配（"这个服务报了故障"）＋ 下面再钉确切 id（"报的是族级、不是成员级"）。
+    const issue = report.issues.find((i) => i.id.startsWith('synth'))
     expect(issue).toBeDefined()
+    expect(issue?.id).toBe('synth.synth-family')
     // detail 必须同时点出**两个**候选名 —— 只报一个会把读者再次引向错方向
-    expect(issue?.detail).toContain('startActivation')
-    expect(issue?.detail).toContain('start')
+    expect(issue?.detail).toContain('newName')
+    expect(issue?.detail).toContain('oldName')
   })
 })
 

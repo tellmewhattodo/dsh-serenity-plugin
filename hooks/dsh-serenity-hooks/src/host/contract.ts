@@ -42,7 +42,7 @@ interface HostMember {
   anyOf?: string
 }
 
-interface HostServiceContract {
+export interface HostServiceContract {
   /** 稳定标识（报告用） */
   id: string
   /** 服务名（`ctx.get(name)` 或 `ctx.<name>`） */
@@ -55,6 +55,30 @@ interface HostServiceContract {
   impact: string
   /** 缺失是否致命 */
   required: boolean
+  /**
+   * 🔴 **谁在用它**（2026-12-11 新增，工程化缺口补丁）。
+   *
+   * ## 为什么必须有这一栏（而 `members` 不够）
+   *
+   * `members` 只能回答"这个服务上哪些成员必须存在"，**答不了"我们到底用它做了什么"**。
+   * 后果实测（0.3.0-alpha.1 调研轮）：宿主把 `sessionProjections.snapshot` 标成
+   * `@deprecated`，而 `probeHostContract` **一个字都不会报** —— 因为成员**依然存在且是函数**。
+   * 我最后是靠 78 行 `grep` 手工拼出调用面才敢下结论，而 grep 恰好是本仓
+   * **最不可靠**的证据形式（D-10：递归 grep 默认跳过隐藏目录，曾害 4 个 MSM 静默失效）。
+   *
+   * ⇒ 本栏把"调用面"变成**契约数据**，使三件事可机械判定：
+   *   ① 代码用了、契约没登记 ⇒ **红**（挡住"偷偷用了没声明的宿主能力"）
+   *   ② 契约登记了、代码没用 ⇒ **红**（挡住 `agentLoop` 那种陈旧声明）
+   *   ③ 用了标记为 `deprecated` 的成员 ⇒ **红**（升级前就能看见）
+   *
+   * 判定器 = `tests/host-call-sites.test.ts`（扫描 `src/`，与本栏对读）。
+   *
+   * ## 写法约定（⛔ 不是装饰，判定器按它解析）
+   *
+   * 每项 = **相对 `src/` 的文件路径**（不带扩展名），可带 `#<成员名>` 限定成员。
+   * 路径必须**逐字存在于磁盘**（判定器会 stat）—— 这一条防的是"改名后本栏悄悄过期"。
+   */
+  callSites: readonly string[]
 }
 
 /** dsp 依赖的宿主服务与成员（对照 `_tmp/host-0.1.5-rc.1/`（`dsh-develop host-fetch` 产物）逐一核对） */
@@ -63,6 +87,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'tools',
     name: 'tools',
     access: 'injected',
+    callSites: ['index', 'seams/guards', 'seams/system-prompt', 'seams/tool-visibility'],
     members: [{ name: 'register', kind: 'function' }, { name: 'guard', kind: 'function' }],
     impact: '10 个 ACC 工具无法注册 / 机械守卫失效',
     required: true,
@@ -71,6 +96,14 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'sessions',
     name: 'sessions',
     access: 'injected',
+    callSites: [
+      'client/image-fallback-api',
+      'host/access',
+      'kernel/ccc-roots',
+      'surface/http',
+      'trajectory/live',
+      'trajectory/rebuild',
+    ],
     members: [
       { name: 'list', kind: 'function' },
       { name: 'get', kind: 'function' },
@@ -83,6 +116,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'agents',
     name: 'agents',
     access: 'injected',
+    callSites: ['host/access', 'trajectory/alive', 'trajectory/session', 'wake/scheduler'],
     members: [{ name: 'create', kind: 'function' }, { name: 'get', kind: 'function' }],
     impact: '轨迹约束无法创建或复用 agent',
     required: true,
@@ -91,6 +125,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'webServer',
     name: 'webServer',
     access: 'injected',
+    callSites: ['gateway/server', 'host/access', 'surface/http', 'surface/voyage/page'],
     members: [{ name: 'register', kind: 'function' }, { name: 'port', kind: 'value' }],
     impact: '状态接口/网关端口发现失效',
     required: true,
@@ -99,6 +134,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'settings',
     name: 'settings',
     access: 'injected',
+    callSites: ['host/access', 'patches/deepseek-vision', 'patches/opencode-provider', 'surface/settings'],
     members: [
       // 🔴 0.1.7 硬切：`installSection` 与 `get` **已被宿主删除**（`SettingsProvider` → `SettingsForms`）。
       //   本表只列**两个宿主世代都提供**的成员 —— 这一条是**跨版本纪律**，理由见下。
@@ -129,6 +165,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'web',
     name: 'web',
     access: 'injected',
+    callSites: ['host/access', 'patches/web-fetch'],
     members: [{ name: 'registerFetchProvider', kind: 'function' }],
     impact: 'web_fetch provider 无法注册 → fake-ip 网络下 web_fetch 不可用',
     required: false,
@@ -137,6 +174,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'systemPrompt',
     name: 'systemPrompt',
     access: 'injected',
+    callSites: ['seams/system-prompt', 'trajectory/session'],
     members: [],
     impact: 'Induction（入口 skill 段）注入失效',
     required: true,
@@ -145,6 +183,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'sessionProjections',
     name: 'sessionProjections',
     access: 'injected',
+    callSites: ['seams/cognitive-trajectory-lifecycle', 'trajectory/reconstruct'],
     members: [{ name: 'snapshot', kind: 'function' }],
     impact: '上下文压力读数失效 → rebuild 提醒不再触发',
     required: false,
@@ -153,6 +192,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'skills',
     name: 'skills',
     access: 'injected',
+    callSites: ['seams/opencode-skills'],
     members: [],
     impact: 'opencode skill 兼容层（.opencode/skills 注册）失效',
     required: false,
@@ -161,40 +201,38 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'shellEnv',
     name: 'shellEnv',
     access: 'injected',
+    callSites: ['seams/env'],
     members: [],
     impact: 'DSH_SERENITY_* 环境事实注入失效',
     required: false,
   },
-  {
-    id: 'agentLoop',
-    name: 'agentLoop',
-    access: 'injected',
-    members: [],
-    impact: '子 agent 无法装配 preset（轨迹载体创建会退到全局工具层）',
-    required: false,
-  },
-  {
-    id: 'subagents',
-    name: 'subagents',
-    access: 'lazy',
-    // 🔴 v1.61（S151 2026-10-17 报告 + 本轨复核）：**两个名字是同一能力的双路实现**。
-    //   宿主 `0.2.1-rc.*+`：正门 = `startActivation(spec)`；`start(name, request)` 只在
-    //   旧宿主（`0.1.7-rc.*` / `0.2.0-rc.*`）存在。产品侧 `resolveSubagentStarter()`
-    //   本来就是"先新后旧"选路 ⇒ **只要有一个在，委派就能用**。
-    //   ⚠️ 此前只钉 `start` ⇒ 每次 health 都印一句**具体但虚假**的
-    //   「委派不可用」，而实测委派真跑正常。
-    //   ⇒ 具体 ≠ 准确：过期探针的误导性正来自它"说得太像真的"。
-    members: [
-      { name: 'startActivation', kind: 'function', anyOf: 'spawn-starter' },
-      { name: 'start', kind: 'function', anyOf: 'spawn-starter' },
-    ],
-    impact: '子 agent 委派不可用（cheap-worker 已下线 ⇒ 现无消费者，仅备将来）',
-    required: false,
-  },
+  // ── 🔴 2026-12-11 删除两条「零调用陈旧声明」（由 tests/host-call-sites.test.ts 判出）──
+  //
+  // ① `agentLoop`（injected，members: []）
+  //    **删因**：全 `src/` 零调用。它进 `inject` 的唯一后果是**无谓地要求一个宿主可能删掉的服务**
+  //    —— 宿主真删了，我们的插件**装载就失败**，而功能本不需要它。
+  //    0.3.0-alpha.1 明说「移除 agent-loop 工厂方法」，上一轮我靠人肉 grep 判"没踩到"；
+  //    现在这条判据变成**机械的**。
+  //    ⚠️ 宿主里 `agentLoop` 服务本身仍在（`dsh-agent-loop/lib/types/index.d.ts:15`）
+  //    ⇒ 删的是**我们的声明**，不是宿主能力。
+  //
+  // ② `subagents`（lazy，members: startActivation | start 双路）
+  //    **删因**：运行时零调用，只在 `host/type-contract.ts:125` 的**类型断言**里出现
+  //    （校验宿主类型形状 ≠ 调用）。其 impact 字段自己就写着「现无消费者，仅备将来」——
+  //    一条**自陈没有消费者**的声明。
+  //    🔴 **双档知识不能丢**（`start` → `startActivation` 的改名史是宿主契约演进的实证）：
+  //    该知识已在 `host/access.ts` 的 `hostSubagents` 删除注释 ＋ 本文件 `HostMember.anyOf`
+  //    的文档里完整保留 ⇒ **代码不留、知识留在原地**（与当初删 `hostSubagents` 同口径）。
   {
     id: 'sessionTitle',
     name: 'sessionTitle',
     access: 'lazy',
+    callSites: [
+      'tools/cognitive-trajectory',
+      'trajectory/rebuild',
+      'trajectory/reconstruct',
+      'wake/scheduler',
+    ],
     members: [{ name: 'rename', kind: 'function' }],
     impact: '会话命名 / rebuild 后重命名跳过（仅告警）',
     required: false,
@@ -203,6 +241,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'tokenMeter',
     name: 'tokenMeter',
     access: 'lazy',
+    callSites: ['trajectory/rebuild'],
     members: [{ name: 'estimateMessage', kind: 'function' }],
     impact: 'rebuild shadow-price 定价失效（计量不准）',
     required: false,
@@ -211,6 +250,13 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'workspaceRegistry',
     name: 'workspaceRegistry',
     access: 'lazy',
+    callSites: [
+      'kernel/ccc-roots',
+      'surface/http',
+      'trajectory/alive',
+      'trajectory/reconstruct',
+      'wake/scheduler',
+    ],
     // 🔴 2026-10-20（owner 裁决「死必须包含归档判断」）：`archivedSessionIds` 从
     //    "可选增强"升为**判活判据的一半**。宿主 `dsh-workspace` 的归档只往该集合加 id、
     //    **日志逐字节不动** ⇒ 只问"日志在不在"的实现在归档上必然判错。
@@ -227,6 +273,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'sessionPersistence',
     name: 'sessionPersistence',
     access: 'lazy',
+    callSites: ['kernel/ccc-roots'],
     members: [{ name: 'list', kind: 'function' }],
     impact: 'CCC 自动发现回落失效（诊断面受限）',
     required: false,
@@ -235,6 +282,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'sessionController',
     name: 'sessionController',
     access: 'lazy',
+    callSites: ['wake/scheduler'],
     members: [{ name: 'resolveAgent', kind: 'function' }],
     impact: 'cognitive trajectory 冷会话唤醒不可用（只能唤醒已加载的 live 会话）——唤醒注册表投递降级',
     required: false,
@@ -243,11 +291,53 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'connection',
     name: 'connection',
     access: 'lazy',
+    callSites: ['gateway/server'],
     members: [
       { name: 'authenticatedUrl', kind: 'function' },
       { name: 'authorizeIndex', kind: 'function' },
     ],
     impact: '双端口网关无法换取 dsh cookie → 外部反代 401',
+    required: false,
+  },
+  {
+    /**
+     * 🔴 **2026-12-11 补登记**（由 `tests/host-call-sites.test.ts` 判出"用了但没登记"）。
+     *
+     * 为什么之前漏了：它是**通过专用读取器** `hostAgentDefaultModel(ctx)` 访问的，
+     * 而读取器住在 `host/access.ts` 里，**不在本表** ⇒ 契约只登记了"有读取器"，没登记"这是个依赖"。
+     * 这正是本次工程化补丁要堵的那个洞：**读取器的存在不等于依赖被声明**。
+     *
+     * 消费点：`trajectory/session.ts` 的 `resolveAgentModel`。
+     * 🔴 缺它的后果**不是**"少个默认值"，而是**整轮失败**：
+     * `agents.create` 不传 `agentOptions` ⇒ `agent.options.model === undefined`
+     * ⇒ 宿主 persona 模板 `powered by the {{model}} model` **严格插值抛错**。
+     */
+    id: 'agentDefaultModel',
+    name: 'agentDefaultModel',
+    access: 'lazy',
+    callSites: ['host/access', 'trajectory/session'],
+    members: [{ name: 'currentSelection', kind: 'function' }],
+    impact: '模型热切换后旧会话载体的默认模型读不到 ⇒ 宿主 persona 严格插值抛错 ⇒ 整轮失败',
+    required: false,
+  },
+  {
+    /**
+     * 🔴 **2026-12-11 补登记**（同批由调用面探针判出）。
+     *
+     * 消费点：`tools/diagram.ts`（把渲染好的 PNG 存进宿主附件域，返回可引用的 ref）。
+     * 访问方式 = `ctx.get('attachments')` 结构化读取（**非** injected）。
+     *
+     * 缺失后果已由调用点自己降级处理（`skip(...)`）⇒ `required: false`。
+     * ⚠️ `imageLimits.mediaTypes` 被读来判"宿主收不收 PNG"—— 那是**能力探测**，
+     * 清单没列它是因为它是个**属性**而调用点做了存在性判断，与 members 的
+     * "缺失即判不可用"语义不同。
+     */
+    id: 'attachments',
+    name: 'attachments',
+    access: 'lazy',
+    callSites: ['tools/diagram'],
+    members: [{ name: 'saveImage', kind: 'function' }],
+    impact: 'diagram 图片无法落盘为宿主附件（降级为不产图，不影响文本交付）',
     required: false,
   },
   {
@@ -275,6 +365,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'storageDomain',
     name: 'storageDomain',
     access: 'lazy',
+    callSites: ['host/storage-domain'],
     members: [{ name: 'open', kind: 'function' }],
     impact: '轨迹绑定无处可存 → §0L 整体不可用（须退回"写会话日志"备选方案）',
     required: false,
@@ -470,12 +561,22 @@ function readService(ctx: unknown, name: string, access: HostAccess): unknown {
  *
  * @param ctx 宿主插件上下文（真实 cordis Context；测试可传结构化替身）
  * @param hostVersion 运行中宿主版本（`readDshVersion()` 结果；null = 未知）
- * @returns 报告（`ok:false` 时 `issues` 逐条给出缺失项与后果）
+ * @param services 要核对的契约（**缺省 = 全局 {@link HOST_SERVICES}**）。
+ *
+ * 🔴 为什么允许注入（2026-12-11 加）：`anyOf` 是**契约机制**，不是某个服务的属性。
+ * 原来那组 `anyOf` 测试拿 `subagents` 当标本，而它作为"零调用陈旧声明"被删了 ——
+ * 若跟着删测试，**机制就再也没有判据**（下次有人改坏 anyOf 分支时不会有任何红）。
+ * ⇒ 让探针收一份契约入参：测试可以喂**合成的契约条目**去验机制，
+ * 而生产路径不传参数、行为完全不变。
  */
-export function probeHostContract(ctx: unknown, hostVersion: string | null = null): HostContractReport {
+export function probeHostContract(
+  ctx: unknown,
+  hostVersion: string | null = null,
+  services: readonly HostServiceContract[] = HOST_SERVICES,
+): HostContractReport {
   const issues: HostContractIssue[] = []
   let checked = 0
-  for (const svc of HOST_SERVICES) {
+  for (const svc of services) {
     checked += 1
     let value: unknown
     try {

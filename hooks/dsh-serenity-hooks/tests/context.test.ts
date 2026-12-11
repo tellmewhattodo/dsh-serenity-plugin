@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 
 vi.mock('@deepseek-ai/dsh-llm', () => ({
   createUserMessage: (o: unknown) => o,
@@ -11,17 +10,20 @@ import { accIdentityText, accMessage, shouldAutoRestore, shouldRestoreActive } f
 import { ACC_VERSION } from '../src/kernel/constants.js'
 import { resetTrajectorySessions } from '../src/trajectory/policy/window.js'
 import { make轨迹约束Session, 轨迹约束Json } from './helpers/trajectory-constraint-fixture.js'
+import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+let t: TempDir
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hooks-ctx-'))
-  writeFileSync(join(dir, '.serenity'), 'test')
+  t = makeTempCcc('hooks-ctx-')
+  dir = t.path
 })
 
 afterEach(() => {
   resetTrajectorySessions() // 进程级注册表（会话 → 轨迹），用例间必须复位
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 describe('context: ACC 身份文本', () => {

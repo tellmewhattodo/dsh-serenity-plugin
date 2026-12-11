@@ -76,8 +76,13 @@ import { setBindingStore } from './trajectory/bound.js'
 export const name = 'dsh-serenity-hooks'
 
 /** 主动调用的服务；其余（agent 事件）随 harness 装配必然存在
- *  （v1.28.0 适配 0.1.2-rc.1：+ 'settings'——B4 settings 服务由 provider 插件加载后才有） */
-export const inject = ['tools', 'webServer', 'sessions', 'shellEnv', 'skills', 'agentLoop', 'agents', 'systemPrompt', 'sessionProjections', 'settings', 'web']
+ *  （v1.28.0 适配 0.1.2-rc.1：+ 'settings'——B4 settings 服务由 provider 插件加载后才有）
+ *
+ *  🔴 2026-12-11 移除 `agentLoop`：全 `src/` 零调用（`tests/host-call-sites.test.ts` 判出），
+ *  契约条目此前已删。它留在 `inject` 里的唯一后果是**无谓地要求一个宿主可能删掉的服务**
+ *  —— 宿主 0.3.0-alpha.1 明说「移除 agent-loop 工厂方法」，真删了 ⇒ 我们的插件**装载失败**，
+ *  而功能本不需要它。删的是**我们的声明**，⛔ 不是宿主能力。 */
+export const inject = ['tools', 'webServer', 'sessions', 'shellEnv', 'skills', 'agents', 'systemPrompt', 'sessionProjections', 'settings', 'web']
 
 /**
  * human-channel（人机信道）的**机器级**配置形状（2026-09-26 owner 定案 ⇒ 实现方案 §2.2）。
