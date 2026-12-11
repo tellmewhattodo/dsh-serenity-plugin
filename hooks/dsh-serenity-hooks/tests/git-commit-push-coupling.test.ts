@@ -30,10 +30,10 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, chmodSync } from 'node:fs'
+import { writeFileSync, mkdirSync, chmodSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import { runGit } from '../src/tools/git/service.js'
 
 function g(cwd: string, ...args: string[]): string {
@@ -50,14 +50,17 @@ const headOf = (cwd: string): string => g(cwd, 'rev-parse', 'HEAD').trim()
 const committedPaths = (cwd: string): string[] =>
   g(cwd, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n').filter(Boolean)
 
-const dirs: string[] = []
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+// 本文件的根**刻意不是 CCC**（测的是 git 行为，与 `.serenity` 无关）⇒ `makeTempDir`。
+// 它一次用例要造好几个临时根 ⇒ 用句柄数组统一收尾，`tmp()` 只返回路径。
+const handles: TempDir[] = []
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+  for (const h of handles.splice(0)) h.cleanup()
 })
 function tmp(prefix: string): string {
-  const d = mkdtempSync(join(tmpdir(), prefix))
-  dirs.push(d)
-  return d
+  const h = makeTempDir(prefix)
+  handles.push(h)
+  return h.path
 }
 
 /** 造「bare 远程 ＋ 一个已 push -u 的工作树」 */

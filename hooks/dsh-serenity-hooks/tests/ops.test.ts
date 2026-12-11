@@ -1,14 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, withTempDir, type TempDir } from './helpers/temp-dir.js'
 import { runKit, KIT_ACTIONS } from '../src/tools/kit/service.js'
 // C5（2026-09-15）：`checkRegistryHealth` 迁入 container-status（唯一取数出口；实现逐字未变）
 import { checkRegistryHealth } from '../src/surface/observation.js'
 import { runGit } from '../src/tools/git/service.js'
 import { runMsm, findEntry } from '../src/tools/msm/service.js'
 
+let t: TempDir
 let dir: string
 
 /**
@@ -29,13 +30,14 @@ const HAS_BUN = ((): boolean => {
 })()
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hooks-ops-'))
+  // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
   // 需求⑤a：注册表单级化——cccName = t → 聚合档 .opencode/skills/t/references/mech-registry.json
-  writeFileSync(join(dir, '.serenity'), 't')
+  t = makeTempCcc('hooks-ops-', 't')
+  dir = t.path
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 describe('kit-ops', () => {
@@ -294,14 +296,12 @@ describe('kit-ops: 注册表完整性检查（需求⑤c——dashboard health r
     expect(h.issues.some((i) => i.includes('script not found'))).toBe(true)
   })
 
-  it('cccName 缺失（无 .serenity）→ path:null（不抛错）', () => {
-    const bare = mkdtempSync(join(tmpdir(), 'hooks-ops-bare-'))
-    try {
-      const h = checkRegistryHealth(bare)
+  it('cccName 缺失（无 .serenity）→ path:null（不抛错）', async () => {
+    // 🔴 刻意用**裸临时目录**（⛔ 不是 makeTempCcc）：本用例要的正是"没有 .serenity"。
+    await withTempDir('hooks-ops-bare-', (bare) => {
+      const h = checkRegistryHealth(bare.path)
       expect(h.path).toBeNull()
       expect(h.ok).toBe(true)
-    } finally {
-      rmSync(bare, { recursive: true, force: true })
-    }
+    })
   })
 })

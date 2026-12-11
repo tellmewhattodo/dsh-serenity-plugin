@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 import {
   localstorePath,
   LOCALSTORE_FILENAME,
@@ -24,15 +24,17 @@ import {
  * gitignore 物理保证 / container_git 联动检查。
  */
 
+let t: TempDir
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'localstore-'))
-  writeFileSync(join(dir, '.serenity'), 'test')
+  // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+  t = makeTempCcc('localstore-')
+  dir = t.path
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 describe('localstore: 路径与 git 策略', () => {
@@ -181,7 +183,7 @@ describe('localstore: runLocalStore 入口', () => {
   it('show 对凭据只返回元数据（无值）', () => {
     // 🔴 哨兵值必须**不可能出现在路径里**（S142 v1.51.1 修的一处**假红**）：
     //    旧版哨兵是 `'v1'`（两字符），而 `show` 的返回体含 `path` =
-    //    `<dir>/localstore.json`，其中 `<dir>` 是 `mkdtempSync('localstore-')` 的**随机后缀**。
+    //    `<dir>/localstore.json`，其中 `<dir>` 是 `makeTempCcc('localstore-')` 的**随机后缀**。
     //    实测撞上一次：临时目录名 `localstore-nv1jgH` 里带 `v1` ⇒ 断言
     //    `not.toContain('v1')` **假红**（被测行为完全正确）。
     //    ⇒ 判据纪律「读数器本身要先证明不瞎」：**断言里的哨兵不能与"无关字段的取值空间"重叠**。

@@ -14,29 +14,31 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, symlinkSync, readFileSync } from 'node:fs'
+import { writeFileSync, mkdirSync, rmSync, existsSync, symlinkSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import { runCcFs, type CcFsArgs } from '../src/tools/fs/service.js'
 
+// 🔴 2026-12-11：根与"根外目录"改用共享夹具（判据一个字未改）。
+// `outside` 是**惰性**创建的（只有路径校验类用例才要），故用可空句柄：`afterEach` 里
+// 可选链天然处理"本用例没创建过它"，⛔ 不提前到 beforeEach 无条件造。
+let t: TempDir
+let outsideT: TempDir | null = null
 let dir: string
-let outside: string | null
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hooks-fsguards-'))
-  outside = null
-  writeFileSync(join(dir, '.serenity'), 'test')
-  mkdirSync(join(dir, 'docs', 'nested'), { recursive: true })
+  t = makeTempCcc('hooks-fsguards-')
+  dir = t.path
+  t.mkdir(join('docs', 'nested'))
   writeFileSync(join(dir, 'docs', 'nested', 'a.md'), 'hello')
+  outsideT = null
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
-  if (outside) {
-    rmSync(outside, { recursive: true, force: true })
-    outside = null
-  }
+  t.cleanup()
+  outsideT?.cleanup()
+  outsideT = null
 })
 
 function run(action: CcFsArgs['action'], extra: Partial<CcFsArgs> = {}): unknown {
@@ -44,8 +46,8 @@ function run(action: CcFsArgs['action'], extra: Partial<CcFsArgs> = {}): unknown
 }
 
 function outsideDir(): string {
-  outside = mkdtempSync(join(tmpdir(), 'hooks-fsguards-out-'))
-  return outside
+  outsideT = makeTempDir('hooks-fsguards-out-')
+  return outsideT.path
 }
 
 // ── 守卫：缺参 / 不存在 / 未知动作（成片的 `cstat-no` 守卫体） ──────────────────────

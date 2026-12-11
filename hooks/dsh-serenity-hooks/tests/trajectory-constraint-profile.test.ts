@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import {
   readTrajectoryConstraintAt,
   readTrajectoryConstraintByCode,
@@ -24,17 +25,18 @@ import { BIND_FILENAME } from '../src/trajectory/bind-file.js'
  *  ④ **J2 会话判据两来源并取**：持久绑定窗口期由注册表兜（只取一个就有真 bug）。
  */
 
+let t: TempDir
 let root: string
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'hooks-轨迹约束profile-'))
-  writeFileSync(join(root, '.serenity'), 'test')
-  mkdirSync(join(root, 'AGENT_SESSIONS'), { recursive: true })
+  t = makeTempCcc('hooks-轨迹约束profile-')
+  root = t.path
+  t.mkdir('AGENT_SESSIONS')
   resetTrajectorySessions()
 })
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
+  t.cleanup()
 })
 
 /** 造一条轨迹目录，可选写入约束面 */
@@ -178,10 +180,14 @@ describe('轨迹约束-profile: 按编码 / 全量枚举', () => {
   })
 
   it('无 AGENT_SESSIONS 目录 ⇒ 空数组（不抛）', () => {
-    const bare = mkdtempSync(join(tmpdir(), 'hooks-bare-'))
-    expect(listTrajectoryConstraints(bare)).toEqual([])
-    expect(findDirNameByCode(bare, 'x')).toBeNull()
-    rmSync(bare, { recursive: true, force: true })
+    // 🔴 刻意用**裸临时目录**（⛔ 不是 makeTempCcc）：本用例要的正是"没有 AGENT_SESSIONS"。
+    const bare = makeTempDir('hooks-bare-')
+    try {
+      expect(listTrajectoryConstraints(bare.path)).toEqual([])
+      expect(findDirNameByCode(bare.path, 'x')).toBeNull()
+    } finally {
+      bare.cleanup()
+    }
   })
 })
 

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。本文件全是**用例内联**造的 CCC
+// ⇒ 一律 `withTempCcc`，逐条 `try/finally` 从代码里消失。
+import { withTempCcc } from './helpers/temp-dir.js'
 
 vi.mock('@deepseek-ai/dsh-llm', () => ({
   createUserMessage: (o: unknown) => o,
@@ -61,23 +62,21 @@ describe('keeper: 激活门控（只在 .serenity 存在的目录生效）', () 
   })
 
   it('CCC 目录：达阈值注入 [COGNITIVE-TRAJECTORY-ASSISTANT · CHECKPOINT] 提醒', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'keeper-gate-'))
-    writeFileSync(join(dir, '.serenity'), 'test')
-    try {
+    // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。逐条用例内联造世界的形态
+    //    ⇒ 用 withTempCcc，`finally` 从代码里消失。
+    await withTempCcc(async (c) => {
       const listener = captureListener()
       const downstream = (await listener(
-        fakeExec(dir),
+        fakeExec(c.path),
         {},
         () => Promise.resolve({ kind: 'accept', additionalContexts: [] }),
       )) as { kind: string; additionalContexts: { content: { text: string }[] }[] }
       expect(downstream.kind).toBe('accept')
       const texts = (downstream.additionalContexts ?? [])
-        .map((c) => c.content?.map((b) => b.text).join(''))
+        .map((cc) => cc.content?.map((b) => b.text).join(''))
         .join('\n')
       expect(texts).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT-recorded-K1]')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    })
   })
 })
 
@@ -124,32 +123,26 @@ describe('v1.23.3 重建提醒：不做节流（每轮都催）+ 连续 3 轮升
   }
 
   it('每次超阈值都注入交接提醒（不做节流）', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'keeper-rebuild-'))
-    writeFileSync(join(dir, '.serenity'), 'test')
-    try {
+    await withTempCcc(async (c) => {
       const { listener } = captureWithPressure()
       // 连续两次工具调用 → 每次都注入交接提醒（无冷却跳过）
       // 🔴 2026-11-16：`LIMIT` 已并入 `HANDOVER`（rebuild ≡ reconstruct 共用一条注入）。
-      const t1 = await runOnce(listener, 's1', dir)
-      const t2 = await runOnce(listener, 's1', dir)
+      const t1 = await runOnce(listener, 's1', c.path)
+      const t2 = await runOnce(listener, 's1', c.path)
       expect(t1).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       expect(t2).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       // 第 2 轮仍未升级：升级档只有语气更硬，**token 不变**（2026-11-16 裁定不加 ESCALATED 标记）
       expect(t2).not.toContain('STOP:')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    })
   })
 
   it('连续 3 轮超阈值未交接 → 升级为 STOP 强制语气（token 不变，持续催）', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'keeper-rebuild-'))
-    writeFileSync(join(dir, '.serenity'), 'test')
-    try {
+    await withTempCcc(async (c) => {
       const { listener } = captureWithPressure()
-      const t1 = await runOnce(listener, 's2', dir)
-      const t2 = await runOnce(listener, 's2', dir)
-      const t3 = await runOnce(listener, 's2', dir)
-      const t4 = await runOnce(listener, 's2', dir)
+      const t1 = await runOnce(listener, 's2', c.path)
+      const t2 = await runOnce(listener, 's2', c.path)
+      const t3 = await runOnce(listener, 's2', c.path)
+      const t4 = await runOnce(listener, 's2', c.path)
       expect(t1).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       expect(t2).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       // 🔴 升级的**判据是语气**，不是 token：同一个 HANDOVER token 贯穿两档，
@@ -159,9 +152,7 @@ describe('v1.23.3 重建提醒：不做节流（每轮都催）+ 连续 3 轮升
       expect(t4).toContain('STOP:') // 升级后持续催（不重置）
       // 状态累计可见
       expect(rebuildReminderStateSnapshot().get('s2')?.consecutive).toBeGreaterThanOrEqual(4)
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    })
   })
 
   /**
@@ -213,35 +204,27 @@ describe('v1.23.3 重建提醒：不做节流（每轮都催）+ 连续 3 轮升
   }
 
   it('🔴 累计量超 1000M 但上下文未超 ⇒ **不提醒**（累计量不是触发源）', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'keeper-norush-'))
-    writeFileSync(join(dir, '.serenity'), 'test')
-    try {
+    await withTempCcc(async (c) => {
       // 上下文远低于阈值（阈值 8K，这里只给 1000）＋ 累计量远超 10 亿
       const listener = captureWith(1000, true)
-      const t1 = await runOnce(listener, 's3', dir)
-      const t2 = await runOnce(listener, 's3', dir)
-      const t3 = await runOnce(listener, 's3', dir)
+      const t1 = await runOnce(listener, 's3', c.path)
+      const t2 = await runOnce(listener, 's3', c.path)
+      const t3 = await runOnce(listener, 's3', c.path)
       expect(t1).not.toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       expect(t2).not.toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       expect(t3).not.toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       // 反向：催促状态根本没被累加（证明不是"提醒了但没渲染"）
       expect(rebuildReminderStateSnapshot().get('s3')).toBeUndefined()
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    })
   })
 
   it('🔴 正控（与上条配对）：同样的累计量，上下文一旦超阈 ⇒ **必须**提醒', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'keeper-rush-'))
-    writeFileSync(join(dir, '.serenity'), 'test')
-    try {
+    await withTempCcc(async (c) => {
       const listener = captureWith(9000, true)
-      const t1 = await runOnce(listener, 's4', dir)
+      const t1 = await runOnce(listener, 's4', c.path)
       expect(t1).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
       // 提醒只指名 rebuild（1.A），⛔ 不出现 reconstruct（走哪条路由机械层定）
       expect(t1).not.toContain('reconstruct')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    })
   })
 })

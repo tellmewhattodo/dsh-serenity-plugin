@@ -61,9 +61,12 @@
  *  · `it()` 标题内不用直引号（用「」）。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+// 用 `makeTempDir` 而**不是** `makeTempCcc` —— 本文件多数用例的根**刻意不是 CCC**，
+// 只有 §B 那两条自己写 `.serenity` 把它变成 CCC（"有没有标记"正是那两条的前置条件）。
+import { makeTempDir, type TempDir } from './helpers/temp-dir.js'
 
 // ── 🔴 只替换被调方，被测模块 `wake/scheduler.ts` **真跑** ──────────────────
 // 用 importActual 保留真实实现，只换掉下面这几个"可注入失败"与"可观测"的点。
@@ -150,6 +153,7 @@ import { CRO_HOST_FILENAME } from '../src/cro/core.js'
 const DIR_NAME = '2026-09-13--S999--sched-target--auto'
 const BOUND_ID = 'sess-sched-1'
 
+let t: TempDir
 let root: string
 
 function writeSessionDir(dirName = DIR_NAME): string {
@@ -196,7 +200,8 @@ function makeAgent(status?: string) {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'dsp-sched-br-'))
+  t = makeTempDir('dsp-sched-br-')
+  root = t.path
   croState.enabled = true
   croState.listThrows = false
   croState.dirs = []
@@ -211,7 +216,7 @@ afterEach(() => {
   __setSimpleSourceForTest(null)
   __resetWakeSchedulerStateForTest()
   vi.restoreAllMocks()
-  rmSync(root, { recursive: true, force: true })
+  t.cleanup()
 })
 
 // ─────────────────────────────────────────────────────────────────────────────

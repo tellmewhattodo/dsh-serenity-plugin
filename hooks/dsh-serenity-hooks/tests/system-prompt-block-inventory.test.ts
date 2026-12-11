@@ -41,12 +41,13 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs'
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, withTempCcc, type TempDir } from './helpers/temp-dir.js'
 import { serenitySystemPrompt } from '../src/seams/system-prompt.js'
 import { useSession, resetActiveSessionStore } from '../src/trajectory/core.js'
 
+let t: TempDir
 let dir: string
 let cfg: string
 let oldEnv: string | undefined
@@ -59,9 +60,8 @@ function headingsIn(text: string): string[] {
   return [...text.matchAll(/^=== (Serenity .+?) ===$/gm)].map((m) => m[1]!)
 }
 
-/** 合成 CCC：`.serenity` 记号 ＋ 一个顶层入口 skill（与既有用例同形） */
+/** 合成 CCC 的**内容**：一个顶层入口 skill（`.serenity` 标记由 makeTempCcc 写） */
 function setupCcc(): void {
-  writeFileSync(join(dir, '.serenity'), 'test')
   mkdirSync(join(dir, '.opencode', 'skills', 'other-serenity'), { recursive: true })
   writeFileSync(
     join(dir, '.opencode', 'skills', 'other-serenity', 'SKILL.md'),
@@ -70,7 +70,9 @@ function setupCcc(): void {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'sp-inv-'))
+  // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+  t = makeTempCcc('sp-inv-')
+  dir = t.path
   setupCcc()
   // 🔴 **必须钉死全局配置**：本判据断言的是"块集合"，而 persona / humor / workRegister
   //    三个块的条件**全部来自全局配置文件**。不钉 ⇒ 断言会随**跑测这台机器的个人配置**变化
@@ -88,7 +90,7 @@ afterEach(() => {
   // 🔴 `useSession` 写的是**模块级内存 Map** ⇒ 不重置会污染后续用例
   //    （本仓 `osp-alignment.test.ts` 同款，见其 `resetActiveSessionStore` 用法）
   resetActiveSessionStore()
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 describe('system-prompt 装配：块清单闭合（多一个/少一个都必须红）', () => {
@@ -205,7 +207,7 @@ describe('system-prompt 头注：块清单与装配产物必须一致（注释�
     return [...header.matchAll(named)].map((m) => m[1]!)
   }
 
-  it('🔴 头注点名的标题集合 == 产物的标题集合（缺一个、多一个、写错一个都必须红）', () => {
+  it('🔴 头注点名的标题集合 == 产物的标题集合（缺一个、多一个、写错一个都必须红）', async () => {
     // 产物侧取**条件全开**的那一轮（头注描述的是完整清单，含条件块）
     writeFileSync(join(dir, '.serenity-safe-on'), 'now')
     writeFileSync(join(dir, 'localstore.json'), '{"credentials":{"K":"v"}}\n')
@@ -227,24 +229,20 @@ describe('system-prompt 头注：块清单与装配产物必须一致（注释�
     for (const h of headingsIn(serenitySystemPrompt(dir, 'scope-sess', undefined, 'session-x'))) emitted.add(h)
 
     // 轨迹块只有传了 dirName 才出现，而头注里点了它 ⇒ 判据要按"可能出现的全集"比
-    const trajProbe = mkdtempSync(join(tmpdir(), 'sp-traj-'))
-    try {
-      writeFileSync(join(trajProbe, '.serenity'), 'test')
-      mkdirSync(join(trajProbe, 'AGENT_SESSIONS', '2026-01-01--S001--x'), { recursive: true })
+    await withTempCcc(async (trajProbe) => {
+      mkdirSync(join(trajProbe.path, 'AGENT_SESSIONS', '2026-01-01--S001--x'), { recursive: true })
       writeFileSync(
-        join(trajProbe, 'AGENT_SESSIONS', '2026-01-01--S001--x', 'PROMPT.md'),
+        join(trajProbe.path, 'AGENT_SESSIONS', '2026-01-01--S001--x', 'PROMPT.md'),
         '# 轨迹章程\n正文',
       )
-      mkdirSync(join(trajProbe, '.opencode', 'skills', 'other-serenity'), { recursive: true })
+      mkdirSync(join(trajProbe.path, '.opencode', 'skills', 'other-serenity'), { recursive: true })
       writeFileSync(
-        join(trajProbe, '.opencode', 'skills', 'other-serenity', 'SKILL.md'),
+        join(trajProbe.path, '.opencode', 'skills', 'other-serenity', 'SKILL.md'),
         '---\nname: other-serenity\ndescription: 系统入口\n---\n顶层入口原文内容',
       )
-      const withTraj = serenitySystemPrompt(trajProbe, 'scope-x', '2026-01-01--S001--x', 'session-x')
+      const withTraj = serenitySystemPrompt(trajProbe.path, 'scope-x', '2026-01-01--S001--x', 'session-x')
       for (const h of headingsIn(withTraj)) emitted.add(h)
-    } finally {
-      rmSync(trajProbe, { recursive: true, force: true })
-    }
+    })
 
     const named = titlesNamedInHeaderComment()
     // ⚠️ 反引号里的 `=== Serenity … ===` 是**模式**（省略号），不是某个真标题 ⇒ 过滤掉省略号项。

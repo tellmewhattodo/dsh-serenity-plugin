@@ -12,18 +12,23 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+// 用 `makeTempDir` 而**不是** `makeTempCcc` —— 本文件从不写 `.serenity`（扫描器按路径直读，
+// 不做 CCC 归属判定）⇒ 用 makeTempCcc 会凭空多一个标记，掩盖"它根本不查标记"这一事实。
+import { makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import { injectVoyageVocab, scanVoyageLiveVocab } from '../src/surface/voyage/vocab.js'
 
+let t: TempDir
 let root: string
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'voyage-vocab-'))
+  t = makeTempDir('voyage-vocab-')
+  root = t.path
 })
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
+  t.cleanup()
 })
 
 /** 造一个最小 CCC 骨架（技能 / 本体 / 注册表 / 轨迹） */
