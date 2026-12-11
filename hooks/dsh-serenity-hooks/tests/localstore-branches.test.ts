@@ -37,9 +37,9 @@
  * · **⑧ 不声称一个我没挣到的覆盖**：`:121` 的 `?? err` 右侧需 catch 抛**非 Error** ⇒ 见「诚实边界」。
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 
 import {
   localstorePath,
@@ -50,15 +50,17 @@ import {
   checkLocalstoreGitCompliance,
 } from '../src/tools/localstore/service.js'
 
+let t: TempDir
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'localstore-br-'))
-  writeFileSync(join(dir, '.serenity'), 'test')
+  // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+  t = makeTempCcc('localstore-br-')
+  dir = t.path
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 /** 读**磁盘**上的档（判据 = 实际内容，不是返回值自述）；档不存在 ⇒ 空档 */

@@ -15,9 +15,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, withTempDir, type TempDir } from './helpers/temp-dir.js'
 
 vi.mock('@deepseek-ai/dsh-tools', () => ({ defineTool: (o: unknown) => o }))
 
@@ -25,16 +25,18 @@ import { runDiag, renderDiag } from '../src/tools/diag/service.js'
 import { CRO_FILENAME } from '../src/cro/core.js'
 import { CRO_RULE_FILENAME } from '../src/cro/runner.js'
 
+let t: TempDir
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'diag-'))
-  writeFileSync(join(dir, '.serenity'), 'test')
-  mkdirSync(join(dir, 'AGENT_SESSIONS'), { recursive: true })
+  // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+  t = makeTempCcc('diag-')
+  dir = t.path
+  t.mkdir('AGENT_SESSIONS')
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 /** 最小 fake ctx：live 会话清单 + 无 agent（诊断必须容得下"定位不到"） */
@@ -314,16 +316,14 @@ describe('diag: 时钟渲染的三个可选段 + 归属缺失的回退文案', (
   })
 
   it('会话 cwd 不在任何 CCC 内 ⇒ 渲染回退文案（B6）', async () => {
-    const nonCcc = mkdtempSync(join(tmpdir(), 'not-a-ccc-'))
-    try {
-      const r = await runDiag(fakeCtx([{ id: 's-orphan', cwd: nonCcc }]) as never, dir)
+    // 🔴 刻意用**裸临时目录**（⛔ 不是 makeTempCcc）：本用例要的正是"不在任何 CCC 内"。
+    await withTempDir('not-a-ccc-', async (nonCcc) => {
+      const r = await runDiag(fakeCtx([{ id: 's-orphan', cwd: nonCcc.path }]) as never, dir)
       const s = r.live.liveSessions[0]!
       // 前置（正控）：确认确实处于"归属缺失"态，否则本用例没测到 B6
       expect(s.cccRoot ?? null).toBeNull()
       expect(renderDiag(r)).toContain('(非 CCC)')
-    } finally {
-      rmSync(nonCcc, { recursive: true, force: true })
-    }
+    })
   })
 
   it('会话 cwd 为 null ⇒ cwd 回退为「(无)」（B6 的另一侧）', async () => {

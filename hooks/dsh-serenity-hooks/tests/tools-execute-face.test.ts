@@ -27,10 +27,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 
 import { NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
@@ -39,6 +38,7 @@ import { gitTool } from '../src/tools/git/index.js'
 import { localstoreTool } from '../src/tools/localstore/index.js'
 import { createKitTool } from '../src/tools/kit/index.js'
 import { createImBridgeTool } from '../src/tools/im-bridge.js'
+import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 
 /** 工厂形工具的 ctx 形参类型（不额外 import `cordis` 的类型） */
 type Ctx = Parameters<typeof createKitTool>[0]
@@ -68,33 +68,33 @@ function execIn(cwd: string): unknown {
   return { agent: { session: { header: { cwd } } } }
 }
 
+let tc: TempDir       // ccc：有 `.serenity` ＋ `.opencode/serenity.json`
+let to: TempDir       // outside：无 `.serenity`
+let tg: TempDir       // gitCcc：有 `.serenity` ＋ 真 git init
 let ccc = ''      // 有 `.serenity` ＋ `.opencode/serenity.json`（一个正常可解析的 CCC 配置）
 let outside = ''  // 无 `.serenity` ⇒ cccRootForExec 解析不到
 let gitCcc = ''   // 有 `.serenity` ＋ 真 `git init`（`container_git status` 要真仓库）
 
 beforeEach(() => {
-  ccc = mkdtempSync(join(tmpdir(), 'tools-exec-ccc-'))
-  writeFileSync(join(ccc, '.serenity'), 'home-serenity\n', 'utf-8')
-  mkdirSync(join(ccc, '.opencode'), { recursive: true })
-  writeFileSync(
-    join(ccc, '.opencode', 'serenity.json'),
-    JSON.stringify({ sessionKeeper: { threshold: 100 } }),
-    'utf-8',
-  )
+  // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。三个目录的语义差别见上行注释。
+  tc = makeTempCcc('tools-exec-ccc-', 'home-serenity\n')
+  ccc = tc.path
+  tc.writeJSON(join('.opencode', 'serenity.json'), { sessionKeeper: { threshold: 100 } })
 
-  outside = mkdtempSync(join(tmpdir(), 'tools-exec-out-'))
+  to = makeTempDir('tools-exec-out-')
+  outside = to.path
 
-  gitCcc = mkdtempSync(join(tmpdir(), 'tools-exec-git-'))
-  writeFileSync(join(gitCcc, '.serenity'), 'home-serenity\n', 'utf-8')
+  tg = makeTempCcc('tools-exec-git-', 'home-serenity\n')
+  gitCcc = tg.path
   // `keep.txt` 是**第二个**未跟踪文件：让 `status` 的断言有两个具名条目可比（单条目容易被"空数组也绿"混淆）
   writeFileSync(join(gitCcc, 'keep.txt'), 'probe\n', 'utf-8')
   execFileSync('git', ['init', '-q'], { cwd: gitCcc })
 })
 
 afterEach(() => {
-  rmSync(ccc, { recursive: true, force: true })
-  rmSync(outside, { recursive: true, force: true })
-  rmSync(gitCcc, { recursive: true, force: true })
+  tc.cleanup()
+  to.cleanup()
+  tg.cleanup()
 })
 
 /** 5 个靶（含 2 个工厂形 —— 见文件头） */

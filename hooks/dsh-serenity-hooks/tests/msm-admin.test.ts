@@ -25,10 +25,10 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, symlinkSync, chmodSync, readFileSync, existsSync } from 'node:fs'
+import { writeFileSync, mkdirSync, rmSync, symlinkSync, chmodSync, readFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import { runMsm, runMsmAsync, checkRegistryQuality, compactRegistryQuality } from '../src/tools/msm/service.js'
 
 const SCRIPTS_REL = '.opencode/skills/t/scripts'
@@ -55,22 +55,25 @@ const HAS_BUN = ((): boolean => {
 /** root 下 `chmod 000` 对 root 用户无效 ⇒ 权限类用例在 root 上如实跳过 */
 const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0
 
+let t: TempDir
 let dir: string
+let outsideT: TempDir | null = null
 let outside: string | null
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hooks-msm-admin-'))
-  outside = null
+  // 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
   // 注册表单级化：cccName = t ⇒ 聚合档 .opencode/skills/t/references/mech-registry.json
-  writeFileSync(join(dir, '.serenity'), 't')
+  t = makeTempCcc('hooks-msm-admin-', 't')
+  dir = t.path
+  outside = null
+  outsideT = null
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
-  if (outside) {
-    rmSync(outside, { recursive: true, force: true })
-    outside = null
-  }
+  t.cleanup()
+  outsideT?.cleanup()
+  outside = null
+  outsideT = null
 })
 
 // ── 夹具助手 ──────────────────────────────────────────────────────────────────
@@ -332,7 +335,8 @@ describe('msm-ops · 安全边界：真 symlink 逃逸', () => {
 
   it('词法根内、symlink 指向根外 ⇒ 拒绝（`--flag=value` 形态）', () => {
     setupPathFlagEntry()
-    outside = mkdtempSync(join(tmpdir(), 'hooks-msm-outside-'))
+    outsideT = makeTempDir('hooks-msm-outside-')
+    outside = outsideT.path
     symlinkSync(outside, join(dir, 'link'), 'dir')
     expect(() => runMsm(dir, { action: 'exec', name: 'x', args: ['--out=link'] })).toThrow(/resolves via symlink outside the root/)
     expect(existsSync(join(dir, 'spawned.marker'))).toBe(false)
@@ -340,7 +344,8 @@ describe('msm-ops · 安全边界：真 symlink 逃逸', () => {
 
   it('同一条 symlink 以空格形态传入 ⇒ 同样拒绝（位置参数分支）', () => {
     setupPathFlagEntry()
-    outside = mkdtempSync(join(tmpdir(), 'hooks-msm-outside-'))
+    outsideT = makeTempDir('hooks-msm-outside-')
+    outside = outsideT.path
     symlinkSync(outside, join(dir, 'link'), 'dir')
     expect(() => runMsm(dir, { action: 'exec', name: 'x', args: ['--out', 'link'] })).toThrow(/resolves via symlink outside the root/)
     expect(existsSync(join(dir, 'spawned.marker'))).toBe(false)

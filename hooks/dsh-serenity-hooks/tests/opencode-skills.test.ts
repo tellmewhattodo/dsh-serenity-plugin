@@ -1,19 +1,21 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { parseFrontmatter, listOpencodeSkillDirs, loadOpencodeSkill } from '../src/skills/opencode-scan.js'
 import { registerOpencodeSkills, OPENCODE_PROVIDER, OPENCODE_RANK } from '../src/seams/opencode-skills.js'
+import { makeTempCcc, withTempDir, type TempDir } from './helpers/temp-dir.js'
 
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+let t: TempDir
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'oc-skills-'))
-  writeFileSync(join(dir, '.serenity'), 'test')
+  t = makeTempCcc('oc-skills-')
+  dir = t.path
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 describe('opencode-scan: frontmatter 解析（opencode skill 标准）', () => {
@@ -118,14 +120,13 @@ describe('opencode-skills seam: registerOpencodeSkills provider（P1-1 补测—
   it('list：非 CCC cwd（无 .serenity）→ 空候选', async () => {
     registerOpencodeSkills(fakeCtx() as never)
     const provider = captured!()
-    const outside = mkdtempSync(join(tmpdir(), 'oc-outside-'))
-    try {
-      const res = await provider.list({ cwd: outside })
+    // 🔴 刻意用**裸临时目录**（⛔ 不是 makeTempCcc）：本用例要的正是"没有 .serenity"的 cwd。
+    //    ⇒ 改用 withTempDir，清理交给夹具（原先手写 try/finally + rmSync）。
+    await withTempDir('oc-outside-', async (o) => {
+      const res = await provider.list({ cwd: o.path })
       expect(res.candidates).toEqual([])
       expect(res.complete).toBe(true)
-    } finally {
-      rmSync(outside, { recursive: true, force: true })
-    }
+    })
   })
 
   it('list：skill 无 name（frontmatter 缺 name）→ 跳过', async () => {

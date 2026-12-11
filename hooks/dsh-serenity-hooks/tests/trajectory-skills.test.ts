@@ -36,9 +36,9 @@ vi.mock('node:fs', async (importOriginal) => {
   }
 })
 
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { writeFileSync, mkdirSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, dirname } from 'node:path'
-import { tmpdir } from 'node:os'
+import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 import { fileURLToPath } from 'node:url'
 import {
   parseDeclaredSkills,
@@ -53,17 +53,19 @@ import { findSkillMd } from '../src/skills/discovery.js'
 import { registerCognitiveTrajectorySkillSection, serenitySystemPrompt } from '../src/seams/system-prompt.js'
 import { cognitiveTrajectoryCompactionReminderText } from '../src/seams/cognitive-trajectory-lifecycle.js'
 
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+let t: TempDir
 let dir: string
 let seq = 0
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'traj-skills-'))
-  writeFileSync(join(dir, '.serenity'), 'test')
+  t = makeTempCcc('traj-skills-')
+  dir = t.path
   h.fs.length = 0
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 // ── 夹具 ──

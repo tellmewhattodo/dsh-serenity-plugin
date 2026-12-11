@@ -34,11 +34,11 @@
  *   rev-parse 无输出"的畸形仓库，构造出的形态会偏离真实故障，故不造。
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { runGit } from '../src/tools/git/service.js'
+import { makeTempDir, type TempDir } from './helpers/temp-dir.js'
 
 /** 在 `cwd` 跑一条真 git 命令（本文件一律不 mock） */
 function g(cwd: string, ...args: string[]): string {
@@ -51,14 +51,18 @@ function initRepo(cwd: string): void {
   g(cwd, 'config', 'user.name', 't')
 }
 
+// 🔴 2026-12-11：造世界改用共享夹具（判据一个字未改）。
+// 本文件用的是**裸临时目录**（不写 .serenity）—— 测的是 git-ops 本身，与 CCC 无关。
+let t: TempDir
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hooks-git-local-'))
+  t = makeTempDir('hooks-git-local-')
+  dir = t.path
 })
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true })
+  t.cleanup()
 })
 
 // ── A 组：status 解析面 ───────────────────────────────────────────────────────────
