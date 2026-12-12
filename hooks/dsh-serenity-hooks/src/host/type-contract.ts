@@ -84,7 +84,13 @@ type _ToolsGuard = Expect<Extends<Ret<HostContext['tools']['guard']>, unknown>>
 /** 会话定位/rebuild/CCC 解析（`access.ts` `hostSessionCwds`、`surface/debug.ts`、`surface/http.ts`） */
 type _SessionsList = Expect<Extends<Ret<HostContext['sessions']['list']>, readonly unknown[]>>
 type _SessionsGet = Expect<Extends<Ret<HostContext['sessions']['get']>, unknown>>
-type _SessionsCreate = Expect<Extends<Ret<HostContext['sessions']['create']>, unknown>>
+// 🔴 2026-12-12（0.3.0-rc.1 适配）：`sessionStore.create` **已从宿主删除**。
+//    0.2.x：`ctx.sessions.create()` 存在；0.3.0：`SessionStore` 只剩 get/list/enter/announce 一族，
+//    会话创建整体上移到 **`ctx.agents`**（`AgentRegistry.create` / `createFromData`）。
+//    ⇒ 本仓**零调用**（`grep -r 'sessions\.create' src/` 无命中）⇒ **删掉这条断言，不补替代**：
+//    为"我不用的能力"保留断言，等于替宿主守一份与我无关的契约，且升级时白红一次。
+//    📌 **知识留在原地**：这条演变已记在这里 ＋ `docs/dsh-0.3.0-adaptation-plan.md` §5.6。
+//    将来谁要造会话 ⇒ 走 `ctx.agents`，⛔ 不要再找 `ctx.sessions.create`。
 
 /** CCC 自动发现回落（`surface/debug.ts:103`；v1.31.6 C4 现场：list 形状在 0.1.5 变了） */
 type _PersistenceList = Expect<Extends<Awaited<Ret<HostContext['sessionPersistence']['list']>>, readonly unknown[]>>
@@ -164,8 +170,21 @@ type _WebServerPort = Expect<Extends<HostContext['webServer']['port'], number | 
  */
 type _SessionHeaderCwd = Expect<Extends<NonNullable<Ret<HostContext['sessions']['get']>>['header']['cwd'], string | undefined>>
 
-/** `session.header` 的派生判据：`origin === 'subagent'` / `parentSession` / `delegationDepth`（`seams/context.ts:116`、`bootstrap.ts:285`） */
-type _SessionHeaderOrigin = Expect<Extends<NonNullable<Ret<HostContext['sessions']['get']>>['header']['origin'], 'subagent' | undefined>>
+/**
+ * `session.header` 的派生判据：`origin === 'subagent'` / `parentSession` / `delegationDepth`
+ * （`seams/context.ts:116`、`bootstrap.ts:285`）
+ *
+ * 🔴 2026-12-12（0.3.0-rc.1 适配）：宿主的 `SessionOrigin` 从 `'subagent'` 单值
+ * **扩成 `'subagent' | 'side' | 'rewind'` 三值**（`dsh-session/lib/types/types.d.ts:116`）。
+ *
+ * ⚠️ 原来这条写成 `Extends<origin, 'subagent' | undefined>` —— 0.3.0 下它**恒 false**，
+ * 但**红的原因不是"我们坏了"，而是"宿主的值域变宽了"**。
+ * ⇒ 判据的本意是「**我们能问出"这是不是子代理"这件事**」，不是「origin 只能取一个值」。
+ * ⇒ 改成断言**我们实际消费的那一个值仍可能被取到**（`'subagent'` 是 `SessionOrigin` 的成员），
+ *    且**新值不破坏我们的分支**：我们对 `'side'`／`'rewind'` 一律按"非 subagent"处理（见 `seams/context.ts`）。
+ * ⛔ 不要把它写成 `Extends<SessionOrigin, string>` 这种"放水到能过"的形态 —— 那等于删掉判据。
+ */
+type _SessionHeaderOrigin = Expect<Extends<'subagent', NonNullable<NonNullable<Ret<HostContext['sessions']['get']>>['header']['origin']>>>
 type _SessionHeaderParent = Expect<Extends<NonNullable<Ret<HostContext['sessions']['get']>>['header']['parentSession'], unknown>>
 type _SessionHeaderDepth = Expect<Extends<NonNullable<Ret<HostContext['sessions']['get']>>['header']['delegationDepth'], number | undefined>>
 

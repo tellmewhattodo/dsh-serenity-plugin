@@ -23,11 +23,31 @@ import type { Context } from 'cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { GenerateOptions, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
+import type { Events } from '@deepseek-ai/cordis'
 import { cccRootForCwd } from '../kernel/ccc-roots.js'
 import { sessionEvents } from '../trajectory/core.js'
 import { replacesDefaultIdentity } from '../trajectory/policy/profile.js'
 import { trajectoryConstraintFor } from '../trajectory/session.js'
 import { ACC_MESSAGE_KIND } from '../kernel/message-source.js'
+
+/**
+ * 🔴 **本 seam 只碰 `tools` 一个字段** —— 所以断言就该只说这一件事。
+ *
+ * 背景（2026-12-12，0.3.0-rc.1 适配）：宿主 0.3.0 给 `PromptAssembly` **新增了必填成员**
+ * `systemUpdates: (retry) => readonly SystemUpdate[]`，并把 presentation 那半边拆成新类型
+ * `PromptPresentation`（**0.2.2 上根本没有这个名字**）。于是同一句 `as PromptAssembly`
+ * 在 0.3.0 下报"缺 systemUpdates"，在 0.2.2 下反倒没事 —— **两档形状不同**。
+ *
+ * ⛔ **否决的修法：补一句 `systemUpdates: () => []`**。那等于对宿主声明"本插件没有任何系统更新"，
+ * 而我们不参与那条通路 ⇒ 那是**伪造语义**，比类型错更难发现（宿主会当真）。
+ *
+ * ✅ 采用：断言只声明**我们真正消费的那一面**；且**不写死 `PromptPresentation`**
+ * （0.2.2 无此名）—— 返回类型从事件签名派生，两档通用。
+ */
+type ToolsOnly = Pick<PromptAssembly, 'tools'>
+
+/** `system-prompt/assemble` 监听器里 `next()` 的**真实返回类型**（两档通用；⛔ 不写死宿主类型名） */
+type AssembleResult = Awaited<ReturnType<Parameters<Events['system-prompt/assemble']>[2]>>
 
 interface BootstrapSettings {
   /** 首请求（bootstrap 阶段）工具集（缺省 dsp 核心；zeroTools 时忽略——0 工具） */
@@ -548,13 +568,17 @@ export function registerBootstrap(ctx: Context): void {
         // resident 集语义由"完整目录"承担；工具缺失不降级）
         return assembled
       }
-      const tools = (assembled as PromptAssembly).tools
+      // 🔴 `next()` 的静态返回类型是 `PromptPresentation`（**不含 tools**）——
+      //    工具声明由装配阶段另外挂上去，所以这里只能**窄读**一个字段。
+      //    写成 `as ToolsOnly` 而不是 `as PromptAssembly`：断言只声明我们真正要的那一面
+      //    （0.3.0 给 PromptAssembly 加必填成员后，后者会连带报错 —— 见文件头 ToolsOnly 注释）。
+      const tools = (assembled as Partial<ToolsOnly>).tools
       if (!Array.isArray(tools)) return assembled
       const available = new Set(tools.map((tool) => tool.name).filter((n): n is string => typeof n === 'string'))
       if (SETTINGS.zeroTools) {
         // Zero-Anchored 变体（对齐 zero-anchored-standard）：首请求 0 工具（boundary < 0）；
         // 压缩后回落 compactionTools 工作集（默认 [] → 0 工具，模型中途继续）
-        if (status.boundary < 0) return { ...assembled, tools: [] } as PromptAssembly
+        if (status.boundary < 0) return { ...assembled, tools: [] } as unknown as AssembleResult
         const keep = new Set(SETTINGS.compactionTools)
         const missing = [...keep].filter((name) => !available.has(name))
         if (missing.length > 0) {
@@ -564,7 +588,7 @@ export function registerBootstrap(ctx: Context): void {
         return {
           ...assembled,
           tools: tools.filter((tool) => typeof tool.name === 'string' && keep.has(tool.name)),
-        } as PromptAssembly
+        } as unknown as AssembleResult
       }
       // Anchored 变体：bootstrap 集 + compaction 后 compactionTools（中途任务继续）
       // `boundary < 0`（真·首请求）**直接给完整目录**。
@@ -584,7 +608,7 @@ export function registerBootstrap(ctx: Context): void {
       return {
         ...assembled,
         tools: tools.filter((tool) => typeof tool.name === 'string' && keep.has(tool.name)),
-      } as PromptAssembly
+      } as unknown as AssembleResult
     } catch (error) {
       warnOnce(`assemble filter failed, exposing the full catalog: ${String((error as Error)?.message ?? error)}`)
       return assembled

@@ -165,8 +165,10 @@ describe('DSH plugin 合规门禁（v1.15）', () => {
     //   `major.minor.patch`** 的 prerelease ⇒ **`0.2.1-rc.1` 不满足它** ⇒ 宿主门拒装
     //   （D98 同族：上一轮就是它导致整包拒绝安装并回滚）。
     //   逐字字面量在此同步；跨文件一致性仍由 host-contract.test.ts 负责。
+    // 🔴 **2026-12-13 收敛为单档 `^0.3.0-rc.1`**（owner 令「不必保留对 0.2.2 的兼容」）——
+    //   三档联合范围随之作废。字面量照旧**刻意保留**（理由见上），只是值跟着档表走。
     for (const [name, range] of dshPeers) {
-      expect(range, `${name} 与 peer 范围不一致`).toBe('^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.2.1-rc.1')
+      expect(range, `${name} 与 peer 范围不一致`).toBe('^0.3.0-rc.1')
     }
   })
 })

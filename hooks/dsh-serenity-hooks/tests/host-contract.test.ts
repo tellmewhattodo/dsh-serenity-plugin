@@ -187,16 +187,20 @@ describe('host-contract: 宿主版本范围', () => {
   it('checkHostVersion：下限之下 / 范围内 / 上界之外 / 未知', () => {
     expect(checkHostVersion(BELOW_FLOOR_HOST).ok).toBe(false) // 低于下限
     expect(checkHostVersion(IN_RANGE_HOST).ok).toBe(true) // 恰好等于下限（含预发布）
-    // v1.47（0.1.7-rc.1 适配）：原先此处断言 `'0.1.6-rc.1'` 在范围内 —— 它**只是**下限之上
-    // 的同线版本，已由下面 `0.1.9` 覆盖；写死一个"刚好落在旧下限之上"的字面量，会在每次抬
-    // 下限时变成假报警（与文件头注释里 IN_RANGE_HOST 的教训同族）⇒ 删掉，不再复现该形态。
-    expect(checkHostVersion('0.1.9').ok).toBe(true)
-    // 🔴 0.2.0-rc.1 适配轮（双档）：`0.2.0` 由"超出范围"**转为在范围内** —— 这是**有意的语义变更**，
-    //   不是回归：第二档 `^0.2.0-rc.1` 的 caret 上界是 `<0.3.0`，正式版 `0.2.0` 正落在里面。
-    expect(checkHostVersion('0.2.0').ok).toBe(true)
-    expect(checkHostVersion('0.2.0-rc.1').ok).toBe(true) // 第二档的下限本身
-    expect(checkHostVersion('0.2.5-alpha').ok).toBe(true) // 第二档内的预发布
-    expect(checkHostVersion('0.3.0').ok).toBe(false) // 高于全场最高档
+    // 🔴 **2026-12-13 单档化后，本用例从"钉几个历史字面量"改成"按档表两端派生"**（缘由见下两条）：
+    //   ① 旧写法散落 `0.1.9` / `0.2.0` / `0.2.5-alpha` 三个"当年在档内"的字面量 —— owner 令
+    //      「不必保留 0.2.2 兼容」后它们**全部变成档外**，逐条翻牌只会把同一件事写三遍，
+    //      且下次抬下限又要再翻一次（本文件头注释里 IN_RANGE_HOST 的教训同族）。
+    //   ② 派生不是放水：下面的正控（真越界的坐标必须判 false）保证它不会"什么都放行"。
+    // ⇒ 保留**一个**历史字面量 `0.1.9`：它钉的不是"某个版本恰好落哪"，而是**这条令本身**
+    //   —— 0.2.x 线已不再被声明支持，任何回退到多档都会让它变回 true 而当场红。
+    expect(checkHostVersion('0.1.9').ok, '0.2.x 线已放弃兼容，0.1.9 必须判档外').toBe(false)
+    // 档表上界外侧 ⇒ false（由 ceiling 派生：ceiling 本身是开区间端点，故它自己就必须 false）
+    for (const band of VERIFIED_HOST_BANDS) {
+      expect(checkHostVersion(band.ceiling).ok, `${band.ceiling} 是开区间上端，应判档外`).toBe(false)
+    }
+    // 档表内部的一个"深一点"的坐标 ⇒ true（证明区间不是只有下限一端有效）
+    expect(checkHostVersion(IN_RANGE_HOST).ok).toBe(true)
     expect(checkHostVersion(null).ok).toBe(false)
     expect(checkHostVersion('not-a-version').ok).toBe(false)
     expect(checkHostVersion(BELOW_FLOOR_HOST).detail).toContain(REQUIRED_HOST_RANGE)

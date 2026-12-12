@@ -27,6 +27,17 @@
       "@deepseek-ai/dsh-client-ui-renderer": ["../node_modules/@deepseek-ai/dsh-client-ui-renderer/lib/types/client/index.d.ts"],
       "@deepseek-ai/dsh-client-ui-renderer/client": ["../node_modules/@deepseek-ai/dsh-client-ui-renderer/lib/types/client/index.d.ts"],
       "@deepseek-ai/dsh-client-ui-slots": ["../node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.d.ts"],
+      // 🔴 2026-12-12（0.3.0-rc.1 适配）**第三个同族实例，这次是 `SlotMap` 整块消失**：
+      //    0.3.0 的 `dsh-client-ui-conversation/lib/types/client/contract/slots.d.ts:190` 把槽契约
+      //    augment 到 **`@deepseek-ai/dsh-client-ui-slots/client`**（带 `/client` 子路径），
+      //    而此前本文件只有**裸名**那一条 ⇒ 「/client 形态没有映射」⇒
+      //    **模块身份分裂** ⇒ 增强合并不进去 ⇒ `SlotMap` 是空的。
+      //    症状极其误导：**17 条报错全说「槽名 does not satisfy 'never'」**（读起来像"槽被删了"），
+      //    而槽在 `contract/slots.d.ts` 里**一个个都还在**（实测 `conversation.input.dock` 在 :349）。
+      //    ⇒ 与 :43-49 记录过的 conversation `/client` 那坑**同一形态**，只是当年只补了 conversation。
+      //    该包 `package.json` 里 `.` 与 `./client` **指向同一个文件**（`lib/types/client/index.d.ts`），
+      //    故这只是一条**别名**，不改任何语义。
+      "@deepseek-ai/dsh-client-ui-slots/client": ["../node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.d.ts"],
       // v1.51.2 diagram 图片行的**宿主槽契约**来源：`SlotMap['tool.call.toolview']` 只由 ui-tool 声明。
       // 为什么必须进 paths、而不是本地 `declare module` 抄一份（F7 / README §9「宿主类型基准 = devDependencies」）：
       // 抄一份 ⇒ 槽类型在**拿不到真契约**时也编译通过 = F7 要防的假绿，且「宿主槽契约变了」变成**我们不知道**；

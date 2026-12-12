@@ -431,37 +431,34 @@ export const HOST_EVENTS: readonly HostEventContract[] = [
 /**
  * dsp **被验证过的宿主版本档**（单一真相源）—— 每档 = 一个半开区间 `[floor, ceiling)`。
  *
- * 🔴 为什么是"档"而不是一条 caret 范围（R↓：2026-09-28 0.2.0-rc.1 适配轮实测得出）：
- *  - **宿主门的判据是真 semver**（`@deepseek-ai/dsh-app-boot:evaluatePluginCompatibility`
- *    = `semver.satisfies(runtime, range, { includePrerelease: true })`）⇒ **它支持 `||` 联合范围**；
- *  - 而 **dsp 这边是手写比较器**（{@link compareSemver}），**不实现 semver 的 range 语义**：
- *    旧写法"用正则从 `REQUIRED_HOST_RANGE` 剥前缀取 floor"在**联合范围上会取到垃圾**
- *    （`^0.1.7-rc.1 || ^0.2.0-rc.1` 的预发布捕获组 `(.*)` 会**吞掉 `||` 之后整段**）
- *    ⇒ 判定**变瞎**（既非"通过"也非"低于下限"，而是不可解释的值）。
- *  ⇒ 故**档表是唯一被验证的真相**：`REQUIRED_HOST_RANGE`（给宿主门看的串）与
- *    `checkHostVersion`（给自己的手写比较器）**都从它派生**，两者不可能互相漂移。
+ * 🔴🔴 **2026-12-13：收敛为单档 `^0.3.0-rc.1` —— 主动放弃 0.2.x 兼容**（owner 令，逐字：
+ * 「我认为不必保留对0.2.2的兼容」）。
  *
- * 🔴 两档的由来（**实测，非推断**；判据表见插件仓 `docs/dsh-0.2.0-rc.1-adaptation-plan.md` §7.4）：
- *  - `^0.1.7-rc.1` 在 `0.2.0-rc.1` 上被宿主**整包拒绝 ＋ 回滚**
- *    （逐字 `installation rejected: … incompatible with dsh 0.2.0-rc.1` ＋ `restored package.json, …`）；
- *  - 单档 `^0.2.0-rc.1` 会**同样硬拒本机正在跑的 `0.1.7-rc.2`**
- *    ⇒ 发布后 deploy 必须先升宿主，**而升级会打断本容器**；
- *  - ⇒ 双档是**唯一不把本机宿主堵死的写法**（两档在真 semver 下均 PASS）。
- * 档上界取 `<0.2.0` / `<0.3.0`（即 `^0.2.0-rc.1` 的 caret 上界）：第二档同时覆盖
- * `0.2.0` 正式版与后续 `0.2.0-rc.N`。
+ * ## 为什么能"单档"（前几轮的顾虑在这一轮不成立了）
+ * 历史上的多档是为了**不把本机正在跑的宿主堵死**（`^0.2.0-rc.1` 会硬拒本机的 `0.1.7-rc.2`）。
+ * 而现在的情形完全不同：**0.3.0 是升级目标本身**，本机要么升上去、要么不装新版 dsp ——
+ * 两者不共存，所以不需要"同时声明两个档"。
  *
- * 🆕 **第三档 `^0.2.1-rc.1`（v1.59.3 适配，2026-10-17）** —— 为什么非加不可：
- *  - npm 的 `^0.2.0-rc.1` 对**预发布**只放行**同一 `major.minor.patch`** 的 prerelease
- *    ⇒ **`0.2.1-rc.1` 不满足它**（patch 位不同）⇒ 宿主门会**整包拒绝安装**（D98 同族）。
- *  - 而第二档的 `ceiling: '0.3.0'` 本来就"包含" 0.2.1 —— 那是**我们自己的手写比较器**的语义；
- *    两个判据（真 semver 门 vs 手写区间）在这里**给出相反答案**，故必须把第三档显式写出来，
- *    让**派生串**（{@link REQUIRED_HOST_RANGE}）里真的出现 `^0.2.1-rc.1`。
- *  ⚠️ **加档不是收窄**：前两档原样保留（0.1.7 / 0.2.0 两代仍被声明支持）。
+ * ## 为什么必须显式加这一档（⛔ 不能靠旧档"包含"它）
+ * 宿主门用的是**真 semver**：`semver.satisfies(runtime, range, { includePrerelease: true })`。
+ * 而 `^0.2.1-rc.1` 对**预发布**只放行**同一 `major.minor.patch`** ⇒ **`0.3.0-rc.1` 不满足它**。
+ * 🔴 这一点已被 **docker bench 实测证实**（2026-12-13，宿主 0.3.0-rc.1 容器内）：
+ * 装着旧 peer 范围的插件包被**整包拒绝 ＋ 回滚**，日志逐字：
+ * 「installation rejected: … is incompatible with dsh 0.3.0-rc.1 … restored package.json, pnpm-lock.yaml, and node_modules.」
+ * ⇒ 这不是推断，是**真机读数**。
+ *
+ * ## 上界为什么是 `0.4.0`
+ * caret 上界（`^0.3.0` ⇒ `<0.4.0`）：覆盖 `0.3.0` 正式版与后续 `0.3.x`。
+ * ⚠️ 与 D98／D99 同口径：**加档不是收窄到某一个 rc**，而是覆盖整条 minor 线。
+ *
+ * ## ⛔ 被否的方案
+ * - **保留 `^0.1.7 || ^0.2.0 || ^0.2.1 || ^0.3.0` 多档**：owner 已明令"不必保留 0.2.2 兼容"；
+ *   留着它还会让我们**继续为一个不再支持的宿主维护断言**（成本持续，收益为零）。
+ * - **只写 `^0.3.0-rc.1` 而不改 peerDependencies**：会"代码支持但装不上"（§5.2 实测过的形态）。
+ *   ⇒ 两者**必须同批改**：本文件是唯一真相源，`REQUIRED_HOST_RANGE` 由它派生。
  */
 export const VERIFIED_HOST_BANDS: readonly { floor: string; ceiling: string }[] = [
-  { floor: '0.1.7-rc.1', ceiling: '0.2.0' },
-  { floor: '0.2.0-rc.1', ceiling: '0.3.0' },
-  { floor: '0.2.1-rc.1', ceiling: '0.3.0' },
+  { floor: '0.3.0-rc.1', ceiling: '0.4.0' },
 ]
 
 /**

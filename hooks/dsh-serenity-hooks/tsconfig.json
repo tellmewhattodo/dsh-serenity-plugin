@@ -18,12 +18,14 @@
     // 旧形态 = `../../../../../../.npm-global/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/<pkg>`
     // （硬编码本机 DSH 安装 + 对仓库相对家目录的深度敏感）→ CI/克隆机上全部不存在，
     // tsc 静默回落到 node_modules → 94 条错误（§8.6 诚实边界）。
-    // 新形态 = `node_modules/@deepseek-ai/<pkg>`：由 **devDependencies 精确钉版**
-    // （`0.1.7-rc.1`；本机运行宿主为 `0.1.7-rc.2`，同线）提供 → CI 装得上、任何克隆都能 typecheck。
-    // ⚠️ **双档声明下，本仓类型基准只钉【最低档】**：`package.json` 的 dsh peers 现在是
-    //    `^0.1.7-rc.1 || ^0.2.0-rc.1`（两档都验过），而这里钉的是**最低档那一版**（= node_modules 里装的）。
-    //    高档由 `dsh-develop typecheck-host 0.2.0-rc.1` 单独验（`host-fetch` 解出该版宿主包再跑 tsc）
-    //    —— 两处职责不同，**别顺手把 devDependencies 一起抬**（会换掉本地 node_modules ＋ 重算锁文件，收益为零）。
+    // 新形态 = `node_modules/@deepseek-ai/<pkg>`：由 **devDependencies 精确钉版** 提供
+    // （2026-12-13 起 = `0.3.0-rc.1`）→ CI 装得上、任何克隆都能 typecheck。
+    // 🔴 **2026-12-13 单档化**：peer 已收敛为单档 `^0.3.0-rc.1`（owner 令「不必保留 0.2.2 兼容」），
+    //    故"本仓只钉最低档、高档另跑 typecheck-host"这套两处分工**不再适用** ——
+    //    现在最低档 = 唯一档 = `0.3.0-rc.1`，devDeps 与它就该是同一个版本。
+    //    ⚠️ 上一版注释写着「别顺手把 devDependencies 一起抬，收益为零」——**那句话已经作废**：
+    //    在单档下不抬 devDeps，等于本仓的 typecheck **一次都没跑过我们声称支持的那一版**（F7d 守的就是这件事）。
+    // 高档仍保留 `typecheck-host`：它换的是**解包宿主**（`_tmp/host-<ver>`），用来验"还没升上去的下一版"。
     // 两条纪律（勿破）：
     //   ① 新增条目必须同时加进 devDependencies（否则 tsc 回落 → 假红/假绿）
     //   ② `cordis` 与 `@deepseek-ai/cordis` 必须指向**同一个包实例**——宿主 `Context` 的

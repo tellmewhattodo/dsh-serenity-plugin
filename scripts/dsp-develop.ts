@@ -1360,14 +1360,25 @@ function cmdHostFetch(version?: string, extraArg: string[] = []): void {
  *     → 包名按官方约定还原为 `@deepseek-ai/dsh-client-ui-slots`
  * 其余值（如 `../node_modules/@types/react`）与宿主无关，**原样保留**——误映射会把 react 类型打断。
  */
-function mapHostPathToTmp(value: string, hostPrefix: string): string {
+function mapHostPathToTmp(value: string, hostPrefix: string, baseDir: string): string {
   // 三类来源的共同锚点 = `node_modules/@deepseek-ai/` 的**最后一次**出现：
   //  · 形态①：`node_modules/@deepseek-ai/dsh-tools`（无前导斜杠 → 只出现一次）
   //  · 形态②：`…/.npm-global/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-tools`
   //    ——有**两个** `node_modules/@deepseek-ai/`，必须取最后一次
   // 切片偏移 = 'node_modules/'.length（锚点不含前导斜杠——形态①下没有前导斜杠可切）
   const nm = value.lastIndexOf('node_modules/@deepseek-ai/')
-  if (nm >= 0) return `${hostPrefix}/${value.slice(nm + 'node_modules/'.length)}`
+  if (nm >= 0) {
+    const mapped = `${hostPrefix}/${value.slice(nm + 'node_modules/'.length)}`
+    // 🔴 只对「指向该包**类型入口**」的那类值做纠正（0.3.0 起的布局漂移，见 resolveHostTypesEntry）。
+    //    ⛔ 不动子路径映射（`…/dsh-llm/types` 这类）—— 那些是**有意指向某个具体 .d.ts**，
+    //    按 package.json 的 types 重写会把它们错指到入口文件。
+    const split = splitHostPathPkg(value)
+    if (split && isTypesEntryTail(split.tail)) {
+      const real = resolveHostTypesEntry(hostPrefix, split.pkgName, baseDir)
+      if (real) return real
+    }
+    return mapped
+  }
   const src = value.indexOf('.dsh/source/current/packages/')
   if (src >= 0) {
     const parts = value.slice(src + '.dsh/source/current/packages/'.length).split('/')
@@ -1375,6 +1386,89 @@ function mapHostPathToTmp(value: string, hostPrefix: string): string {
     return `${hostPrefix}/${[pkg, ...parts.slice(2)].join('/')}`
   }
   return value
+}
+
+/**
+ * 这个尾段是不是「该包的类型入口」？
+ *
+ * 是入口的两种历史写法：
+ *   · `@deepseek-ai/<pkg>`（裸包名 —— 当本机包没有 exports 时的解析形态）
+ *   · `@deepseek-ai/<pkg>/lib/types/index.d.ts`（0.2.x 平铺布局）
+ * ⛔ 其它（`…/lib/types/types.d.ts`、`…/lib/types/client/index.d.ts`、`…/types`）都**不是入口改写对象**：
+ * 它们是有意点名某个子文件，按 `package.json` 再映射一次只会指错。
+ */
+function isTypesEntryTail(tail: string): boolean {
+  const parts = tail.split('/')
+  if (parts.length === 2) return true // 裸包名
+  return /^lib\/types\/index\.d\.ts$/.test(parts.slice(2).join('/'))
+}
+
+/**
+ * 把"解包宿主里那个包的类型入口"**按该包自己的 `package.json` 求出来**。
+ *
+ * 🔴 为什么必须读 `package.json`，⛔ 不能沿用基准 tsconfig 里的字面路径（2026-12-12，0.3.0 适配轮实测）：
+ * 基准 tsconfig 的 `paths` 是**照本机那一版安装**写的字面路径，例如
+ * `…/dsh-client-ui-slots/lib/types/index.d.ts`。而 **0.3.0 把客户端类型整体挪进
+ * `lib/types/client/`** ⇒ 同一个字面路径在新版上是**不存在的**，`typecheck-host` 当场报
+ * 「派生 paths 指向缺失目录」，**且它的修复建议（补跑 host-fetch）是错的** —— 包根本没缺。
+ *
+ * 正确做法 = 问包自己：`types`（或 `exports["."].types`／`exports["."]` 的 types 条件）。
+ * 取不到就**回落**调用方给的原始尾段 —— 这样 0.2.x／本机安装的历史形态**一个字节都不变**。
+ *
+ * @param hostPrefix 本次解包的宿主根（`_tmp/host-<ver>`）
+ * @param pkgName 形如 `@deepseek-ai/dsh-client-ui-slots`
+ * @param tailFromPkg 原始路径里"包名之后"的那一段（含包名，`@scope/name/...`）
+ * @returns 解包宿主里的绝对路径；无法判定时返回 null（调用方回落）
+ */
+function resolveHostTypesEntry(
+  hostPrefix: string,
+  pkgName: string,
+  baseDir: string,
+): string | null {
+  // 🔴 `hostPrefix` 是**相对基准 tsconfig 目录**的路径（`../../_tmp/host-<ver>`），
+  //    ⛔ 不是相对进程 cwd ⇒ 必须用 baseDir 解析才能 existsSync。
+  //    第一版忘了这一步 ⇒ `join(相对路径, pkg)` 恒不存在 ⇒ 静默回落 ⇒ 现象与"没改"完全一样（已踩一次）。
+  const pkgDir = resolve(baseDir, hostPrefix, pkgName)
+  let pj: Record<string, unknown>
+  try {
+    pj = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf-8')) as Record<string, unknown>
+  } catch {
+    return null // 包不在解包集里（或没有 package.json）⇒ 交给调用方回落
+  }
+  /**
+   * 从 exports 条目里取 types 条件（兼容字符串与 `{types}` 对象两种形态）。
+   * @param node - `exports["."]` 的值
+   * @returns 相对包根的入口路径，或 undefined
+   */
+  const typesFromExportNode = (node: unknown): string | undefined => {
+    if (typeof node === 'string') return node
+    if (node && typeof node === 'object') {
+      const t = (node as Record<string, unknown>).types
+      if (typeof t === 'string') return t
+    }
+    return undefined
+  }
+  const rootExport = (pj.exports as Record<string, unknown> | undefined)?.['.']
+  const declared =
+    (typeof pj.types === 'string' ? pj.types : undefined) ??
+    (typeof pj.typings === 'string' ? pj.typings : undefined) ??
+    typesFromExportNode(rootExport)
+  if (!declared) return null
+  const abs = join(pkgDir, declared)
+  if (!existsSync(abs)) return null
+  // 返回**相对 baseDir** 的路径：派生 tsconfig 里的其它 paths 值都是这个形态，
+  // 混进绝对路径会让"值长什么样"取决于本机绝对位置（换机器就漂）。
+  return relative(baseDir, abs).split('\\').join('/')
+}
+
+/** 从基准 paths 值里拆出「包名」与「包名之后的尾段」；不是宿主包则返回 null */
+function splitHostPathPkg(value: string): { pkgName: string; tail: string } | null {
+  const nm = value.lastIndexOf('node_modules/@deepseek-ai/')
+  if (nm < 0) return null
+  const rest = value.slice(nm + 'node_modules/'.length) // @deepseek-ai/<pkg>[/子路径]
+  const parts = rest.split('/')
+  const pkgName = `${parts[0]}/${parts[1]}` // @deepseek-ai/<pkg>
+  return { pkgName, tail: rest }
 }
 
 /** 生成派生 tsconfig 并跑 tsc；返回 { label, status, output, hostFiles } */
@@ -1394,7 +1488,7 @@ function runHostTypecheckHalf(
   const remapped = new Set<string>()
   for (const [key, targets] of Object.entries(basePaths)) {
     paths[key] = targets.map((t) => {
-      const mapped = mapHostPathToTmp(t, hostPrefix)
+      const mapped = mapHostPathToTmp(t, hostPrefix, baseDir)
       if (mapped !== t) remapped.add(key)
       return mapped
     })
