@@ -1,21 +1,47 @@
 /**
  * gateway/dsh-auth.ts — 3081 网关对 DSH 主端口鉴权的适配
  *
- * 历史：v1.28.2 起走 `ctx.connection` 的 `authenticatedUrl` + `authorizeIndex` 在内存换 cookie。
- * 🔴 **2026-12-13（DSH 0.3.0-rc.1）**：官方升级指南 `v0.2.2-rc.2/connection-page-peer` 逐字写明
- * Connection **移除** BrowserAuth / `authorizeIndex` / `authenticatedUrl`，Token 验证与 HTTP 登录
- * 交换迁入 `@deepseek-ai/dsh-host-authentication-token`，且**「只有根 Token query 执行凭据交换」**。
- * 运行态核对（`cordis_inspect` 的 `connection`）现已无那两个函数 ⇒ 旧通道换成 `undefined`
- * ⇒ 反代不带 cookie ⇒ 上游 401（外部访问面整体失效）。
+ * ## 沿革（三次，每次都被真机推翻前一次的假设）
  *
- * 新形态（不换架构，只换换取通道）：宿主 WebApp 暴露**签名入口 URL**（`getAdvertisedUrl()`，
- * 形如 `http://127.0.0.1:3080/?token=…`）。对它做一次**本机** HTTP GET，响应头里的
- * `set-cookie` 就是 authority 绑定的 `dsh-auth-*` cookie；取到后内存缓存、注入所有反代请求。
+ * 1. **v1.28.2**：走 `ctx.connection` 的 `authenticatedUrl` ＋ `authorizeIndex` 在内存换 cookie。
+ * 2. **v1.141.0**：0.3.0 删了那两个成员，改走 `webApp.getAdvertisedUrl()` 的签名入口 URL →
+ *    本机 GET → 收 `set-cookie`。**这一版在真机上无效**：当前装配**没有 `webApp` 服务**
+ *    （`hostContract` 的 degraded 行逐字报了 `service "webApp" not available (lazy)`），
+ *    ⇒ 恒 `undefined` ⇒ 永不换取 ⇒ 3081 登录后被弹到 DSH 自己的「连接到此 Host」。
+ * 3. **本版（2026-12-13，owner 裁「按 A」）**：不再伪造浏览器 cookie。
  *
- * 为什么还是"内存换 + 缓存"而不是把 cookie 落盘：零落盘、无第二份凭据副本，重启即失效重取。
- * 为什么用 HTTP 而不是读 token 自己签：签名的 HMAC 逻辑在宿主私有实现里，
- * 复刻它会随宿主版本漂移（D 系列里反复付过代价的形态），而这条 GET 走的是官方入口。
+ * ## 为什么"换 cookie"这条路根本是错的
+ *
+ * 0.3.0 的身份模型是 **Peer**，不是 cookie：cookie 只是浏览器携带凭据的载体，
+ * 真正决定"这个请求代表谁"的是 `connection.createPeer({ principal })` 产生的 `PeerScope`。
+ * 而 `webServer.readResource(request, peer)` 的文档逐字写着它**不检查 cookie / Host / Origin**
+ * —— 因为调用方负责先准入。⇒ 进程内要的是 Peer，⛔ 不是一张自己拼出来的 cookie。
+ *
+ * 本次真机取证（⛔ 不是推测）：
+ * - 用**当前进程**的真 token 请求 `http://127.0.0.1:3080/?token=…` 得 `303` ＋ `set-cookie: dsh-auth-…`
+ *   ⇒ 换取动作本身没问题，**缺的是"从哪拿到那个 URL"**；
+ * - 用**上一个进程**的 token 请求同一 URL 得 `401 dsh web authentication required` ——
+ *   ⚠️ 我一度据此否定自己的实现，那是**用过期凭据判机制**，条件变了结论不能跟着搬。
+ *
+ * ## 本模块的边界
+ *
+ * 只做**纯判定**：给定一个 Peer 提供者，决定"这次反代要不要带身份、怎么带"。
+ * 真正的 Peer 申请在 `gateway/dsh-peer.ts`（依赖宿主服务，必须可与本层分开测）。
  */
+
+/** 能给出"代表本网关的进程内 Peer"的东西（宿主 `connection.createPeer` 的窄接口） */
+export interface DshPeerSource {
+  /** 取一个可用的 Peer；宿主未装配 / 申请失败 → undefined（调用方降级为匿名反代） */
+  get(): unknown
+  /** 幂等申请：并发调用共享同一次，失败不缓存（下次可重试） */
+  warm(): Promise<unknown>
+}
+
+/** 取一次 set-cookie（保留给仍走 URL 交换的旧宿主；可注入 ⇒ 单测不需要真起 HTTP 服务） */
+export type SetCookieFetcher = (url: string) => Promise<string | string[] | undefined>
+
+/** 签名入口 URL 的来源（每次现取 —— 宿主重启后 token 会变） */
+export type EntryUrlSource = () => string | undefined
 
 /** 从一组 set-cookie 头提取 `dsh-auth-*` cookie（browser-auth sessionCookie 首段） */
 export function pickDshCookie(setCookieHeader: string | string[] | undefined): string | undefined {
@@ -43,15 +69,12 @@ export function mergeCookieHeader(
   return existingStr !== undefined ? `${existingStr}; ${dshCookie}` : dshCookie
 }
 
-/** 取一次 set-cookie（可注入 ⇒ 单测不需要真起 HTTP 服务） */
-export type SetCookieFetcher = (url: string) => Promise<string | string[] | undefined>
-
-/** 签名入口 URL 的来源（每次现取 —— 宿主重启后 token 会变） */
-export type EntryUrlSource = () => string | undefined
-
 /**
  * 用签名入口 URL 换 cookie。
- * @returns cookie 头值（如 `dsh-auth-xxx=v1.…`）；无 token / 请求失败 / 响应无该 cookie → undefined
+ *
+ * ⚠️ **只在旧宿主导入路径上使用**：当前装配没有 `webApp`，拿不到 entry URL，这条恒不触发。
+ * 保留它是因为它已被证明"给定一个真 URL 就能换到 cookie"（当前进程真 token 实测 303），
+ * 将来宿主若重新暴露入口 URL，这条是最短的路。
  */
 export async function exchangeDshCookieFromEntryUrl(
   entryUrl: string,
@@ -81,7 +104,7 @@ export interface DshCookieProvider {
 }
 
 /**
- * 构建带内存缓存的 cookie 提供者（S142 拍板：内存缓存，不落盘）。
+ * 构建带内存缓存的 cookie 提供者（内存缓存，不落盘）。
  * 惰性 + 幂等：`warm()` 可被启动期与每个反代请求重复调用，都不会打出并发的重复换取。
  */
 export function createDshCookieProvider(

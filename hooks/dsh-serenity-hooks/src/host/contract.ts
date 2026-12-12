@@ -302,21 +302,22 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
   },
   {
     /**
-     * 🔴 **2026-12-13（DSH 0.3.0-rc.1）换了成员**：官方升级指南 `v0.2.2-rc.2/connection-page-peer`
-     * 把 BrowserAuth / `authorizedUrl` / `authorizeIndex` 从 Connection 移除，Token 鉴权搬进
-     * `@deepseek-ai/dsh-host-authentication-token`，且**只有根 Token query 执行凭据交换**。
+     * 🔴 **2026-12-13 第三版（owner 裁「按 A」）**：网关的身份来源是**进程内 Peer**，不是 cookie。
      *
-     * ⚠️ 这条**曾经是假故障源**：`connection` 服务在（下面那两条成员已不存在），旧表照报
-     * "契约破" ⇒ 运行期每次装载都喊一声，而六项门禁全绿（编译期与运行期是两个扫描域）。
-     * ⇒ 现在只声明**真用到的那一个成员**：`webApp.getAdvertisedUrl`（签名入口 URL）。
-     * 它是网关换 cookie 的唯一入口；缺它 ⇒ 外部反代全 401。
+     * 三版沿革（每一版都被真机推翻前一次假设，⛔ 别再押宿主"可能有"的东西）：
+     * - v1.28.2 押 `connection.authenticatedUrl` ＋ `authorizeIndex` ⇒ **0.3.0 删了这两个成员**；
+     * - v1.141.0 押 `webApp.getAdvertisedUrl()` ⇒ **该装配没有 `webApp` 服务**
+     *   （装载时 degraded 行逐字报过，是我没读）；
+     * - 本版押 `connection.createPeer` ⇒ 0.3.0 的官方进程内身份门。
+     *
+     * ⚠️ 本条 `required: false`：缺它只是"网关退化为匿名反代"，⛔ 不该让整份插件起不来。
      */
-    id: 'webApp',
-    name: 'webApp',
+    id: 'connection',
+    name: 'connection',
     access: 'lazy',
-    callSites: ['gateway/server'],
-    members: [{ name: 'getAdvertisedUrl', kind: 'function' }],
-    impact: '双端口网关无法换取 dsh cookie → 外部反代 401',
+    callSites: ['gateway/dsh-peer'],
+    members: [{ name: 'createPeer', kind: 'function' }],
+    impact: '双端口网关拿不到进程内 Peer → 外部反代按匿名处理（页面可用，受保护数据 401）',
     required: false,
   },
   {

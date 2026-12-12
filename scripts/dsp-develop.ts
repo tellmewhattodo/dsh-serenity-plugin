@@ -1789,9 +1789,32 @@ function cmdRestartWeb(): void {
   console.log(`[dsp-develop]    诊断报告：kill -USR2 <pid> ⇒ ${reportDir}`)
   // 报告 flag 用环境变量传（Node 认 NODE_OPTIONS 里的诊断类 flag），
   // 这样不必拼进 setsid 的命令串、也不会与 --max-old-space-size 的位置耦合。
-  const cmd = `cd ${process.env.HOME ?? ''} && NODE_OPTIONS="${reportFlags}" setsid nohup node --max-old-space-size=${heapMb} ${bin} web > ${log} 2>&1 < /dev/null & disown`
-  const r = run('bash', ['-c', cmd], { cwd: process.cwd(), quiet: true })
-  if (r.status !== 0) fail(`web 启动失败: ${r.stderr}`, 2)
+  //
+  // 🔴🔴 2026-12-13 定因并修（连续两次重启都"kill 完就没了"的真因）：
+  //   `run()` 是 **`spawnSync`**，而 `spawnSync` 等的是**子进程退出 ＋ 管道 EOF**。
+  //   原来那句以 `bash -c '… & disown'` 结尾，bash 自己立刻退出，但**孙进程（宿主）
+  //   继承了那条管道并一直持有** ⇒ 管道永不 EOF ⇒ `spawnSync` 一直不返回。
+  //   实测（01:29 那次）：`bash -c` 的 PPID 已经挂到 systemd --user（2572941），
+  //   而 restart-web 的进度**永远停在"诊断报告"那一行**，健康探测与回执一个字都没跑，
+  //   `restart-verify-*.txt` 恒为 0 字节。**这不是"重启失败"，是"回执永远拿不到"。**
+  //   ⇒ 判据：后台化时**必须把三路 stdio 全部指向 /dev/null 或文件**，⛔ 不能继承调用方的管道。
+  //     （`setsid` 只改会话，不改 fd 归属；`disown` 只改作业表 —— 两者都不解这个。）
+  // 🔴🔴 2026-12-13 定因并修（连续两次重启都"kill 完就没了"的真因）：
+  //   原来这里走 `run()` = **`spawnSync`**。`spawnSync` 等的是"子进程退出 ＋ 管道 EOF"，
+  //   而后台起的宿主**长期持有那条管道**（实测 01:29 那次：`bash -c` 2572941 到 01:30 仍未退出，
+  //   它是宿主 2572942 的父进程）⇒ 管道永不 EOF ⇒ **同步等待被吊死**。
+  //   后果不是"重启失败"，是**回执永远拿不到**：进度停在"诊断报告"那行，
+  //   后面的健康探测一个字都没跑，`restart-verify-*.txt` 恒为 0 字节。
+  //   ⇒ 判据：**启动一个长命后台进程，不能用同步等待**。改用 `spawn` ＋ `detached` ＋
+  //     `stdio:'ignore'`（三路都不接我们的管道），只等发起脚本自己退出，不等宿主。
+  //   ⚠️ `setsid` 只改会话、`disown` 只改作业表，两者都不解这个；病根是**同步等待**本身。
+  const launcher = spawn(
+    'bash',
+    ['-c', `cd ${process.env.HOME ?? ''} && NODE_OPTIONS="${reportFlags}" setsid nohup node --max-old-space-size=${heapMb} ${bin} web > ${log} 2>&1 < /dev/null & disown; exit 0`],
+    { cwd: process.cwd(), detached: true, stdio: 'ignore' },
+  )
+  launcher.on('error', (e) => { console.error(`[dsp-develop] ⚠️ 启动壳错误: ${e.message}`) })
+  launcher.unref()
   console.log(`[dsp-develop] ✓ web 已发起重启（bin: ${bin}，日志: ${log}）`)
 
   // 🔴🔴 2026-11-15 重构（owner 令「消灭所有阻塞点」）：原实现**无条件 `sleep 18`** 硬等。

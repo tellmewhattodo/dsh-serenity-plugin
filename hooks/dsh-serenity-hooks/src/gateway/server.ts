@@ -64,8 +64,8 @@ import {
 
 /** 面名（C4 块 A：listener 生命周期归 `face-host`） */
 const FACE_GATEWAY = 'gateway'
-import { createDshCookieProvider, mergeCookieHeader, type DshCookieProvider, type EntryUrlSource } from './dsh-auth.js'
-import { createSetCookieFetcher } from './dsh-auth-http.js'
+import { mergeCookieHeader, type DshCookieProvider, type DshPeerSource } from './dsh-auth.js'
+import { buildDshPeerSource } from './dsh-peer.js'
 import { hostService, hostWebServer } from '../host/access.js'
 
 // re-export 认证域 + 代理域（兼容既有 import 面；gateway-auth/gateway-proxy 为权威定义）
@@ -165,6 +165,7 @@ async function startGateway(
   config: GatewayConfig,
   getAccounts: () => readonly { id: string; user: string; passHash: string; totpSecret?: string }[],
   cookieProvider?: DshCookieProvider,
+  peerSource?: DshPeerSource,
 ): Promise<FaceHandle> {
   const { host, port, cookieName, mainPort, loginDelayMs } = config
   const allowWorkspaces = config.allowWorkspaces ?? []
@@ -177,10 +178,11 @@ async function startGateway(
     validateToken(cookieValue(req.headers.cookie, cookieName))
 
   /**
-   * 网关自己的登录态（serenity_session）成立之后，才有资格替这个用户向主端口要 cookie。
-   * 放在启动时热身一次，让第一个反代请求不必等换 cookie 的那一次往返。
-   * 失败不阻塞启动：换取是"锦上添花"，缺它只是上游 401，网关本身照常监听。
+   * 网关自己的登录态（serenity_session）成立之后，才有资格替这个用户向主端口出示身份。
+   * 启动时热身一次，让第一个反代请求不必等身份就绪。
+   * 失败不阻塞启动：缺它只是上游 401，网关本身照常监听。
    */
+  void peerSource?.warm()
   void cookieProvider?.warm()
 
   /**
@@ -553,24 +555,6 @@ async function startGateway(
   return handle
 }
 
-/**
- * 签名入口 URL 的来源：宿主 WebApp 的 `getAdvertisedUrl()`（DSH 0.3.0-rc.1 起）。
- *
- * 🔴 **每次现取，不缓存 URL**：宿主重启会换 token ⇒ 缓存旧 URL 等于永久换不到。
- * 取不到（旧宿主 / 非 web 装配）⇒ 返回 undefined，换取整体降级为"不注入 cookie"。
- */
-function buildEntryUrlSource(ctx: Context): EntryUrlSource {
-  return () => {
-    try {
-      const webApp = hostService<{ getAdvertisedUrl?: () => string }>(ctx, 'webApp')
-      const url = webApp?.getAdvertisedUrl?.()
-      return typeof url === 'string' && url !== '' ? url : undefined
-    } catch {
-      return undefined
-    }
-  }
-}
-
 /** 注册 gateway（index.ts apply 调用）。
  * 归属原则（v1.22）：gateway 是 plugin 全局能力——enabled 开关读 DSH settings
  * （readSimpleSettings().gatewayEnabled），host/port/accounts 读 plugin 全局文件
@@ -618,10 +602,11 @@ export function registerGateway(ctx: Context): void {
         totpEnabled: settings.gateway.totpEnabled === true,
       },
       () => readAdvancedSettings().gateway.accounts,
-      // 内存换取 dsh browser cookie → 反代上游注入（零落盘）。
-      // 换取通道 = 宿主 WebApp 的签名入口 URL（DSH 0.3.0-rc.1；旧的 connection.authorizedUrl
-      // 已被宿主移除，见 dsh-auth.ts 的头注释）。取不到 URL ⇒ 换不到 cookie ⇒ 不注入，向后兼容。
-      createDshCookieProvider(buildEntryUrlSource(ctx), createSetCookieFetcher()),
+      // 身份来源（owner 裁「按 A」）：**用宿主的 Peer 门**，⛔ 不再伪造浏览器 cookie。
+      // connection.createPeer({principal:{kind:'owner'}}) 是 0.3.0 的官方进程内身份；
+      // 取不到 ⇒ 匿名反代（网关照常监听，不让身份缺失变成启动单点）。见 dsh-peer.ts。
+      undefined,
+      buildDshPeerSource(ctx),
     )
     current = handle
     const accounts = settings.gateway.accounts.length
