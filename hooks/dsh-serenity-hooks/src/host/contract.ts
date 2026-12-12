@@ -302,22 +302,50 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
   },
   {
     /**
-     * 🔴 **2026-12-13 第三版（owner 裁「按 A」）**：网关的身份来源是**进程内 Peer**，不是 cookie。
+     * 🔴 **2026-12-13 第四版（owner 裁「按 A」）**：网关的身份来源是**进程内 Peer**，不是 cookie。
      *
-     * 三版沿革（每一版都被真机推翻前一次假设，⛔ 别再押宿主"可能有"的东西）：
+     * 四版沿革（每一版都被真机推翻前一次假设，⛔ 别再押宿主"可能有"的东西）：
      * - v1.28.2 押 `connection.authenticatedUrl` ＋ `authorizeIndex` ⇒ **0.3.0 删了这两个成员**；
      * - v1.141.0 押 `webApp.getAdvertisedUrl()` ⇒ **该装配没有 `webApp` 服务**
      *   （装载时 degraded 行逐字报过，是我没读）；
-     * - 本版押 `connection.createPeer` ⇒ 0.3.0 的官方进程内身份门。
+     * - v1.141.1 押 `connection.createPeer` ⇒ Peer **造出来了，但反代一次都没读它**
+     *   ⇒ 真机仍 `401 unauthorized`（12 B 纯文本，与本条 impact 描述的症状互证）；
+     * - **本版（v1.141.2）**：`createPeer` **＋** `connection.authentication.register`——
+     *   把 `serenity_session` 注册成宿主认的凭据校验器。**造钥匙还要插进锁孔**，
+     *   只造不插等于没做（这条是本条登记的核心理由）。
      *
      * ⚠️ 本条 `required: false`：缺它只是"网关退化为匿名反代"，⛔ 不该让整份插件起不来。
      */
     id: 'connection',
     name: 'connection',
     access: 'lazy',
-    callSites: ['gateway/dsh-peer'],
+    callSites: ['gateway/dsh-peer', 'gateway/server'],
     members: [{ name: 'createPeer', kind: 'function' }],
-    impact: '双端口网关拿不到进程内 Peer → 外部反代按匿名处理（页面可用，受保护数据 401）',
+    impact: '双端口网关拿不到进程内 Peer → 外部反代按匿名处理（页面可用，受保护数据 401 unauthorized）',
+    required: false,
+  },
+  {
+    /**
+     * 🔴 **v1.141.2 新增**：`connection` 的**凭据校验注册表**（不再是"造个 Peer 就算数"）。
+     *
+     * 为什么单列一条而不是并进 `connection`：
+     * ① 它是**独立服务**（`ctx['connection.authentication']`，自带 inject 与 fiber 归属），
+     *    宿主 `client-connection` 用 `new ConnectionAuthentication(ctx)` 单独 provide；
+     * ② **缺失后果不同**：缺 `connection` ⇒ 连 Peer 都造不出；缺这一条 ⇒ 有 Peer 但宿主不认。
+     *    并进一条会把两种降级糊成一种，真机排障时读不出差在哪。
+     *
+     * 消费点 = `registerSessionVoucher`：把 `serenity_session`（已过 TOTP/CSRF/失败锁定的真凭据）
+     * 注册成 provider，返回 owner Peer。宿主 `authenticate()` 遍历 provider，**首个返回 Peer 的胜出**。
+     *
+     * 🔴 失败方向：取不到 ⇒ **不注册**，网关照常监听但受保护 API 恒 401。
+     * ⛔ 不伪造 cookie（v1.28.2/v1.141.0 两次都栽在这条路上）。
+     */
+    id: 'connection.authentication',
+    name: 'connection.authentication',
+    access: 'lazy',
+    callSites: ['gateway/dsh-peer'],
+    members: [{ name: 'register', kind: 'function' }],
+    impact: '网关会话无法注册为宿主凭据 → 3081 登录后受保护 API 恒 401 unauthorized（页面外壳仍可用）',
     required: false,
   },
   {

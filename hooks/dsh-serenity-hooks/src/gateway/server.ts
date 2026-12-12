@@ -65,7 +65,7 @@ import {
 /** 面名（C4 块 A：listener 生命周期归 `face-host`） */
 const FACE_GATEWAY = 'gateway'
 import { mergeCookieHeader, type DshCookieProvider, type DshPeerSource } from './dsh-auth.js'
-import { buildDshPeerSource } from './dsh-peer.js'
+import { buildDshPeerSource, registerSessionVoucher } from './dsh-peer.js'
 import { hostService, hostWebServer } from '../host/access.js'
 
 // re-export 认证域 + 代理域（兼容既有 import 面；gateway-auth/gateway-proxy 为权威定义）
@@ -568,6 +568,45 @@ export function registerGateway(ctx: Context): void {
   /** 串行化：配置驱动的重建不并发（重建 = dispose + startFace，两个 sync 交叠会互相关掉对方） */
   let queue: Promise<void> = Promise.resolve()
 
+  /**
+   * 🔴 v1.141.2：**把网关会话注册成宿主认的凭据**（本版唯一的真修复）。
+   *
+   * ## 为什么必须在 `doSync` 之外、且只做一次
+   *
+   * v1.141.1 的失败形态：`buildDshPeerSource(ctx)` 在 `doSync` 里造了一个合法 Peer
+   * 并塞进 `startGateway`，然后**反代链路一次都没读过它** ⇒ 真机 `401 unauthorized`。
+   * 造钥匙 ≠ 开门：宿主 `/api` 是 `auth:'required'`，它只认**自己那张
+   * `connection.authentication` 校验注册表**里的 provider。
+   *
+   * ## 幂等
+   *
+   * `sync()` 会在**配置变化**与**每个新会话**（`agent/created`）时重跑。若把注册放进
+   * `doSync`，provider 会随会话数线性堆积（N 个会话 = N 个 provider 各自返回 Peer）。
+   * 语义上"第一个返回 Peer 的胜出"，所以堆积**不会出错但会白跑 N 次**；
+   * 更糟的是 `lastSig` 相同提前 return 时注册反而被跳过。⇒ 移到外面，**整插件生命周期一次**。
+   *
+   * ## 与 `enabled` 无关是对的
+   *
+   * 网关关着时没有任何代码能签发 `serenity_session` ⇒ `validateToken` 恒 undefined
+   * ⇒ 这个 provider 恒让位。注册它不扩大任何面。
+   */
+  const gatewayPeer = buildDshPeerSource(ctx)
+  const voucherDisposer = registerSessionVoucher(
+    ctx,
+    gatewayPeer,
+    // 与网关自己用的是**同一个**校验函数（双 TTL ＋ 滑动续期 ＋ 落盘节流）
+    validateToken,
+    'serenity_session',
+  )
+  if (voucherDisposer === undefined) {
+    console.warn(
+      '[serenity-hooks] 宿主无 connection.authentication ⇒ 3081 只能匿名反代'
+      + '（网关可用，但受保护 API 会 401）。见 gateway/dsh-peer.ts 的降级说明',
+    )
+  } else {
+    console.log('[serenity-hooks] ✓ gateway 会话已注册为宿主凭据（serenity_session → owner Peer）')
+  }
+
   const doSync = async (): Promise<void> => {
     // F-06：宿主访问收口——原先此处裸写 (ctx as unknown as {get}).get('webServer')
     const webServer = hostWebServer(ctx)
@@ -602,11 +641,12 @@ export function registerGateway(ctx: Context): void {
         totpEnabled: settings.gateway.totpEnabled === true,
       },
       () => readAdvancedSettings().gateway.accounts,
-      // 身份来源（owner 裁「按 A」）：**用宿主的 Peer 门**，⛔ 不再伪造浏览器 cookie。
-      // connection.createPeer({principal:{kind:'owner'}}) 是 0.3.0 的官方进程内身份；
-      // 取不到 ⇒ 匿名反代（网关照常监听，不让身份缺失变成启动单点）。见 dsh-peer.ts。
+      // 身份来源（owner 裁「按 A」）：`connection.createPeer({principal:{kind:'owner'}})`。
+      // 🔴 v1.141.2 起真正的接线在**本函数上方**的 `registerSessionVoucher`：
+      // 这里传 Peer 只为让 `startGateway` 启动时 warm 一次，让第一个请求不必等 Peer 就绪。
+      // ⛔ 别再指望"传进来就会自动带上身份" —— v1.141.1 正是这么想的，而反代没读它。
       undefined,
-      buildDshPeerSource(ctx),
+      gatewayPeer,
     )
     current = handle
     const accounts = settings.gateway.accounts.length

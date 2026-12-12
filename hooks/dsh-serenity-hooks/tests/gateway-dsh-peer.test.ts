@@ -9,7 +9,12 @@
  * （见 LOG 的 `peer-live` 取证）。替身只钉三件：可取 / 不可取 / 失败不缓存。
  */
 import { describe, it, expect, vi } from 'vitest'
-import { buildDshPeerSource, type DshConnectionLike } from '../src/gateway/dsh-peer.js'
+import {
+  buildDshPeerSource,
+  cookieFromHeader,
+  registerSessionVoucher,
+  type DshConnectionLike,
+} from '../src/gateway/dsh-peer.js'
 
 /** 宿主替身：`ctx.get('connection')` 返回给定对象（模拟 cordis 的 get 通道） */
 function ctxWith(connection: unknown): { get: (n: string) => unknown } {
@@ -31,6 +36,22 @@ describe('buildDshPeerSource：用宿主官方门拿进程内 Peer', () => {
     expect(await src.warm()).toBe(peer)
     expect(src.get()).toBe(peer)
     expect(seen).toHaveLength(1)
+    // 🔴 v1.141.2：`interactions` 由 'none' 改为 'answer'。
+    // 理由（⛔ 不是"顺手改个默认值"）：这个 Peer 现在代表**一个真人浏览器会话**
+    // （3081 登录后点开的就是 Web UI），审批/追问这类交互必须能回到人。
+    // v1.141.1 用 'none' 是因为那时它只打算做只读转发 —— 而且**根本没被用上**。
+    expect(seen[0]).toEqual({ principal: { kind: 'owner' }, interactions: 'answer' })
+  })
+
+  it('显式传 interactions 能覆盖默认（将来若要只读转发仍有出口）', async () => {
+    const seen: unknown[] = []
+    const src = buildDshPeerSource(ctxWith({
+      createPeer: (opts) => {
+        seen.push(opts)
+        return { id: 'p' }
+      },
+    }), 'none')
+    await src.warm()
     expect(seen[0]).toEqual({ principal: { kind: 'owner' }, interactions: 'none' })
   })
 
@@ -81,3 +102,134 @@ describe('buildDshPeerSource：用宿主官方门拿进程内 Peer', () => {
     expect(await src.warm()).toEqual({ id: 'peer-now' }) // 稍后再问就拿到了
   })
 })
+
+/**
+ * 🔴 v1.141.2 的核心判据：**把会话注册进宿主认的校验表**。
+ *
+ * ## 这一组为什么必须存在（v1.141.1 的失败形态）
+ *
+ * 上一版把 Peer 造出来、缓存好、传进 `startGateway`，然后**反代链路一次都没读过它**
+ * ⇒ 真机 `401 unauthorized`。上面那 6 条测试**全绿**，因为每条都在问
+ * "`buildDshPeerSource` 造没造出 Peer" —— **没有一条问"谁在用"**。
+ *
+ * ⇒ 本组钉的是**注册这件事本身**：provider 有没有真的交给宿主、认不认我们的 cookie、
+ * 凭证无效时会不会乖乖让位。⛔ 不要再加一条"能造出 Peer"的同族测试。
+ */
+describe('registerSessionVoucher：把 serenity_session 注册成宿主凭据', () => {
+  /** 宿主 `connection.authentication` 替身：记下注册进来的 provider */
+  function authCtx(sink: { providers: { authenticate: (r: unknown) => unknown }[] }): unknown {
+    const authentication = {
+      register: (provider: { authenticate: (r: unknown) => unknown }) => {
+        sink.providers.push(provider)
+        return () => { /* disposer */ }
+      },
+    }
+    return { get: (n: string) => (n === 'connection.authentication' ? authentication : undefined) }
+  }
+
+  /** 构造一个"总能拿到 Peer"的来源 */
+  function readyPeer(peer: unknown = { id: 'peer-live' }): DshPeerSourceLike {
+    return { get: () => peer, warm: () => Promise.resolve(peer) }
+  }
+
+  it('注册成功 ⇒ 宿主那张表里真的多了一个 provider，并返回 disposer', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    const dispose = registerSessionVoucher(authCtx(sink), readyPeer(), () => ({ user: 'admin' }))
+    expect(sink.providers).toHaveLength(1)
+    expect(typeof dispose).toBe('function')
+  })
+
+  it('🔴 带有效 serenity_session ⇒ 返回 Peer（宿主据此认定"代表 owner"）', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    const peer = { id: 'peer-mine' }
+    registerSessionVoucher(authCtx(sink), readyPeer(peer), () => ({ user: 'admin' }))
+    const got = sink.providers[0]!.authenticate({
+      headers: { cookie: 'serenity_csrf=abc; serenity_session=tok-valid; other=1' },
+    })
+    expect(got).toBe(peer)
+  })
+
+  it('🔴 凭证无效 ⇒ undefined（让位给宿主自己的 provider，最终 401 而不是伪装成功）', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    registerSessionVoucher(authCtx(sink), readyPeer(), () => undefined)
+    expect(sink.providers[0]!.authenticate({ headers: { cookie: 'serenity_session=bad' } })).toBeUndefined()
+  })
+
+  it('🔴 根本没有 serenity_session（浏览器的 dsh-auth cookie 请求）⇒ 不拦路，返回 undefined', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    const validate = vi.fn(() => ({ user: 'admin' }))
+    registerSessionVoucher(authCtx(sink), readyPeer(), validate)
+    expect(sink.providers[0]!.authenticate({ headers: { cookie: 'dsh-auth-xxx=v1.abc' } })).toBeUndefined()
+    // 让位时**不该白跑一次校验**
+    expect(validate).not.toHaveBeenCalled()
+  })
+
+  it('🔴 凭证有效但 Peer 还没造好 ⇒ undefined（⛔ 不造个假的冒充成功）', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    const notReady = { get: () => undefined, warm: () => Promise.resolve(undefined) }
+    registerSessionVoucher(authCtx(sink), notReady, () => ({ user: 'admin' }))
+    expect(sink.providers[0]!.authenticate({ headers: { cookie: 'serenity_session=tok' } })).toBeUndefined()
+  })
+
+  it('注册成功后顺带 warm 一次（第一个请求到来时 Peer 就该在）', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    const warm = vi.fn(() => Promise.resolve({ id: 'p' }))
+    registerSessionVoucher(authCtx(sink), { get: () => ({ id: 'p' }), warm }, () => ({ user: 'admin' }))
+    expect(warm).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 宿主没有 connection.authentication ⇒ 返回 undefined 且不抛（网关不得变启动单点）', () => {
+    const ctx = { get: () => undefined }
+    expect(() => registerSessionVoucher(ctx, readyPeer(), () => ({ user: 'admin' }))).not.toThrow()
+    expect(registerSessionVoucher(ctx, readyPeer(), () => ({ user: 'admin' }))).toBeUndefined()
+  })
+
+  it('回落：服务只在 connection.authentication 属性上（不在 ctx.get 通道）也能注册', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    const authentication = {
+      register: (provider: { authenticate: (r: unknown) => unknown }) => {
+        sink.providers.push(provider)
+        return () => {}
+      },
+    }
+    const ctx = { get: (n: string) => (n === 'connection' ? { authentication } : undefined) }
+    expect(registerSessionVoucher(ctx, readyPeer(), () => ({ user: 'admin' }))).toBeDefined()
+    expect(sink.providers).toHaveLength(1)
+  })
+
+  it('Headers 形态的请求头也认（宿主可能传 Fetch Request 而非 node 头）', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    const peer = { id: 'peer-h' }
+    registerSessionVoucher(authCtx(sink), readyPeer(peer), () => ({ user: 'admin' }))
+    const headers = new Headers({ cookie: 'serenity_session=tok-h' })
+    expect(sink.providers[0]!.authenticate({ headers })).toBe(peer)
+  })
+})
+
+describe('cookieFromHeader：从 Cookie 头取具名 cookie', () => {
+  it('取中间那一条（⛔ 不是只认第一个）', () => {
+    expect(cookieFromHeader('a=1; serenity_session=tok; b=2', 'serenity_session')).toBe('tok')
+  })
+  it('值里含 `=` 时保留整段（base64 常见）', () => {
+    expect(cookieFromHeader('serenity_session=abc==', 'serenity_session')).toBe('abc==')
+  })
+  it('名字是别的 cookie 的前缀时**不误命中**', () => {
+    expect(cookieFromHeader('serenity_session_x=nope', 'serenity_session')).toBeUndefined()
+  })
+  it('数组形态（node 头可能给 string[]）', () => {
+    expect(cookieFromHeader(['a=1', 'serenity_session=tok'], 'serenity_session')).toBe('tok')
+  })
+  it('无 Cookie 头 / 非字符串 ⇒ undefined', () => {
+    expect(cookieFromHeader(undefined, 'serenity_session')).toBeUndefined()
+    expect(cookieFromHeader(42, 'serenity_session')).toBeUndefined()
+  })
+  it('🔴 正控：同一份头里用**不存在的名字**取不到（证明上面几条不是恒真）', () => {
+    expect(cookieFromHeader('a=1; serenity_session=tok', 'no-such-cookie')).toBeUndefined()
+  })
+})
+
+/** 本文件内部用的窄接口（与 `src/gateway/dsh-auth.ts` 的 `DshPeerSource` 同形） */
+interface DshPeerSourceLike {
+  get(): unknown
+  warm(): Promise<unknown>
+}
