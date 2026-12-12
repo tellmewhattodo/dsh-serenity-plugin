@@ -119,16 +119,16 @@ describe('host-contract: 探针（服务与成员）', () => {
     expect(report.issues.every((i) => i.required === false)).toBe(true)
   })
 
-  it('lazy 服务缺失（connection）→ 只影响网关，不阻断（ok:true）', () => {
+  it('lazy 服务缺失（webApp）→ 只影响网关换 cookie，不阻断（ok:true）', () => {
     const ctx = completeHost()
     const get = ctx.get as (n: string) => unknown
-    expect(get('connection')).toBeDefined()
+    expect(get('webApp')).toBeDefined()
     // 移除 lazy 服务
     const empty: Record<string, unknown> = {}
     ctx.get = (name: string) => empty[name]
     const report = probeHostContract(ctx, IN_RANGE_HOST)
     expect(report.ok).toBe(true) // 无 required 缺失
-    expect(report.issues.some((i) => i.id === 'connection')).toBe(true)
+    expect(report.issues.some((i) => i.id === 'webApp')).toBe(true)
   })
 
   it('ctx 为空/非对象 → 不抛错，全部记为缺失', () => {

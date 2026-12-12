@@ -1,34 +1,30 @@
 /**
- * gateway-dsh-auth.test.ts — 3081 网关对 DSH 主端口 BrowserAuth 的适配（v1.28.2）
- * 覆盖：pickDshCookie 提取 / exchangeDshCookie 官方通道换取 / createDshCookieProvider 缓存语义。
+ * gateway-dsh-auth.test.ts — 3081 网关对 DSH 主端口鉴权的适配
+ *
+ * 覆盖四件：pickDshCookie 提取 / 签名入口 URL 换取 / createDshCookieProvider 的缓存与重试语义 /
+ * mergeCookieHeader 合并。
+ *
+ * 🔴 2026-12-13（DSH 0.3.0-rc.1）改写：旧通道 `connection.authorizedUrl + authorizeIndex`
+ * 已被宿主移除，换取改为「签名入口 URL → 一次本机 GET → 收 set-cookie」。
+ * 本文件因此把换取函数改成**注入 fetcher**（`SetCookieFetcher`）——判据不变，只是不再需要伪 connection。
  */
 import { describe, it, expect } from 'vitest'
 import {
   pickDshCookie,
   mergeCookieHeader,
-  exchangeDshCookie,
+  exchangeDshCookieFromEntryUrl,
   createDshCookieProvider,
-  type DshConnectionLike,
+  type SetCookieFetcher,
 } from '../src/gateway/dsh-auth.js'
 
-/** 构造一个伪 connection（模拟官方 HostConnectionHandle 的 token 交换） */
-function fakeConnection(opts: { token?: string; cookie?: string | string[]; fail?: boolean } = {}): DshConnectionLike {
-  const token = opts.token ?? 'launch-token-abc'
+/** 造一个只回固定头的 fetcher，并记录它被调了几次、拿到的 URL 是什么 */
+function fetcherReturning(cookie: string | string[] | undefined): { fetcher: SetCookieFetcher; calls: string[] } {
+  const calls: string[] = []
   return {
-    authenticatedUrl: (baseUrl: string) => `${baseUrl}/?token=${token}`,
-    authorizeIndex: (req, res) => {
-      const url = new URL(req.url ?? '/', 'http://x')
-      if (opts.fail) return false // 认证失败（无 set-cookie）
-      // 模拟 token 匹配 → 写 set-cookie（303）
-      if (url.searchParams.get('token') === token) {
-        const cookie = opts.cookie ?? 'dsh-auth-test=v1.body.sig; Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict'
-        ;(res as { writeHead: (s: number, h: Record<string, unknown>) => void }).writeHead(303, {
-          'set-cookie': cookie,
-          location: '/',
-        })
-        return false
-      }
-      return false
+    calls,
+    fetcher: (url: string) => {
+      calls.push(url)
+      return Promise.resolve(cookie)
     },
   }
 }
@@ -55,56 +51,30 @@ describe('pickDshCookie：从 set-cookie 提取 dsh-auth-* cookie', () => {
   })
 })
 
-describe('exchangeDshCookie：经 connection 官方通道内存换取（token → cookie）', () => {
-  it('token 匹配 → 返回 dsh cookie（authority 绑定，零落盘）', () => {
-    const connection = fakeConnection()
-    const cookie = exchangeDshCookie(connection, '127.0.0.1:3080')
+describe('exchangeDshCookieFromEntryUrl：签名入口 URL → cookie', () => {
+  it('URL 带 token → GET 一次，取回 dsh cookie', async () => {
+    const { fetcher, calls } = fetcherReturning('dsh-auth-test=v1.body.sig; Path=/; HttpOnly')
+    const cookie = await exchangeDshCookieFromEntryUrl('http://127.0.0.1:3080/?token=abc', fetcher)
     expect(cookie).toBe('dsh-auth-test=v1.body.sig')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toBe('http://127.0.0.1:3080/?token=abc')
   })
 
-  it('authority 自定义 → 传给 authenticatedUrl + 请求 host（cookie 绑定外部 authority）', () => {
-    const seen: { baseUrl?: string; host?: string } = {}
-    const connection: DshConnectionLike = {
-      authenticatedUrl: (baseUrl: string) => {
-        seen.baseUrl = baseUrl
-        return `${baseUrl}/?token=tok`
-      },
-      authorizeIndex: (req, res) => {
-        seen.host = (req.headers as Record<string, string>).host
-        ;(res as { writeHead: (s: number, h: Record<string, unknown>) => void }).writeHead(303, {
-          'set-cookie': 'dsh-auth-c=v1.c.d',
-        })
-        return false
-      },
-    }
-    const cookie = exchangeDshCookie(connection, '192.0.2.31:3081')
-    expect(cookie).toBe('dsh-auth-c=v1.c.d')
-    expect(seen.baseUrl).toBe('http://192.0.2.31:3081')
-    expect(seen.host).toBe('192.0.2.31:3081')
+  it('🔴 URL 无 token → 一次请求都不发（只拿登录页，白跑且让失败难判）', async () => {
+    const { fetcher, calls } = fetcherReturning('dsh-auth-should-not-be-used=v1')
+    expect(await exchangeDshCookieFromEntryUrl('http://127.0.0.1:3080/', fetcher)).toBeUndefined()
+    expect(calls).toHaveLength(0)
   })
 
-  it('token 不匹配/无 token → undefined', () => {
-    const connection = fakeConnection({ token: 'real-token' })
-    // authenticatedUrl 给错 token → authorizeIndex 不写 cookie
-    const bad: DshConnectionLike = {
-      authenticatedUrl: () => 'http://x/?token=wrong',
-      authorizeIndex: () => false,
-    }
-    expect(exchangeDshCookie(bad, '127.0.0.1:3080')).toBeUndefined()
-    expect(exchangeDshCookie(connection, '127.0.0.1:3080')).toBe('dsh-auth-test=v1.body.sig')
-  })
-
-  it('authorizeIndex 抛错 / 无 URL → undefined（不崩）', () => {
-    const broken: DshConnectionLike = {
-      authenticatedUrl: () => { throw new Error('boom') },
-      authorizeIndex: () => false,
-    }
-    expect(exchangeDshCookie(broken, '127.0.0.1:3080')).toBeUndefined()
-    const noToken: DshConnectionLike = {
-      authenticatedUrl: () => 'http://x/none',
-      authorizeIndex: () => false,
-    }
-    expect(exchangeDshCookie(noToken, '127.0.0.1:3080')).toBeUndefined()
+  it('URL 非法 / fetcher 抛错 / 响应无该 cookie → undefined（不崩）', async () => {
+    const { fetcher } = fetcherReturning('dsh-auth-a=v1')
+    expect(await exchangeDshCookieFromEntryUrl('::::not a url', fetcher)).toBeUndefined()
+    expect(await exchangeDshCookieFromEntryUrl('http://x/?token=t', () => Promise.reject(new Error('boom'))))
+      .toBeUndefined()
+    expect(await exchangeDshCookieFromEntryUrl('http://x/?token=t', fetcherReturning(undefined).fetcher))
+      .toBeUndefined()
+    expect(await exchangeDshCookieFromEntryUrl('http://x/?token=t', fetcherReturning('serenity_csrf=z').fetcher))
+      .toBeUndefined()
   })
 })
 
@@ -123,52 +93,70 @@ describe('mergeCookieHeader：dsh cookie 合并进现有 Cookie 头（保持外�
   })
 })
 
-describe('createDshCookieProvider：内存缓存提供者（拍板：不落盘）', () => {
-  it('首次调用换取 → 缓存 → 后续直接返回（不重复换取）', () => {
-    let exchanges = 0
-    const connection: DshConnectionLike = {
-      authenticatedUrl: (b: string) => `${b}/?token=t`,
-      authorizeIndex: (_req, res) => {
-        exchanges++
-        ;(res as { writeHead: (s: number, h: Record<string, unknown>) => void }).writeHead(303, {
-          'set-cookie': 'dsh-auth-mem=v1.x',
-        })
-        return false
-      },
-    }
-    const provider = createDshCookieProvider(connection, '127.0.0.1:3080')
-    expect(provider()).toBe('dsh-auth-mem=v1.x')
-    expect(provider()).toBe('dsh-auth-mem=v1.x')
-    expect(provider()).toBe('dsh-auth-mem=v1.x')
-    expect(exchanges).toBe(1) // 只换一次（缓存）
+describe('createDshCookieProvider：同步读缓存 + 幂等热身（拍板：不落盘）', () => {
+  it('get 在热身完成前是 undefined；warm 之后 get 给值', async () => {
+    const { fetcher, calls } = fetcherReturning('dsh-auth-mem=v1.x')
+    const provider = createDshCookieProvider(() => 'http://127.0.0.1:3080/?token=t', fetcher)
+    expect(provider.get()).toBeUndefined()
+    expect(await provider.warm()).toBe('dsh-auth-mem=v1.x')
+    expect(provider.get()).toBe('dsh-auth-mem=v1.x')
+    expect(calls).toHaveLength(1)
   })
 
-  it('connection undefined → 恒 undefined（旧 dsh/非 web 装配兼容）', () => {
-    const provider = createDshCookieProvider(undefined, '127.0.0.1:3080')
-    expect(provider()).toBeUndefined()
-    expect(provider()).toBeUndefined()
+  it('并发 warm 共享同一次换取（不打出重复请求）', async () => {
+    const { fetcher, calls } = fetcherReturning('dsh-auth-conc=v1')
+    const provider = createDshCookieProvider(() => 'http://x/?token=t', fetcher)
+    const [a, b, c] = await Promise.all([provider.warm(), provider.warm(), provider.warm()])
+    expect([a, b, c]).toEqual(['dsh-auth-conc=v1', 'dsh-auth-conc=v1', 'dsh-auth-conc=v1'])
+    expect(calls).toHaveLength(1)
   })
 
-  it('换取失败 → undefined 且不缓存（下次重试）', () => {
-    let fail = true
+  it('已缓存后 warm 不再发请求', async () => {
+    const { fetcher, calls } = fetcherReturning('dsh-auth-once=v1')
+    const provider = createDshCookieProvider(() => 'http://x/?token=t', fetcher)
+    await provider.warm()
+    await provider.warm()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('入口 URL 取不到 → 恒 undefined 且不发请求（旧宿主/非 web 装配兼容）', async () => {
+    const { fetcher, calls } = fetcherReturning('dsh-auth-never=v1')
+    const provider = createDshCookieProvider(() => undefined, fetcher)
+    expect(await provider.warm()).toBeUndefined()
+    expect(provider.get()).toBeUndefined()
+    expect(calls).toHaveLength(0)
+  })
+
+  it('🔴 换取失败不缓存 ⇒ 下次可重试；成功后不再试', async () => {
+    let ok = false
     let attempts = 0
-    const connection: DshConnectionLike = {
-      authenticatedUrl: (b: string) => `${b}/?token=t`,
-      authorizeIndex: (_req, res) => {
-        attempts++
-        if (fail) return false // 无 set-cookie
-        ;(res as { writeHead: (s: number, h: Record<string, unknown>) => void }).writeHead(303, {
-          'set-cookie': 'dsh-auth-retry=v1',
-        })
-        return false
-      },
+    const fetcher: SetCookieFetcher = () => {
+      attempts++
+      return Promise.resolve(ok ? 'dsh-auth-retry=v1' : undefined)
     }
-    const provider = createDshCookieProvider(connection, '127.0.0.1:3080')
-    expect(provider()).toBeUndefined()
-    expect(attempts).toBe(1)
-    fail = false // 服务恢复 → 下次调用重试成功并缓存
-    expect(provider()).toBe('dsh-auth-retry=v1')
-    expect(provider()).toBe('dsh-auth-retry=v1')
-    expect(attempts).toBe(2) // 第二次成功换取后缓存，不再尝试
+    const provider = createDshCookieProvider(() => 'http://x/?token=t', fetcher)
+    expect(await provider.warm()).toBeUndefined()
+    expect(await provider.warm()).toBeUndefined()
+    expect(attempts).toBe(2) // 两次都真去换了（失败未缓存）
+    ok = true
+    expect(await provider.warm()).toBe('dsh-auth-retry=v1')
+    expect(await provider.warm()).toBe('dsh-auth-retry=v1')
+    expect(attempts).toBe(3) // 成功那次之后不再换
+  })
+
+  it('🔴 入口 URL 每次现取（宿主换 token 后能换到新 cookie），不缓存 URL', async () => {
+    let token = 'first'
+    const seen: string[] = []
+    const provider = createDshCookieProvider(
+      () => `http://x/?token=${token}`,
+      (url) => {
+        seen.push(url)
+        return Promise.resolve(undefined) // 一直失败 ⇒ 每次 warm 都会重新取 URL
+      },
+    )
+    await provider.warm()
+    token = 'second'
+    await provider.warm()
+    expect(seen).toEqual(['http://x/?token=first', 'http://x/?token=second'])
   })
 })

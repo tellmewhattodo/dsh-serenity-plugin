@@ -64,7 +64,8 @@ import {
 
 /** 面名（C4 块 A：listener 生命周期归 `face-host`） */
 const FACE_GATEWAY = 'gateway'
-import { createDshCookieProvider, mergeCookieHeader, type DshCookieProvider } from './dsh-auth.js'
+import { createDshCookieProvider, mergeCookieHeader, type DshCookieProvider, type EntryUrlSource } from './dsh-auth.js'
+import { createSetCookieFetcher } from './dsh-auth-http.js'
 import { hostService, hostWebServer } from '../host/access.js'
 
 // re-export 认证域 + 代理域（兼容既有 import 面；gateway-auth/gateway-proxy 为权威定义）
@@ -163,7 +164,7 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
 async function startGateway(
   config: GatewayConfig,
   getAccounts: () => readonly { id: string; user: string; passHash: string; totpSecret?: string }[],
-  getDshCookie?: () => string | undefined,
+  cookieProvider?: DshCookieProvider,
 ): Promise<FaceHandle> {
   const { host, port, cookieName, mainPort, loginDelayMs } = config
   const allowWorkspaces = config.allowWorkspaces ?? []
@@ -176,14 +177,24 @@ async function startGateway(
     validateToken(cookieValue(req.headers.cookie, cookieName))
 
   /**
+   * 网关自己的登录态（serenity_session）成立之后，才有资格替这个用户向主端口要 cookie。
+   * 放在启动时热身一次，让第一个反代请求不必等换 cookie 的那一次往返。
+   * 失败不阻塞启动：换取是"锦上添花"，缺它只是上游 401，网关本身照常监听。
+   */
+  void cookieProvider?.warm()
+
+  /**
    * 构造上游请求头（buildProxyHeaders 基准 + dsh browser cookie 注入）。
-   * v1.28.2（0.1.2-rc.1 BrowserAuth 适配）：主端口 /api + index 需 dsh browser cookie。
-   * 反代 Host 已改写 loopback（过信任栅栏）→ 只缺 cookie → 注入内存换取 cookie
-   *（createDshCookieProvider 官方通道，零落盘）。无 cookie（旧 dsh/换取失败）→ 不注入向后兼容。
+   * 主端口 /api 与 index 需 dsh browser cookie（0.3.0 起路由默认 auth:'required'）。
+   * 反代 Host 已改写 loopback（过信任栅栏）→ 只缺 cookie → 注入内存换取的 cookie。
+   * 🔴 缓存未热好时**顺带发起下一次热身**（fire-and-forget）：`get()` 是同步的，
+   *    这条请求先不带 cookie 照常发出，下一个请求就有机会带上。
+   * 无 cookie（旧宿主 / 换取失败）→ 不注入，保持向后兼容。
    */
   const upstreamHeaders = (req: IncomingMessage, bodyOverride?: string): Record<string, string | number | string[]> => {
     const headers = buildProxyHeaders(req.headers as Record<string, string | string[] | undefined>, mainPort, bodyOverride)
-    const dshCookie = getDshCookie?.()
+    const dshCookie = cookieProvider?.get()
+    if (dshCookie === undefined) void cookieProvider?.warm()
     if (dshCookie !== undefined) {
       headers.cookie = mergeCookieHeader(headers.cookie, dshCookie)
     }
@@ -543,41 +554,17 @@ async function startGateway(
 }
 
 /**
- * 构造 dsh browser cookie 提供者（v1.28.2 0.1.2-rc.1 BrowserAuth 适配）：
- * 经 ctx.connection（HostConnectionHandle）官方通道在内存换取 authority=127.0.0.1:<mainPort>
- * 的 cookie 并缓存（createDshCookieProvider 惰性换取）。connection 缺失（旧 dsh/非 web 装配）
- * → provider 返回 undefined → 反代不注入（旧形态无 BrowserAuth，天然兼容）。
+ * 签名入口 URL 的来源：宿主 WebApp 的 `getAdvertisedUrl()`（DSH 0.3.0-rc.1 起）。
  *
- * v1.28.2 修复：**connection 每次调用现取**（不绑定 sync 时点）——gateway sync 在 apply
- * 早期跑，此时 connection 服务可能尚未装配（web-app 的 URL 打印在其后）；首次反代请求
- * 到达时 connection 必已就绪。cachedProvider 缓存换取结果（同一 connection 实例）。
+ * 🔴 **每次现取，不缓存 URL**：宿主重启会换 token ⇒ 缓存旧 URL 等于永久换不到。
+ * 取不到（旧宿主 / 非 web 装配）⇒ 返回 undefined，换取整体降级为"不注入 cookie"。
  */
-function buildDshCookieProvider(ctx: Context, mainPort: number): DshCookieProvider {
-  const authority = `127.0.0.1:${mainPort}`
-  let cachedProvider: DshCookieProvider | undefined
-  let diagnosed = false
+function buildEntryUrlSource(ctx: Context): EntryUrlSource {
   return () => {
     try {
-      const connection = hostService<{ authenticatedUrl?: (baseUrl: string) => string; authorizeIndex?: (req: unknown, res: unknown) => boolean }>(ctx, 'connection')
-      if (!connection || typeof connection.authenticatedUrl !== 'function' || typeof connection.authorizeIndex !== 'function') {
-        if (!diagnosed) {
-          diagnosed = true
-          console.log('[serenity-hooks] dsh browser-auth 适配: connection ✗ 不可取（不注入 dsh cookie——旧 dsh/非 web 装配兼容）')
-        }
-        return undefined
-      }
-      if (cachedProvider === undefined) {
-        cachedProvider = createDshCookieProvider(
-          connection as Parameters<typeof createDshCookieProvider>[0],
-          authority,
-        )
-      }
-      const cookie = cachedProvider()
-      if (!diagnosed) {
-        diagnosed = true
-        console.log(`[serenity-hooks] dsh browser-auth 适配: connection ✓ 可取 + cookie ${cookie === undefined ? '✗ 换取失败（上游 401 时检查）' : '✓ 已内存换取（注入反代）'}`)
-      }
-      return cookie
+      const webApp = hostService<{ getAdvertisedUrl?: () => string }>(ctx, 'webApp')
+      const url = webApp?.getAdvertisedUrl?.()
+      return typeof url === 'string' && url !== '' ? url : undefined
     } catch {
       return undefined
     }
@@ -631,10 +618,10 @@ export function registerGateway(ctx: Context): void {
         totpEnabled: settings.gateway.totpEnabled === true,
       },
       () => readAdvancedSettings().gateway.accounts,
-      // v1.28.2（0.1.2-rc.1 BrowserAuth 适配）：内存换取 dsh browser cookie（官方通道，
-      // 零落盘）→ 反代上游注入。connection 服务缺失（旧 dsh/非 web 装配）→ provider 返回
-      // undefined → 不注入（旧形态无 BrowserAuth 天然兼容）。authority = 反代后 Host（loopback）。
-      buildDshCookieProvider(ctx, webServer.port),
+      // 内存换取 dsh browser cookie → 反代上游注入（零落盘）。
+      // 换取通道 = 宿主 WebApp 的签名入口 URL（DSH 0.3.0-rc.1；旧的 connection.authorizedUrl
+      // 已被宿主移除，见 dsh-auth.ts 的头注释）。取不到 URL ⇒ 换不到 cookie ⇒ 不注入，向后兼容。
+      createDshCookieProvider(buildEntryUrlSource(ctx), createSetCookieFetcher()),
     )
     current = handle
     const accounts = settings.gateway.accounts.length

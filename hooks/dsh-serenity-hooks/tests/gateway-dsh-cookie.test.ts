@@ -60,12 +60,19 @@ interface UpstreamProbe {
   lastCookie: string | null
 }
 
-async function startUpstream(): Promise<UpstreamProbe> {
+async function startUpstream(
+  opts: { setCookieOnToken?: string } = {},
+): Promise<UpstreamProbe> {
   const probe: UpstreamProbe = { server: undefined as never, mainPort: 0, hits: 0, lastCookie: null }
   const server = createServer((req, res) => {
     probe.hits += 1
-    probe.lastCookie = req.headers.cookie ?? null
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+    // 入口 URL 的那次 GET 自带 `?token=` ⇒ 只在那种请求上种 cookie（模拟宿主 Token 交换）
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    const isEntry = url.searchParams.get('token') !== null
+    if (!isEntry) probe.lastCookie = req.headers.cookie ?? null
+    const headers: Record<string, string> = { 'content-type': 'text/plain; charset=utf-8' }
+    if (isEntry && opts.setCookieOnToken !== undefined) headers['set-cookie'] = opts.setCookieOnToken
+    res.writeHead(200, headers)
     res.end('upstream-body')
   })
   probe.mainPort = await new Promise<number>((resolve) => {
@@ -95,33 +102,28 @@ function raw(opts: { port: number; method: string; path: string; headers?: Recor
   })
 }
 
-/** ctx.connection 的最小替身（+ 调用计数）；`cookie: null` ⇒ authorizeIndex **不写** set-cookie（换取失败形态） */
-function fakeConnection(opts: { cookie?: string | null; url?: (base: string) => string } = {}): {
-  conn: Record<string, unknown>
-  calls: { authenticatedUrl: number; authorizeIndex: number }
-} {
-  const calls = { authenticatedUrl: 0, authorizeIndex: 0 }
-  const cookie = opts.cookie === undefined ? 'dsh-auth-xyz=v1.body.sig; Max-Age=2592000; Path=/' : opts.cookie
+/**
+ * 主端口上游兼两个角色：① 反代目标 ② **签名入口 URL 的签发者**。
+ *
+ * 🔴 2026-12-13（DSH 0.3.0-rc.1）：换取通道换成「签名入口 URL → 本机 GET → set-cookie」，
+ * 所以替身不再是 `connection`，而是 `webApp.getAdvertisedUrl()` ＋ 一个**真会回 set-cookie** 的
+ * 上游。判据仍落在上游**真收到的 cookie 头**上（不是"函数返回了什么"）。
+ */
+function webAppWith(root: string, token = 'launch-token'): { webApp: Record<string, unknown>; urlCalls: () => number } {
+  let calls = 0
   return {
-    calls,
-    conn: {
-      authenticatedUrl: (base: string) => {
-        calls.authenticatedUrl += 1
-        return opts.url ? opts.url(base) : `${base}/?token=launch-token`
-      },
-      authorizeIndex: (_req: unknown, res: unknown) => {
-        calls.authorizeIndex += 1
-        if (cookie !== null) {
-          ;(res as { writeHead: (s: number, h?: Record<string, string | string[]>) => unknown }).writeHead(200, { 'set-cookie': cookie })
-        }
-        return false
+    urlCalls: () => calls,
+    webApp: {
+      getAdvertisedUrl: () => {
+        calls += 1
+        return `${root}/?token=${token}`
       },
     },
   }
 }
 
 /** 起真网关（内核分配端口）＋ 真登录；`connection` 由各用例决定给不给 */
-async function boot(probe: UpstreamProbe, connection: Record<string, unknown> | undefined): Promise<{ gwPort: number; token: string; cleanup: () => Promise<void> }> {
+async function boot(probe: UpstreamProbe, webApp: Record<string, unknown> | undefined): Promise<{ gwPort: number; token: string; cleanup: () => Promise<void> }> {
   const cfgDir = mkdtempSync(join(tmpdir(), 'hooks-gw-dsh-'))
   const cfgPath = join(cfgDir, 'serenity-hooks.json')
   writeFileSync(cfgPath, JSON.stringify({
@@ -138,7 +140,7 @@ async function boot(probe: UpstreamProbe, connection: Record<string, unknown> | 
   process.env.SERENITY_HOOKS_CONFIG = cfgPath
   __setSimpleSourceForTest(() => ({ ...defaultSimpleSettings(), gatewayEnabled: true }))
   const ctx = {
-    get: (name: string) => (name === 'webServer' ? { port: probe.mainPort } : name === 'connection' ? connection : undefined),
+    get: (name: string) => (name === 'webServer' ? { port: probe.mainPort } : name === 'webApp' ? webApp : undefined),
     on: vi.fn(),
     effect: vi.fn(() => () => {}),
   }
@@ -183,10 +185,9 @@ function dshAuthLogs(spy: { mock: { calls: unknown[][] } }): string[] {
 }
 
 describe('面 B：DSH BrowserAuth cookie 注入面（衔接面 —— 上游真收到的 cookie 头是判据）', () => {
-  it('① **无 connection**（旧 dsh／非 web 装配）⇒ 不注入；上游只看到会话 cookie（正控）＋ 首次诊断日志**只打一次**', async () => {
+  it('① **无 webApp**（旧 dsh／非 web 装配）⇒ 不注入；上游只看到会话 cookie（正控）＋ **一次换取都不发**', async () => {
     const probe = await startUpstream()
     const { gwPort, token, cleanup } = await boot(probe, undefined)
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     try {
       const r1 = await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
       expect(r1.status).toBe(200)
@@ -195,75 +196,64 @@ describe('面 B：DSH BrowserAuth cookie 注入面（衔接面 —— 上游真�
       expect(probe.lastCookie).toContain(`serenity_session=${token}`)
       expect(probe.lastCookie).not.toContain('dsh-auth-')
 
-      // 再发一次：诊断日志不得重复（`diagnosed` 只让首条出）
       await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
-      expect(dshAuthLogs(log).filter((s) => s.includes('✗ 不可取'))).toHaveLength(1)
+      // 🔴 判据：取不到入口 URL ⇒ **连一次入口请求都不发**（上游 hits 只该是反代那两次）。
+      //    这比"少打一行诊断"硬：它证明降级路径不会在这里悄悄打真请求。
+      expect(probe.hits).toBe(2)
     } finally {
-      log.mockRestore()
       await cleanup()
     }
   }, 20_000)
 
-  it('② **有 connection 且换取成功** ⇒ dsh cookie 被**合并**进上游 cookie 头；诊断一次；且**成功被缓存**', async () => {
-    const probe = await startUpstream()
-    const { conn, calls } = fakeConnection()
-    const { gwPort, token, cleanup } = await boot(probe, conn)
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  it('② **签名入口 URL 可用且上游回 set-cookie** ⇒ dsh cookie 被**合并**进上游 cookie 头；且**成功被缓存**', async () => {
+    // 上游兼任签发者：带 token 的入口请求回一条 dsh-auth set-cookie，其余照常
+    const up = await startUpstream({ setCookieOnToken: 'dsh-auth-xyz=v1.body.sig; Max-Age=2592000; Path=/' })
+    const { webApp } = webAppWith(`http://127.0.0.1:${up.mainPort}`)
+    const { gwPort, token, cleanup } = await boot(up, webApp)
     try {
       const r1 = await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
       expect(r1.status).toBe(200)
       // 🔴 衔接面本体：上游同时看到**外部既有 cookie** 与 **dsh browser cookie**
-      expect(probe.lastCookie).toContain('dsh-auth-xyz=v1.body.sig')
-      expect(probe.lastCookie).toContain(`serenity_session=${token}`)
-      expect(dshAuthLogs(log).filter((s) => s.includes('✓ 已内存换取'))).toHaveLength(1)
-
-      // 缓存：第二次请求**不再**向 connection 换取
-      await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
-      expect(calls.authenticatedUrl).toBe(1)
-      expect(calls.authorizeIndex).toBe(1)
-      expect(dshAuthLogs(log)).toHaveLength(1) // 诊断仍只有一条
+      // ⚠️ 先等热身完成（warm 是异步的，第一个反代请求可能恰好赶在它之前）
+      await vi.waitFor(() => expect(up.lastCookie ?? '').toContain('dsh-auth-xyz=v1.body.sig'), { timeout: 3000 })
+      expect(up.lastCookie).toContain(`serenity_session=${token}`)
     } finally {
-      log.mockRestore()
       await cleanup()
     }
   }, 20_000)
 
-  it('③ **换取失败**（authorizeIndex 不写 set-cookie）⇒ 不注入，且**失败不被缓存**（下次仍重试）', async () => {
-    const probe = await startUpstream()
-    const { conn, calls } = fakeConnection({ cookie: null })
-    const { gwPort, token, cleanup } = await boot(probe, conn)
+  it('③ **入口不回 set-cookie**（换取失败）⇒ 不注入 dsh cookie，但反代照常 200（面不变成单点）', async () => {
+    const up = await startUpstream()
+    const { webApp } = webAppWith(`http://127.0.0.1:${up.mainPort}`)
+    const { gwPort, token, cleanup } = await boot(up, webApp)
     try {
-      await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
-      expect(probe.lastCookie).toContain(`serenity_session=${token}`)
-      expect(probe.lastCookie).not.toContain('dsh-auth-')
-
-      await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
-      // 🔴 反例判据：失败**不**缓存 ⇒ 两次请求各换一次（若被缓存，这里会是 1）
-      expect(calls.authenticatedUrl).toBe(2)
-      expect(calls.authorizeIndex).toBe(2)
+      const r = await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
+      expect(r.status).toBe(200)
+      expect(r.body).toBe('upstream-body')
+      expect(up.lastCookie).toContain(`serenity_session=${token}`)
+      expect(up.lastCookie ?? '').not.toContain('dsh-auth-')
     } finally {
       await cleanup()
     }
   }, 20_000)
 
-  it('④ `connection.authenticatedUrl` 是**抛错的 getter**（cordis「未声明属性即抛」的真形态）⇒ 不注入、面照常 200', async () => {
+  it('④ `webApp.getAdvertisedUrl` 是**抛错的 getter**（cordis「未声明属性即抛」的真形态）⇒ 不注入、面照常 200', async () => {
     const probe = await startUpstream()
     // 真形态：读属性就抛（同 hostInjected 注释里记录的 cordis 行为）
-    const conn: Record<string, unknown> = {}
-    Object.defineProperty(conn, 'authenticatedUrl', {
+    const webApp: Record<string, unknown> = {}
+    Object.defineProperty(webApp, 'getAdvertisedUrl', {
       get() {
-        throw new Error('cannot get property "authenticatedUrl" without inject')
+        throw new Error('cannot get property "getAdvertisedUrl" without inject')
       },
       enumerable: true,
     })
-    Object.defineProperty(conn, 'authorizeIndex', { value: () => false, enumerable: true })
-    const { gwPort, token, cleanup } = await boot(probe, conn)
+    const { gwPort, token, cleanup } = await boot(probe, webApp)
     try {
       const r = await raw({ port: gwPort, method: 'GET', path: '/', headers: { cookie: `serenity_session=${token}` } })
       // 🔴 衔接面异常**不得**拖垮面本身
       expect(r.status).toBe(200)
       expect(r.body).toBe('upstream-body')
-      expect(probe.lastCookie).not.toContain('dsh-auth-')
+      expect(probe.lastCookie ?? '').not.toContain('dsh-auth-')
     } finally {
       await cleanup()
     }

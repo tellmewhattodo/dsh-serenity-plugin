@@ -301,14 +301,21 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     required: false,
   },
   {
-    id: 'connection',
-    name: 'connection',
+    /**
+     * 🔴 **2026-12-13（DSH 0.3.0-rc.1）换了成员**：官方升级指南 `v0.2.2-rc.2/connection-page-peer`
+     * 把 BrowserAuth / `authorizedUrl` / `authorizeIndex` 从 Connection 移除，Token 鉴权搬进
+     * `@deepseek-ai/dsh-host-authentication-token`，且**只有根 Token query 执行凭据交换**。
+     *
+     * ⚠️ 这条**曾经是假故障源**：`connection` 服务在（下面那两条成员已不存在），旧表照报
+     * "契约破" ⇒ 运行期每次装载都喊一声，而六项门禁全绿（编译期与运行期是两个扫描域）。
+     * ⇒ 现在只声明**真用到的那一个成员**：`webApp.getAdvertisedUrl`（签名入口 URL）。
+     * 它是网关换 cookie 的唯一入口；缺它 ⇒ 外部反代全 401。
+     */
+    id: 'webApp',
+    name: 'webApp',
     access: 'lazy',
     callSites: ['gateway/server'],
-    members: [
-      { name: 'authenticatedUrl', kind: 'function' },
-      { name: 'authorizeIndex', kind: 'function' },
-    ],
+    members: [{ name: 'getAdvertisedUrl', kind: 'function' }],
     impact: '双端口网关无法换取 dsh cookie → 外部反代 401',
     required: false,
   },

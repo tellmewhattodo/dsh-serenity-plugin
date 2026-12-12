@@ -14,6 +14,59 @@
 
 ---
 
+## v1.141.0 — 2026-12-13（**修正**：3081 外部访问面在 0.3.0 上整体 401 ＋ 看门狗四天没 tick）
+
+owner 2026-12-13：「**搞定了发小版本，这是修正不是新功能**」。本版**不加能力**，只把
+v1.140.0 升宿主后被打断的两条**既有功能**修回来。
+
+### ① 🔴 3081 网关无法换取 dsh cookie ⇒ 外部反代全 401
+
+**症状**：3081 能出 ACC 自己的登录页（200），但登录后所有反代请求上游 401。
+
+**根因（官方指南原文，不是推测）**：`docs/upgrade-guide/v0.2.2-rc.2/connection-page-peer` 逐字写明
+Connection **移除** BrowserAuth / `authorizeIndex` / `authenticatedUrl`，Token 验证与 HTTP 登录交换
+迁入 `@deepseek-ai/dsh-host-authentication-token`，且**「只有根 Token query 执行凭据交换」**。
+运行态（`cordis_inspect` 的 `connection`）已无那两个成员 ⇒ 旧换取恒 `undefined` ⇒ 反代不带 cookie。
+
+**修法**（不换架构，只换换取通道）：改用宿主 WebApp 的**签名入口 URL**
+（`getAdvertisedUrl()`，形如 `http://127.0.0.1:3080/?token=…`），对它做一次本机 GET，
+从 `set-cookie` 取 `dsh-auth-*`，内存缓存后注入反代。零落盘不变。
+
+- 🔴 **URL 每次现取、不缓存**：宿主重启会换 token，缓存旧 URL 等于永久换不到（已单测钉住）。
+- 🔴 **无 token 的 URL 一次请求都不发**：白跑一趟还会让"换取失败"变得难判（已单测钉住）。
+- 🔴 **换取失败不缓存**（下次可重试）；**并发 warm 共享同一次换取**（不打重复请求）。
+- 请求路径是同步的 ⇒ 拆成 `get()`（同步读缓存）＋ `warm()`（异步热身，fire-and-forget）。
+  HTTP 那一次往返单独放 `gateway/dsh-auth-http.ts`，让纯函数保持可单测、且**带 3s 超时**
+  （上游可能就是自己，没有超时会把网关首个反代一起吊死）。
+
+### ② 🔴 运行期契约表把已被宿主移除的成员当成交付契约
+
+`host/contract.ts` 仍在声明 `connection.authenticatedUrl` / `authorizeIndex` ⇒ 每次装载报一条
+**假故障**（`hostContract.ok=false`），而六项门禁全绿 —— 与 v1.140.0 的 `sessions.create`
+同一形态：**编译期与运行期是两个扫描域**。本版改为只声明真用到的那一个成员
+`webApp.getAdvertisedUrl`（缺它的后果就是 ①，故 `required: false` 保留降级语义）。
+
+### ③ 🔴 host-daemon 看门狗四天没有下一次触发（守护等于没有）
+
+**症状**：`is-enabled=enabled` 且 `is-active=active`，两个读数都报好，而
+`SubState=elapsed` ＋ `NextElapseUSecMonotonic=infinity`，最后一次触发**早于本次开机**。
+实测后果：宿主被杀后 18 秒无人拉起，靠人手工起。
+
+**根因**：单元只有 `OnBootSec` ＋ `OnUnitActiveSec`，后者**相对「服务上次激活」**算；
+本次开机里服务一次都没被激活 ⇒ 两条单调线都无从排期 ⇒ 永不再触发。
+
+**修法**：单元加**墙钟线** `OnCalendar`（由巡检周期派生，非 60 的约数时退回每分钟），
+不依赖任何相对量 ⇒ 该形态结构性消失。`status` 同时增「下一拍」一行与 `timerStalled` 判据
+（`infinity`／`elapsed` ⇒ 红并印处置命令），**让这类停摆以后自己喊出来**。
+
+### ④ 开发 MSM：`sys` 白名单接上宿主维护面
+
+`sys` 新增 `systemctl` / `systemd-run`，并钉一条边界：**必须带 `--user`**，否则拒跑
+（容器只该管自己的用户级单元，系统级那扇门不开）。
+由来即 ③：修 timer 需要这条通道，而当时容器内没有任何手能伸出去。
+
+---
+
 ## v1.140.0 — 2026-12-13（**DSH 0.3.0-rc.1 适配**：主动放弃 0.2.x 兼容 ＋ 修一个 `typecheck` 永远看不见的运行期契约缺陷）
 
 owner 2026-12-13：**「我认为不必保留对 0.2.2 的兼容」** ＋ **「docker 验证必须在最终安装前进行」**。
@@ -5442,6 +5495,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.141.0 | 2026-12-13 | **修正（无新功能）：3081 外部访问面在 0.3.0 上整体 401 ＋ 看门狗四天没 tick ＋ 契约表假故障**。① 🔴 **网关换不到 dsh cookie**：官方指南 `v0.2.2-rc.2/connection-page-peer` 移除 `connection.authenticatedUrl`／`authorizeIndex`（Token 鉴权迁入 `dsh-host-authentication-token`，**只有根 Token query 交换凭据**）⇒ 旧换取恒 `undefined` ⇒ 反代不带 cookie ⇒ 上游 401。修 = 换通道为宿主 WebApp 的**签名入口 URL**（`getAdvertisedUrl()`）→ 本机 GET → 收 `set-cookie` → 内存缓存注入；🔴 URL **每次现取不缓存**（宿主重启换 token）／**无 token 一次请求都不发**／**失败不缓存**／**并发 warm 共享一次换取**；HTTP 往返独立成 `dsh-auth-http.ts`（**3s 超时**：上游可能就是自己）；请求路径同步 ⇒ 拆 `get()` 同步读 ＋ `warm()` 异步热身。② 🔴 **契约表假故障**：仍声明那两个已被宿主移除的成员 ⇒ 每次装载报 `hostContract.ok=false` 而六项门禁全绿（**编译期与运行期是两个扫描域**，与 v1.140.0 的 `sessions.create` 同族）；改为只声明 `webApp.getAdvertisedUrl`。③ 🔴 **host-daemon 四天没有下一拍**（`is-enabled=enabled` 与 `is-active=active` **两格都报好**，而 `SubState=elapsed` ＋ `NextElapse=infinity`、最后触发早于本次开机）：根因 `OnUnitActiveSec` **相对「服务上次激活」**算，服务没激活过 ⇒ 永不再排期；修 = 加**墙钟线** `OnCalendar`（不依赖相对量）＋ `status` 增「下一拍」与 `timerStalled`。④ **`sys` 白名单接 `systemctl`/`systemd-run`**，并钉**必须带 `--user`**（⛔ 不碰系统级单元）。**变异两靶精确**：无 token 守卫注入恒假 ⇒ 红 1（只红那一条）／失败被缓存 ⇒ 红 2（同族两条）。门禁 typecheck（node+client）／ `gateway-dsh-auth` **16 条** ／ typecheck-scripts ／ curl-timeout 3 ／ dsp-develop 19。|
 | v1.140.0 | 2026-12-13 | **DSH 0.3.0-rc.1 适配：主动放弃 0.2.x 兼容（三档 → 单档）＋ 修一个 `typecheck` 永远看不见的运行期契约缺陷**。owner「我认为不必保留对 0.2.2 的兼容」。① **声明面单档化**：`VERIFIED_HOST_BANDS` → `[{0.3.0-rc.1, 0.4.0}]`，peer 17 条全 `^0.3.0-rc.1`，`dsh.plugin.json` → `>=0.3.0-rc.1`；⚠️ **有意的破坏性变更** —— 装到 0.2.x 会被宿主门整包拒绝。② **devDeps 34 条 → `0.3.0-rc.1`**：`typecheck` 此前跑在 `0.1.7-rc.1` 基准上，**等于从没验过我们声称支持的宿主**（F7d 就是守这件事的，它红的时候守对了）。③ 🔴🔴 **运行期契约表删 `sessions.create`**：0.3.0 把创建上移 `ctx.agents`；上一轮只删了**编译期**断言而没删**运行期**契约表 ⇒ 六项门禁全绿，而容器里**每次装载**都印 `host contract BROKEN (1 required): sessions is missing function "create"`。**`typecheck` 在构造上看不见它**（成员名是运行时字符串）。修 = 删该成员（零调用）＋**回归闸**；docker 真机复验 `V6b` FAIL → **PASS**。④ **类型面差异逐条判**：`SessionOrigin` 扩成三值 ⇒ 改 `Extends<'subagent', origin>`（保住判据本意，⛔ 不放宽到 string）／`PromptAssembly` 新增必填 `systemUpdates` ⇒ 收窄 `Pick<'tools'>` ＋ 从事件签名派生返回类型（**否决**补 `systemUpdates: () => []`，那是伪造语义）／client 17 条 `does not satisfy 'never'` ⇒ 槽契约被 augment 到 `.../slots/client` 造成**模块身份分裂**，补一条别名。⑤ **测试台**：`foldSurface` 在 0.3.0 搬到 `dsh-session-store`，`v22` 探针候选列表改为覆盖两代。**门禁** test **4168** ／ coverage **91.17%** ／ typecheck（**真 0.3.0 基准**）／ `typecheck-host 0.3.0-rc.1`（node 108 ＋ client 201）／ build ／ pack-check **206**。**docker**（宿主 0.3.0-rc.1）`plugin-install exit=0`，PASS **24 → 33**。⚠️ 诚实边界：发布时**未真机装载 0.3.0**；`src/client/**` 运行时行为面未对账；cordis 仍 `^4.0.4`（0.3.0 包 peer `~4.2.0`，暂不阻塞） |
 | v1.139.31 | 2026-12-11 | **工程化（无新功能）：夹具收口 ＋ 覆盖率门禁复活 ＋ 入口注入化 ＋ 三条工具面缺陷**。owner「尽可能高程度的工程化程度，并不破坏当前的功能…请大胆的做」。① **夹具收口**：实测 267 个测试文件里 **141 个各自手写** `mkdtemp 三件套`、`helpers/` 复用率仅 **8.7%** ⇒ 新增 `helpers/{temp-dir,env-isolation,ccc-fixture}.ts` ＋ 自测 17 条（变异两靶：`cleanup` 永不清理 ⇒ 红 4；`delete` → `= undefined` ⇒ 红 3）。② **覆盖率门禁复活**：旧阈值比实测低 **31 个点**（= 掉 30 点都不红）⇒ 先量分布发现是**双峰**（中位数 98.15 vs `src/browser/**` 74），单一阈值只能迁就尾巴 ⇒ 改**分档**（全局 90/90/80/85 ／ browser 60/60/65/45 ／ browser-slot 30/30/70/15 ／ `cro/rule-entry` 0），数字全部由 `coverage-final.json` 实测算出；变异（拉到 99）精确红 4 条且证明 glob 剔除真生效（全局域 91.01 → 95.2）。③ **入口注入化**：`rule-entry.ts` 实测 0%（子进程入口 import 即执行）⇒ 先抽 `rule-contract.ts`（**100%**，但入口**仍 0%/103 条 ⇒ 我的推断被数据否掉**）⇒ 再把接线注入成 `rule-run.ts`，6 条错误分支在进程内逐条钉。⚠️ 入口仍 0% 是结构性上限，如实登记不粉饰。④ **测试卫生机械门禁**：基线**扫描生成**（手抄 141 个名字当场被自己抓出三个错：拼错／多登／重复）；变异：新建手写 `mkdtempSync` ⇒ 精确红 1 条。⑤ **三条工具面缺陷**：`typecheck --host` **曾静默忽略参数并照印"通过"**（比报错更坏）⇒ 改显式拒绝指路；`--help` 缺 `typecheck-host`（三处口径不一）⇒ 补齐；`typecheck-scripts` 存量 4 条类型错误清零（`node:zlib` zstd 是 Node 22.15+ 而 `@types/node@20` 无声明 ⇒ 窄接口＋运行时探测，⛔ 不用 `@ts-expect-error` 压红）。⑥ 交接留下的两条测试红（anyOf id 形态 ＋ 正控前提空转）。🔴 **真机验证（不破坏功能的证据）**：用**构建产物** `lib/cro-runner.js` 真 spawn 真判据，**七条全过**，错误文案／退出码／输出格式**逐字未变**。门禁 test **4167** ／ coverage **91.16%** ／ pack-check **206** ／ typecheck-host **0.2.2-rc.1** ／ **typecheck-scripts 首次全绿** |
 | v1.139.30 | 2026-12-09 | **v1.139.29 的收尾：两个真缺陷 —— 节流桶是死的 ＋ 指南还在教旧形态**。都是"语义翻转了、配套没跟"。① **`legacy` 节流桶从来没被写过**：类型／注释／测试三处都声明"两类各自记账"，但调度器两处**恒传 `'failure'`**（真机取证：12 份 `cro-failure-notice.json` 只有 `kinds.failure`，`grep '"legacy"'` 全域零命中）。后果 = 门反馈占住 `failure` 桶 ⇒ 「你刚按我说的改、但改错了」**被吞最多 6h**，而那正是这功能存在的理由。修 = 新增 `noticeKindFor(code)` 作唯一映射点 ＋ 补**调用点测试**（原测试测的是函数本身，缺陷在调用点 —— D338 同族）。② **指南 §3~§8 整段还在教旧形态**：`CRO_GUIDE` 是活的（`cro-guide` 逐字返回），而 §3「从 stdin 喂给你」／§4「向 stdout 写 JSON」／§5 骨架 `process.stdin.on`／§6 旧 schema `s.*`／**§8.1「改名成 `continuous-re-occurrence.ts` ⇒ 这一刻才生效」** —— 那个名字**永不生效且零信号**。同批清 12 处回显面（`dashboard diag` 标签／`rule-entry.ts` 的反向指导／设置面板正文等）。🔴 **为什么没被抓**：`cro-guide.test.ts` 断言指南**必须**含旧文件名 ⇒ **改对就变红**，语义翻转后断言从"守门"变成"锁门" ⇒ 同批翻转断言（逐行判旧名必须带禁语）。**两个变异靶各自精确红**（映射改回恒 `'failure'` ⇒ 红 2；骨架文件名改回旧名 ⇒ 红 1）。门禁 test **4115** ／ coverage 90.96% ／ pack-check 204 |

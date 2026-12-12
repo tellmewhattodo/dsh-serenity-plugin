@@ -68,6 +68,23 @@ const LANDING_JOB_INTERVAL_MS = 60_000
  */
 const RESTART_PROBE_BUDGET_MS = 15_000
 
+/**
+ * `sys` 子命令的可执行白名单（safe-mode 下 agent 唯一的宿主侧执行面）。
+ *
+ * 分两档，判据不同：
+ *   · **只读诊断**（ps/ss/curl/lsof/pgrep/date/ls/git…）= 拿读数，不该有副作用；
+ *   · **宿主维护**（systemctl/systemd-run）= 会改动运行态，故在 `sys` 分支里另加一条
+ *     「必须带 `--user`」的守卫（容器只该管自己的用户级单元）。
+ * 🔴 2026-12-13（owner 令「你接白名单吧」）把后一档接进来的理由：host-daemon 的 timer
+ * 曾在四天里**没有下一次触发**（`list-timers` 的 NEXT/LEFT 均为 `-`），而当时容器内
+ * 没有任何通道能修它 ⇒ 只能等 owner 手工敲命令。看门狗的意义是"无人值守"，
+ * 修它的手也必须能在无人值守时伸得出去。
+ */
+const SYS_ALLOWED = [
+  ...['ps', 'ss', 'curl', 'lsof', 'pgrep', 'pkill', 'kill', 'sleep', 'date', 'ls', 'xdg-open', 'zstd', 'git'],
+  ...['systemctl', 'systemd-run'],
+]
+
 const GIT_SSH = process.env.GIT_SSH_COMMAND
   ?? `ssh -F /dev/null -i ${process.env.SERENITY_GITLAB_KEY ?? join(HOME_DIR, '.ssh', 'id_ed25519_gitlab')} -o IdentitiesOnly=yes`
 // GitHub 走 SSH-over-443（ssh.github.com:443）：家庭网络常封 22 端口
@@ -4170,10 +4187,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       case 'version': cmdVersion(); break
       case 'run-trajectory-test': cmdRunTrajectoryTest(rest); break
       case 'sys': {
-        // 诊断：执行白名单系统命令（ps/ss/curl/lsof/xdg-open/zstd/git 等只读诊断）
         const [cmd, ...args] = rest
-        if (!['ps', 'ss', 'curl', 'lsof', 'pgrep', 'pkill', 'kill', 'sleep', 'ss', 'date', 'ls', 'xdg-open', 'zstd', 'git'].includes(cmd ?? '')) {
-          fail(`sys 仅允许白名单命令: ${cmd}`)
+        if (!SYS_ALLOWED.includes(cmd ?? '')) {
+          fail(`sys 仅允许白名单命令: ${cmd}（允许：${SYS_ALLOWED.join('/')}）`)
+        }
+        // 🔴 宿主维护只许用户域：systemctl/systemd-run 一律带 --user。
+        // 为什么钉这一条（2026-12-13，owner 令「你接白名单吧」）：容器只该管自己的 user 单元；
+        // 不带 --user 时 systemctl 会去碰系统级单元，那条边界一旦开口就再收不回来。
+        if ((cmd === 'systemctl' || cmd === 'systemd-run') && !args.includes('--user')) {
+          fail(`sys ${cmd} 必须带 --user —— 只允许用户级单元，⛔ 不碰系统级服务`)
         }
         // curl 强制 --max-time（防无超时请求维持死锁；postmortem 2026-08-08）
         const curlArgs = cmd === 'curl' && !args.some((a) => a === '--max-time' || a === '-m')
