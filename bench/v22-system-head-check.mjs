@@ -73,12 +73,41 @@ function loadHostModules() {
     if (!existsSync(pkg)) continue
     try {
       const req = createRequire(pkg)
-      const session = req('@deepseek-ai/dsh-session')
       const fmt = req('@deepseek-ai/dsh-session-format-v3-to-v4')
-      if (typeof session?.foldSurface === 'function' && typeof fmt?.assertReleasedV4Relationships === 'function') {
-        return { foldSurface: session.foldSurface, assertRelations: fmt.assertReleasedV4Relationships, via: pkg }
+      // 🔴 **2026-12-13（0.3.0-rc.1 适配）：`foldSurface` 搬家了，不在 `dsh-session` 了。**
+      //
+      // 实测（容器内真读数，⛔ 非推断）：`dsh-session` 的导出里只剩
+      // `isSurfaceEvent / isAppendSurfaceEvent / validateSurfaceMetadata` 一族，
+      // **`foldSurface` 已不在**；它现在由 **`@deepseek-ai/dsh-session-store`** 导出。
+      // 这正是 0.3.0 那次「会话存储从 `dsh-session` 剥出去」的包重组的落点之一。
+      //
+      // ⚠️ **为什么必须列候选而不是改成新包名了事**：本探针要能在**两代宿主**上都跑
+      // （0.2.x 在 `dsh-session`、0.3.x 在 `dsh-session-store`）。写死任何一个都会让另一代
+      // 报「导出面不符」—— 而那条消息**看起来像"宿主坏了"**，实际是"我找错了包"。
+      // ⇒ 判据：**解析器的候选列表要覆盖它声称支持的每一代宿主**。
+      let fold
+      let foldVia = '(none)'
+      try {
+        const session = req('@deepseek-ai/dsh-session')
+        if (typeof session?.foldSurface === 'function') {
+          fold = session.foldSurface
+          foldVia = '@deepseek-ai/dsh-session'
+        }
+      } catch { /* 两代都该有这个包；取不到就看下面那一条 */ }
+      if (!fold) {
+        try {
+          const store = req('@deepseek-ai/dsh-session-store')
+          if (typeof store?.foldSurface === 'function') {
+            fold = store.foldSurface
+            foldVia = '@deepseek-ai/dsh-session-store'
+          }
+        } catch { /* 0.2.x 没有这个包 ⇒ 正常，继续用上面那一路 */ }
       }
-      errors.push(`${pkg}: 模块在、但导出面不符（foldSurface/assertReleasedV4Relationships 缺失）`)
+      if (typeof fold === 'function' && typeof fmt?.assertReleasedV4Relationships === 'function') {
+        return { foldSurface: fold, assertRelations: fmt.assertReleasedV4Relationships, via: `${pkg} [foldSurface ← ${foldVia}]` }
+      }
+      errors.push(`${pkg}: 模块在、但导出面不符（foldSurface 在 dsh-session / dsh-session-store 都没有，`
+        + `或 assertReleasedV4Relationships 缺失）`)
     } catch (error) {
       errors.push(`${pkg}: ${String(error?.message ?? error)}`)
     }

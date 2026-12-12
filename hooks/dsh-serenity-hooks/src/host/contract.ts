@@ -107,7 +107,20 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     members: [
       { name: 'list', kind: 'function' },
       { name: 'get', kind: 'function' },
-      { name: 'create', kind: 'function' },
+      // 🔴 **2026-12-13 删除 `create`**（0.3.0 把会话创建整体上移到 `ctx.agents`）。
+      //
+      // ## 为什么必须从**契约表**里删，而不是只删类型断言
+      // 这两处是**两套规则、两个扫描域**（本轮 docker 真机实测抓住的）：
+      //   · `host/type-contract.ts` 的 `_SessionsCreate` 是**编译期**断言 ⇒ 删它 `typecheck` 就绿了；
+      //   · **本表**是**运行期**契约 ⇒ `probeHostContract` 每次装载都去 `ctx.sessions` 上找这个成员。
+      // 上一轮我只删了前者 ⇒ 六项门禁全绿，而容器里**一直**印着：
+      //   「host contract BROKEN (1 required): service "sessions" is missing function "create"」
+      // ⇒ 🔴 **`typecheck` 绿与"运行期契约没坏"是两回事**（成员名是运行时字符串，tsc 看不见它）。
+      //
+      // ## 为什么是删而不是补替代
+      // `grep -r 'sessions\.create' src/` 零调用（唯一命中是本行注释）⇒ 我们没有用它。
+      // 为一个不用的能力守契约，等于每次装载都主动报一条假故障，并且**污染 health 的 required 面**。
+      // 📌 知识留在原地：会话创建现在走 `ctx.agents`（见 `host/type-contract.ts` 同处注释 ＋ 报告 §5.6）。
     ],
     impact: '会话定位/rebuild/CCC 解析失效',
     required: true,

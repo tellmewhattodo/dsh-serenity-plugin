@@ -73,12 +73,40 @@ describe('host-contract: 探针（服务与成员）', () => {
   it('服务在但成员被移除 → ok:false 且 issue 指向成员（宿主改名/删除的典型形态）', () => {
     const ctx = completeHost()
     const sessions = ctx.sessions as Record<string, unknown>
-    delete sessions.create // 模拟宿主移除 members 之一
+    // 🔴 2026-12-13 换标本：原先拿 `sessions.create` 当"被移除的成员"，而它**本身已从契约表删除**
+    //    （0.3.0 把会话创建上移到 `ctx.agents`）⇒ 删它不再能触发故障，这条会变成假绿。
+    //    改用 `sessions.list`：它仍是 required 成员，且是这条用例真正要验的**机制**
+    //    （"服务在、成员缺 ⇒ 精确报出该成员"），与任何具体宿主版本无关。
+    delete sessions.list
     const report = probeHostContract(ctx, IN_RANGE_HOST)
     expect(report.ok).toBe(false)
-    const issue = report.issues.find((i) => i.id === 'sessions.create')
+    const issue = report.issues.find((i) => i.id === 'sessions.list')
     expect(issue?.kind).toBe('member')
-    expect(issue?.detail).toContain('missing function "create"')
+    expect(issue?.detail).toContain('missing function "list"')
+  })
+
+  /**
+   * 🔴 **2026-12-13 新增：`sessions.create` 不得回到运行期契约表**
+   *
+   * ## 这条用例存在的唯一理由（它是一道**回归闸**，不是覆盖）
+   *
+   * 本轮 docker 真机抓到一个六项门禁**全部看不见**的缺陷：上一轮只删了
+   * `host/type-contract.ts` 的**编译期**断言，没删本表的**运行期**成员声明
+   * ⇒ `typecheck` 绿、`test` 绿，而容器里每次装载都印
+   * 「host contract BROKEN (1 required): service "sessions" is missing function "create"」。
+   *
+   * ⇒ 判据：**判"某能力我们还依赖不依赖"时，编译期与运行期两个面都要判**。
+   * 这条闸盯的是**运行期那一个面**；编译期那面由 `type-contract.ts` 自己保证。
+   *
+   * ⚠️ 负控（它必须能红）见下一条用例：往契约里塞回 `create` ⇒ 本条必须报出。
+   */
+  it('🔴 `sessions.create` 不得出现在运行期契约表（0.3.0 已删该成员，声明它 = 每次装载报假故障）', () => {
+    const sessions = HOST_SERVICES.find((s) => s.id === 'sessions')
+    expect(sessions, 'sessions 契约必须存在').toBeDefined()
+    const names = (sessions?.members ?? []).map((m) => m.name)
+    expect(names, 'sessions.create 已随 0.3.0 删除；若要恢复，先确认 ctx.agents 那条路不再可用').not.toContain('create')
+    // 正控：另两个成员必须还在（防"整块 members 被清空"也算过）
+    expect(names).toEqual(expect.arrayContaining(['list', 'get']))
   })
 
   it('可选项缺失（sessionTitle 无 rename）→ ok:true 但 issue 记录（降级而非中断）', () => {
