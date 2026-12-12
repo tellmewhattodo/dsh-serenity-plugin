@@ -14,6 +14,66 @@
 
 ---
 
+## v1.140.0 — 2026-12-13（**DSH 0.3.0-rc.1 适配**：主动放弃 0.2.x 兼容 ＋ 修一个 `typecheck` 永远看不见的运行期契约缺陷）
+
+owner 2026-12-13：**「我认为不必保留对 0.2.2 的兼容」** ＋ **「docker 验证必须在最终安装前进行」**。
+
+本版是**单档化**：宿主范围从「三档联合」收敛为**只支持 0.3.0-rc.1**。
+⚠️ **这是一次有意的破坏性变更** —— 装到 0.2.x 上会被宿主门**整包拒绝**（这正是预期行为，不是缺陷）。
+
+### ① 声明面：三档 → 单档
+
+`VERIFIED_HOST_BANDS` 收敛为 `[{ floor: '0.3.0-rc.1', ceiling: '0.4.0' }]`；
+`package.json` 的 **17 条 dsh peer** 全改 `^0.3.0-rc.1`；`dsh.plugin.json` 的 `dsh` → `>=0.3.0-rc.1`；
+两处 description 里"适配 …（三档）"的散文同批清。
+
+### ② devDependencies 34 条 → `0.3.0-rc.1`（`typecheck` 从此跑在真靶上）
+
+🔴 **修的是一个"门禁一直在验错版本"的缺陷**：`typecheck` 此前跑在 `0.1.7-rc.1` 的类型基准上，
+**等于从没验过我们声称支持的宿主**。F7d 这条用例就是守这件事的，它红的时候守对了。
+
+### ③ 🔴 运行期契约表删 `sessions.create`（`typecheck` 在构造上看不见的缺陷）
+
+0.3.0 把会话创建整体上移到 `ctx.agents`。上一轮只删了 `host/type-contract.ts` 的**编译期**断言，
+**没删 `host/contract.ts` 的契约表** ⇒ 六项门禁全绿，而容器里**每次装载**都印：
+
+```
+host contract BROKEN (1 required): service "sessions" is missing function "create"
+```
+
+⇒ 后果不是"红一条测试"，而是**每次装载主动报一条假故障**并让 health 的 `ok:false`。
+修：删该成员（`grep 'sessions\.create' src/` 零调用）+ **加回归闸**（`sessions.create 不得出现在运行期契约表`）。
+**docker 真机复验**：`V6b` 由 FAIL 转 **PASS**。
+
+### ④ 0.3.0 的类型面差异（逐条已判「我们坏了」还是「宿主变了」）
+
+| 症状 | 真因 | 处置 |
+|---|---|---|
+| `SessionStore.create` 不存在 | 0.3.0 **真删了**，创建上移 `ctx.agents` | 删断言，⛔ 不补替代（零调用） |
+| `SessionOrigin` 断言 false | 值域从 `'subagent'` 扩成 `'subagent'\|'side'\|'rewind'` | 改成 `Extends<'subagent', origin>`（**保住判据本意**，⛔ 不是放宽到 string） |
+| `PromptAssembly` 缺 `systemUpdates` | 0.3.0 新增必填成员 | 收窄成 `Pick<'tools'>` ＋ 从事件签名派生返回类型；**否决**"补 `systemUpdates: () => []`"（那是伪造语义） |
+| client 半 17 条 `does not satisfy 'never'` | 槽契约被 augment 到 `.../slots/client` ⇒ **模块身份分裂 ⇒ SlotMap 空** | 补一条别名映射（`. `与 `./client` 指向同一文件） |
+
+### ⑤ 测试台：`v22` 探针跟随 `foldSurface` 搬家
+
+0.3.0 把会话存储从 `dsh-session` 剥出 ⇒ **`foldSurface` 现在由 `dsh-session-store` 导出**。
+探针候选列表改为覆盖两代（⛔ 不写死新包名，否则 0.2.x 会反过来报"宿主坏了"）。
+
+### 门禁与真机读数
+
+六项全绿：`test 4168` ／ `coverage 91.17%`（分档）／ `typecheck`（**真 0.3.0 基准**）／
+`typecheck-host 0.3.0-rc.1`（node 108 ＋ client 201 文件）／ `build` ／ `pack-check 206` ／ `typecheck-scripts`。
+**docker 测试台**（宿主 0.3.0-rc.1）：`plugin-install exit=0`，`V6b` PASS，PASS 由 24 升到 **33**。
+
+### ⚠️ 已知边界（如实登记）
+
+- **未真机装载 0.3.0 宿主**：本版发布时运行中的宿主仍是 0.2.2-rc.1；真正的装载验证在升级那一步。
+- **`src/client/**` 的运行时行为面未对账**：只修了 tsconfig 别名；`ConfigForm`／`ChatSnapshot` 等
+  语义是否变了，`typecheck` 绿**证明不了**。
+- **cordis 仍 `^4.0.4`**，而 0.3.0 的包 peer 是 `~4.2.0` —— 当前不阻塞，宿主升级时会变成硬错误。
+
+---
+
 ## v1.139.31 — 2026-12-11（工程化：测试夹具收口 ＋ 覆盖率门禁复活 ＋ 入口注入化 ＋ 三条工具面缺陷）
 
 owner 2026-12-11：「尽可能高程度的工程化程度，并不破坏当前的功能，为未来的开发和升级做准备；请大胆的做」。
@@ -5382,6 +5442,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.140.0 | 2026-12-13 | **DSH 0.3.0-rc.1 适配：主动放弃 0.2.x 兼容（三档 → 单档）＋ 修一个 `typecheck` 永远看不见的运行期契约缺陷**。owner「我认为不必保留对 0.2.2 的兼容」。① **声明面单档化**：`VERIFIED_HOST_BANDS` → `[{0.3.0-rc.1, 0.4.0}]`，peer 17 条全 `^0.3.0-rc.1`，`dsh.plugin.json` → `>=0.3.0-rc.1`；⚠️ **有意的破坏性变更** —— 装到 0.2.x 会被宿主门整包拒绝。② **devDeps 34 条 → `0.3.0-rc.1`**：`typecheck` 此前跑在 `0.1.7-rc.1` 基准上，**等于从没验过我们声称支持的宿主**（F7d 就是守这件事的，它红的时候守对了）。③ 🔴🔴 **运行期契约表删 `sessions.create`**：0.3.0 把创建上移 `ctx.agents`；上一轮只删了**编译期**断言而没删**运行期**契约表 ⇒ 六项门禁全绿，而容器里**每次装载**都印 `host contract BROKEN (1 required): sessions is missing function "create"`。**`typecheck` 在构造上看不见它**（成员名是运行时字符串）。修 = 删该成员（零调用）＋**回归闸**；docker 真机复验 `V6b` FAIL → **PASS**。④ **类型面差异逐条判**：`SessionOrigin` 扩成三值 ⇒ 改 `Extends<'subagent', origin>`（保住判据本意，⛔ 不放宽到 string）／`PromptAssembly` 新增必填 `systemUpdates` ⇒ 收窄 `Pick<'tools'>` ＋ 从事件签名派生返回类型（**否决**补 `systemUpdates: () => []`，那是伪造语义）／client 17 条 `does not satisfy 'never'` ⇒ 槽契约被 augment 到 `.../slots/client` 造成**模块身份分裂**，补一条别名。⑤ **测试台**：`foldSurface` 在 0.3.0 搬到 `dsh-session-store`，`v22` 探针候选列表改为覆盖两代。**门禁** test **4168** ／ coverage **91.17%** ／ typecheck（**真 0.3.0 基准**）／ `typecheck-host 0.3.0-rc.1`（node 108 ＋ client 201）／ build ／ pack-check **206**。**docker**（宿主 0.3.0-rc.1）`plugin-install exit=0`，PASS **24 → 33**。⚠️ 诚实边界：发布时**未真机装载 0.3.0**；`src/client/**` 运行时行为面未对账；cordis 仍 `^4.0.4`（0.3.0 包 peer `~4.2.0`，暂不阻塞） |
 | v1.139.31 | 2026-12-11 | **工程化（无新功能）：夹具收口 ＋ 覆盖率门禁复活 ＋ 入口注入化 ＋ 三条工具面缺陷**。owner「尽可能高程度的工程化程度，并不破坏当前的功能…请大胆的做」。① **夹具收口**：实测 267 个测试文件里 **141 个各自手写** `mkdtemp 三件套`、`helpers/` 复用率仅 **8.7%** ⇒ 新增 `helpers/{temp-dir,env-isolation,ccc-fixture}.ts` ＋ 自测 17 条（变异两靶：`cleanup` 永不清理 ⇒ 红 4；`delete` → `= undefined` ⇒ 红 3）。② **覆盖率门禁复活**：旧阈值比实测低 **31 个点**（= 掉 30 点都不红）⇒ 先量分布发现是**双峰**（中位数 98.15 vs `src/browser/**` 74），单一阈值只能迁就尾巴 ⇒ 改**分档**（全局 90/90/80/85 ／ browser 60/60/65/45 ／ browser-slot 30/30/70/15 ／ `cro/rule-entry` 0），数字全部由 `coverage-final.json` 实测算出；变异（拉到 99）精确红 4 条且证明 glob 剔除真生效（全局域 91.01 → 95.2）。③ **入口注入化**：`rule-entry.ts` 实测 0%（子进程入口 import 即执行）⇒ 先抽 `rule-contract.ts`（**100%**，但入口**仍 0%/103 条 ⇒ 我的推断被数据否掉**）⇒ 再把接线注入成 `rule-run.ts`，6 条错误分支在进程内逐条钉。⚠️ 入口仍 0% 是结构性上限，如实登记不粉饰。④ **测试卫生机械门禁**：基线**扫描生成**（手抄 141 个名字当场被自己抓出三个错：拼错／多登／重复）；变异：新建手写 `mkdtempSync` ⇒ 精确红 1 条。⑤ **三条工具面缺陷**：`typecheck --host` **曾静默忽略参数并照印"通过"**（比报错更坏）⇒ 改显式拒绝指路；`--help` 缺 `typecheck-host`（三处口径不一）⇒ 补齐；`typecheck-scripts` 存量 4 条类型错误清零（`node:zlib` zstd 是 Node 22.15+ 而 `@types/node@20` 无声明 ⇒ 窄接口＋运行时探测，⛔ 不用 `@ts-expect-error` 压红）。⑥ 交接留下的两条测试红（anyOf id 形态 ＋ 正控前提空转）。🔴 **真机验证（不破坏功能的证据）**：用**构建产物** `lib/cro-runner.js` 真 spawn 真判据，**七条全过**，错误文案／退出码／输出格式**逐字未变**。门禁 test **4167** ／ coverage **91.16%** ／ pack-check **206** ／ typecheck-host **0.2.2-rc.1** ／ **typecheck-scripts 首次全绿** |
 | v1.139.30 | 2026-12-09 | **v1.139.29 的收尾：两个真缺陷 —— 节流桶是死的 ＋ 指南还在教旧形态**。都是"语义翻转了、配套没跟"。① **`legacy` 节流桶从来没被写过**：类型／注释／测试三处都声明"两类各自记账"，但调度器两处**恒传 `'failure'`**（真机取证：12 份 `cro-failure-notice.json` 只有 `kinds.failure`，`grep '"legacy"'` 全域零命中）。后果 = 门反馈占住 `failure` 桶 ⇒ 「你刚按我说的改、但改错了」**被吞最多 6h**，而那正是这功能存在的理由。修 = 新增 `noticeKindFor(code)` 作唯一映射点 ＋ 补**调用点测试**（原测试测的是函数本身，缺陷在调用点 —— D338 同族）。② **指南 §3~§8 整段还在教旧形态**：`CRO_GUIDE` 是活的（`cro-guide` 逐字返回），而 §3「从 stdin 喂给你」／§4「向 stdout 写 JSON」／§5 骨架 `process.stdin.on`／§6 旧 schema `s.*`／**§8.1「改名成 `continuous-re-occurrence.ts` ⇒ 这一刻才生效」** —— 那个名字**永不生效且零信号**。同批清 12 处回显面（`dashboard diag` 标签／`rule-entry.ts` 的反向指导／设置面板正文等）。🔴 **为什么没被抓**：`cro-guide.test.ts` 断言指南**必须**含旧文件名 ⇒ **改对就变红**，语义翻转后断言从"守门"变成"锁门" ⇒ 同批翻转断言（逐行判旧名必须带禁语）。**两个变异靶各自精确红**（映射改回恒 `'failure'` ⇒ 红 2；骨架文件名改回旧名 ⇒ 红 1）。门禁 test **4115** ／ coverage 90.96% ／ pack-check 204 |
 | v1.139.29 | 2026-12-09 | **CRO 重做：库与 runner 进 ACC，判据只写纯函数；旧文件成门反馈**（owner 五句令，逐次纠正我三个错方案：「**这东西要做到 acc 层的**」→「**CRO 程序是 ACC 调用的，直接丢进去不就行了**」→「**只保留 runner 一种形态**」→「**旧脚本也没必要兼容了…相当于一个由文件触发的门反馈**」→「**报错直接注入，轨迹就会自己改好了**」）。① **形态**：`cro-rule.ts` 交纯函数 `({snap,state,lib}) => ({wake,prompt?,reason?})`，读 stdin／拼 JSON／写 stdout 全由 runner 代劳。② **两个独立打包产物**（CCC 里一个文件都不落）：`lib/cro-lib.js`（算子库：state／isBusy／localClock／hourInWindow／intervalDue／markIntervalFired／formatDecision）＋ `lib/cro-runner.js`（子进程入口）。路径经 **env** 传递 —— 判据是独立进程、**没有 npm 解析面**，写死包名换机即静默断。③ **旧形态＝门**：`continuous-re-occurrence.ts` 不再执行，改为注入「你该改门了」；理由 = 静默兼容会让那套样板永久没人动（实测 12 份里 5 份连自测都没有）。🔴 **三条实测抓到**：ⓐ 扫描域一改旧轨迹就**彻底消失**、连门反馈都收不到 ⇒ 补 `listLegacyCroCognitiveTrajectories`，两批并扫（否则这个设计是空转）；ⓑ 门反馈起初复用 `buildCroWakeText`，正文写成「**现在该唤起**」而实际是「你的判据坏了」= **假陈述** ⇒ 新增 `buildCroNoticeText` ＋ `[CRO 判据待修]` 标记（`[CRO 唤起]` 已进 specs 契约，混用即违约）；ⓒ 提示**不能拼进用户原话** —— 拼进去 6 字变 834 字，且污染流水 `promptDigest`。④ **节流**：坏判据每 60s 失败一次 ⇒ 同类通知 6h 至多一次，按 kind 分账，读不到状态 fail-open。⑤ **正确性验证**：**4110 条全绿**／coverage 90.99%／**11 条变异逐条被抓**（边界 `>` vs `≥`／跨午夜用当日分钟数／记账键名写错／窗口闭区间／跨午夜分支写反／缺时刻回落挂钟／坏 state 抛错／不校验空 prompt／isBusy 恒 false）＋正控；端到端**真 spawn** 已通。⑥ 指南 §2 重写（唯一形态 ＋ lib 算子表 ＋ 间隔触发完整写法） |
