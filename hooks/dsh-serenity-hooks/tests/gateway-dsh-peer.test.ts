@@ -197,6 +197,37 @@ describe('registerSessionVoucher：把 serenity_session 注册成宿主凭据', 
     expect(sink.providers).toHaveLength(1)
   })
 
+  /**
+   * 🔴 **lazy 服务晚就绪 ⇒ 必须可重试**（v1.141.2 自查补的判据）。
+   *
+   * `apply()` 跑在装载早期，而宿主的 `new ConnectionAuthentication(ctx)` 在
+   * `client-connection` 的 `apply` 里才发生 —— 谁先谁后不由我们决定。
+   * 若一次性失败就放弃，v1.141.1 的 401 会**原样复发**，而日志里只有一行 warn，
+   * 与"宿主真没有这个服务"**不可分**。
+   */
+  it('🔴 第一次取不到服务（lazy 未装配）⇒ undefined；装配好之后再调能注册上', () => {
+    const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
+    let ready = false
+    const ctx = {
+      get: (n: string) => {
+        if (n !== 'connection.authentication') return undefined
+        return ready
+          ? {
+            register: (provider: { authenticate: (r: unknown) => unknown }) => {
+              sink.providers.push(provider)
+              return () => {}
+            },
+          }
+          : undefined
+      },
+    }
+    expect(registerSessionVoucher(ctx, readyPeer(), () => ({ user: 'admin' }))).toBeUndefined()
+    expect(sink.providers).toHaveLength(0)
+    ready = true
+    expect(registerSessionVoucher(ctx, readyPeer(), () => ({ user: 'admin' }))).toBeDefined()
+    expect(sink.providers).toHaveLength(1)
+  })
+
   it('Headers 形态的请求头也认（宿主可能传 Fetch Request 而非 node 头）', () => {
     const sink = { providers: [] as { authenticate: (r: unknown) => unknown }[] }
     const peer = { id: 'peer-h' }

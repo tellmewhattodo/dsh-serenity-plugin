@@ -589,25 +589,58 @@ export function registerGateway(ctx: Context): void {
    *
    * 网关关着时没有任何代码能签发 `serenity_session` ⇒ `validateToken` 恒 undefined
    * ⇒ 这个 provider 恒让位。注册它不扩大任何面。
+   *
+   * ## 🔴 为什么要重试（v1.141.2 自查补的，⛔ 不是预防性防御）
+   *
+   * `connection.authentication` 在**本装配里是 lazy 服务**（`dashboard health` 的
+   * `checked` 里它作为独立服务出现），而 `apply()` 跑在装载**早期**——宿主的
+   * `new ConnectionAuthentication(ctx)` 在 `client-connection` 的 `apply` 里才发生。
+   * 两者谁先谁后**不由我们决定**。
+   *
+   * ⇒ 若这里一次性尝试失败就放弃，`v1.141.1` 的失败会**原样复发**（症状一模一样：
+   *   受保护 API 401），而日志里只有一行 warn，⛔ 与"宿主真没有这个服务"不可分。
+   *   这是本轨迹的老教训（`hostContractReport` 注释里那条 v1.34.1 实测）：
+   *   **装载瞬间的观测不能冒充运行态事实**。
+   *
+   * 做法：先试一次；失败则挂到 `agent/created`（宿主那时必然已装配完）再试，
+   * 且**成功即停**（`voucherDisposer` 非空后不再试），不会重复注册。
    */
   const gatewayPeer = buildDshPeerSource(ctx)
-  const voucherDisposer = registerSessionVoucher(
-    ctx,
-    gatewayPeer,
-    // 与网关自己用的是**同一个**校验函数（双 TTL ＋ 滑动续期 ＋ 落盘节流）
-    validateToken,
-    'serenity_session',
-  )
-  if (voucherDisposer === undefined) {
-    console.warn(
-      '[serenity-hooks] 宿主无 connection.authentication ⇒ 3081 只能匿名反代'
-      + '（网关可用，但受保护 API 会 401）。见 gateway/dsh-peer.ts 的降级说明',
+
+  /** 注册状态：undefined = 还没成功；非 undefined = 已注册（含 no-op disposer） */
+  let voucher: (() => void) | undefined
+  // 已尝试次数（只用于日志，⛔ 不参与判定）
+  let voucherAttempts = 0
+  const ensureVoucher = (): void => {
+    if (voucher !== undefined) return
+    voucherAttempts += 1
+    const got = registerSessionVoucher(
+      ctx,
+      gatewayPeer,
+      // 与网关自己用的是**同一个**校验函数（双 TTL ＋ 滑动续期 ＋ 落盘节流）
+      validateToken,
+      'serenity_session',
     )
-  } else {
+    if (got === undefined) {
+      // 只在**第一次**失败时告警：后续重试是正常的，不该刷屏
+      if (voucherAttempts === 1) {
+        console.warn(
+          '[serenity-hooks] connection.authentication 暂不可用（lazy 服务尚未装配）'
+          + ' ⇒ 稍后在新会话事件上重试；若始终注册不上，3081 会退化为匿名反代（受保护 API 401）',
+        )
+      }
+      return
+    }
+    voucher = got
     console.log('[serenity-hooks] ✓ gateway 会话已注册为宿主凭据（serenity_session → owner Peer）')
   }
+  ensureVoucher()
 
   const doSync = async (): Promise<void> => {
+    // 🔴 每次 sync 都顺手把凭据注册补一次（成功即停，见 `ensureVoucher` 的注释）。
+    //    放在 `webServer?.port` 早退**之前**：注册与端口无关，早退不该连带跳过它。
+    ensureVoucher()
+
     // F-06：宿主访问收口——原先此处裸写 (ctx as unknown as {get}).get('webServer')
     const webServer = hostWebServer(ctx)
     if (!webServer?.port) return
@@ -684,6 +717,9 @@ export function registerGateway(ctx: Context): void {
     } catch {
       /* 迁移失败不影响会话 */
     }
+    // 🔴 重试凭据注册：新会话出现时宿主必然早已装配完（这条就是 lazy 服务的可靠性锚点）。
+    //    与 `sync()` 内部那一次**不重复** —— `ensureVoucher` 成功即停。
+    ensureVoucher()
     sync()
   })
 

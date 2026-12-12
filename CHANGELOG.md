@@ -14,6 +14,52 @@
 
 ---
 
+## v1.141.3 — 2026-12-13（**修正**：v1.141.2 的注册会因 lazy 服务未就绪而静默落空）
+
+> **一句话**：v1.141.2 方向对了，但**注册只试一次**。`connection.authentication` 在本装配里
+> 是 lazy 服务，而 `apply()` 跑在装载早期 ⇒ 谁先谁后不由我们决定。
+> 若宿主后装完，v1.141.1 那个 `401 unauthorized` 会**原样复发**，而日志里只有一行 warn。
+
+### 为什么这必须是单独一版（⛔ 不是"再润色一下"）
+
+自查时发现的不是风格问题，是**同一个缺陷会复发**：
+
+| 观测 | 含义 |
+|---|---|
+| `dashboard health` 的 `checked: 41` 把 `connection.authentication` 当**独立服务**计数 | 它是可被 `ctx.get` 单独问到的 lazy 服务 |
+| 宿主 `client-connection` 的 `apply` 里才 `new ConnectionAuthentication(ctx)` | 它的就位时刻**晚于**插件 apply 是有可能的 |
+| v1.141.2 的写法：试一次 → 失败 → 打印一行 warn → 永不重试 | 失败后**整版修复等于没做** |
+
+🔴 而这正是本轨迹已有的教训（`hostContractReport` 注释里那条 v1.34.1 实测）：
+**装载瞬间的观测不能冒充运行态事实**。v1.141.2 踩的正是它的镜像面 ——
+「**装载瞬间的失败**也不能当成运行态事实」。
+
+### 做法：可重试，且**成功即停**
+
+- `ensureVoucher()`：`voucher !== undefined` 直接 return ⇒ 成功后再调用**不会重复注册**。
+- 三个触发点：
+  1. `registerGateway` 末尾一次（快速路径，大多数装载下这里就成）；
+  2. **每次 `doSync`**（在 `webServer?.port` 早退**之前** —— 注册与端口无关，早退不该连带跳过它）；
+  3. **`agent/created`**（新会话出现时宿主必然早已装配完，这条是 lazy 服务的可靠性锚点）。
+- 失败只在**第一次**打 warn（后续重试是正常路径，⛔ 不刷屏），且文案改成
+  「暂不可用（lazy 服务尚未装配）⇒ 稍后重试」，与"宿主真没有这个服务"可区分。
+- `voucherAttempts` 只用于日志，⛔ 不参与任何判定。
+
+### 新增判据
+
+`gateway-dsh-peer.test.ts` 加一条：**第一次 `ctx.get` 返回 undefined ⇒ 注册返回 undefined
+且 provider 表为空；服务就绪后再调 ⇒ 注册成功**。
+（这条钉的是"可重试"，⛔ 不是"能注册"——后者前一批 22 条已经钉过了。）
+
+### 门禁
+
+test **4191**／coverage **91.17%**／typecheck／typecheck-host 0.3.0-rc.1（108+201）／
+build／pack-check **208**。
+
+⚠️ **v1.141.2 已发到 npm 但未装机**（传播中就被本版取代）⇒ 装机直接装 **1.141.3**。
+
+---
+
 ## v1.141.2 — 2026-12-13（**修正**：3081 造了钥匙却没插进锁孔 —— 注册成宿主凭据）
 
 > **一句话**：v1.141.1 把 Peer **造出来了**，但反代链路**一次都没读过它** ⇒ 真机仍 401。
@@ -5643,6 +5689,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.141.3 | 2026-12-13 | **修正：v1.141.2 的注册会因 lazy 服务未就绪而静默落空**。自查发现 `connection.authentication` 在本装配里是 **lazy 服务**（`dashboard health` 的 `checked` 单独计数），而宿主 `new ConnectionAuthentication(ctx)` 在其 own `apply` 里才发生 ⇒ 与本插件 `apply` 的先后**不由我们决定**。v1.141.2 只试一次、失败打一行 warn 就永不重试 ⇒ 宿主后装完时 **v1.141.1 的 401 会原样复发**，且日志里与"宿主真没这服务"不可分。🔴 这正是本轨迹已有教训（`hostContractReport` 注释里 v1.34.1 实测：**装载瞬间的观测不能冒充运行态事实**）的镜像面 ——「装载瞬间的**失败**也不能当成运行态事实」。**做法 = 可重试且成功即停**：`ensureVoucher()` 在 `voucher !== undefined` 时直接 return；三个触发点 = registerGateway 末尾（快速路径）＋ 每次 `doSync`（放在 `webServer?.port` 早退**之前**，注册与端口无关）＋ **`agent/created`**（新会话出现时宿主必然已装配完，lazy 服务的可靠性锚点）；失败只在第一次 warn 且文案与"真没有"可区分；`voucherAttempts` 只供日志、⛔ 不参与判定。**新增判据**：第一次 `ctx.get` 返回 undefined ⇒ 注册返回 undefined 且 provider 表为空，就绪后再调 ⇒ 成功（钉"可重试"，⛔ 不是"能注册"）。门禁 test **4191** ／ coverage **91.17%** ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208**。⚠️ **v1.141.2 已发 npm 但未装机**（传播中即被本版取代）⇒ 装机直接装 **1.141.3** |
 | v1.141.2 | 2026-12-13 | **修正：3081 造了钥匙却没插进锁孔 —— 把 `serenity_session` 注册成宿主凭据**。① 🔴 真机读数（v1.141.1 装机后）：登录页 200 ＋ 真登录 302 ＋ `serenity_session` 都成立，而受保护 API `/api/session/list` 仍 **`401 unauthorized`**（12 B 纯文本）—— 症状与 v1.141.0 的"被弹到「连接到此 Host」页"**不同**。② 🔴 **根因：`peerSource` 被 `warm()` 但零消费者** —— `buildDshPeerSource(ctx)` 造出合法 Peer 并缓存，`upstreamHeaders()` 却**只读 `cookieProvider`**，全仓 `grep peerSource` 15 处命中除形参与 `warm` 外无读取点。形态名 =「**造了一把钥匙，谁也没去开门**」；单测全绿正因为它只问"造没造出 Peer"，**没有一条问"谁在用"**。宿主侧互证：`host-webserver` 的 `authorize()` 无 Peer 即 deny、无 provider 接受则 401，响应体逐字 `unauthorized`，与 12 B 完全对上。③ **修法 = `connection.authentication.register`**（0.3.0 官方凭据校验注册表，首个返回 Peer 的胜出）：认 `serenity_session` → 返回 owner Peer；`validateToken` 与网关自己**同一个函数**（双 TTL＋滑动续期＋落盘节流），⛔ 无第二套真相源；**失败方向关闭**——无凭证/无效/Peer 未就绪一律 `undefined` 让位，⛔ 不返回空 Peer 假装成功；**网络面未放大**（3080 只绑 loopback，3081 自己的登录门一点没松）；⛔ 不伪造任何 cookie。**登记落在 `registerGateway` 外层而非 `doSync` 内** —— `sync()` 在配置变化与每个新会话时重跑，放里面会让 provider 随会话数线性堆积，且 `lastSig` 相同提前 return 会跳过注册。④ `interactions` `'none'`→`'answer'`（现代表真人浏览器会话，审批要能回到人）。⑤ 契约表**单列** `connection.authentication`（缺失后果与 `connection` 不同：缺前者连 Peer 都造不出，缺后者有 Peer 但宿主不认）。⑥ 🔴 **判定器自纠**：`host-call-sites` 抽取正则原为 `[\w$]+` **不带点** ⇒ 真在调的 `connection.authentication` 被报"登记了零调用"——**检测器读数错误，⛔ 不是陈旧声明**，修检测器（`[\w$.]+`）而**没加白名单**（D338 同族）。**变异两靶精确**：① `validate` 判定行恒假 ⇒ 红 **1** 条；② cookie 名比较恒假（弄死取数域）⇒ 红 **5** 条。新增 22 条用例全部钉在"注册这件事"上。门禁 test **4190** ／ coverage **91.16%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208** ／ typecheck-scripts。⚠️ **诚实边界**：替身证明不了真宿主会走这个 provider —— 判据是 `tests/verify-3081-live.dev.test.ts`（打 3081 不 mock），装完必须真机重跑，⛔ 不许用"单测绿"替代 |
 | v1.141.1 | 2026-12-13 | **修正：3081 改走宿主 Peer 门（owner「按 A，宁静号的认证安全性更好，我们需要它」）＋ `restart-web` 拿不到回执的真因**。① 🔴 v1.141.0 那版在真机上**无效**：把入口 URL 来源写成 `webApp.getAdvertisedUrl()`，而**当前装配没有 `webApp`**（启动日志 degraded 行逐字报过）⇒ 恒 `undefined` ⇒ 永不换取 ⇒ owner 登录 3081 后看到的是 DSH 自己的「连接到此 Host」。改法 = 0.3.0 的身份模型是 **Peer** 不是 cookie：`connection.createPeer({principal:{kind:'owner'}})` ＋ `webServer.readResource(request, peer)`（后者**不查 cookie/Host/Origin**）。新增 `gateway/dsh-peer.ts`。🔴 **读取 `createPeer` 本身也必须包在 try 里** —— cordis Proxy 对未声明 inject 的服务**取属性就抛**，放外面会让整个 gateway sync 失败 ⇒ 网关起不来（这条由真机形态用例逼出）。② 🔴 **`restart-web` 永远拿不到回执**：`run()` 是 `spawnSync`，等的是"子进程退出＋管道 EOF"，而后台宿主**长期持有那条管道** ⇒ 永不 EOF ⇒ 吊死（实测两次都停在"kill 完"那行、`restart-verify-*.txt` 恒 0 字节）⇒ 改 `spawn`＋`detached`＋`stdio:'ignore'`；⚠️ `setsid`/`disown` 都不解这个，病根是同步等待。③ 契约表改回 `connection.createPeer`；`host-call-sites` 双向对账门同时抓到"用了没登记"与"登记了零调用"两处 —— 它是本轮唯一没被我骗过的判据。**变异**：`connection` 可用时恒返回 undefined ⇒ **精确红 4 条**（两条阴性判据仍绿）。门禁 test **4123** ／ coverage **91.1%** ／ typecheck-host 0.3.0-rc.1（108+201）。⚠️ **诚实边界**：`createPeer` 只有替身级证据，真宿主会不会给 Peer 必须装机后真机首读 —— 本轨迹已连栽两次"单测绿而真机不通" |
 | v1.141.0 | 2026-12-13 | **修正（无新功能）：3081 外部访问面在 0.3.0 上整体 401 ＋ 看门狗四天没 tick ＋ 契约表假故障**。① 🔴 **网关换不到 dsh cookie**：官方指南 `v0.2.2-rc.2/connection-page-peer` 移除 `connection.authenticatedUrl`／`authorizeIndex`（Token 鉴权迁入 `dsh-host-authentication-token`，**只有根 Token query 交换凭据**）⇒ 旧换取恒 `undefined` ⇒ 反代不带 cookie ⇒ 上游 401。修 = 换通道为宿主 WebApp 的**签名入口 URL**（`getAdvertisedUrl()`）→ 本机 GET → 收 `set-cookie` → 内存缓存注入；🔴 URL **每次现取不缓存**（宿主重启换 token）／**无 token 一次请求都不发**／**失败不缓存**／**并发 warm 共享一次换取**；HTTP 往返独立成 `dsh-auth-http.ts`（**3s 超时**：上游可能就是自己）；请求路径同步 ⇒ 拆 `get()` 同步读 ＋ `warm()` 异步热身。② 🔴 **契约表假故障**：仍声明那两个已被宿主移除的成员 ⇒ 每次装载报 `hostContract.ok=false` 而六项门禁全绿（**编译期与运行期是两个扫描域**，与 v1.140.0 的 `sessions.create` 同族）；改为只声明 `webApp.getAdvertisedUrl`。③ 🔴 **host-daemon 四天没有下一拍**（`is-enabled=enabled` 与 `is-active=active` **两格都报好**，而 `SubState=elapsed` ＋ `NextElapse=infinity`、最后触发早于本次开机）：根因 `OnUnitActiveSec` **相对「服务上次激活」**算，服务没激活过 ⇒ 永不再排期；修 = 加**墙钟线** `OnCalendar`（不依赖相对量）＋ `status` 增「下一拍」与 `timerStalled`。④ **`sys` 白名单接 `systemctl`/`systemd-run`**，并钉**必须带 `--user`**（⛔ 不碰系统级单元）。**变异两靶精确**：无 token 守卫注入恒假 ⇒ 红 1（只红那一条）／失败被缓存 ⇒ 红 2（同族两条）。门禁 typecheck（node+client）／ `gateway-dsh-auth` **16 条** ／ typecheck-scripts ／ curl-timeout 3 ／ dsp-develop 19。|
