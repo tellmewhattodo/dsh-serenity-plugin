@@ -19,8 +19,77 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, trajectoryOfSession } from '../src/client/trajectory-sidebar.js'
+import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, trajectoryOfSession, relativeWakeOf, secondLineOf } from '../src/client/trajectory-sidebar.js'
 import { trajectoryNameOf } from '../src/trajectory/core.js'
+
+describe('secondLineOf —— 第二行该显示什么（"行高是信息的函数"的唯一判据点）', () => {
+  const now = Date.now()
+  const in2h = new Date(now + 2 * 3600_000).toISOString()
+  const t = {
+    code: 'S142',
+    name: '长期维护',
+    dirName: '2026-08-24--S142--长期维护',
+    carrierSessionId: 'session-a',
+    carrierAlive: true as boolean | null,
+    ageDays: 111,
+    hasSessionMd: true,
+  }
+
+  it('① 有在办唤醒 ⇒ 唤醒优先（B 级，宿主没有这一格）', () => {
+    expect(secondLineOf({ ...t, nextWakeAt: in2h }, '2026-08-24--S142--长期维护')).toBe('下一次唤醒 2 小时')
+  })
+
+  it('🔴 ② 宿主标题 == 名称 + == 目录名 ⇒ ⛔ 不画第二行（真机实测的重复形态）', () => {
+    // 真机读数：l2 曾是 `2026-10-26--crypto-research--虚拟货币研究`，
+    // 而 l1 的 name 正是从同一个 dirName 解析出来的 desc 段 ⇒ 两行同一份数据
+    expect(secondLineOf(t, t.dirName)).toBeNull()
+    expect(secondLineOf(t, t.name)).toBeNull()
+  })
+
+  it('✅ ③ 标题与名称确实不同 ⇒ 显示它（这才是真的有第二行信息）', () => {
+    expect(secondLineOf(t, '别的什么标题')).toBe('别的什么标题')
+  })
+
+  it('④ 标题为空 ⇒ null（⛔ 留白，不假装有第二行）', () => {
+    expect(secondLineOf(t, '')).toBeNull()
+    expect(secondLineOf(t, '   ')).toBeNull()
+  })
+
+  it('🔴 ⑤ 唤醒字段存在但解析不了 ⇒ 回落标题判据（⛔ 不许因此判"没有第二行"而丢信息）', () => {
+    expect(secondLineOf({ ...t, nextWakeAt: '不是时间' }, '别的标题')).toBe('别的标题')
+  })
+
+  it('⑥ nextWakeAt 为 null（确定没有唤醒）⇒ 走标题判据', () => {
+    expect(secondLineOf({ ...t, nextWakeAt: null }, '别的标题')).toBe('别的标题')
+    expect(secondLineOf({ ...t, nextWakeAt: null }, t.dirName)).toBeNull()
+  })
+})
+
+describe('relativeWakeOf —— 待唤醒的相对时刻（B 级信号，宿主没有这一格）', () => {
+  const now = Date.parse('2026-12-13T20:00:00+08:00')
+
+  it('分钟 / 小时 / 天 三档，粗粒度', () => {
+    expect(relativeWakeOf('2026-12-13T20:15:00+08:00', now)).toBe('15 分钟')
+    expect(relativeWakeOf('2026-12-13T22:00:00+08:00', now)).toBe('2 小时')
+    expect(relativeWakeOf('2026-12-16T20:00:00+08:00', now)).toBe('3 天')
+  })
+
+  it('🔴 到点/过期 ⇒ "已到点"，⛔ 不显示负数', () => {
+    expect(relativeWakeOf('2026-12-13T19:59:00+08:00', now)).toBe('已到点')
+    expect(relativeWakeOf('2026-12-13T20:00:00+08:00', now)).toBe('已到点')
+  })
+
+  it('🔴 解析不了 ⇒ null（⛔ 不冒充成"没有唤醒"）', () => {
+    expect(relativeWakeOf('不是时间', now)).toBeNull()
+    expect(relativeWakeOf('', now)).toBeNull()
+  })
+
+  it('同名正控：同一个时刻在更晚的 now 下读数更小（证明它真的用了 nowMs）', () => {
+    const iso = '2026-12-13T22:00:00+08:00'
+    expect(relativeWakeOf(iso, now)).toBe('2 小时')
+    expect(relativeWakeOf(iso, Date.parse('2026-12-13T21:00:00+08:00'))).toBe('1 小时')
+  })
+})
 
 describe('carrierStateOf —— 三态映射（⛔ 不许塌成 boolean）', () => {
   it('true ⇒ run', () => {
@@ -290,6 +359,73 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
     expect(clears, '确定否定时仍要清空').toBe(1)
     expect(cccOn).toBe(false)
   })
+
+  /**
+   * 🔴 **D15 —— 分支互斥的正控**（2026-12-13）。
+   *
+   * ⚠️ **本节要如实登记一次判据失误**：我曾试图在这里钉「`hasDefiniteAnswer` 用
+   * `outside > 0` 而不是 `unresolved.length < ids.length`」，写了三条测试、做了两次
+   * 变异，**每次都照样全绿**。核对后确认：**在 `all.length === 0` 这个分支里，
+   * `ids` 的每一行要么进 `unresolved` 要么进 `outside`**（进了 groups 的就不会到这儿）
+   * ⇒ 两个写法在此分支内**恒等价**，写不出会分歧的样本。
+   * ⇒ 那是"改了个等价写法"，不是修缺陷；我当时把它记成"第二处缺陷"是错的。
+   *
+   * 保留下来的价值：这两条钉住**分支互斥**（进了 groups 的行不再被 unresolved 判死），
+   * 这是真实且会回归的语义。⛔ 不要把它们说成"钉住了分母缺陷"。
+   */
+  it('🔴 有组可装饰时，同批里读不到的行不影响别 CCC 的行照常装饰', async () => {
+    stubFetch({
+      root: '/ccc',
+      groups: [{ root: '/ccc', sessions: [
+        { sessionId: 'a', code: 'A', name: 'na', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true },
+        { sessionId: 'b', code: 'B', name: 'nb', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true },
+      ] }],
+      sessions: [],
+    })
+    await expect(refreshTrajectories(['a', 'b'])).resolves.toBe(true)
+    clears = 0
+
+    // 此轮：`a` 读不到（进 unresolved）；`b` 属于别 CCC（进 groups）⇒ 走正常装饰路径
+    stubFetch({
+      root: null,
+      sessions: [],
+      groups: [{ root: '/other-ccc', sessions: [
+        { sessionId: 'b', code: 'B', name: 'nb', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true },
+      ] }],
+      unresolved: ['a'],
+      outside: 0,
+    })
+    await expect(refreshTrajectories(['a', 'b'])).resolves.toBe(true)
+    expect(trajectoryOfSession('b')?.code, '别 CCC 的行照常装饰（正控：这条路径没被误伤）').toBe('B')
+  })
+
+  it('🔴 正控：outside>0 时才走「只撤确定的」，且读不到的那条仍留着', async () => {
+    stubFetch({
+      root: '/ccc',
+      groups: [{ root: '/ccc', sessions: [
+        { sessionId: 'a', code: 'A', name: 'na', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true },
+      ] }],
+      sessions: [],
+    })
+    await expect(refreshTrajectories(['a'])).resolves.toBe(true)
+    // a 读不到；另有一行被确定判为不在 CCC
+    stubFetch({ root: null, sessions: [], groups: [], unresolved: ['a'], outside: 1 })
+    await expect(refreshTrajectories(['a', 'z'])).resolves.toBe(true)
+    expect(trajectoryOfSession('a')?.code, '读不到的那条留着').toBe('A')
+  })
+
+  it('🔴 正控（旧的确定否定路径）：没有 unresolved 且无 outside ⇒ 撤', async () => {
+    stubFetch({
+      root: '/ccc',
+      sessions: [{ sessionId: 's1', code: 'A1', name: 'na', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true }],
+    })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
+    clears = 0
+    stubFetch({ root: null, sessions: [] })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
+    expect(clears, '确定否定时仍要清空').toBe(1)
+    expect(cccOn).toBe(false)
+  })
 })
 
 describe('toSidebarTrajectories —— 服务端线形归一', () => {
@@ -405,17 +541,19 @@ describe('D10 —— 客户端不得再反推「当前工作区」（v1.142.6 �
   })
 })
 
-describe('D5 —— 轨迹状态标记：⛔ 不占用宿主的状态槽', () => {
+describe('D10 —— v1.143.0：宿主已有的信号，⛔ 不复刻', () => {
   /**
-   * 🔴 这条防的是 owner 报「移动端效果不太对头」背后的真缺陷（2026-12-13 真机取证）：
-   * 宿主的会话行槽里**本来就有**自己的状态指示器（`-IMPnq_spinner[data-state]`），
-   * 我们最初又往同一个槽里追加了一枚 `.sr-dot` ⇒
-   *   ① 同一槽里两个状态标记；
-   *   ② 宿主说 `done`、我们说 `run` ⇒ **互相矛盾**；
-   *   ③ `idle` 画的 1.5px 空心环与宿主的环**像素级重合**，移动端小尺寸下成了一个"双球"。
+   * 🔴🔴 **owner 2026-12-13 20:5x 令**：「我感觉 小时计数和状态好像用 dsh 原生的比较好」。
    *
-   * 修法 = 标记挪进我们自己那一行（`sr-l1` 内），并用**形状语言**（▸ ◦ ？）。
-   * 判据两层：⛔ 不再往 `slot` 里插；✅ 形状映射存在且三态互不相同。
+   * 这条令否掉的是**两件复刻**（真机读数见 `docs/trajectory-sidebar-signal-design.md` §六）：
+   *  · 状态：宿主 `slot` 里本来就有指示器（`spinner[data-state=ongoing]` ／
+   *    `dot[data-state=done]`＋「未读」／ 无），而我们那个 glyph 真机 **5/5 全亮**
+   *    （实际只有 1 条在跑）⇒ 恒为真 ⇒ 熵为零；
+   *  · 时间：`sr-time` 的文本就是从宿主 `rowResting` 读出来的 ⇒ 同一值屏幕出现两次。
+   *
+   * ⚠️ **本 describe 曾钉的是"形状语言（▸ ◦ ？）三态互不相同"** —— 那是
+   *    在宿主信号之外**再造一套**，属同一个错的下一步。设计变了，判据必须跟着变，
+   *    但**判据的档次不许降**：仍然断言"我们没画"，而不是"函数被调过"。
    */
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
 
@@ -432,17 +570,77 @@ describe('D5 —— 轨迹状态标记：⛔ 不占用宿主的状态槽', () =>
     expect(body as string).toContain('insertAdjacentElement')
   })
 
-  it('🔴 三态形状互不相同，且 unknown 不与 idle 同形', () => {
-    // ⚠️ ⛔ 不从源码里 import `MARK_GLYPH` 后断言 —— 它没有生产导出，硬导会让
-    //    「只给测试用的 export」被 tree-shaking 摇掉（本代已栽两次）。直接读源码里的字面量。
-    const m = /const MARK_GLYPH: Record<CarrierState, string> = \{([^}]*)\}/.exec(src)
-    expect(m, '找不到 MARK_GLYPH —— 判据要跟着实现一起更新').not.toBeNull()
-    const entries = Object.fromEntries(
-      [...(m![1] as string).matchAll(/(\w+):\s*'([^']*)'/g)].map((x) => [x[1] as string, x[2] as string]),
-    )
-    expect(Object.keys(entries).sort()).toEqual(['idle', 'run', 'unknown'])
-    const vals = Object.values(entries)
-    expect(new Set(vals).size, '三态必须形状互不相同（unknown 塌进 idle 是已登记缺陷形态）').toBe(3)
+  it('🔴 行里不再画状态标记（glyph 常量已删，⛔ 也不许复活成别的名字）', () => {
+    // 剥注释再判 —— 本轨迹「源码不许含某字符串」的判据栽过三次（注释里写了就假红/假绿）
+    const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+    expect(codeOnly, '⛔ 行内状态标记已删（宿主已有状态指示器，复刻 = 恒为真）')
+      .not.toContain('MARK_GLYPH')
+    // 正控：宿主那个信号确实存在（否则"我们没画"可能只是两边都没有）
+    expect(src, '正控：注释里仍在记录宿主哪些状态信号可用').toContain('data-state=ongoing')
+  })
+
+  it('🔴 行里不再画时间副本（宿主 `rowResting` 原位显示，⛔ 不复制一份）', () => {
+    const body = /function decorate\([\s\S]*?\n}\n/.exec(src)?.[0]
+    expect(body, '找不到 decorate —— 判据要跟着实现一起更新').toBeDefined()
+    // 时间仍要**读**（进指纹），但 ⛔ 不许再 append 成节点
+    expect(body as string, '⛔ 不许再把宿主时间复制成一个节点').not.toMatch(/CLS\.time/)
+    // 正控：读它这件事还在（指纹要靠它感知"宿主改了这一行"）
+    expect(body as string, '正控：仍要从 rowResting 读时间进指纹').toContain('rowResting')
+  })
+
+  it('🔴 行高是信息的函数：没有第二行 ⇒ 打 COMPACT ⇒ CSS 走 32px', () => {
+    const body = /function decorate\([\s\S]*?\n}\n/.exec(src)?.[0]
+    expect(body, '找不到 decorate —— 判据要跟着实现一起更新').toBeDefined()
+    // 行为层：没有 l2 时必须打上 COMPACT（否则宿主的 44px 规则仍然生效）
+    expect(body as string, '⛔ 没有第二行信息就必须退回单行高度')
+      .toMatch(/l2 === null.*setAttribute\(COMPACT/)
+    // 样式层：COMPACT 必须真的把高度压回 32px
+    const cssBlock = /\$\{MARK\}\]\[\$\{COMPACT\}\]\s*\{\s*height:\s*32px/.test(src)
+    expect(cssBlock, 'COMPACT 必须有 height:32px 的规则，否则属性是个死开关').toBe(true)
+    // 正控：双层那一条仍在（证明 44px 规则没有被顺手删掉）
+    expect(src).toMatch(/\$\{MARK\}\]\s*\{\s*height:\s*44px/)
+  })
+
+  it('🔴 装订线必须区分「设计如此的单行」与「覆盖失败」', () => {
+    const body = /function verifyAndMaybeDegrade\([\s\S]*?\n}\n/.exec(src)?.[0]
+    expect(body, '找不到 verifyAndMaybeDegrade —— 判据要跟着实现一起更新').toBeDefined()
+    // 单行的预期是 32，否则"设计生效"会被读成"实现翻车"
+    expect(body as string, '⛔ COMPACT 行不许按 44px 判降级').toContain('hasAttribute(COMPACT)')
+    expect(body as string).toContain('FALLBACK_ROW_H')
+  })
+})
+
+describe('待唤醒字段的三值语义（⛔ 缺席 ≠ null）', () => {
+  /**
+   * 🔴 本轨迹栽过三次的同一形态：**「读不到」被塌成「不存在」**。
+   *  · `nextWakeAt: null` ⇒ 服务端**确定**没有在办唤醒；
+   *  · 字段缺席 ⇒ 这一维没给（旧产物／读不到注册表）⇒ 客户端**什么都不许说**。
+   */
+  const base = {
+    sessionId: 'session-x',
+    code: 'S1',
+    name: '演示',
+    dirName: '2026-01-01--S1--演示',
+    carrierAlive: true as boolean | null,
+    ageDays: 3,
+    hasSessionMd: true,
+  }
+
+  it('有值 ⇒ 透传', () => {
+    const out = toSidebarTrajectories([{ ...base, nextWakeAt: '2026-12-13T22:00:00+08:00', pendingWakes: 2 }])
+    expect(out[0]?.nextWakeAt).toBe('2026-12-13T22:00:00+08:00')
+    expect(out[0]?.pendingWakes).toBe(2)
+  })
+
+  it('🔴 显式 null ⇒ 保持 null（"确定没有"是有语义的回答）', () => {
+    const out = toSidebarTrajectories([{ ...base, nextWakeAt: null, pendingWakes: 0 }])
+    expect(out[0]?.nextWakeAt).toBeNull()
+    expect(out[0]?.pendingWakes).toBe(0)
+  })
+
+  it('🔴 字段缺席 ⇒ 仍然是缺席（⛔ 不补成 null）', () => {
+    const out = toSidebarTrajectories([{ ...base }])
+    expect('nextWakeAt' in (out[0] ?? {})).toBe(false)
   })
 })
 

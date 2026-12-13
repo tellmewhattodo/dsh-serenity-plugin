@@ -22,6 +22,8 @@ import { getStatus, setSafeMode } from './status.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
 import { parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryNameOf } from '../trajectory/core.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
+import { listWakes } from '../wake/registry.js'
+import { resolveWakeTarget } from '../wake/scheduler.js'
 import { subscriptionStats, subscriptionEval } from '../trajectory/subscriptions.js'
 // C2（CCC 发现面归一）：L1 单根解析 / L2 枚举一律问 ccc-roots（本文件不再自写上溯包裹）
 import { cccRootForCwd, listCccs } from '../kernel/ccc-roots.js'
@@ -677,17 +679,52 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         const groups: Array<{ root: string; sessions: unknown[] }> = []
         for (const [root, ids] of byRoot) {
           const owned = new Set(ids)
+          /**
+           * 🔴🔴 **v1.143.0：待唤醒（B 级信号）与这一响应同一份返回。**
+           *
+           * `docs/trajectory-sidebar-signal-design.md` §五-2 明令：唤醒信息在服务端，
+           * **⛔ 不新开端点、⛔ 不让客户端解析 `wake-registry.json`**。
+           * 「这条轨迹会自己动」是轨迹与普通会话最本质的差别，而它是宿主**没有**的信息
+           * ⇒ 属我方该补的那一格（与代号／存续同档）。
+           *
+           * 映射用现成的 `resolveWakeTarget(root, e.target)?.dirName` —— 与调度器
+           * 消费唤醒条目时**同一个函数**（`wake/scheduler.ts` 的 CRO 段），⛔ 不另写一套匹配。
+           */
+          const wakesByDir = new Map<string, string[]>()
+          try {
+            const { entries } = listWakes(root, { pendingOnly: true })
+            for (const e of entries) {
+              const dir = resolveWakeTarget(root, e.target)?.dirName
+              if (dir === undefined) continue
+              const list = wakesByDir.get(dir) ?? []
+              list.push(e.at)
+              wakesByDir.set(dir, list)
+            }
+          } catch {
+            /* 读不到注册表 ⇒ 该维作废（不是"没有唤醒"）—— 下面用 null 区分 */
+          }
           const sessions = listActiveTrajectories(root, alive)
             .filter((t) => t.carrierSessionId !== null && owned.has(t.carrierSessionId))
-            .map((t) => ({
-              sessionId: t.carrierSessionId,
-              code: t.sessionId === '' ? t.dirName : t.sessionId,
-              name: trajectoryNameOf(t.dirName),
-              dirName: t.dirName,
-              carrierAlive: t.carrierAlive,
-              ageDays: t.ageDays,
-              hasSessionMd: t.hasSessionMd,
-            }))
+            .map((t) => {
+              const at = wakesByDir.get(t.dirName)
+              // 升序 ⇒ 第一条就是「下一次唤醒」
+              const nextWakeAt = at === undefined || at.length === 0
+                ? null
+                : [...at].sort((a, b) => Date.parse(a) - Date.parse(b))[0]!
+              return {
+                sessionId: t.carrierSessionId,
+                code: t.sessionId === '' ? t.dirName : t.sessionId,
+                name: trajectoryNameOf(t.dirName),
+                dirName: t.dirName,
+                carrierAlive: t.carrierAlive,
+                ageDays: t.ageDays,
+                hasSessionMd: t.hasSessionMd,
+                /** 🔴 B 级信号：下一次唤醒的时刻（ISO）；`null` = 确定没有在办唤醒 */
+                nextWakeAt,
+                /** 在办唤醒条数（0 ⇒ 确实是"没有"） */
+                pendingWakes: at?.length ?? 0,
+              }
+            })
           groups.push({ root, sessions })
         }
         // `root` / `sessions` 两格保留给**旧客户端**（它们只认平铺形状）；

@@ -24,9 +24,25 @@
  * ### ③ 装订线：覆盖失败要**降级**，⛔ 不许两行挤在 32px 里压字
  * 填充后**回测行高**；若没到预期 ⇒ 撤回双层、回到单行（名称＋代号），并**留一条可读的降级标记**。
  *
- * ## 状态三态（⛔ 不许塌成 boolean）
- * 在跑 = `carrierAlive === true`／空闲 = `false`／**未知 = `null`（探针读不到）**。
- * 未知有色有形，**不与空闲合并** —— 合并会让一次 IO 抖动伪装成「这条轨迹没有载体」。
+ * ## 🔴🔴 v1.143.0：宿主已经在画的信号，⛔ 不复刻（owner 2026-12-13 20:5x）
+ *
+ * owner 原话：**「我感觉 小时计数和状态好像用 dsh 原生的比较好」**。
+ *
+ * 本模块此前在行里做了两件**纯复刻**的事，两件都已删（真机读数见
+ * `docs/trajectory-sidebar-signal-design.md` §六）：
+ *
+ * | 删掉的 | 为什么它是复刻 |
+ * |---|---|
+ * | 状态标记 `▸/◦/？`（`.sr-mark`） | 宿主 `slot` 里本来就有状态指示器（`spinner[data-state=ongoing]` ／ `dot[data-state=done]`＋「未读」／ 无）；而我们那个 glyph **恒为真**（真机 5/5 全亮，实际只有 1 条在跑） |
+ * | 时间副本（`.sr-time`） | 它的**文本就是从宿主 `rowResting` 读出来的** ⇒ 同一个值在屏幕上出现两次 |
+ *
+ * ⇒ **「升级」= 补上宿主没有的格子**（代号／存续／待唤醒），⛔ 不是把宿主的格子重画一遍。
+ *
+ * ## 状态三态的去处（⛔ 别以为被删了）
+ * `carrierStateOf` / `CARRIER_LABEL` **仍在使用** —— 但**只在详情面板**（右键「查看轨迹详情」），
+ * 那是宿主没有的面，写"载体在跑／空闲／未知"是**新信息**；列表行里不再画。
+ * ⚠️ 三态语义不变：在跑 = `carrierAlive === true`／空闲 = `false`／**未知 = `null`（读不到）**，
+ * 「未知」⛔ 不许并入「空闲」—— 合并会让一次 IO 抖动伪装成「这条轨迹没有载体」。
  */
 
 /** 一条轨迹在侧边栏需要的最小事实（来自 `/serenity/status` 的 `trajectories[]`） */
@@ -45,6 +61,20 @@ export interface SidebarTrajectory {
   ageDays: number
   /** 是否已有 SESSION.md */
   hasSessionMd: boolean
+  /**
+   * 🔴 **B 级信号：下一次唤醒的时刻**（ISO 字符串），v1.143.0。
+   *
+   * 「这条轨迹会自己动」是轨迹与普通会话最本质的差别，而宿主**没有**这个信号
+   * ⇒ 属我方该补的那一格（与代号／存续同档）。
+   *
+   * 🔴 三值语义（⛔ 不许塌成"空 = 没有"）：
+   *  · 有值 ⇒ 有在办唤醒，l2 显示它的相对时刻；
+   *  · `null` ⇒ 服务端**确定**这条轨迹没有在办唤醒；
+   *  · 字段缺席（`undefined`）⇒ 服务端没给这个维度（旧产物／读不到注册表）⇒ **什么都不说**。
+   */
+  nextWakeAt?: string | null
+  /** 在办唤醒条数（0 或字段缺席都可能是"没有"，⛔ 别拿它当布尔用） */
+  pendingWakes?: number
 }
 
 /** 服务端 `/serenity/trajectories` 的线形 */
@@ -86,6 +116,8 @@ interface TrajectoriesWire {
     carrierAlive: boolean | null
     ageDays: number
     hasSessionMd: boolean
+    nextWakeAt?: string | null
+    pendingWakes?: number
   }>
 }
 
@@ -114,33 +146,36 @@ const MARK = 'data-serenity-nested'
 const SIG = 'data-serenity-sig'
 /** 降级标记（装订线触发时写，便于"降级要能被读出来"） */
 const DEGRADED = 'data-serenity-degraded'
+/**
+ * **单行标记**（v1.143.0）：这一行没有第二行的信息 ⇒ 行高保持宿主的 32px。
+ *
+ * 🔴 与 `DEGRADED` 是**两件事**，⛔ 别合并：
+ *  · `DEGRADED` = **我们想画两行但覆盖失败**（装订线，说明实现出了问题）；
+ *  · `COMPACT`  = **本来就不该有两行**（设计如此，说明设计生效了）。
+ * 合并它们会让"设计生效"看起来像"实现翻车"。
+ */
+const COMPACT = 'data-serenity-compact'
 
 /** 行内容 DOM 结构用的类名（全是我们自己的，⛔ 不碰宿主类名） */
 const CLS = {
   /** @deprecated D5 起不再往宿主槽里插状态点；保留名字只为老装机产物兼容（⛔ 新代码别用） */
   dot: 'sr-dot',
-  /** 轨迹状态标记（在**我们自己这一行**里，用形状语言，⛔ 不是宿主那种色点/空心环） */
+  /**
+   * @deprecated v1.143.0 起**不再画**（宿主已有状态指示器，复刻 = 恒为真 ⇒ 熵为零）。
+   * 保留名字只为 `undecorate` 能清掉**旧装机产物**留在行里的英文标记 ——
+   * ⛔ 新代码别往行里写这个类。
+   */
   mark: 'sr-mark',
   stack: 'sr-stack',
   l1: 'sr-l1',
   name: 'sr-name',
   code: 'sr-code',
+  /** @deprecated v1.143.0 起**不再画**（它的文本来自宿主 `rowResting` ⇒ 屏幕同一值出现两次） */
   time: 'sr-time',
   l2: 'sr-l2',
   title: 'sr-title',
   age: 'sr-age',
 } as const
-
-/**
- * 三态的形状符号（**唯一映射点**，⛔ 别在别处再写一遍）。
- *
- * 🔴 为什么用形状而不是色点（D5，真机 + owner「移动端效果不太对头」）：
- * 宿主的会话行槽里**本来就有**自己的状态指示器（`-IMPnq_spinner[data-state]`）。
- * 我们最初在同一个槽里又画了一个绿点/空心环 ⇒ 两个指示器并存且**互相矛盾**
- * （宿主说 `done`、我们说 `run`），移动端小尺寸下还像素级重合，看起来是个"双球"。
- * ⇒ 换成宿主不用的**字符形状**，并且只出现在我们自己这一行里。
- */
-const MARK_GLYPH: Record<CarrierState, string> = { run: '▸', idle: '◦', unknown: '？' }
 
 /**
  * 注入样式。`sr-row-ccc` 是本模块自己加到 `body` 上的**CCC 在场标记** ——
@@ -154,6 +189,9 @@ const STYLE_ID = 'serenity-trajectory-sidebar-style'
 //    判据见 tests/sidebar-trajectory.test.ts 的形态断言（本仓无 DOM，抓不到计算样式）。
 const CSS = `
 body.sr-row-ccc [class*="sessionRow"][${MARK}] { height: 44px !important; }
+/* 🔴 v1.143.0：**行高是信息的函数** —— 没有第二行信息就保持宿主的 32px（⛔ 不留空行假装有）。 */
+body.sr-row-ccc [class*="sessionRow"][${MARK}][${COMPACT}] { height: 32px !important; }
+body.sr-row-ccc [class*="sessionRow"][${COMPACT}] .${CLS.stack} { gap: 0; }
 body.sr-row-ccc [class*="sessionRow"] { position: relative; }
 
 body.sr-row-ccc .${CLS.stack} {
@@ -176,10 +214,8 @@ body.sr-row-ccc .${CLS.code} {
   letter-spacing: -.02em; opacity: .9;
   color: var(--dsw-alias-brand-primary, #7fb2f0);
 }
-body.sr-row-ccc .${CLS.time} {
-  font-size: 10px; line-height: 17px; flex: 0 0 auto; margin-left: auto;
-  color: var(--dsw-alias-label-tertiary, #adb2b8);
-}
+/* ⚠️ 此处原有时间副本样式 —— v1.143.0 删除。
+   时间由宿主原位显示，我们不再复制一份（同文件头「不复刻」；节点仍隐藏，见下）。 */
 body.sr-row-ccc .${CLS.l2} {
   display: flex; align-items: center; gap: 6px; min-width: 0;
   height: 13px; line-height: 13px; font-size: 10.5px;
@@ -191,12 +227,10 @@ body.sr-row-ccc .${CLS.title} {
 }
 body.sr-row-ccc .${CLS.age} { flex: 0 0 auto; }
 
-/* 轨迹状态标记：形状语言，不是宿主的色点/空心环。三态各自可辨，unknown 不许长得像 idle。 */
-body.sr-row-ccc .${CLS.mark} {
-  flex: 0 0 auto; width: 10px; text-align: center;
-  font-size: 10px; line-height: 17px; opacity: .95;
-}
-body.sr-row-ccc .${CLS.mark}[data-st="idle"] { opacity: .55; }
+/* ⚠️ 此处原有形状语言（状态标记）样式 —— v1.143.0 删除（宿主已有状态指示器）。
+   ⛔ 但**旧装机产物**可能在行里留着这些节点 ⇒ 必须继续隐藏，否则升级后会出现「第三只眼」。 */
+body.sr-row-ccc .${CLS.mark} { display: none !important; }
+body.sr-row-ccc .${CLS.time} { display: none !important; }
 /* ⛔ 旧的宿主角落式状态点：装机产物里可能有残留行，一并停用其外观 */
 body.sr-row-ccc .${CLS.dot} { display: none !important; }
 /* 装订线：双层没生效时**不留空块**（退回单行的样子） */
@@ -369,6 +403,13 @@ export function toSidebarTrajectories(raw: TrajectoriesWire['sessions'] | undefi
       carrierAlive: typeof t.carrierAlive === 'boolean' ? t.carrierAlive : null,
       ageDays: typeof t.ageDays === 'number' ? t.ageDays : 0,
       hasSessionMd: t.hasSessionMd === true,
+      /**
+       * 🔴 **字段缺席 ⇒ 保持缺席，⛔ 不补成 `null`**（v1.143.0）。
+       * `null` 有语义（服务端确定"没有在办唤醒"），`undefined` 也有语义（"这个维度没给"）。
+       * 把后者补成前者，就是又一次「读不到 ≠ 不存在」—— 本轨迹栽过三次的同一形态。
+       */
+      ...(t.nextWakeAt === undefined ? {} : { nextWakeAt: typeof t.nextWakeAt === 'string' ? t.nextWakeAt : null }),
+      ...(typeof t.pendingWakes === 'number' ? { pendingWakes: t.pendingWakes } : {}),
     })
   }
   return out
@@ -483,8 +524,14 @@ export async function refreshTrajectories(sessionIds: readonly string[]): Promis
      */
     const unresolved = wire.unresolved ?? []
     if (unresolved.length > 0) {
-      const known = unresolved.length < ids.length
-      if (!known) {
+      /**
+       * 🔴 **分母不能用 `ids.length`**：它包含「报上来的全部行」，其中有 cwd 但不在任何
+       * CCC 里的那些（`outside`）也是**确定的否定**。用错分母会把「全部读不到」误判成
+       * 「部分确定」⇒ 走进下面的分支把旧条目清掉 —— 那正是要防的事。
+       * ⇒ 用服务端报的 `outside` 做正控：有确定否定的行才算"这一轮有确定答案"。
+       */
+      const hasDefiniteAnswer = typeof wire.outside === 'number' && wire.outside > 0
+      if (!hasDefiniteAnswer) {
         // 一条确定答案都没有 ⇒ 这一轮等于没读到，界面原样不动
         return true
       }
@@ -526,6 +573,9 @@ export async function refreshTrajectories(sessionIds: readonly string[]): Promis
         || prev.ageDays !== v.ageDays
         || prev.name !== v.name
         || prev.code !== v.code
+        // 🔴 B 级信号（待唤醒）是**会变**的 ⇒ 必须进变化判据，否则面板不刷新
+        || prev.nextWakeAt !== v.nextWakeAt
+        || prev.pendingWakes !== v.pendingWakes
     })
   rt.bySession = next
   decoratorSink.setCcc(true)
@@ -548,6 +598,7 @@ function undecorate(row: HTMLElement): void {
     row.removeAttribute(MARK)
     row.removeAttribute(SIG)
     row.removeAttribute(DEGRADED)
+    row.removeAttribute(COMPACT)
     // 恢复宿主原本被我们隐藏的标题
     const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
     if (hostTitle) hostTitle.style.removeProperty('display')
@@ -573,9 +624,62 @@ function el(tag: string, cls: string, text?: string): HTMLElement {
   return e
 }
 
-/** 一行渲染内容的**指纹**：只要它没变，就 ⛔ 不重写 DOM（见 `decorate` 头注） */
-function rowSignature(t: SidebarTrajectory, sessionTitle: string, timeText: string): string {
-  return [t.code, t.name, String(t.ageDays), String(t.carrierAlive), sessionTitle, timeText].join('\u0001')
+/**
+ * 一行渲染内容的**指纹**：只要它没变，就 ⛔ 不重写 DOM（见 `decorate` 头注）。
+ *
+ * 🔴 v1.143.0：入参去掉了 `timeText` —— 相对时间**不再是我们画的东西**（由宿主原位显示）。
+ * ⚠️ **但它必须留在指纹的输入里**（经 `hostSignature`）：宿主那个时间戳会自己变
+ * （「刚刚」→「2分钟」），而那一刻行的文本内容确实变了 —— 若指纹不跟着动，
+ * 我们的 `data-serenity-sig` 就一直是对的、也就永远不会重写，这没错；
+ * 但 **`lastRowSig` 驱动的刷新**仍要能认出"宿主改了这一行"。所以下面把宿主时间
+ * 并进指纹，**代价是每 30 秒左右多一次无害的重建**（内容不变时 `decorate` 仍走指纹短路）。
+ */
+function rowSignature(t: SidebarTrajectory, sessionTitle: string, hostTime: string): string {
+  return [t.code, t.name, String(t.ageDays), sessionTitle, hostTime, secondLineOf(t, sessionTitle) ?? ''].join('\u0001')
+}
+
+/**
+ * **第二行该显示什么** —— 唯一的判据点（⛔ 别在别处再推一遍）。
+ *
+ * @returns 要显示的文字；`null` ⇒ **这一行没有第二行信息**（整行退回单行高度）。
+ *
+ * 规则见 `decorate` 里那段 §l2 的三条（唤醒优先／标题真不同才显示／否则不画）。
+ *
+ * ⚠️ **导出是给判据用的，但它有生产调用点**（`decorate` 与 `rowSignature`）——
+ *    与那两类「只被测试消费因而被 tree-shaking 摇掉」的 export **不同族**，⛔ 别混为一谈。
+ */
+export function secondLineOf(t: SidebarTrajectory, sessionTitle: string): string | null {
+  // ① 待唤醒 —— 宿主没有的信号，优先级最高
+  const wake = t.nextWakeAt
+  if (typeof wake === 'string' && wake !== '') {
+    const rel = relativeWakeOf(wake, Date.now())
+    if (rel !== null) return `下一次唤醒 ${rel}`
+  }
+  // ② 宿主标题，但**只在它带来新信息时**
+  const title = sessionTitle.trim()
+  if (title !== '' && title !== t.name && title !== t.dirName) return title
+  // ③ 没有第二行信息 ⇒ 不画
+  return null
+}
+
+/**
+ * 把一个 ISO 时刻转成「还有多久」的人读形态（`2 小时` / `15 分钟` / `已到点`）。
+ *
+ * 🔴 **刻意只做粗粒度**：唤醒是"会不会自己动"这个问题的答案，秒级精度毫无意义，
+ * 而高频变化会把指纹打穿、让 `decorate` 每分钟重建一次 DOM（自触发环的老路）。
+ * 分钟粒度已经把最坏情况限制在 1 次/分钟。
+ *
+ * @returns `null` = 这个时刻**解析不了**（⛔ 不冒充成"没有唤醒"）
+ */
+export function relativeWakeOf(iso: string, nowMs: number): string | null {
+  const at = Date.parse(iso)
+  if (!Number.isFinite(at)) return null
+  const diffMin = Math.round((at - nowMs) / 60_000)
+  if (diffMin <= 0) return '已到点'
+  if (diffMin < 60) return `${diffMin} 分钟`
+  const h = Math.round(diffMin / 60)
+  if (h < 48) return `${h} 小时`
+  return `${Math.round(h / 24)} 天`
 }
 
 /**
@@ -591,16 +695,18 @@ function rowSignature(t: SidebarTrajectory, sessionTitle: string, timeText: stri
  * @returns 是否成功进入双层（false ⇒ 不装饰；行高测量在 `scanSidebar` 里统一排）
  */
 function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
-  const state = carrierStateOf(t.carrierAlive)
-
   // 宿主原标题：取出文字后隐藏（我们要把它排到第二行去）
   const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
   const sessionTitle = (hostTitle?.textContent ?? '').trim()
 
-  // 时间（宿主右侧那个相对时间）
-  const timeText = (row.querySelector<HTMLElement>('[class*="rowResting"]')?.textContent ?? '').trim()
+  /**
+   * 宿主右侧那个相对时间 —— 🔴 **只作指纹输入，⛔ 不上屏**（v1.143.0）。
+   * owner 20:5x：「小时计数…用 dsh 原生的比较好」⇒ 它已经在那一格显示着了，我们复制一份
+   * 等于同一个值出现两次（真机实测逐行相同，见 `docs/trajectory-sidebar-signal-design.md` §六）。
+   */
+  const hostTime = (row.querySelector<HTMLElement>('[class*="rowResting"]')?.textContent ?? '').trim()
 
-  const sig = rowSignature(t, sessionTitle, timeText)
+  const sig = rowSignature(t, sessionTitle, hostTime)
   // 🔴 指纹命中 ⇒ **完全不动 DOM**（也不写 setAttribute）—— 这是自触发环的止血点
   if (row.getAttribute(MARK) === t.carrierSessionId && row.getAttribute(SIG) === sig) return true
 
@@ -619,32 +725,41 @@ function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
       slot.insertAdjacentElement('afterend', stack)
     }
 
+    /**
+     * 🔴🔴 **v1.143.0：l1 里不再有状态标记、也不再有时间副本。**
+     *
+     * owner 20:5x 令：「小时计数和状态好像用 dsh 原生的比较好」。两项都是**复刻**：
+     *  · 状态：宿主 `slot` 的指示器已经区分 ongoing／done＋未读／空闲，而我们那个 glyph
+     *    真机读数 **5/5 全亮**（实际只有 1 条在跑）⇒ 恒为真 ⇒ 熵为零；
+     *  · 时间：我们那个 `sr-time` 的文本就是从这里读出来的 ⇒ 屏幕上同一值出现两次。
+     * ⇒ 行的左端回归宿主的槽，我们只从**名称**开始写。
+     */
     const l1 = el('span', CLS.l1)
-    // 🔴 **D5 修（2026-12-13 真机 + owner「移动端效果不太对头」）**：状态标记**挪进我们自己这一行**，
-    //    ⛔ 不再追加到宿主 `slot` 里。理由全是实测：
-    //    ① 宿主本来就在那个槽里画**会话自己的**状态指示器（`-IMPnq_spinner[data-state=ongoing]`），
-    //       我们再塞一个 ⇒ 同一槽里两个状态标记；真机 8 行里宿主给的是 `ongoing/done/null×4`，
-    //       而我们全画 `run` ⇒ 屏幕上两个指示器**互相矛盾**。
-    //    ② 我们画的是「**轨迹载体会话**在不在跑」，与「**这一行会话**的状态」是两个事实
-    //       ⇒ 长成同一个样子（绿点/空心环）本身就是语义越权。移动端小尺寸下空心环与宿主的环
-    //       像素级重合，看起来就是一个"双球"。
-    //    ⇒ 改成**形状语言**（▸ 在跑 ／ ◦ 空闲 ／ ？ 未知）＋ 只在本行内出现 ＋ 带 `title` 说清是轨迹的。
-    l1.appendChild(el('span', CLS.mark, MARK_GLYPH[state]))
     l1.appendChild(el('span', CLS.name, t.name))
     l1.appendChild(el('span', CLS.code, t.code))
-    if (timeText !== '') l1.appendChild(el('span', CLS.time, timeText))
 
-    // 轨迹标记的 tooltip 要说清"这是轨迹的"，⛔ 不能让人以为是这一行的
-    const mark = l1.querySelector<HTMLElement>(`.${CLS.mark}`)
-    if (mark) mark.title = `轨迹 ${t.code} · 载体${CARRIER_LABEL[state]}`
+    /**
+     * 🔴🔴 **l2 的规则（v1.143.0，"行高成为信息的函数"）**：
+     *
+     * 1. 有在办唤醒 ⇒ 显示 `下一次唤醒 <相对时刻>`（B 级信号，宿主没有）；
+     * 2. 否则，若宿主标题与名称/目录名**不同** ⇒ 显示宿主标题（真有不同的信息）；
+     * 3. 否则 ⇒ **⛔ 不画 l2，整行降回 32px**（⛔ 不留一条空行假装有第二行）。
+     *
+     * ⚠️ 第 2 条的判据是**内容比较**，⛔ 不是"标题非空"：真机实测 `l2` 曾显示
+     * `2026-10-26--crypto-research--虚拟货币研究`，而 `l1.name` 正是从**同一个 `dirName`**
+     * 解析出来的 desc 段 ⇒ 两行显示同一份数据，只是切成两段（同样零信息）。
+     */
+    const l2Text = secondLineOf(t, sessionTitle)
+    const l2 = l2Text === null ? null : el('span', CLS.l2, l2Text)
 
-    const l2 = el('span', CLS.l2)
-    // 第二行 = 会话标题（即"标题/副标题"那一层）＋ 存续天数；
-    // 🔴 ⛔ 不再放状态与完整会话 id：状态已在左侧，会话 id 属详情不属于列表（owner「第二行不需要重复」）
-    if (sessionTitle !== '') l2.appendChild(el('span', CLS.title, sessionTitle))
-    l2.appendChild(el('span', CLS.age, `${t.ageDays} 天`))
-
-    stack.replaceChildren(l1, l2)
+    stack.replaceChildren(...(l2 === null ? [l1] : [l1, l2]))
+    /**
+     * 🔴 行高是**信息的函数**：没有第二行 ⇒ 不打开 44px。
+     * 用属性而不是"删掉 l2 就算" —— CSS 里 `height:44px` 挂在 `[MARK]` 上，
+     * 必须有一个能从选择器上读到的开关，否则宿主仍是 44px 的两行盒子。
+     */
+    if (l2 === null) row.setAttribute(COMPACT, '')
+    else row.removeAttribute(COMPACT)
     row.setAttribute(MARK, t.carrierSessionId)
     row.setAttribute(SIG, sig)
     return true
@@ -660,7 +775,15 @@ function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
  */
 function verifyAndMaybeDegrade(row: HTMLElement): void {
   const h = Math.round(row.getBoundingClientRect().height)
-  if (h >= EXPECTED_ROW_H) {
+  /**
+   * 🔴 v1.143.0：**单行行（`COMPACT`）的预期高度是 32px，⛔ 不是 44px。**
+   *
+   * 若不分开判，"设计生效"（本来就没有第二行 ⇒ 32px）会被装订线读成
+   * "我们想画两行但覆盖失败" ⇒ 打上 `DEGRADED` ⇒ 界面上显示成**实现翻车**。
+   * 这正是本轨迹反复栽的那一类：**两个不同的意思共用一个形状**。
+   */
+  const want = row.hasAttribute(COMPACT) ? FALLBACK_ROW_H : EXPECTED_ROW_H
+  if (h >= want) {
     // ⚠️ 只在**有降级标记**时才写，否则每轮都会白写一次属性（也是 mutation）
     if (row.hasAttribute(DEGRADED)) withWrite(() => row.removeAttribute(DEGRADED))
     return
