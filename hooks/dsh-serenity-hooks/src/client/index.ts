@@ -180,23 +180,16 @@ export function apply(ctx: ClientContext): void {
     )
     // ── 侧边栏「有轨迹的会话」双层化（2026-12-13，owner 定档 A）─────────────
     // 🔴 只对 **CCC 工作空间**生效（ACC 老规矩）。闸门在服务端 `/serenity/trajectories`：
-    //    它用 `cccRootForCwd` 逐条判归属，`root:null` ⇒ 浏览器侧一个字都不改。
-    //    浏览器这边只提供「当前工作区路径」这条**线索**，⛔ 不自己判是不是 CCC。
+    //    它用 `cccRootForCwd` 逐条判归属，非 CCC ⇒ `root:null` ⇒ 浏览器侧一个字都不改。
+    // 🔴 2026-12-13 真机实测：**客户端拿不到任何工作区路径** —— `SessionListState` 只有
+    //    `ids/byId/phase`，行 DOM 里也只有 `data-row-key`。⇒ 这里**不传 workspace**，
+    //    由服务端的 `resolveWorkspace` 走它既有的「唯一 CCC」兜底。
+    //    ⛔ 别在浏览器侧猜一个 workspace（猜错 = 把别的 CCC 的行一起装饰）。
     // 用 effect 注册拆除：⛔ 不摘会留下 MutationObserver 与注入的 <style>。
     scope.effect(
       () => {
         const panel = createTrajectoryPanel()
-        const stopRows = startTrajectorySidebar(() => {
-          const snap = scope.sessions?.list?.getSnapshot?.() as
-            | { byId?: Record<string, { header?: { cwd?: string } }>; ids?: string[]; currentSessionId?: string }
-            | undefined
-          if (!snap) return undefined
-          const cur = snap.currentSessionId
-          if (typeof cur === 'string' && cur !== '') return snap.byId?.[cur]?.header?.cwd
-          // 没有"当前会话"时退回任一已知会话的 cwd（服务端仍会判它是不是 CCC）
-          const first = Array.isArray(snap.ids) && snap.ids.length > 0 ? snap.ids[0] : undefined
-          return first === undefined ? undefined : snap.byId?.[first]?.header?.cwd
-        })
+        const stopRows = startTrajectorySidebar(() => undefined)
         // 右键「查看轨迹详情」：宿主内建能力（ContextMenuTargetMap 已有 session 族），
         // ⛔ 不是自绘浮层 —— 渲染由宿主的 shell.overlay 负责。
         // 只有在 `trajectoryOfSession` 命中（该会话真是某条轨迹的载体）时才贡献该项。

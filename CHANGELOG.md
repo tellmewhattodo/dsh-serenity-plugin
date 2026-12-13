@@ -14,6 +14,83 @@
 
 ---
 
+## v1.142.1 — 2026-12-13（**修正**：v1.142.0 侧边栏装饰恒 0 —— 客户端拿不到 workspace）
+
+> **一句话**：v1.142.0 已发布、已装、已重启，**而真机一条会话行都没被装饰**。
+> 根因不是 CSS、不是选择器，是**取数入口恒空**：客户端要求自己传 `workspace`，
+> 而它**结构上拿不到**工作区路径 ⇒ 一次 fetch 都没发出去 ⇒ `root` 恒 `null`。
+
+### ① 缺陷与定因（真机读数，⛔ 非推断）
+
+真机浏览器侧读数：`styleInjected:true`、`bodyHasCccClass:false`、`decorated:0`、`degraded:0`。
+
+定因链：
+
+| 环 | 事实 |
+|---|---|
+| 取数条件 | 原实现 `const wire = workspace ? await fetchTrajectories(…) : null` |
+| `workspace` 从哪来 | `index.ts` 从 `sessions.list` 快照取 `byId[current].header.cwd` |
+| 🔴 而那个字段不存在 | `SessionListState` 只有 `ids / byId / phase`（注释逐字 *view selection remains outside the Controller*）；行 DOM 里也只有 `data-row-key=session:<id>` |
+| ⇒ 结果 | `refreshTrajectories(undefined)` **直接跳过 fetch** ⇒ `root` 恒 `null` ⇒ 装饰恒 0 |
+
+🔴 **为什么 v1.142.0 的 19 条新测试全绿**：那批测试只测**纯函数**（`carrierStateOf` /
+`toSidebarTrajectories` / `trajectoryNameOf` / 服务端闸门），**没有一条走 `refreshTrajectories` 的取数路径**
+—— 判据 ⑮ 的形态：「绿，是因为它没读到真东西」。
+
+### ② 修法（客户端不传，服务端兜底）
+
+| 改点 | 改法 |
+|---|---|
+| `refreshTrajectories` | `workspace` 为 `undefined` / `''` 时**仍然发请求**（不带 query） |
+| `client/index.ts` | 改为 `startTrajectorySidebar(() => undefined)`，并删掉那段取 `header.cwd` 的死代码 |
+| 谁判归属 | 仍是**服务端**：`/serenity/trajectories` 的 `resolveWorkspace` 走它既有的「唯一 CCC」兜底（`cccRootForCwd` 逐条判）。真机已确认**无 query 也能解析出 `root`**（26 条轨迹） |
+
+⛔ **没有**退化成「浏览器侧猜一个 workspace」——那会把别的 CCC 的行一起装饰掉，
+正是 v1.142.0 把闸门挪到服务端要避免的事。
+
+### ③ 回归判据：**7 条**，钉的是取数路径本身
+
+新增在 `tests/sidebar-trajectory.test.ts` 的 `refreshTrajectories —— CCC 闸门（真机缺陷回归）`：
+
+| # | 判据 |
+|---|---|
+| 1 | 🔴 `workspace=undefined` 时**仍然发请求**（URL 逐字 `/serenity/trajectories`，无 query） |
+| 2 | 空串 `''` 与 `undefined` 同路（⛔ 不发 `?workspace=` 空值） |
+| 3 | 给了 workspace ⇒ 带 `?workspace=` query |
+| 4 | `root:null` ⇒ 撤掉 CCC 标记 ＋ 清空装饰（切到非 CCC 要能干净退回） |
+| 5 | `root` 非空 ⇒ 打上 CCC 标记且**不**清空（**正控**：证明 ④ 不是恒撤） |
+| 6 | 网络抛错 ⇒ 视为不在 CCC、不抛 |
+| 7 | 非 2xx ⇒ 同样保守退回，⛔ 不把上一轮的装饰留在界面上 |
+
+🔴 **为什么 DOM 写点做成可注入的 `setDecoratorSink`**：本仓 client 侧**没有 DOM 测试环境**
+（无 jsdom / react-dom —— `voyage-workspace-wiring.test.ts`、`client-popover-clip-guard.test.ts`
+都因此改走源码形态断言）。而这条取数路径**必须**被真跑一遍，⛔ 不能再退回形态断言。
+⇒ 把「打标记 / 撤装饰」抽成接口，生产实现照旧写 `document`（一字未改），测试注入替身。
+🔴 断言仍是**副作用级**（D144）：检查标记真被打开/撤掉、清空次数，
+⛔ 不是「我调了 `setCcc`」—— 后者换个实现就假绿。
+
+### ④ 变异两靶（两个都做，⛔ 不只做第一个）
+
+| 靶 | 做法 | 读数 |
+|---|---|---|
+| ① **弄死取数域** | 把 `refreshTrajectories` 改回缺陷原形态（无 workspace ⇒ 不取数） | **精确红 3 条**（判据 1／2／5），其余 20 条照绿 |
+| ② **弄坏数据** | CCC 在场却 `setCcc(false)` | **精确红 1 条**（判据 5 的正控），其余 22 条照绿 |
+
+### ⑤ 门禁
+
+test **4217**（本版新增 7 条）／coverage **91.14%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／
+build ／ pack-check ／ typecheck-scripts ／ privacy-scan ／ docs-ref-gate ／ test-hygiene
+
+### ⑥ 未验（⛔ 不当已确认）
+
+| 项 | 现状 |
+|---|---|
+| **行装饰真机可见** | v1.142.0 装上了但**一条都没装饰**（本版修的就是这个）⇒ 需装机后重验 |
+| **右键「查看轨迹详情」** | **从未验过** —— 只读了契约与 `MenuRegistry` 实现。**不出就换入口（徽章点击），⛔ 不硬套右键** |
+| **非 CCC 工作区的真机负控** | 服务端端点已验（`root` 正确），浏览器侧「零装饰」尚未在真机上看到 |
+
+---
+
 ## v1.142.0 — 2026-12-13（**新功能**：侧边栏「有轨迹的会话」双层化 ＋ 右键轨迹详情）
 
 > **一句话**：在有轨迹的会话行上，把「名称 / 代号 / 存续天数 / 副标题 / 状态」五项**常驻可见**
@@ -5799,6 +5876,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.142.1 | 2026-12-13 | **修正：v1.142.0 侧边栏装饰恒 0 —— 客户端拿不到 workspace**。① 真机读数：`styleInjected:true` 而 `bodyHasCccClass:false`、`decorated:0`、`degraded:0` —— **一条行都没装饰**。② **定因（⛔ 不是 CSS／不是选择器）**：原实现 `const wire = workspace ? await fetch(…) : null`，而 `workspace` 由客户端从 `sessions.list` 快照取 `byId[current].header.cwd` —— 🔴 **那个字段不存在**（`SessionListState` 只有 `ids/byId/phase`，注释逐字 *view selection remains outside the Controller*；行 DOM 里也只有 `data-row-key=session:<id>`）⇒ `refreshTrajectories(undefined)` **一次 fetch 都没发** ⇒ `root` 恒 `null` ⇒ 装饰恒 0。③ 🔴 **v1.142.0 那 19 条新测试为何全绿**：它们只测**纯函数**（三态映射／线形归一／名称解析／服务端闸门），**没有一条走 `refreshTrajectories` 的取数路径** —— 判据 ⑮「绿，是因为它没读到真东西」。④ **修法 = 客户端不传、服务端兜底**：`workspace` 为 `undefined`／`''` 时**仍然发请求**（不带 query），由 `/serenity/trajectories` 的 `resolveWorkspace` 走既有的「唯一 CCC」兜底（`cccRootForCwd` 逐条判）；`client/index.ts` 改成 `startTrajectorySidebar(() => undefined)` 并删掉那段取 `header.cwd` 的死代码。⛔ **没有**退化成"浏览器侧猜一个 workspace"——那会把别的 CCC 的行一起装饰掉，正是 v1.142.0 把闸门挪到服务端要避免的事。⑤ **新增 7 条回归判据**（钉取数路径本身）：`undefined` 仍发请求（URL 逐字 `/serenity/trajectories`）／空串同路／给了 workspace 带 query／`root:null` ⇒ 撤标记＋清空装饰／`root` 非空 ⇒ 打标记且**不**清空（**正控**）／网络抛错 ⇒ 保守不装饰且不抛／非 2xx ⇒ 同样退回。⑥ 🔴 **DOM 写点做成可注入的 `setDecoratorSink`**：本仓 client 侧**没有 DOM 测试环境**（无 jsdom／react-dom，`voyage-workspace-wiring.test.ts`／`client-popover-clip-guard.test.ts` 都因此改走形态断言），而这条取数路径**必须**被真跑一遍 ⇒ 抽接口、生产实现照旧写 `document`（一字未改）、测试注入替身；断言仍是**副作用级**（D144，检查标记真被开关与清空次数），⛔ 不是"我调了 setCcc"。⑦ **变异两靶都做**：① 弄死取数域（改回缺陷原形态）⇒ **精确红 3 条**，其余 20 绿；② 弄坏数据（CCC 在场却 `setCcc(false)`）⇒ **精确红 1 条**（正控那条），其余 22 绿。门禁 test **4217** ／ coverage **91.14%** ／ typecheck（node+client）／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check ／ typecheck-scripts ／ privacy-scan ／ docs-ref-gate ／ test-hygiene。⚠️ **诚实边界**：本版修的是"取数入口恒空"这一个真缺陷；**行装饰在真机上是否真的可见、右键菜单是否真渲染、非 CCC 工作区的零装饰负控** —— 三项**仍未验**（右键项从 v1.142.0 起从未验过，不出就换入口＝徽章点击，⛔ 不硬套右键） |
 | v1.142.0 | 2026-12-13 | **新功能：侧边栏「有轨迹的会话」双层化 ＋ 右键轨迹详情**。owner 三轮定形：①「希望有轨迹的会话升级显示为认知轨迹」⇒ 出三档；②「**不够方便**，我希望能直接看到双层，标题副标题，轨迹的代号，存续时间，名称都在」⇒ **否掉 hover 路线**（信息藏在 hover 里不可接受）；③「**A**；状态放左侧我很喜欢，但第二行就不需要重复了，右键应当可以查看轨迹的详细信息」⇒ 定档 **A（44px 真双层）**＋三条修正。**三条硬约束各有实测依据**：① **只对 CCC 生效** —— 会话行 DOM 里**没有任何工作区事实**（只有 `data-row-key=session:<id>`），而侧边栏同时列**多个**工作区 ⇒ 闸门建在服务端新端点 `/serenity/trajectories`（用既有 `cccRootForCwd` 判归属），非 CCC ⇒ `root:null` ⇒ 浏览器**一个字都不改**；② **行高必须覆盖** —— 宿主 `.YDXeBa_sessionRow{gap:0;height:32px}` **硬编码**（注入 44px 内容后仍 32px、溢出压邻行），改 `[class*="sessionRow"]:has([data-serenity-nested])`，只有**真填过的行**才变高（实测双向 44↔32）；③ **装订线** —— 覆盖属**契约外**，填充后**回测行高**，未达 44 ⇒ 降级单行并写 `data-serenity-degraded` 使降级**可被读出**。**状态三态 ⛔ 不许塌成 boolean**：`carrierAlive` → 在跑／空闲／**未知**（`null` = 探针读不到）；🔴 新字段**不复用 `isBindUsable`** —— 它的 `catch`（`bind-file.ts:262-265`）把「探针判死」与「探针抛错」一起返回 `stale`（本仓已登记未修），照搬会让**一次 IO 抖动伪装成"这条轨迹没有载体"**；改为直接调 `hostAliveProbe`、异常单独映射 `null`。**右键 = 宿主内建**：`ContextMenuTargetMap` 已有 `session` 族，注释逐字 *External plugins extend this map with their own target families* ⇒ `ctx.contextMenus.register({target:'session',…})`，渲染归宿主 `shell.overlay`；判据 = **只有真是轨迹载体时才贡献**（不命中返回 `[]`），⛔ 否则菜单里出现点了没反应的死项。门禁 test **4210**（新增 19）／coverage **91.14%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 278,385 B）／ pack-check **208** ／ typecheck-scripts ／ privacy-scan ／ docs-ref-gate ／ test-hygiene。**变异两靶精确**：`carrierStateOf` 把 `null` 塌进 `idle` ⇒ 精确红 **4** 条（含「三态互不相同」哨兵）／服务端闸门改成"非 CCC 也放行" ⇒ 精确红 **1** 条（负控），其余 42 条照绿。⚠️ **诚实边界**：`ctx.contextMenus.register` **真机上是否真渲染出菜单项尚未验**（只读了契约与 `MenuRegistry` 实现）；真机不过 ⇒ 换入口，⛔ 不硬套右键 |
 | v1.141.4 | 2026-12-13 | **修正：cordis 类型基准 `^4.0.4` → `^4.2.0`（宿主要求，不是"顺手抬版本"）＋ 两处版本判据改派生**。① **宿主实证**：0.3.0-rc.1 自带的 `cordis-plugin-loader@1.2.0` 与 `cordis-plugin-include@1.2.0` 的 peer **逐字都是 `@deepseek-ai/cordis: ~4.2.0`**，宿主实际装的也是 **4.2.0**，而本仓 devDep 停在 **4.0.4** ⇒ 声明的宿主比实际的**旧一个 minor**：凡 4.1/4.2 新增或改签的 API 在我们这里「类型合法、运行时错」，只有真机才咬人。② 升完 `test` 红两条，**都在钉版本字面量**（`compliance.test.ts` F6b 的 `toBe('^4.0.4')` ＋ `host-manifest.test.ts` 把四个允许值硬写进正则）⇒ **实现没坏，是判据把会变的字面量写死了，而且写了两份**（改一处必漏另一处，本轮两条同时红）。③ **做法 = 新增唯一真相源 `REQUIRED_CORDIS_RANGE`**（`src/host/contract.ts`），两条测试从它派生，与既有 `VERIFIED_HOST_BANDS → REQUIRED_HOST_RANGE` 同口径「声明一处，判据派生」。④ **变异**：把常量改成 `^9.9.9` ⇒ **两条门禁同时精确红**（`expected '^4.2.0' to be '^9.9.9'`／`peer 范围 "^4.2.0" 不在允许集内`）⇒ 判据确实读那个常量、不是装饰；改回全绿。门禁 test **4191** ／ coverage **91.17%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208** ／ typecheck-scripts ／ lockfile（425 条 frozen 自检通过）。⚠️ **边界**：两步 typecheck 在 4.2.0 下**无新报错** ⇒ 我们用的那部分 API 无破坏性变更；但这只是"类型面"，运行面之所以可信是因为**宿主本来就在跑 4.2.0**，且 v1.141.3 的真机验收正是在那个运行时上过的 |
 | v1.141.3 | 2026-12-13 | **修正：v1.141.2 的注册会因 lazy 服务未就绪而静默落空**。自查发现 `connection.authentication` 在本装配里是 **lazy 服务**（`dashboard health` 的 `checked` 单独计数），而宿主 `new ConnectionAuthentication(ctx)` 在其 own `apply` 里才发生 ⇒ 与本插件 `apply` 的先后**不由我们决定**。v1.141.2 只试一次、失败打一行 warn 就永不重试 ⇒ 宿主后装完时 **v1.141.1 的 401 会原样复发**，且日志里与"宿主真没这服务"不可分。🔴 这正是本轨迹已有教训（`hostContractReport` 注释里 v1.34.1 实测：**装载瞬间的观测不能冒充运行态事实**）的镜像面 ——「装载瞬间的**失败**也不能当成运行态事实」。**做法 = 可重试且成功即停**：`ensureVoucher()` 在 `voucher !== undefined` 时直接 return；三个触发点 = registerGateway 末尾（快速路径）＋ 每次 `doSync`（放在 `webServer?.port` 早退**之前**，注册与端口无关）＋ **`agent/created`**（新会话出现时宿主必然已装配完，lazy 服务的可靠性锚点）；失败只在第一次 warn 且文案与"真没有"可区分；`voucherAttempts` 只供日志、⛔ 不参与判定。**新增判据**：第一次 `ctx.get` 返回 undefined ⇒ 注册返回 undefined 且 provider 表为空，就绪后再调 ⇒ 成功（钉"可重试"，⛔ 不是"能注册"）。门禁 test **4191** ／ coverage **91.17%** ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208**。⚠️ **v1.141.2 已发 npm 但未装机**（传播中即被本版取代）⇒ 装机直接装 **1.141.3** |

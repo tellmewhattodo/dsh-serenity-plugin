@@ -176,6 +176,39 @@ interface SidebarRuntime {
 
 const rt: SidebarRuntime = { root: null, bySession: new Map(), observer: null, timer: null, started: false, listeners: new Set() }
 
+/**
+ * 装饰落点（DOM 侧的唯一写点）。
+ *
+ * 🔴 **为什么做成可注入的**（2026-12-13）：本仓 **client 侧没有 DOM 测试环境**
+ * （无 jsdom / react-dom —— `voyage-workspace-wiring.test.ts` / `client-popover-clip-guard.test.ts`
+ * 都因此改走源码形态断言）。而 `refreshTrajectories` 这条**取数路径**必须被测到：
+ * 真机缺陷正是「一条 fetch 都没发出去」，只测纯函数抓不住（判据 ⑮ 的形态）。
+ * ⇒ 把「打标记 / 撤装饰」这两次 DOM 写抽成一个接口，生产实现照旧写 `document`，
+ * 测试注入替身。⛔ 这不是为了测试方便而改语义：两个方法的生产体一字未变。
+ */
+export interface DecoratorSink {
+  /** 打/撤 `body` 上的 CCC 在场标记 */
+  setCcc(on: boolean): void
+  /** 撤掉所有行上我们填进去的 DOM */
+  clearAll(): void
+}
+
+let decoratorSink: DecoratorSink = {
+  setCcc: (on: boolean): void => { document.body.classList.toggle('sr-row-ccc', on) },
+  clearAll: (): void => { clearAllDecorations() },
+}
+
+/**
+ * 换掉/复位装饰落点。⛔ 只给测试用 —— 传 `null` 复位到真 DOM。
+ * 生产代码路径上**没有任何调用点**（否则等于自己把哨兵拆了）。
+ */
+export function setDecoratorSink(s: DecoratorSink | null): void {
+  decoratorSink = s ?? {
+    setCcc: (on: boolean): void => { document.body.classList.toggle('sr-row-ccc', on) },
+    clearAll: (): void => { clearAllDecorations() },
+  }
+}
+
 /** 读我们缓存的那条轨迹（右键详情用）。⛔ 没命中 ⇒ null（= 不是轨迹行，不贡献菜单项） */
 export function trajectoryOfSession(sessionId: string | undefined | null): SidebarTrajectory | null {
   if (typeof sessionId !== 'string' || sessionId === '') return null
@@ -257,22 +290,27 @@ async function fetchTrajectories(query: string): Promise<TrajectoriesWire | null
  * 🔴 **闸门在这里，而且是「逐行」的**：服务端只返回**属于该 CCC 的**会话，
  * `root === null` ⇒ 一条都不给 ⇒ 我们清空并撤掉全部装饰。
  *
- * ⚠️ 为什么不用 `sessionId` 解析「当前在哪个 CCC」：侧边栏同时列**多个工作区**的会话，
- * 用"当前会话所属 CCC"当全局闸门会把别的 CCC 的行一起装饰掉。
- * ⇒ 改为按 `workspace` 问，服务端用 `cccRootForCwd` 逐条判归属。
+ * 🔴 **`workspace` 允许缺省，且缺省是常态**（2026-12-13 真机实测）：
+ * 客户端拿不到任何工作区路径 —— `sessions.list` 的 `SessionListState` 只有
+ * `ids/byId/phase`，行 DOM 里也只有 `data-row-key`。⇒ 这里**传 undefined**，
+ * 由服务端的 `resolveWorkspace` 走它既有的**唯一 CCC 兜底**（`cccRootForCwd` 逐条判）。
+ * ⛔ 不要在浏览器侧"猜一个 workspace"，那会把归属判错。
  *
- * @param workspace 当前工作区路径（浏览器侧只提供这个**线索**，判归属的是服务端）
+ * @param workspace 工作区路径线索；`undefined` ⇒ 服务端自行解析（推荐）
  */
 export async function refreshTrajectories(workspace: string | undefined): Promise<void> {
-  const wire = workspace ? await fetchTrajectories(`?workspace=${encodeURIComponent(workspace)}`) : null
+  const qs = workspace === undefined || workspace === ''
+    ? ''
+    : `?workspace=${encodeURIComponent(workspace)}`
+  const wire = await fetchTrajectories(qs)
   const root = wire?.root ?? null
 
   if (root === null || root === '') {
     // 🔴 不在 CCC ⇒ 清空并**撤掉所有装饰**（切到非 CCC 工作区要能干净退回来）
     rt.root = null
     rt.bySession = new Map()
-    document.body.classList.remove('sr-row-ccc')
-    clearAllDecorations()
+    decoratorSink.setCcc(false)
+    decoratorSink.clearAll()
     notify()
     return
   }
@@ -280,7 +318,7 @@ export async function refreshTrajectories(workspace: string | undefined): Promis
   rt.root = root
   const list = toSidebarTrajectories(wire?.sessions)
   rt.bySession = new Map(list.map(t => [t.carrierSessionId, t]))
-  document.body.classList.add('sr-row-ccc')
+  decoratorSink.setCcc(true)
   notify()
 }
 
@@ -656,8 +694,8 @@ export function startTrajectorySidebar(currentWorkspace: () => string | undefine
     if (rt.timer !== null) { clearTimeout(rt.timer); rt.timer = null }
     observer.disconnect()
     rt.observer = null
-    clearAllDecorations()
-    document.body.classList.remove('sr-row-ccc')
+    decoratorSink.clearAll()
+    decoratorSink.setCcc(false)
     rt.started = false
     rt.root = null
     rt.bySession = new Map()
