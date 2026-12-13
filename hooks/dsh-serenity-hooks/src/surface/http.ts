@@ -21,6 +21,9 @@ import { withRouteDisposal } from '../host/effect.js'
 import { getStatus, setSafeMode } from './status.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
 import { parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryNameOf } from '../trajectory/core.js'
+import { isCroEnabled } from '../cro/core.js'
+import { hasTrajectoryPrompt } from '../trajectory/prompt.js'
+import { readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
 import { listWakes } from '../wake/registry.js'
 import { resolveWakeTarget } from '../wake/scheduler.js'
@@ -721,6 +724,42 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
                 hasSessionMd: t.hasSessionMd,
                 /** 🔴 B 级信号：下一次唤醒的时刻（ISO）；`null` = 确定没有在办唤醒 */
                 nextWakeAt,
+                /**
+                 * 🔴 **CRO 是否装配**（owner 2026-12-13 21:0x：「对于装配了 cro 的轨迹，要显示已经有 cro」）。
+                 *
+                 * 判据 = `cro-rule.ts` **在不在**，用现成的 `isCroEnabled`（⛔ 不自己 stat 一遍：
+                 * 它是这个问题的唯一判据，且带路径逃逸校验）。
+                 *
+                 * 🔴 **为什么这是界面该显示的一格**：CRO 决定「这条轨迹会不会自己动」——
+                 * 它与待唤醒是**两个不同的机制**（一个主动定期重判、一个到点叫醒一次），
+                 * 而宿主和列表都答不出这件事。同屏既有装配的也有没装配的 ⇒ 它会取不同的值，
+                 * 不是恒真装饰（对照 owner 删掉的那个恒亮 `▸`）。
+                 */
+                cro: isCroEnabled(root, t.dirName),
+                /**
+                 * 🔴 **轨迹自身的三项设定**（owner 2026-12-13 21:0x：
+                 * 「对于轨迹本身的设定，例如有自定提示词，也要显示」＋「让用户容易理解观察轨迹的状态」）。
+                 *
+                 * 三项各自回答一个"这条轨迹与外一条何不同"的问题，且**都读现成判据**：
+                 *  · `hasPrompt`  ← `hasTrajectoryPrompt`（`PROMPT.md` 存在性，唯一判据）；
+                 *  · `resident`   ← `trajectory.json` 的 `resident.serves`（**被找到**的依据，不是"不被销毁"）；
+                 *  · `model`      ← 约束里的 `model`（换了执行的模型 = 行为不同）。
+                 *
+                 * ⚠️ 取不到约束文件 ⇒ 三项都按"没有"报（`readTrajectoryConstraintAt` 自己吞坏 JSON）；
+                 *    这里**不抛**，因为一项设定读不到不该让整屏失去装饰。
+                 */
+                hasPrompt: hasTrajectoryPrompt(root, t.dirName),
+                ...(() => {
+                  try {
+                    const prof = readTrajectoryConstraintAt(join(root, 'AGENT_SESSIONS', t.dirName), root)
+                    return {
+                      resident: prof?.resident?.serves !== undefined,
+                      ...(prof?.model !== undefined ? { model: prof.model } : {}),
+                    }
+                  } catch {
+                    return { resident: false }
+                  }
+                })(),
                 /** 在办唤醒条数（0 ⇒ 确实是"没有"） */
                 pendingWakes: at?.length ?? 0,
               }

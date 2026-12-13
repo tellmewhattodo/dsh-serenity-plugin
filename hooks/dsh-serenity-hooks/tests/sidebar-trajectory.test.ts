@@ -610,7 +610,78 @@ describe('D10 —— v1.143.0：宿主已有的信号，⛔ 不复刻', () => {
   })
 })
 
-describe('待唤醒字段的三值语义（⛔ 缺席 ≠ null）', () => {
+describe('D11 —— 详情面板少废话（owner「轨迹详情少点废话」）', () => {
+  /**
+   * 🔴 判据不是"面板要短"，而是**留下的每一行都要回答一个别处答不了的问题**。
+   * 与 v1.143.0 那条「宿主已经在画的不复刻」同族：**重复 = 零信息**。
+   *
+   * 删掉的两样各有具体理由（⛔ 不是审美）：
+   *  · 口号「认知轨迹 · 无生命周期 · 只换存放位置」—— 打开的每一行都叫这个，不区分任何两条轨迹；
+   *  · 「目录」行 —— 与标题重复（标题已是 `S142 <name>`），唯一多出的创建日已由「存续 N 天」表达。
+   */
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
+  const panelRaw = /export function createTrajectoryPanel[\s\S]*?\n}\n/.exec(src)?.[0] ?? ''
+  /**
+   * 🔴 **必须先剥注释再判**（本轨迹一天内栽过三次的形态，本轮第四次）：
+   * 第一版判据拿原文判 `not.toContain('无生命周期')`，而我刚在那段加了一条**解释为什么删它**的注释
+   * ⇒ 判据惩罚了留证据的人，当场红。判据要钉**代码**，⛔ 不是钉"这句话有没有被提过"。
+   */
+  const panelSrc = panelRaw
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1')
+
+  it('面板源码抓到了（否则下面两条是空断言）', () => {
+    expect(panelRaw, '找不到 createTrajectoryPanel —— 判据要跟着实现一起更新').not.toBe('')
+    // 正控：抓到的确实含面板该有的东西
+    expect(panelSrc).toContain('sr-body')
+    // 正控：剥注释真的生效（注释里的那条口号在原文有、剥后无）
+    expect(panelRaw).toContain('无生命周期')
+    expect(panelSrc).not.toContain('无生命周期')
+  })
+
+  it('⛔ 不再有口号行，也不再渲染「目录」一行', () => {
+    expect(panelSrc, '⛔ 口号行零信息，已删（不要复活）').not.toContain('无生命周期')
+    expect(panelSrc, '⛔ 「目录」行与标题重复，已删').not.toMatch(/kv\(\s*'目录'/)
+  })
+
+  it('✅ 留下的三项各答一个别处答不了的问题', () => {
+    expect(panelSrc, '状态 = 面板独有').toContain("'状态'")
+    expect(panelSrc, '载体 id = 列表里读不出来，排查要能复制').toContain("'载体'")
+    expect(panelSrc, '存续天数 = 面板独有').toContain("'存续'")
+  })
+
+  /**
+   * 🔴 owner 2026-12-13 21:0x 三条连在一起 = 面板要回答**「这条轨迹此刻什么状态 + 装了什么」**：
+   * 「装配了 cro 的轨迹要显示已经有 cro」／「有自定提示词也要显示」／「让用户容易理解观察轨迹的状态」。
+   *
+   * 判据两层，缺一不可：
+   *  ① **该项被显示**（否则等于没做）；
+   *  ② **用的是人话**（⛔ 不是内部名词）—— 「CRO」「PROMPT.md」「resident」对人都是零信息缩写，
+   *     必须写出**它意味着什么**。这一层是本条需求最容易做漏的地方。
+   */
+  it('🔴 装配节：CRO／自定章程／常驻／指定模型 四项都能显示', () => {
+    expect(panelSrc, '⛔ 装配了 CRO 必须显示（owner 点名）').toContain('CRO 会自动复核')
+    expect(panelSrc, '⛔ 有自定提示词必须显示（owner 点名）').toContain('有自定章程')
+    expect(panelSrc, '常驻声明要显示').toContain('声明常驻')
+    expect(panelSrc, '指定模型要显示').toContain('指定模型')
+  })
+
+  it('🔴 装配节的用词是"意味着什么"，⛔ 不是内部名词', () => {
+    // 正控：内部名词确实出现在**数据字段**上（证明我没把字段名删掉，只是不拿它当文案）
+    expect(panelSrc).toContain('t.cro')
+    // 反侧：文案里不许只剩裸缩写
+    const labelLines = panelSrc.split('\n').filter((l) => l.includes('settings.push'))
+    expect(labelLines.length, '找不到装配节的文案行 —— 判据要跟着实现一起更新').toBeGreaterThanOrEqual(4)
+    const joined = labelLines.join('\n')
+    expect(joined, '⛔ 文案必须写清"意味着什么"（CRO 对人不是信息）').toContain('会自动复核')
+    expect(joined, '⛔ 文案必须写清"意味着什么"（PROMPT.md 是文件名）').toContain('自定章程')
+  })
+
+  it('🔴 没有的设定不留空行（否则每条普通轨迹长出一片"无"）', () => {
+    expect(panelSrc, '⛔ 必须有 `settings.length > 0` 这道闸').toMatch(/settings\.length\s*>\s*0/)
+  })
+})
++describe('待唤醒字段的三值语义（⛔ 缺席 ≠ null）', () => {
   /**
    * 🔴 本轨迹栽过三次的同一形态：**「读不到」被塌成「不存在」**。
    *  · `nextWakeAt: null` ⇒ 服务端**确定**没有在办唤醒；

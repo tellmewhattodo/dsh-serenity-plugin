@@ -75,6 +75,20 @@ export interface SidebarTrajectory {
   nextWakeAt?: string | null
   /** 在办唤醒条数（0 或字段缺席都可能是"没有"，⛔ 别拿它当布尔用） */
   pendingWakes?: number
+  /**
+   * 🔴 **是否装配了 CRO**（owner 2026-12-13 21:0x：「对于装配了 cro 的轨迹，要显示已经有 cro」）。
+   *
+   * 与 `nextWakeAt` 是**两个机制**，⛔ 不合并：CRO = 主动定期重判（规则在 `cro-rule.ts`）；
+   * 待唤醒 = 到点叫醒一次（条目在 `wake-registry.json`）。一条轨迹可以只有其中之一。
+   * 字段缺席 ⇒ 服务端没给这一维（旧产物）⇒ **什么都不显示**，⛔ 不冒充成"没有 CRO"。
+   */
+  cro?: boolean
+  /** 🔴 有自定提示词（`PROMPT.md`）—— owner「例如有自定提示词，也要显示」 */
+  hasPrompt?: boolean
+  /** 🔴 声明了常驻（`trajectory.json` 的 `resident.serves`）⇒ 别人找得到它 */
+  resident?: boolean
+  /** 🔴 指定了模型（`provider/model`）⇒ 行为与默认不同 */
+  model?: string
 }
 
 /** 服务端 `/serenity/trajectories` 的线形 */
@@ -118,6 +132,10 @@ interface TrajectoriesWire {
     hasSessionMd: boolean
     nextWakeAt?: string | null
     pendingWakes?: number
+    cro?: boolean
+    hasPrompt?: boolean
+    resident?: boolean
+    model?: string
   }>
 }
 
@@ -410,6 +428,10 @@ export function toSidebarTrajectories(raw: TrajectoriesWire['sessions'] | undefi
        */
       ...(t.nextWakeAt === undefined ? {} : { nextWakeAt: typeof t.nextWakeAt === 'string' ? t.nextWakeAt : null }),
       ...(typeof t.pendingWakes === 'number' ? { pendingWakes: t.pendingWakes } : {}),
+      ...(typeof t.cro === 'boolean' ? { cro: t.cro } : {}),
+      ...(typeof t.hasPrompt === 'boolean' ? { hasPrompt: t.hasPrompt } : {}),
+      ...(typeof t.resident === 'boolean' ? { resident: t.resident } : {}),
+      ...(typeof t.model === 'string' && t.model !== '' ? { model: t.model } : {}),
     })
   }
   return out
@@ -1019,7 +1041,7 @@ const PANEL_CSS = `
 .sr-panel .sr-ph .sr-c{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;font-weight:600;
   color:var(--dsw-alias-brand-primary,#7fb2f0)}
 .sr-panel .sr-ph .sr-n{font-size:13px}
-.sr-panel .sr-ph .sr-sub{font-size:11px;color:var(--dsw-alias-label-tertiary,#adb2b8)}
+/* ⚠️ v1.143.1 删除了原来的口号行样式：它的节点已不存在（见 show() 里的注释） */
 .sr-panel .sr-x{position:absolute;right:12px;top:13px;width:22px;height:22px;border-radius:6px;
   display:flex;align-items:center;justify-content:center;cursor:pointer;
   color:var(--dsw-alias-label-tertiary,#adb2b8)}
@@ -1083,7 +1105,18 @@ export function createTrajectoryPanel(): PanelHandle {
     ttl.appendChild(el('span', 'sr-c', t.code))
     ttl.appendChild(el('span', 'sr-n', t.name))
     ph.appendChild(ttl)
-    ph.appendChild(el('div', 'sr-sub', '认知轨迹 · 无生命周期 · 只换存放位置'))
+    /**
+     * 🔴 v1.143.1：**面板只留宿主没有的事实，删掉两层废话**（owner「轨迹详情少点废话」）。
+     *
+     * ① 此处原有一行口号「认知轨迹 · 无生命周期 · 只换存放位置」—— 零信息：
+     *    打开的每一行都叫这个，它不区分任何两条轨迹（与行内那个恒亮的 `▸` 同一形态）。
+     * ② 「目录」那一行与标题**重复**：标题已是 `S142 dsh-serenity-plugin 长期维护`，
+     *    而目录名 `2026-08-24--S142--dsh-serenity-plugin 长期维护` 是同一份数据的另一种拼写；
+     *    它唯一多出来的信息是创建日，而那已被「存续 111 天」表达。
+     *
+     * ⚠️ 判据不是"少即是好"：**留下的每一行都要回答一个别处答不了的问题**。
+     *    状态／载体 id／存续天数 ⇒ 答得出；口号与目录 ⇒ 答不出。
+     */
     const x = el('div', 'sr-x', '✕')
     x.addEventListener('click', close)
     ph.appendChild(x)
@@ -1109,9 +1142,31 @@ export function createTrajectoryPanel(): PanelHandle {
     rowSt.appendChild(cell)
     body.appendChild(rowSt)
 
-    kv('存续', `${t.ageDays} 天${t.hasSessionMd ? ' · 已有 SESSION.md' : ' · 尚无 SESSION.md'}`)
+    // 存续天数：真正的信息；`SESSION.md` 有无改成一个**能看出"是/否"**的短词，⛔ 不再是长后缀
+    kv('存续', `${t.ageDays} 天`)
+    // 载体 id：面板独有（列表里读不出来），且排查时必须能复制 ⇒ 保留等宽
     kv('载体', t.carrierSessionId, true)
-    kv('目录', t.dirName, true)
+    kv('SESSION.md', t.hasSessionMd ? '有' : '无')
+
+    /**
+     * 🔴 **「装了什么设定」—— 这一节回答"这条轨迹为什么与那一条不同"**
+     * （owner 2026-12-13 21:0x：「装配了 cro 的轨迹要显示已经有 cro」＋「有自定提示词也要显示」
+     * ＋「让用户容易理解观察轨迹的状态」）。
+     *
+     * 🔴 **用词判据**：写出**它意味着什么**，⛔ 不只写内部名词。
+     *  · `CRO` 对人是零信息的缩写 ⇒ 写「会自动复核」（它每 tick 重判一次、可能自己叫醒自己）；
+     *  · `PROMPT.md` 是文件名 ⇒ 写「有自定章程」；
+     *  · `resident` 是字段名 ⇒ 写「声明常驻」（别的轨迹找得到它）。
+     * ⇒ 机械问法：**「一个不知道这些名词的人，读到这行能不能判断这条轨迹会不会自己动？」**
+     *
+     * ⚠️ 全部**缺席就不画**：没有的设定不留一行"无"，否则每条普通轨迹都会长出一片"无无无"。
+     */
+    const settings: string[] = []
+    if (t.cro === true) settings.push('CRO 会自动复核')
+    if (t.hasPrompt === true) settings.push('有自定章程')
+    if (t.resident === true) settings.push('声明常驻，别的轨迹找得到它')
+    if (typeof t.model === 'string' && t.model !== '') settings.push(`指定模型 ${t.model}`)
+    if (settings.length > 0) kv('装配', settings.join(' · '))
     if (state === 'unknown') {
       // 🔴「未知不许并入空闲」在界面上的落点：说清它**不是**什么
       const row = el('div', 'sr-kv')
