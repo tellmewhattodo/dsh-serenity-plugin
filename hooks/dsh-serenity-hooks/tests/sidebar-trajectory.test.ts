@@ -422,6 +422,25 @@ describe('D9 —— 自触发环：observer ⛔ 不许被我们自己的写入�
     expect(cb as string).toContain('scheduleScan()')
   })
 
+  it('🔴 取数决策先于「在不在 CCC」判据（否则首轮发不出请求 —— 鸡生蛋死锁）', () => {
+    const body = /export function scanSidebar\(\): void \{[\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 scanSidebar —— 判据要跟着实现一起更新').toBeDefined()
+    // ⚠️ 必须先剥注释：函数头注里**必然**会提到 `sidebarActive()` 与 `refreshTrajectories`
+    //    来解释这条死锁，不剥就会把"解释"当成"实现顺序"（同 D10 那条的形态）。
+    const code = (body as string)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1')
+    const gateAt = code.indexOf('sidebarActive()')
+    const fetchAt = code.indexOf('refreshTrajectories(')
+    expect(gateAt, 'scanSidebar 里找不到 sidebarActive 判据（正控：靶还在）').toBeGreaterThan(-1)
+    expect(fetchAt, 'scanSidebar 里找不到取数调用（正控：靶还在）').toBeGreaterThan(-1)
+    // 🔴 真机死锁的形态：`if (!sidebarActive()) return` 在最前 ⇒ rt.root 恒 null ⇒ 永远不取数
+    expect(
+      fetchAt,
+      '取数必须排在 sidebarActive 判据之前：rt.root 只有刷新成功才有值，先判它 = 首轮永远不取数',
+    ).toBeLessThan(gateAt)
+  })
+
   it('🔴 `isOurMutation` 有两道判据：写入窗口 ＋ 目标必须是我们填的那棵子树', () => {
     const body = /function isOurMutation[\s\S]*?\n\}/.exec(src)?.[0]
     expect(body, '找不到 isOurMutation —— 判据要跟着实现一起更新').toBeDefined()

@@ -638,6 +638,23 @@ function scheduleVerify(row: HTMLElement): void {
  * 幂等：重复调用不会重复插入（靠 `stack` 存在性判断）。
  */
 export function scanSidebar(): void {
+  /**
+   * 🔴🔴 **先问「行集合变了吗」，再问「在不在 CCC」**（v1.142.6 装机后真机抓到的死锁）。
+   *
+   * 旧顺序是 `if (!sidebarActive()) return` 在最前，而 `rt.root` 只有**刷新成功后**才有值
+   * ⇒ 首次刷新还没回来时 `sidebarActive()` 为假 ⇒ 这一行直接 return ⇒ **永远走不到下面
+   * 那段"行集合变了就重问"** ⇒ 刷新一次都不发 ⇒ root 永远是 null。**鸡生蛋死锁。**
+   * 真机读数：`styleTag:true`（插件确实起来了）而 15 秒内 **0 次请求**、`decorated:0`。
+   *
+   * ⇒ 取数决策必须只依赖"DOM 里有没有行"，⛔ 不依赖"上一轮是否已在 CCC 里"。
+   * 装饰决策仍受 `sidebarActive()` 约束（下面单独判）。
+   */
+  const ids = collectRowSessionIds()
+  const sig = ids.join(',')
+  if (sig !== rt.lastRowSig) {
+    rt.lastRowSig = sig
+    void refreshTrajectories(ids).then(() => scheduleScan())
+  }
   if (!sidebarActive()) return
   const rows = document.querySelectorAll<HTMLElement>('[data-row-key^="session:"]')
   for (const row of rows) {
@@ -658,15 +675,8 @@ export function scanSidebar(): void {
     const sid = sessionIdOfRow(row)
     if (sid === null || !rt.bySession.has(sid)) undecorate(row)
   }
-  // 🔴 **会话行集合变了 ⇒ 立刻重问一次**（D8 的替代物，而它不再依赖任何工作区状态）。
-  //    判据 = 侧栏现存的行 id 集合签名；宿主重渲染/展开分组/切换工作区都会改变这个集合，
-  //    而**时间戳从「5 分钟」变「刚刚」不会**（id 没变）⇒ 不会因为无关重渲染反复打服务端。
-  const ids = collectRowSessionIds()
-  const sig = ids.join(',')
-  if (sig !== rt.lastRowSig) {
-    rt.lastRowSig = sig
-    void refreshTrajectories(ids).then(() => scheduleScan())
-  }
+  // 注：「行集合变了就重问」这在上面已经做过（且必须在 `sidebarActive()` 判据**之前**，
+  //    否则首轮永远发不出请求 —— 见函数头注）。
 }
 
 /** 侧栏此刻存在的会话行 id（顺序稳定：按 DOM 顺序，⛔ 不排序 —— 排序会让签名丢失"顺序变了"这件事实） */
