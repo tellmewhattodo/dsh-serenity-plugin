@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { REQUIRED_CORDIS_RANGE } from '../src/host/contract.js'
 
 /**
  * compliance.test.ts — DSH plugin 开发标准合规门禁（docs/plugin-development-standard.md）
@@ -143,8 +144,11 @@ describe('DSH plugin 合规门禁（v1.15）', () => {
     // 既可解析、又覆盖运行时 shim 的 rc 线（^4.0.0-rc.7）。Context 声明合并由 tsconfig 的
     // 双映射（两条 paths 指向同一个 @deepseek-ai/cordis 实体）保证，真实实例用例见
     // tests/host/cordis-access.test.ts。
+    // 🔴 2026-12-13：字面量改为**从唯一真相源派生**（原写死 `^4.0.4`，升 4.2.0 时
+    //    本文件与 host-manifest.test.ts **各红一条** —— 两份手写 = 必然漏一处）。
+    //    宿主实证：loader@1.2.0／include@1.2.0 的 peer 逐字 `~4.2.0`。
     const peers = pkg.peerDependencies as Record<string, string>
-    expect(peers['@deepseek-ai/cordis']).toBe('^4.0.4')
+    expect(peers['@deepseek-ai/cordis']).toBe(REQUIRED_CORDIS_RANGE)
     expect(peers['cordis']).toMatch(/^\^4\.0\.0-rc\.\d+$/)
   })
 

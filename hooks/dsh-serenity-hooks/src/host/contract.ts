@@ -519,6 +519,21 @@ export const VERIFIED_HOST_BANDS: readonly { floor: string; ceiling: string }[] 
  */
 export const REQUIRED_HOST_RANGE = VERIFIED_HOST_BANDS.map((b) => `^${b.floor}`).join(' || ')
 
+/**
+ * 与 `peerDependencies['@deepseek-ai/cordis']` **逐字同串**的 cordis 范围。
+ *
+ * 🔴 **2026-12-13 升 `^4.0.4` → `^4.2.0`**，理由不是"顺手抬版本"，是宿主真实要求：
+ * 0.3.0-rc.1 自带的 `cordis-plugin-loader@1.2.0` 与 `cordis-plugin-include@1.2.0`
+ * 的 peer **逐字写着 `@deepseek-ai/cordis: ~4.2.0`**（读 live 安装得出，⛔ 不是猜的）。
+ * 而本仓 devDep 当时仍是 `^4.0.4` ⇒ **类型基准比运行时低一个 minor**：
+ * 宿主真装上 4.2.0 时，凡 4.1/4.2 新增或改签的 API 都会在我们这里"类型合法、运行时错"。
+ *
+ * ⚠️ **为什么单列一个常量而不是各测试各钉字面量**：
+ * 升级时两份测试各写一份 `^4.0.4` ⇒ **改一处必漏另一处**（本轮就是两条红同时炸）。
+ * 与 {@link VERIFIED_HOST_BANDS} 同口径：**声明一处，判据派生**。
+ */
+export const REQUIRED_CORDIS_RANGE = '^4.2.0'
+
 interface HostContractIssue {
   id: string
   kind: 'service' | 'member' | 'version'

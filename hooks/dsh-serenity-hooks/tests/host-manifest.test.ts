@@ -27,6 +27,7 @@ import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { REQUIRED_CORDIS_RANGE } from '../src/host/contract.js'
 
 /** 包根（不依赖 cwd——根/包两级 vitest 配置下都成立） */
 const packageDir = dirname(fileURLToPath(new URL('../package.json', import.meta.url)))
@@ -82,7 +83,18 @@ describe('宿主消费面（manifest）：宿主真正读取的字段必须完�
       // 只放行同一 major.minor.patch，故 `0.2.1-rc.1` **不满足**它（D98 同族：会整包拒装）
       // （`^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.2.1-rc.1` / `^3.18.4` / cordis `^4.0.4` / bare cordis rc 线）
       // 🔴 2026-12-13：dsh-* 收敛为**单档** `^0.3.0-rc.1`（owner 令「不必保留 0.2.2 兼容」）
-      expect(value).toMatch(/^\^0\.3\.0-rc\.1$|^\^3\.18\.4$|^\^4\.0\.4$|^\^4\.0\.0-rc\.\d+$/)
+      //
+      // 🔴🔴 **同日再改：cordis 那一档不再写死字面量，改为从唯一真相源派生。**
+      // 原写 `|^\^4\.0\.4$|` ⇒ 升到 `^4.2.0` 时**本文件与 compliance.test.ts 同时红**，
+      // 且红的样子像"实现坏了"。手写两份版本字面量 = **改一处必漏另一处**，
+      // 与 `VERIFIED_HOST_BANDS` 的处理方式不一致（那个已派生）。
+      // ⇒ dsh-* 与 schemastery 仍用字面量（它们的档表在 `REQUIRED_HOST_RANGE`，
+      //    跨文件对账由 `host-contract.test.ts` 钉），**cordis 这一档走常量**。
+      const allowed = ['^0.3.0-rc.1', '^3.18.4', REQUIRED_CORDIS_RANGE]
+      expect(
+        allowed.includes(value) || /^\^4\.0\.0-rc\.\d+$/.test(value),
+        `peer 范围 "${value}" 不在允许集 ${JSON.stringify(allowed)} 内（bare cordis 另走 rc 线）`,
+      ).toBe(true)
     }
   })
 })

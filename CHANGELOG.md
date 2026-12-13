@@ -14,6 +14,60 @@
 
 ---
 
+## v1.141.4 — 2026-12-13（**修正**：cordis 类型基准从 4.0.4 抬到宿主要求的 4.2.0 ＋ 判据改派生）
+
+> **一句话**：宿主 0.3.0-rc.1 自带的两个 cordis 插件 peer **逐字要求 `~4.2.0`**，
+> 而本仓类型基准还停在 `^4.0.4` —— 声明的宿主比实际的旧一个 minor。
+
+### ① 为什么升（宿主实证，⛔ 不是"顺手抬版本"）
+
+读 live 安装的两个包：
+
+| 包 | 版本 | peer 逐字 |
+|---|---|---|
+| `@deepseek-ai/cordis-plugin-loader` | **1.2.0** | `"@deepseek-ai/cordis": "~4.2.0"` |
+| `@deepseek-ai/cordis-plugin-include` | **1.2.0** | `"@deepseek-ai/cordis": "~4.2.0"` |
+| 宿主实际装的 `@deepseek-ai/cordis` | **4.2.0** | — |
+| 本仓 devDep（改前） | **4.0.4** | — |
+
+⇒ 宿主运行时是 4.2.0，而我们**按 4.0.4 的类型做检查**。
+后果不是"现在就报错"，而是：凡 4.1/4.2 新增或改签的 API，在我们这里**类型合法而运行时错**
+—— 一种只有真机才咬人的失配（与 `hostContract` 那套"装载瞬间不算数"同族）。
+
+### ② 两条门禁红，判「改判据」而非「改实现」
+
+升完 `package.json` 后 `test` 红两条，**都在钉版本字面量**：
+
+- `compliance.test.ts` F6b：`expect(peers['@deepseek-ai/cordis']).toBe('^4.0.4')`
+- `host-manifest.test.ts`：一条把四个允许值硬写进正则的断言
+
+⇒ 实现没坏，是判据把**一个会变的字面量**写死了。而它最坏的地方是**写了两份**：
+改一处必漏另一处，本轮就是两条同时红。
+
+### ③ 做法：新增唯一真相源 `REQUIRED_CORDIS_RANGE`
+
+`src/host/contract.ts` 加一个常量（`'^4.2.0'`），两条测试**从它派生**，不再各钉字面量。
+与既有的 `VERIFIED_HOST_BANDS` → `REQUIRED_HOST_RANGE` 同口径：**声明一处，判据派生**。
+
+### ④ 变异检验（证明派生真的在生效）
+
+把 `REQUIRED_CORDIS_RANGE` 改成 `'^9.9.9'` ⇒ **两条门禁同时精确红**
+（`expected '^4.2.0' to be '^9.9.9'` ／ `peer 范围 "^4.2.0" 不在允许集 [...] 内`）。
+⇒ 判据不是装饰，确实读的是那个常量。改回后全绿。
+
+### 门禁
+
+test **4191**／coverage **91.17%**／typecheck／typecheck-host 0.3.0-rc.1（108+201）／
+build／pack-check **208**／typecheck-scripts／lockfile（425 条，`--frozen-lockfile` 自检通过）。
+
+### ⚠️ 边界
+
+`typecheck` 与 `typecheck-host` 在 4.2.0 下**都没有新报错** ⇒ 我们用的那部分 API 在 4.0.4→4.2.0
+之间**没有破坏性变更**。这只是"类型面"，⛔ 不等于"运行时在 4.2.0 下已验证" ——
+不过宿主本来就在跑 4.2.0，而 v1.141.3 的真机验收是在那个运行时上过的。
+
+---
+
 ## v1.141.3 — 2026-12-13（**修正**：v1.141.2 的注册会因 lazy 服务未就绪而静默落空）
 
 > **一句话**：v1.141.2 方向对了，但**注册只试一次**。`connection.authentication` 在本装配里
@@ -5689,6 +5743,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.141.4 | 2026-12-13 | **修正：cordis 类型基准 `^4.0.4` → `^4.2.0`（宿主要求，不是"顺手抬版本"）＋ 两处版本判据改派生**。① **宿主实证**：0.3.0-rc.1 自带的 `cordis-plugin-loader@1.2.0` 与 `cordis-plugin-include@1.2.0` 的 peer **逐字都是 `@deepseek-ai/cordis: ~4.2.0`**，宿主实际装的也是 **4.2.0**，而本仓 devDep 停在 **4.0.4** ⇒ 声明的宿主比实际的**旧一个 minor**：凡 4.1/4.2 新增或改签的 API 在我们这里「类型合法、运行时错」，只有真机才咬人。② 升完 `test` 红两条，**都在钉版本字面量**（`compliance.test.ts` F6b 的 `toBe('^4.0.4')` ＋ `host-manifest.test.ts` 把四个允许值硬写进正则）⇒ **实现没坏，是判据把会变的字面量写死了，而且写了两份**（改一处必漏另一处，本轮两条同时红）。③ **做法 = 新增唯一真相源 `REQUIRED_CORDIS_RANGE`**（`src/host/contract.ts`），两条测试从它派生，与既有 `VERIFIED_HOST_BANDS → REQUIRED_HOST_RANGE` 同口径「声明一处，判据派生」。④ **变异**：把常量改成 `^9.9.9` ⇒ **两条门禁同时精确红**（`expected '^4.2.0' to be '^9.9.9'`／`peer 范围 "^4.2.0" 不在允许集内`）⇒ 判据确实读那个常量、不是装饰；改回全绿。门禁 test **4191** ／ coverage **91.17%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208** ／ typecheck-scripts ／ lockfile（425 条 frozen 自检通过）。⚠️ **边界**：两步 typecheck 在 4.2.0 下**无新报错** ⇒ 我们用的那部分 API 无破坏性变更；但这只是"类型面"，运行面之所以可信是因为**宿主本来就在跑 4.2.0**，且 v1.141.3 的真机验收正是在那个运行时上过的 |
 | v1.141.3 | 2026-12-13 | **修正：v1.141.2 的注册会因 lazy 服务未就绪而静默落空**。自查发现 `connection.authentication` 在本装配里是 **lazy 服务**（`dashboard health` 的 `checked` 单独计数），而宿主 `new ConnectionAuthentication(ctx)` 在其 own `apply` 里才发生 ⇒ 与本插件 `apply` 的先后**不由我们决定**。v1.141.2 只试一次、失败打一行 warn 就永不重试 ⇒ 宿主后装完时 **v1.141.1 的 401 会原样复发**，且日志里与"宿主真没这服务"不可分。🔴 这正是本轨迹已有教训（`hostContractReport` 注释里 v1.34.1 实测：**装载瞬间的观测不能冒充运行态事实**）的镜像面 ——「装载瞬间的**失败**也不能当成运行态事实」。**做法 = 可重试且成功即停**：`ensureVoucher()` 在 `voucher !== undefined` 时直接 return；三个触发点 = registerGateway 末尾（快速路径）＋ 每次 `doSync`（放在 `webServer?.port` 早退**之前**，注册与端口无关）＋ **`agent/created`**（新会话出现时宿主必然已装配完，lazy 服务的可靠性锚点）；失败只在第一次 warn 且文案与"真没有"可区分；`voucherAttempts` 只供日志、⛔ 不参与判定。**新增判据**：第一次 `ctx.get` 返回 undefined ⇒ 注册返回 undefined 且 provider 表为空，就绪后再调 ⇒ 成功（钉"可重试"，⛔ 不是"能注册"）。门禁 test **4191** ／ coverage **91.17%** ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208**。⚠️ **v1.141.2 已发 npm 但未装机**（传播中即被本版取代）⇒ 装机直接装 **1.141.3** |
 | v1.141.2 | 2026-12-13 | **修正：3081 造了钥匙却没插进锁孔 —— 把 `serenity_session` 注册成宿主凭据**。① 🔴 真机读数（v1.141.1 装机后）：登录页 200 ＋ 真登录 302 ＋ `serenity_session` 都成立，而受保护 API `/api/session/list` 仍 **`401 unauthorized`**（12 B 纯文本）—— 症状与 v1.141.0 的"被弹到「连接到此 Host」页"**不同**。② 🔴 **根因：`peerSource` 被 `warm()` 但零消费者** —— `buildDshPeerSource(ctx)` 造出合法 Peer 并缓存，`upstreamHeaders()` 却**只读 `cookieProvider`**，全仓 `grep peerSource` 15 处命中除形参与 `warm` 外无读取点。形态名 =「**造了一把钥匙，谁也没去开门**」；单测全绿正因为它只问"造没造出 Peer"，**没有一条问"谁在用"**。宿主侧互证：`host-webserver` 的 `authorize()` 无 Peer 即 deny、无 provider 接受则 401，响应体逐字 `unauthorized`，与 12 B 完全对上。③ **修法 = `connection.authentication.register`**（0.3.0 官方凭据校验注册表，首个返回 Peer 的胜出）：认 `serenity_session` → 返回 owner Peer；`validateToken` 与网关自己**同一个函数**（双 TTL＋滑动续期＋落盘节流），⛔ 无第二套真相源；**失败方向关闭**——无凭证/无效/Peer 未就绪一律 `undefined` 让位，⛔ 不返回空 Peer 假装成功；**网络面未放大**（3080 只绑 loopback，3081 自己的登录门一点没松）；⛔ 不伪造任何 cookie。**登记落在 `registerGateway` 外层而非 `doSync` 内** —— `sync()` 在配置变化与每个新会话时重跑，放里面会让 provider 随会话数线性堆积，且 `lastSig` 相同提前 return 会跳过注册。④ `interactions` `'none'`→`'answer'`（现代表真人浏览器会话，审批要能回到人）。⑤ 契约表**单列** `connection.authentication`（缺失后果与 `connection` 不同：缺前者连 Peer 都造不出，缺后者有 Peer 但宿主不认）。⑥ 🔴 **判定器自纠**：`host-call-sites` 抽取正则原为 `[\w$]+` **不带点** ⇒ 真在调的 `connection.authentication` 被报"登记了零调用"——**检测器读数错误，⛔ 不是陈旧声明**，修检测器（`[\w$.]+`）而**没加白名单**（D338 同族）。**变异两靶精确**：① `validate` 判定行恒假 ⇒ 红 **1** 条；② cookie 名比较恒假（弄死取数域）⇒ 红 **5** 条。新增 22 条用例全部钉在"注册这件事"上。门禁 test **4190** ／ coverage **91.16%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208** ／ typecheck-scripts。⚠️ **诚实边界**：替身证明不了真宿主会走这个 provider —— 判据是 `tests/verify-3081-live.dev.test.ts`（打 3081 不 mock），装完必须真机重跑，⛔ 不许用"单测绿"替代 |
 | v1.141.1 | 2026-12-13 | **修正：3081 改走宿主 Peer 门（owner「按 A，宁静号的认证安全性更好，我们需要它」）＋ `restart-web` 拿不到回执的真因**。① 🔴 v1.141.0 那版在真机上**无效**：把入口 URL 来源写成 `webApp.getAdvertisedUrl()`，而**当前装配没有 `webApp`**（启动日志 degraded 行逐字报过）⇒ 恒 `undefined` ⇒ 永不换取 ⇒ owner 登录 3081 后看到的是 DSH 自己的「连接到此 Host」。改法 = 0.3.0 的身份模型是 **Peer** 不是 cookie：`connection.createPeer({principal:{kind:'owner'}})` ＋ `webServer.readResource(request, peer)`（后者**不查 cookie/Host/Origin**）。新增 `gateway/dsh-peer.ts`。🔴 **读取 `createPeer` 本身也必须包在 try 里** —— cordis Proxy 对未声明 inject 的服务**取属性就抛**，放外面会让整个 gateway sync 失败 ⇒ 网关起不来（这条由真机形态用例逼出）。② 🔴 **`restart-web` 永远拿不到回执**：`run()` 是 `spawnSync`，等的是"子进程退出＋管道 EOF"，而后台宿主**长期持有那条管道** ⇒ 永不 EOF ⇒ 吊死（实测两次都停在"kill 完"那行、`restart-verify-*.txt` 恒 0 字节）⇒ 改 `spawn`＋`detached`＋`stdio:'ignore'`；⚠️ `setsid`/`disown` 都不解这个，病根是同步等待。③ 契约表改回 `connection.createPeer`；`host-call-sites` 双向对账门同时抓到"用了没登记"与"登记了零调用"两处 —— 它是本轮唯一没被我骗过的判据。**变异**：`connection` 可用时恒返回 undefined ⇒ **精确红 4 条**（两条阴性判据仍绿）。门禁 test **4123** ／ coverage **91.1%** ／ typecheck-host 0.3.0-rc.1（108+201）。⚠️ **诚实边界**：`createPeer` 只有替身级证据，真宿主会不会给 Peer 必须装机后真机首读 —— 本轨迹已连栽两次"单测绿而真机不通" |
