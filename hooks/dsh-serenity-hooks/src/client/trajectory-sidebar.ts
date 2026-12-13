@@ -84,7 +84,10 @@ const DEGRADED = 'data-serenity-degraded'
 
 /** 行内容 DOM 结构用的类名（全是我们自己的，⛔ 不碰宿主类名） */
 const CLS = {
+  /** @deprecated D5 起不再往宿主槽里插状态点；保留名字只为老装机产物兼容（⛔ 新代码别用） */
   dot: 'sr-dot',
+  /** 轨迹状态标记（在**我们自己这一行**里，用形状语言，⛔ 不是宿主那种色点/空心环） */
+  mark: 'sr-mark',
   stack: 'sr-stack',
   l1: 'sr-l1',
   name: 'sr-name',
@@ -96,13 +99,28 @@ const CLS = {
 } as const
 
 /**
+ * 三态的形状符号（**唯一映射点**，⛔ 别在别处再写一遍）。
+ *
+ * 🔴 为什么用形状而不是色点（D5，真机 + owner「移动端效果不太对头」）：
+ * 宿主的会话行槽里**本来就有**自己的状态指示器（`-IMPnq_spinner[data-state]`）。
+ * 我们最初在同一个槽里又画了一个绿点/空心环 ⇒ 两个指示器并存且**互相矛盾**
+ * （宿主说 `done`、我们说 `run`），移动端小尺寸下还像素级重合，看起来是个"双球"。
+ * ⇒ 换成宿主不用的**字符形状**，并且只出现在我们自己这一行里。
+ */
+const MARK_GLYPH: Record<CarrierState, string> = { run: '▸', idle: '◦', unknown: '？' }
+
+/**
  * 注入样式。`sr-row-ccc` 是本模块自己加到 `body` 上的**CCC 在场标记** ——
  * 没有它，这批样式一行都不生效（这是「只对 CCC 生效」的第二道保险：
  * 第一道是"不填充行"，第二道是"填充了也不给样式"）。
  */
 const STYLE_ID = 'serenity-trajectory-sidebar-style'
+// 🔴 **MARK 写在行自身，所以行高规则用属性选择器，⛔ 不是 :has()**（2026-12-13 真机修）：
+//    :has([MARK]) 找的是**后代**，而行上没有这样的后代（真机实测 descendantsWithAttr=0）
+//    ⇒ 那条规则恒不匹配 ⇒ 5 行全部走装订线降级、行高一直是 32px。
+//    判据见 tests/sidebar-trajectory.test.ts 的形态断言（本仓无 DOM，抓不到计算样式）。
 const CSS = `
-body.sr-row-ccc [class*="sessionRow"]:has([${MARK}]) { height: 44px !important; }
+body.sr-row-ccc [class*="sessionRow"][${MARK}] { height: 44px !important; }
 body.sr-row-ccc [class*="sessionRow"] { position: relative; }
 
 body.sr-row-ccc .${CLS.stack} {
@@ -140,20 +158,14 @@ body.sr-row-ccc .${CLS.title} {
 }
 body.sr-row-ccc .${CLS.age} { flex: 0 0 auto; }
 
-/* 状态点：三态各自有形有色（⛔ 未知不许与空闲同形） */
-body.sr-row-ccc .${CLS.dot} { display: inline-block; border-radius: 50%; flex: 0 0 auto; }
-body.sr-row-ccc .${CLS.dot}[data-st="run"] {
-  width: 8px; height: 8px; background: #4ade80;
-  box-shadow: 0 0 0 3px rgba(74, 222, 128, .15);
+/* 轨迹状态标记：形状语言，不是宿主的色点/空心环。三态各自可辨，unknown 不许长得像 idle。 */
+body.sr-row-ccc .${CLS.mark} {
+  flex: 0 0 auto; width: 10px; text-align: center;
+  font-size: 10px; line-height: 17px; opacity: .95;
 }
-body.sr-row-ccc .${CLS.dot}[data-st="idle"] {
-  width: 7px; height: 7px; background: transparent;
-  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
-}
-body.sr-row-ccc .${CLS.dot}[data-st="unknown"] {
-  width: 8px; height: 8px; background: #f5b942;
-  box-shadow: 0 0 0 3px rgba(245, 185, 66, .15);
-}
+body.sr-row-ccc .${CLS.mark}[data-st="idle"] { opacity: .55; }
+/* ⛔ 旧的宿主角落式状态点：装机产物里可能有残留行，一并停用其外观 */
+body.sr-row-ccc .${CLS.dot} { display: none !important; }
 /* 装订线：双层没生效时**不留空块**（退回单行的样子） */
 body.sr-row-ccc [${DEGRADED}] .${CLS.l2} { display: none; }
 `
@@ -330,6 +342,8 @@ const FALLBACK_ROW_H = 32
 /** 撤掉本模块加到某一行上的全部 DOM */
 function undecorate(row: HTMLElement): void {
   row.querySelector(`[class*="sr-stack"]`)?.remove()
+  // 🔴 D5 之前的版本把状态点插在宿主槽里 ⇒ 撤销时**必须**把它也清掉，
+  //    否则旧产物会在宿主槽里永久残留一枚我们自己画的点（而那正是要修的缺陷）。
   row.querySelector(`.${CLS.dot}`)?.remove()
   row.removeAttribute(MARK)
   row.removeAttribute(DEGRADED)
@@ -368,15 +382,6 @@ function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
   const slot = row.querySelector<HTMLElement>('span[class*="slot"]')
   if (!slot) return false // 宿主结构变了 ⇒ 不硬塞
 
-  // 状态点（左侧常驻，owner 指定的位置）
-  let dot = slot.querySelector<HTMLElement>(`.${CLS.dot}`)
-  if (!dot) {
-    dot = el('span', CLS.dot)
-    slot.appendChild(dot)
-  }
-  dot.setAttribute('data-st', state)
-  dot.title = `轨迹 ${t.code} · ${CARRIER_LABEL[state]}`
-
   // 宿主原标题：取出文字后隐藏（我们要把它排到第二行去）
   const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
   const sessionTitle = (hostTitle?.textContent ?? '').trim()
@@ -394,9 +399,23 @@ function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
   }
 
   const l1 = el('span', CLS.l1)
+  // 🔴 **D5 修（2026-12-13 真机 + owner「移动端效果不太对头」）**：状态标记**挪进我们自己这一行**，
+  //    ⛔ 不再追加到宿主 `slot` 里。理由全是实测：
+  //    ① 宿主本来就在那个槽里画**会话自己的**状态指示器（`-IMPnq_spinner[data-state=ongoing]`），
+  //       我们再塞一个 ⇒ 同一槽里两个状态标记；真机 8 行里宿主给的是 `ongoing/done/null×4`，
+  //       而我们全画 `run` ⇒ 屏幕上两个指示器**互相矛盾**。
+  //    ② 我们画的是「**轨迹载体会话**在不在跑」，与「**这一行会话**的状态」是两个事实
+  //       ⇒ 长成同一个样子（绿点/空心环）本身就是语义越权。移动端小尺寸下空心环与宿主的环
+  //       像素级重合，看起来就是一个"双球"。
+  //    ⇒ 改成**形状语言**（▸ 在跑 ／ ◦ 空闲 ／ ？ 未知）＋ 只在本行内出现 ＋ 带 `title` 说清是轨迹的。
+  l1.appendChild(el('span', CLS.mark, MARK_GLYPH[state]))
   l1.appendChild(el('span', CLS.name, t.name))
   l1.appendChild(el('span', CLS.code, t.code))
   if (timeText !== '') l1.appendChild(el('span', CLS.time, timeText))
+
+  // 轨迹标记的 tooltip 要说清"这是轨迹的"，⛔ 不能让人以为是这一行的
+  const mark = l1.querySelector<HTMLElement>(`.${CLS.mark}`)
+  if (mark) mark.title = `轨迹 ${t.code} · 载体${CARRIER_LABEL[state]}`
 
   const l2 = el('span', CLS.l2)
   // 第二行 = 会话标题（即"标题/副标题"那一层）＋ 存续天数；
@@ -532,6 +551,8 @@ export interface PanelHandle {
 
 const PANEL_CLS = 'sr-panel'
 const PANEL_STYLE_ID = 'serenity-trajectory-panel-style'
+/** 窄屏断点（px）—— 与 `PANEL_CSS` 里的 `@media (max-width: 560px)` **必须同值** */
+const PANEL_NARROW_PX = 560
 const PANEL_CSS = `
 .sr-panel{position:fixed;z-index:1200;width:430px;max-width:calc(100vw - 24px);
   background:var(--dsw-alias-bg-base,#1e1f22);border:1px solid var(--dsw-alias-border-l2,#ffffff1f);
@@ -558,6 +579,19 @@ const PANEL_CSS = `
 .sr-panel .sr-pill[data-st=run]{color:#4ade80;border-color:rgba(74,222,128,.25);background:rgba(74,222,128,.08)}
 .sr-panel .sr-pill[data-st=idle]{color:#8b8f96}
 .sr-panel .sr-pill[data-st=unknown]{color:#f5b942;border-color:rgba(245,185,66,.25);background:rgba(245,185,66,.08)}
+/* D6 窄屏：面板定位原为"贴桌面侧栏右侧"，靠以 296 为上限的夹位常量 —— 那是按桌面侧栏宽度推的。
+   移动端 430px 宽的面板会盖满整屏，看起来像一张没关掉的遮罩。
+   窄屏改成底部弹层：贴底、满宽、去掉上沿以外的桌面假设。 */
+@media (max-width: 560px) {
+  .sr-panel {
+    width: 100vw !important; max-width: 100vw !important;
+    left: 0 !important; right: 0 !important; bottom: 0 !important;
+    top: auto !important; border-radius: 14px 14px 0 0;
+    max-height: 70vh;
+  }
+  .sr-panel .sr-body { max-height: 52vh; }
+  .sr-panel .sr-kv .k { flex: 0 0 56px; }
+}
 `
 
 /** 建一个详情面板实例 */
@@ -635,10 +669,18 @@ export function createTrajectoryPanel(): PanelHandle {
 
     // 位置：贴侧栏右侧，夹在视口内（⛔ 不许超出）
     panel.style.display = 'block'
-    const w = panel.offsetWidth || 430
-    const h = panel.offsetHeight || 260
-    panel.style.left = `${Math.max(8, Math.min(296, window.innerWidth - w - 12))}px`
-    panel.style.top = `${Math.max(56, Math.min(120, window.innerHeight - h - 12))}px`
+    if (window.innerWidth <= PANEL_NARROW_PX) {
+      // 🔴 D6：窄屏走 CSS 的底部弹层。⛔ 不能沿用下面那对内联 left/top ——
+      //    内联样式会**压过** `@media` 里的 `!important`? 不会；但这里显式清空更稳，
+      //    免得从宽屏缩到窄屏后残留上一次的 left/top 把弹层顶歪。
+      panel.style.removeProperty('left')
+      panel.style.removeProperty('top')
+    } else {
+      const w = panel.offsetWidth || 430
+      const h = panel.offsetHeight || 260
+      panel.style.left = `${Math.max(8, Math.min(296, window.innerWidth - w - 12))}px`
+      panel.style.top = `${Math.max(56, Math.min(120, window.innerHeight - h - 12))}px`
+    }
   }
 
   document.body.appendChild(panel)

@@ -240,6 +240,40 @@ export function resolveWorkspaceCore(
  * 🔴 2026-10-18：导出给 `registerVoyageApi` 复用（航行页词表按当前 CCC 注入）——
  * **单一真相源**，⛔ 不让调用方另写一份"找 CCC"的逻辑。
  */
+/**
+ * 当前工作区**管着哪些会话**（A144=① 的判据来源）。
+ *
+ * 用宿主自己的台账（`ctx.workspaceRegistry.list()`）：每个 Workspace 带
+ * `path`（`fs.realpath` 规范化过的目录）与 `sessionIds`（归它管的会话）。
+ * 按 `path` 找到当前工作区 ⇒ 返回它的会话集合 ⇒ 调用方**逐行**过滤。
+ *
+ * ⚠️ **三种情形一律返回 `null`（= 谁都不装饰），⛔ 不返回"全部"**：
+ *   ① 台账服务不可用（未装配 / `list()` 抛）
+ *   ② 当前 workspace 不在台账里（进程 cwd 兜底出来的路径不归任何工作区）
+ *   ③ 该工作区 `sessionIds` 为空
+ * 理由与既有裁决同源（`resolveWorkspaceCore` 的「多候选不猜」）：**响亮地不装饰，优于静默接错**。
+ * 把「判不出来」当成「全部归它」正是本轮要修的那条缺陷的形态。
+ *
+ * @param ctx 宿主上下文
+ * @param workspace 当前工作区路径（来自 `resolveWorkspace`）
+ */
+export function ownedSessionIdsOf(ctx: Context, workspace: string): Set<string> | null {  if (!workspace) return null
+  let rows: Array<{ path?: string; sessionIds?: readonly string[] }> = []
+  try {
+    const registry = hostService<{
+      list?: () => Array<{ path?: string; sessionIds?: readonly string[] }>
+    }>(ctx, 'workspaceRegistry')
+    rows = registry?.list?.() ?? []
+  } catch {
+    return null // ① 台账不可用
+  }
+  const hit = rows.find((w) => typeof w.path === 'string' && w.path === workspace)
+  if (hit === undefined) return null // ② 不在台账里
+  const ids = hit.sessionIds ?? []
+  if (ids.length === 0) return null // ③ 空工作区
+  return new Set(ids)
+}
+
 export function resolveWorkspace(ctx: Context, params: { sessionId?: string; workspace?: string }): string {
   let sessionCwd: string | undefined
   if (params.sessionId) {
@@ -482,7 +516,23 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             ageDays: t.ageDays,
             hasSessionMd: t.hasSessionMd,
           }))
-        sendJson(res, 200, { root, sessions })
+        // 🔴 **A144=①（owner 2026-12-13 裁）：按「行」判归属，⛔ 不按「进程里唯一的 CCC」判**
+        //
+        // 缺陷（真机负控红了）：`resolveWorkspace` 无参时走「**唯一** CCC 根」兜底，而本机非 `_`
+        // 前缀的 CCC 根确实只有一个 ⇒ 无论用户切到哪个工作区，都返回 home-serenity 的轨迹
+        // ⇒ 浏览器把 home-serenity 的会话行装饰掉，「只对 CCC 生效」不成立。
+        //
+        // 修法 = 用宿主自己的工作区台账逐条过滤：`workspaceRegistry.list()` 的每个 Workspace
+        // 带 `path`（规范目录）与 `sessionIds`（归它管的会话）。把每条轨迹的载体会话
+        // 只保留**属于当前工作区**的那些 ⇒ 归属判在「行」上，闸门才真的成立。
+        //
+        // ⚠️ 三个失败方向都按「保守 = 不装饰」处理，⛔ 不按「那就全给」处理：
+        //   台账不可用 / 当前 workspace 不在台账里 / 该 workspace 一条会话都没有。
+        const owned = ownedSessionIdsOf(ctx, workspace)
+        // `s.sessionId` 的类型是 `string | null`（上面的 filter 已排除 null，但闭包里收窄不过去）
+        const filtered =
+          owned === null ? [] : sessions.filter((s) => s.sessionId !== null && owned.has(s.sessionId))
+        sendJson(res, 200, { root, sessions: filtered })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })
       }
@@ -911,4 +961,3 @@ function requireCcc(root: string | undefined): { ok: true; root: string } | { ok
   if (!serenityRoot) return { ok: false, error: `no CCC found from: ${root}` }
   return { ok: true, root: serenityRoot }
 }
-

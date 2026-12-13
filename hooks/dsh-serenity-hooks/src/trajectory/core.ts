@@ -267,6 +267,32 @@ function readAllSessions(sessionsDir: string): SessionEntry[] {
 /** 目录名的日期前缀（`createSession` 恒写；`isSessionDirName` 同源判据） */
 const DIR_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}--/
 
+/**
+ * 「存续天数」—— 按**目录名里的创建日期**算，⛔ 不用目录 mtime。
+ *
+ * 🔴 2026-12-13 真机抓到的缺陷：`ageDays` 原本取 `statSync(dir).mtime`，而侧边栏与面板把它
+ * 标成**「存续」**。目录 mtime 会被 `LOG/LOG.md` 追加、轮转不断刷新 ⇒ 只要轨迹还在被写，
+ * 显示的存续就**恒为 0**（实测 S142 建于 2026-08-24、真机显示「0 天」）。
+ *
+ * 三种语义被同一个字段扛着，必须挑一个并写清：
+ * | 语义 | 取数点 | 本字段要不要 |
+ * |---|---|---|
+ * | 最近写入 | 目录 mtime | ⛔（已有 `readAllSessions` 按 mtime 排序，那是排序用的） |
+ * | **创建至今天数** | **目录名日期前缀** | ✅ 这就是「存续」 |
+ * | 活跃天数（有提交/有事件的天数） | 需读 git 历史 | ⛔ 代价远超收益 |
+ *
+ * @returns 天数；目录名没有日期前缀（旧目录）⇒ 退回 mtime，⛔ 不返回 0 假装"刚建"
+ */
+function ageDaysOf(dirName: string, mtime: Date, now: number): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})--/.exec(dirName)
+  if (m) {
+    // 用本地零点的 Date（⛔ `Date.parse('YYYY-MM-DD')` 是 UTC 语义，会差一天）
+    const created = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()
+    if (Number.isFinite(created)) return Math.max(0, Math.floor((now - created) / DAY))
+  }
+  return Math.floor((now - mtime.getTime()) / DAY)
+}
+
 /** 合法编码：`[A-Za-z0-9]` 开头，其后 `[A-Za-z0-9._-]`，≤64，**不含 `--`** */
 const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
@@ -1142,7 +1168,7 @@ export function summarize(root: string): string {
  * 而这种不一致**没有任何机械信号**（两边各自都"跑成功了"）。
  *
  * 字段都取自**文件系统事实**，不做任何推断：
- * `dirName` / `sessionId`（S### ，无则 ''）/ `ageDays`（目录 mtime 距今天数）/ `hasSessionMd`。
+ * `dirName` / `sessionId`（编码，无则 ''）/ `ageDays`（**目录名日期距今天数** = 存续；见 `ageDaysOf`）/ `hasSessionMd`。
  * ⚠️ **没有 `completed`** —— 轨迹没有生命周期（见文件头）。
  *
  * @param root CCC 根
@@ -1208,7 +1234,7 @@ export function listActiveTrajectories(
       dirName: s.dirName,
       sessionId: extractSessionId(s.dirName),
       uid: readTrajectoryUid(s.path),
-      ageDays: Math.floor((now - s.mtime.getTime()) / DAY),
+      ageDays: ageDaysOf(s.dirName, s.mtime, now),
       hasSessionMd: s.status.hasSessionMd,
       carrierSessionId,
       // 🔴 三态：无声明 ⇒ 无载体（这里用 false 表示"确实没有载体"是**对的**，

@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { resolveWorkspaceCore } from '../src/surface/http.js'
+import { resolveWorkspaceCore, ownedSessionIdsOf } from '../src/surface/http.js'
+import type { Context } from '@deepseek-ai/cordis'
 
 let dir: string
 let cccDir: string
@@ -96,5 +97,50 @@ describe('resolveWorkspaceCore：多 CCC 共存时**不跨区猜测**（2026-10-
   it('单 CCC 仍照旧兜底（v1.22.2 要救的场景不得退化）', () => {
     const r = resolveWorkspaceCore(undefined, undefined, () => [nonCccDir, cccDir], '/home/user')
     expect(r).toBe(cccDir)
+  })
+})
+
+describe('ownedSessionIdsOf —— 按「行」判归属（A144=①，owner 2026-12-13 裁）', () => {
+  /**
+   * 🔴 这条防的缺陷（真机负控红了）：`resolveWorkspace` 无参时走「**唯一** CCC 根」兜底，
+   * 而本机非 `_` 前缀的 CCC 根确实只有一个 ⇒ 无论用户切到哪个工作区，服务端都返回
+   * home-serenity 的轨迹 ⇒ 浏览器把 home-serenity 的会话行装饰掉，
+   * 「所有功能只对 CCC 工作空间生效」在**多工作区**下不成立。
+   *
+   * 修法 = 用宿主自己的工作区台账逐条过滤。判据的重点是**三个失败方向都返回 null**：
+   * 判「谁都不装饰」优于猜「全都归它」—— 后者正是要修的形态。
+   */
+  /** 造一个最小 ctx：只提供 `get('workspaceRegistry')` */
+  function ctxWith(registry: unknown): Context {
+    return { get: (name: string) => (name === 'workspaceRegistry' ? registry : undefined) } as unknown as Context
+  }
+
+  const ws = (path: string, ids: string[]) => ({ path, sessionIds: ids })
+
+  it('命中工作区 ⇒ 返回它的会话集合', () => {
+    const ctx = ctxWith({ list: () => [ws('/a', ['s1', 's2']), ws('/b', ['s3'])] })
+    const got = ownedSessionIdsOf(ctx, '/b')
+    expect(got).not.toBeNull()
+    expect([...(got as Set<string>)]).toEqual(['s3'])
+  })
+
+  it('🔴 台账不可用 ⇒ null（⛔ 不是「全给」）', () => {
+    expect(ownedSessionIdsOf(ctxWith(undefined), '/a')).toBeNull()
+    expect(ownedSessionIdsOf(ctxWith({ list: () => { throw new Error('boom') } }), '/a')).toBeNull()
+  })
+
+  it('🔴 当前 workspace 不在台账里 ⇒ null（⛔ 不是「全给」）', () => {
+    const ctx = ctxWith({ list: () => [ws('/a', ['s1'])] })
+    expect(ownedSessionIdsOf(ctx, '/not-registered')).toBeNull()
+  })
+
+  it('🔴 该工作区没有会话 ⇒ null（空表没有可判的归属）', () => {
+    const ctx = ctxWith({ list: () => [ws('/a', [])] })
+    expect(ownedSessionIdsOf(ctx, '/a')).toBeNull()
+  })
+
+  it('正控：`workspace` 为空串 ⇒ null（与上面几条同一条失败方向）', () => {
+    const ctx = ctxWith({ list: () => [ws('', ['s1'])] })
+    expect(ownedSessionIdsOf(ctx, '')).toBeNull()
   })
 })

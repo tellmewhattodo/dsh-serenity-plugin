@@ -16,6 +16,9 @@
  */
 
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink } from '../src/client/trajectory-sidebar.js'
 import { trajectoryNameOf } from '../src/trajectory/core.js'
 
@@ -206,5 +209,97 @@ describe('toSidebarTrajectories —— 服务端线形归一', () => {
   it('空输入 / undefined 都不抛', () => {
     expect(toSidebarTrajectories(undefined)).toEqual([])
     expect(toSidebarTrajectories([])).toEqual([])
+  })
+})
+
+describe('行高覆盖选择器 —— 形态判据（真机缺陷回归）', () => {
+  /**
+   * 🔴 这条防的是 2026-12-13 真机抓到的缺陷：装饰**全部生效**（`decorated:5`），
+   * 而行高一直是 **32px**、5 行全走装订线降级。
+   *
+   * 根因：`MARK`（`data-serenity-nested`）写在**行元素自身**上，而 CSS 用的是
+   * `[class*="sessionRow"]:has([data-serenity-nested])` —— `:has(后代)` 找的是**后代**，
+   * 行上并没有这样的后代（真机实测 `descendantsWithAttr = 0`）⇒ 那条规则**恒不匹配**。
+   *
+   * ⚠️ 为什么只能用形态断言：本仓 client 侧无 DOM 环境，**没有计算样式可读**
+   * （`voyage-workspace-wiring.test.ts` 同一道边界）。真机那格由装订线自己报
+   * （降级会写 `data-serenity-degraded`，可被读出）—— 那是第二道防线，不是本条。
+   */
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
+
+  /** CSS 模板常量里含某段文字的那些行 */
+  function cssLines(needle: string): string[] {
+    const css = /const CSS = `([\s\S]*?)`\n/.exec(src)?.[1]
+    expect(css, 'CSS 模板常量不见了 —— 判据要跟着实现一起更新').toBeDefined()
+    return (css as string).split('\n').filter(l => l.includes(needle))
+  }
+
+  it('🔴 行高规则用属性选择器（属性在行自身），⛔ 不用 `:has([MARK])`', () => {
+    const rules = cssLines('height: 44px')
+    expect(rules, '找不到 height:44px 那条规则 —— 判据要跟着实现一起更新').toHaveLength(1)
+    expect(rules[0]).toContain('${MARK}')
+    expect(rules[0], ':has() 找的是后代，而 MARK 在行自身 ⇒ 恒不匹配（真机已栽一次）').not.toContain(':has(')
+  })
+})
+
+describe('D5 —— 轨迹状态标记：⛔ 不占用宿主的状态槽', () => {
+  /**
+   * 🔴 这条防的是 owner 报「移动端效果不太对头」背后的真缺陷（2026-12-13 真机取证）：
+   * 宿主的会话行槽里**本来就有**自己的状态指示器（`-IMPnq_spinner[data-state]`），
+   * 我们最初又往同一个槽里追加了一枚 `.sr-dot` ⇒
+   *   ① 同一槽里两个状态标记；
+   *   ② 宿主说 `done`、我们说 `run` ⇒ **互相矛盾**；
+   *   ③ `idle` 画的 1.5px 空心环与宿主的环**像素级重合**，移动端小尺寸下成了一个"双球"。
+   *
+   * 修法 = 标记挪进我们自己那一行（`sr-l1` 内），并用**形状语言**（▸ ◦ ？）。
+   * 判据两层：⛔ 不再往 `slot` 里插；✅ 形状映射存在且三态互不相同。
+   */
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
+
+  it('🔴 decorate 里不再有「往 slot 追加状态标记」的写法', () => {
+    // 取 decorate 函数体（到下一个顶层 function 之前）
+    const body = /function decorate\([\s\S]*?\n}\n/.exec(src)?.[0]
+    expect(body, '找不到 decorate —— 判据要跟着实现一起更新').toBeDefined()
+    // ⚠️ 判据必须够窄：`slot.insertAdjacentElement('afterend', stack)` 是**合法且必需**的
+    //    （把我们的双层块挂到 slot 之后），它不改变槽内的东西。
+    //    要禁的是**往槽内新增子节点** —— `slot.appendChild(…)` / `slot.append(…)`。
+    expect(body as string, '⛔ 不许再往宿主 slot 里 append 我们自己的状态标记（真机已栽一次）')
+      .not.toMatch(/slot\.appendChild\(|slot\.append\(/)
+    // 正控：这条判据的靶还在（否则"没匹配"可能只是函数体没抓到）
+    expect(body as string).toContain('insertAdjacentElement')
+  })
+
+  it('🔴 三态形状互不相同，且 unknown 不与 idle 同形', () => {
+    // ⚠️ ⛔ 不从源码里 import `MARK_GLYPH` 后断言 —— 它没有生产导出，硬导会让
+    //    「只给测试用的 export」被 tree-shaking 摇掉（本代已栽两次）。直接读源码里的字面量。
+    const m = /const MARK_GLYPH: Record<CarrierState, string> = \{([^}]*)\}/.exec(src)
+    expect(m, '找不到 MARK_GLYPH —— 判据要跟着实现一起更新').not.toBeNull()
+    const entries = Object.fromEntries(
+      [...(m![1] as string).matchAll(/(\w+):\s*'([^']*)'/g)].map((x) => [x[1] as string, x[2] as string]),
+    )
+    expect(Object.keys(entries).sort()).toEqual(['idle', 'run', 'unknown'])
+    const vals = Object.values(entries)
+    expect(new Set(vals).size, '三态必须形状互不相同（unknown 塌进 idle 是已登记缺陷形态）').toBe(3)
+  })
+})
+
+describe('D6 —— 详情面板窄屏不盖满整屏', () => {
+  /**
+   * 面板定位原为「贴桌面侧栏右侧」，靠一个以 296 为上限的夹位常量 —— 按**桌面侧栏宽度**推的。
+   * 移动端 430px 宽的面板会盖满整屏，看起来像一张没关掉的遮罩。
+   */
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
+
+  it('🔴 面板 CSS 有窄屏 @media，且断点与 PANEL_NARROW_PX 同值', () => {
+    const m = /@media \(max-width: (\d+)px\)/.exec(src)
+    expect(m, '找不到面板窄屏 @media —— 判据要跟着实现一起更新').not.toBeNull()
+    const px = Number(m![1])
+    expect(src, `断点必须与 PANEL_NARROW_PX 同值（源码写的是 ${px}）`).toContain(`PANEL_NARROW_PX = ${px}`)
+  })
+
+  it('🔴 窄屏下面板贴底满宽（⛔ 不再是左浮动 430px）', () => {
+    const block = /@media \(max-width: \d+px\) \{[\s\S]*?\n\}/.exec(src)?.[0] ?? ''
+    expect(block).toContain('bottom: 0')
+    expect(block).toContain('100vw')
   })
 })

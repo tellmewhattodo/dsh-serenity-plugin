@@ -14,6 +14,83 @@
 
 ---
 
+## v1.142.2 — 2026-12-13（**修正**：行高恒 32px ／ 存续恒 0 天 ／ 状态标记越权 ／ 多工作区闸门失效）
+
+> **一句话**：v1.142.1 把「装饰恒 0」修好了，真机上装饰**真的出现了** —— 然后暴露出**四个**一直存在、
+> 只是在 0 装饰时看不见的缺陷。本版一次收口，其中 **A144 是 owner 裁定的方向**。
+
+### ① 行高恒 32px：`:has()` 找的是后代，而标记在行自身（D1）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 5 行全部 `data-serenity-degraded`、行高**恒 32px**（装订线把双层降级成单行） |
+| 根因 | `[class*="sessionRow"]:has([data-serenity-nested])` —— `MARK` 写在**行元素自身**上，行上并没有这样的**后代**（真机 `descendantsWithAttr = 0`）⇒ 规则**恒不匹配** |
+| 为什么零信号 | 无效/不匹配的 CSS 选择器**不报错**，只是不生效；是装订线自己写了 `degraded` 才留下痕迹 |
+| 修法 | 改 `[class*="sessionRow"][${MARK}]`（属性选择器）。真机页内实测 5/5 → **44px** |
+| 判据 | 形态断言：那条 `height:44px` 规则里**不许出现 `:has(`**。变异：放回 `:has()` ⇒ 精确红 1 |
+
+### ② 存续恒 0 天：`ageDays` 取的是目录 mtime（D2）
+
+S142 建于 **2026-08-24**，真机显示「**0 天**」。目录 mtime 会被 `LOG/LOG.md` 追加不断刷新
+⇒ **只要轨迹还在被写，「存续」就恒为 0**。三种语义（最近写入／创建至今天数／活跃天数）被一个字段扛着。
+
+修法 = 新增 `ageDaysOf(dirName, mtime, now)`：按**目录名日期前缀**算（本地零点，⛔ 不用 `Date.parse('YYYY-MM-DD')` 的 UTC 语义）；
+无日期前缀的旧目录退回 mtime（⛔ 不返回 0 假装"刚建"）。
+判据 3 条，变异：改回 mtime ⇒ **精确红 2**（正控那条保持绿）。
+
+### ③ 状态标记越权：宿主槽里本来就有状态指示器（D5，owner「移动端效果不太对头」）
+
+真机取证（⛔ 非看图猜）：
+
+| 探针 | 读数 |
+|---|---|
+| 行内 slot 子元素 | 宿主 `-IMPnq_spinner[data-state]` ＋ 我们的 `.sr-dot` |
+| 8 行宿主状态 vs 我们的 | `ongoing/done/done/null×4/done` vs **`run`×8** |
+| 390px 受控容器 | 无溢出（⇒「压字」不是溢出造成） |
+
+⇒ 我们画的是「**轨迹载体会话**在不在跑」，却长成了「**这一行会话**的状态」的样子：
+① 同一槽两个指示器 ② 二者**互相矛盾** ③ `idle` 的 1.5px 空心环与宿主的环**像素级重合**，
+移动端小尺寸下就是一个"双球"。
+修法 = 标记**挪进我们自己那一行**（`sr-l1` 内），改**形状语言**（▸ 在跑 ／ ◦ 空闲 ／ ？ 未知），
+`title` 写明「轨迹 X · 载体在跑」；旧 `.sr-dot` 在 `undecorate` 里仍会清掉（否则旧产物残留在宿主槽里）。
+
+### ④ 多工作区闸门失效（D3/D4，**A144 = ①**，owner 2026-12-13 裁定）
+
+真机负控**红了**：切到 `home` 工作区后，home-serenity 的 5 行**仍被装饰**。
+根因：`resolveWorkspace` 无参时走「**唯一** CCC 根」兜底（本机非 `_` 前缀的 CCC 根确实只有一个）
+⇒ 无论用户在哪个工作区，服务端都返回 home-serenity 的 26 条。
+🔴 两个前提互相抵消：那条兜底是为「单 CCC 部署 ＋ 远程访问缺 sessionId」设计的，
+而「侧边栏同时列多个工作区」正是把闸门推到服务端的理由。
+
+修法 = 用宿主自己的工作区台账**逐行**判归属：`workspaceRegistry.list()` 的每个 Workspace 带
+`path`（`fs.realpath` 规范化）与 `sessionIds`（`record.sessionIds` 按 `candidateMatches(id, path)` 过滤）。
+只保留**属于当前工作区**的轨迹。
+🔴 **三个失败方向一律返回「谁都不装饰」，⛔ 不返回「全都归它」**：台账不可用／当前 workspace 不在台账里／该工作区零会话。
+（把"判不出来"当成"全归它"正是要修的这条缺陷的形态。）
+判据 5 条，变异：把两个 `return null` 改成"全给"⇒ **精确红 3**。
+
+### ⑤ 详情面板窄屏盖满整屏（D6）
+
+面板定位原为「贴桌面侧栏右侧」，靠以 **296** 为上限的夹位常量 —— 按**桌面侧栏宽度**推的。
+移动端 430px 宽会盖满整屏。⇒ 加 `@media (max-width: 560px)` 改成**底部弹层**（贴底、满宽、`max-height:70vh`），
+并把断点抽成 `PANEL_NARROW_PX`（CSS 与 JS 必须同值，判据机械核对）。
+
+### ⑥ 门禁
+
+test **4230**（本版 +9）／coverage ／ typecheck（node+client）／ typecheck-host 0.3.0-rc.1／
+build（client **280,032 B**）／ pack-check ／ typecheck-scripts ／ privacy-scan ／ docs-ref-gate ／ test-hygiene
+
+### ⑦ 未验（⛔ 不当已确认）
+
+| 项 | 现状 |
+|---|---|
+| **`workspaceRegistry` 在本装配可用** | ✅ 真机证实：`/serenity/config` 返回 4 条真实路径 |
+| **`sessionIds` 在这个装配里非空** | ⚠️ **未验** —— 它是 `record.sessionIds.filter(candidateMatches)`，静态读不出值。若为空 ⇒ `owned` 恒 null ⇒ **不装饰**（安全方向，但功能静默失效）⇒ 装机后**必须**看 `decorated > 0` |
+| **移动端观感** | 本版按取证改了形状与弹层，**尚未在任何真手机上复核** |
+| **行高 44px 在真机** | 已页内实测（手工替换 CSS 后 5/5 变 44），但**装机产物**未验 |
+
+---
+
 ## v1.142.1 — 2026-12-13（**修正**：v1.142.0 侧边栏装饰恒 0 —— 客户端拿不到 workspace）
 
 > **一句话**：v1.142.0 已发布、已装、已重启，**而真机一条会话行都没被装饰**。
@@ -5876,6 +5953,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.142.2 | 2026-12-13 | **修正：v1.142.1 装上后装饰真的出现了，随后照出四个一直存在、只在 0 装饰时看不见的缺陷**。① **行高恒 32px**：`[class*="sessionRow"]:has([MARK])` 里 `:has()` 找的是**后代**，而 `MARK` 写在**行自身**（真机 `descendantsWithAttr=0`）⇒ 规则**恒不匹配**（无效 CSS 选择器不报错，只有装订线写的 `degraded` 留下痕迹）⇒ 全部降级单行；改属性选择器后真机页内实测 5/5 → **44px**。② **存续恒 0 天**：`ageDays` 取**目录 mtime**，而 LOG 追加会不断刷新它 ⇒ 只要轨迹还在被写就恒为 0（S142 建于 2026-08-24、真机显示「0 天」）；改 `ageDaysOf` 按**目录名日期前缀**算（本地零点口径），无前缀旧目录退回 mtime。③ **状态标记越权（owner「移动端效果不太对头」）**：宿主槽里**本来就有** `-IMPnq_spinner[data-state]`，我们又追加 `.sr-dot` ⇒ 同一槽两个指示器、且宿主 `ongoing/done/null×4` 与我们的 `run`×8 **互相矛盾**；`idle` 的 1.5px 空心环还与宿主的环**像素级重合**（移动端小尺寸＝一个"双球"）；改**挪进我们自己那一行**＋**形状语言**（▸ ◦ ？）＋ `title` 写明「轨迹 X · 载体在跑」。④ **多工作区闸门失效（D3/D4，A144=① owner 裁定）**：真机负控红了 —— 切到 `home` 后 home-serenity 的 5 行仍被装饰；根因是 `resolveWorkspace` 无参时走「**唯一** CCC 根」兜底，而那条兜底是为「单 CCC 部署＋远程访问缺 sessionId」设计的，「侧边栏同时列多个工作区」正是把闸门推到服务端的理由 ⇒ **两个前提互相抵消**；修法 = 用 `workspaceRegistry.list()` 的 `path` ＋ `sessionIds` **逐行**判归属，且**三个失败方向一律「谁都不装饰」**（台账不可用／workspace 不在台账／零会话），⛔ 不「全都归它」。⑤ **详情面板窄屏盖满整屏（D6）**：定位靠以 296 为上限的夹位常量（桌面侧栏宽），移动端 430px 会盖满 ⇒ 加 `@media (max-width:560px)` 底部弹层并把断点抽成 `PANEL_NARROW_PX`。**变异四靶全精确**：`:has()` 放回 ⇒ 红 1／`ageDays` 改回 mtime ⇒ 红 2（正控绿）／`owned` 两处 `return null` 改成"全给" ⇒ 红 3／形状三态塌陷 ⇒ 红 1。门禁 test **4230** ／ build client **280,032 B**。⚠️ **诚实边界**：`workspaceRegistry` 本装配可用已真机证实（`/serenity/config` 返回 4 条真实路径），但 **`sessionIds` 在这个装配里是否非空未验**（它是 `record.sessionIds.filter(candidateMatches)`，静态读不出值）—— 若为空则安全地不装饰但功能静默失效 ⇒ 装机后必须看 `decorated > 0`；移动端观感与装机产物里的 44px **均未复核** |
 | v1.142.1 | 2026-12-13 | **修正：v1.142.0 侧边栏装饰恒 0 —— 客户端拿不到 workspace**。① 真机读数：`styleInjected:true` 而 `bodyHasCccClass:false`、`decorated:0`、`degraded:0` —— **一条行都没装饰**。② **定因（⛔ 不是 CSS／不是选择器）**：原实现 `const wire = workspace ? await fetch(…) : null`，而 `workspace` 由客户端从 `sessions.list` 快照取 `byId[current].header.cwd` —— 🔴 **那个字段不存在**（`SessionListState` 只有 `ids/byId/phase`，注释逐字 *view selection remains outside the Controller*；行 DOM 里也只有 `data-row-key=session:<id>`）⇒ `refreshTrajectories(undefined)` **一次 fetch 都没发** ⇒ `root` 恒 `null` ⇒ 装饰恒 0。③ 🔴 **v1.142.0 那 19 条新测试为何全绿**：它们只测**纯函数**（三态映射／线形归一／名称解析／服务端闸门），**没有一条走 `refreshTrajectories` 的取数路径** —— 判据 ⑮「绿，是因为它没读到真东西」。④ **修法 = 客户端不传、服务端兜底**：`workspace` 为 `undefined`／`''` 时**仍然发请求**（不带 query），由 `/serenity/trajectories` 的 `resolveWorkspace` 走既有的「唯一 CCC」兜底（`cccRootForCwd` 逐条判）；`client/index.ts` 改成 `startTrajectorySidebar(() => undefined)` 并删掉那段取 `header.cwd` 的死代码。⛔ **没有**退化成"浏览器侧猜一个 workspace"——那会把别的 CCC 的行一起装饰掉，正是 v1.142.0 把闸门挪到服务端要避免的事。⑤ **新增 7 条回归判据**（钉取数路径本身）：`undefined` 仍发请求（URL 逐字 `/serenity/trajectories`）／空串同路／给了 workspace 带 query／`root:null` ⇒ 撤标记＋清空装饰／`root` 非空 ⇒ 打标记且**不**清空（**正控**）／网络抛错 ⇒ 保守不装饰且不抛／非 2xx ⇒ 同样退回。⑥ 🔴 **DOM 写点做成可注入的 `setDecoratorSink`**：本仓 client 侧**没有 DOM 测试环境**（无 jsdom／react-dom，`voyage-workspace-wiring.test.ts`／`client-popover-clip-guard.test.ts` 都因此改走形态断言），而这条取数路径**必须**被真跑一遍 ⇒ 抽接口、生产实现照旧写 `document`（一字未改）、测试注入替身；断言仍是**副作用级**（D144，检查标记真被开关与清空次数），⛔ 不是"我调了 setCcc"。⑦ **变异两靶都做**：① 弄死取数域（改回缺陷原形态）⇒ **精确红 3 条**，其余 20 绿；② 弄坏数据（CCC 在场却 `setCcc(false)`）⇒ **精确红 1 条**（正控那条），其余 22 绿。门禁 test **4217** ／ coverage **91.14%** ／ typecheck（node+client）／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check ／ typecheck-scripts ／ privacy-scan ／ docs-ref-gate ／ test-hygiene。⚠️ **诚实边界**：本版修的是"取数入口恒空"这一个真缺陷；**行装饰在真机上是否真的可见、右键菜单是否真渲染、非 CCC 工作区的零装饰负控** —— 三项**仍未验**（右键项从 v1.142.0 起从未验过，不出就换入口＝徽章点击，⛔ 不硬套右键） |
 | v1.142.0 | 2026-12-13 | **新功能：侧边栏「有轨迹的会话」双层化 ＋ 右键轨迹详情**。owner 三轮定形：①「希望有轨迹的会话升级显示为认知轨迹」⇒ 出三档；②「**不够方便**，我希望能直接看到双层，标题副标题，轨迹的代号，存续时间，名称都在」⇒ **否掉 hover 路线**（信息藏在 hover 里不可接受）；③「**A**；状态放左侧我很喜欢，但第二行就不需要重复了，右键应当可以查看轨迹的详细信息」⇒ 定档 **A（44px 真双层）**＋三条修正。**三条硬约束各有实测依据**：① **只对 CCC 生效** —— 会话行 DOM 里**没有任何工作区事实**（只有 `data-row-key=session:<id>`），而侧边栏同时列**多个**工作区 ⇒ 闸门建在服务端新端点 `/serenity/trajectories`（用既有 `cccRootForCwd` 判归属），非 CCC ⇒ `root:null` ⇒ 浏览器**一个字都不改**；② **行高必须覆盖** —— 宿主 `.YDXeBa_sessionRow{gap:0;height:32px}` **硬编码**（注入 44px 内容后仍 32px、溢出压邻行），改 `[class*="sessionRow"]:has([data-serenity-nested])`，只有**真填过的行**才变高（实测双向 44↔32）；③ **装订线** —— 覆盖属**契约外**，填充后**回测行高**，未达 44 ⇒ 降级单行并写 `data-serenity-degraded` 使降级**可被读出**。**状态三态 ⛔ 不许塌成 boolean**：`carrierAlive` → 在跑／空闲／**未知**（`null` = 探针读不到）；🔴 新字段**不复用 `isBindUsable`** —— 它的 `catch`（`bind-file.ts:262-265`）把「探针判死」与「探针抛错」一起返回 `stale`（本仓已登记未修），照搬会让**一次 IO 抖动伪装成"这条轨迹没有载体"**；改为直接调 `hostAliveProbe`、异常单独映射 `null`。**右键 = 宿主内建**：`ContextMenuTargetMap` 已有 `session` 族，注释逐字 *External plugins extend this map with their own target families* ⇒ `ctx.contextMenus.register({target:'session',…})`，渲染归宿主 `shell.overlay`；判据 = **只有真是轨迹载体时才贡献**（不命中返回 `[]`），⛔ 否则菜单里出现点了没反应的死项。门禁 test **4210**（新增 19）／coverage **91.14%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 278,385 B）／ pack-check **208** ／ typecheck-scripts ／ privacy-scan ／ docs-ref-gate ／ test-hygiene。**变异两靶精确**：`carrierStateOf` 把 `null` 塌进 `idle` ⇒ 精确红 **4** 条（含「三态互不相同」哨兵）／服务端闸门改成"非 CCC 也放行" ⇒ 精确红 **1** 条（负控），其余 42 条照绿。⚠️ **诚实边界**：`ctx.contextMenus.register` **真机上是否真渲染出菜单项尚未验**（只读了契约与 `MenuRegistry` 实现）；真机不过 ⇒ 换入口，⛔ 不硬套右键 |
 | v1.141.4 | 2026-12-13 | **修正：cordis 类型基准 `^4.0.4` → `^4.2.0`（宿主要求，不是"顺手抬版本"）＋ 两处版本判据改派生**。① **宿主实证**：0.3.0-rc.1 自带的 `cordis-plugin-loader@1.2.0` 与 `cordis-plugin-include@1.2.0` 的 peer **逐字都是 `@deepseek-ai/cordis: ~4.2.0`**，宿主实际装的也是 **4.2.0**，而本仓 devDep 停在 **4.0.4** ⇒ 声明的宿主比实际的**旧一个 minor**：凡 4.1/4.2 新增或改签的 API 在我们这里「类型合法、运行时错」，只有真机才咬人。② 升完 `test` 红两条，**都在钉版本字面量**（`compliance.test.ts` F6b 的 `toBe('^4.0.4')` ＋ `host-manifest.test.ts` 把四个允许值硬写进正则）⇒ **实现没坏，是判据把会变的字面量写死了，而且写了两份**（改一处必漏另一处，本轮两条同时红）。③ **做法 = 新增唯一真相源 `REQUIRED_CORDIS_RANGE`**（`src/host/contract.ts`），两条测试从它派生，与既有 `VERIFIED_HOST_BANDS → REQUIRED_HOST_RANGE` 同口径「声明一处，判据派生」。④ **变异**：把常量改成 `^9.9.9` ⇒ **两条门禁同时精确红**（`expected '^4.2.0' to be '^9.9.9'`／`peer 范围 "^4.2.0" 不在允许集内`）⇒ 判据确实读那个常量、不是装饰；改回全绿。门禁 test **4191** ／ coverage **91.17%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build ／ pack-check **208** ／ typecheck-scripts ／ lockfile（425 条 frozen 自检通过）。⚠️ **边界**：两步 typecheck 在 4.2.0 下**无新报错** ⇒ 我们用的那部分 API 无破坏性变更；但这只是"类型面"，运行面之所以可信是因为**宿主本来就在跑 4.2.0**，且 v1.141.3 的真机验收正是在那个运行时上过的 |
