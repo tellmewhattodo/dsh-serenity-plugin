@@ -19,7 +19,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink } from '../src/client/trajectory-sidebar.js'
+import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, currentWorkspaceId } from '../src/client/trajectory-sidebar.js'
 import { trajectoryNameOf } from '../src/trajectory/core.js'
 
 describe('carrierStateOf —— 三态映射（⛔ 不许塌成 boolean）', () => {
@@ -129,17 +129,22 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
     expect(calls[0]).toBe('/serenity/trajectories') // 无 query
   })
 
-  it('空串 workspace 与 undefined 同路（⛔ 不发 `?workspace=` 空值）', async () => {
+  it('空串 workspaceId 与 undefined 同路（⛔ 不发 `?workspaceId=` 空值）', async () => {
     stubFetch({ root: '/ccc', sessions: [] })
     await refreshTrajectories('')
     expect(calls).toHaveLength(1)
     expect(calls[0]).toBe('/serenity/trajectories')
   })
 
-  it('给了 workspace ⇒ 带 workspace query', async () => {
+  it('给了 workspaceId ⇒ 带 workspaceId query（⛔ 不再用路径）', async () => {
     stubFetch({ root: '/ccc', sessions: [] })
-    await refreshTrajectories('/some/path')
-    expect(calls[0]).toBe(`/serenity/trajectories?workspace=${encodeURIComponent('/some/path')}`)
+    await refreshTrajectories('4d7de1cc-88f4-4e00-a846-7cba6cbf6a8a')
+    expect(calls[0]).toBe(
+      `/serenity/trajectories?workspaceId=${encodeURIComponent('4d7de1cc-88f4-4e00-a846-7cba6cbf6a8a')}`,
+    )
+    // 🔴 反面：⛔ 不许退回 `workspace=<路径>` —— 那条路 v1.142.1 已经证过"用户走不到"
+    //    （客户端从不传），真机第 4 格因此红了整整两版。
+    expect(calls[0]).not.toContain('workspace=')
   })
 
   it('root:null ⇒ 撤掉 CCC 标记并清空装饰（切到非 CCC 要能干净退回）', async () => {
@@ -239,6 +244,71 @@ describe('行高覆盖选择器 —— 形态判据（真机缺陷回归）', ()
     expect(rules, '找不到 height:44px 那条规则 —— 判据要跟着实现一起更新').toHaveLength(1)
     expect(rules[0]).toContain('${MARK}')
     expect(rules[0], ':has() 找的是后代，而 MARK 在行自身 ⇒ 恒不匹配（真机已栽一次）').not.toContain(':has(')
+  })
+})
+
+describe('currentWorkspaceId —— 「用户此刻在哪个工作区」的取值（v1.142.3 核心）', () => {
+  /**
+   * 🔴 这条补的是 v1.142.1~.2 一直缺的那一环：**闸门要靠一个"当前工作区"的信号才成立**。
+   * 没有它，服务端只能按「当前会话 cwd」兜底，那个 cwd 恒是本会话所在工作区
+   * ⇒ 用户切换工作区无效（真机第 4 格连红两版）。
+   *
+   * 信号 = 宿主侧栏工作区行的 `data-row-key="workspace:<uuid>"` + `aria-expanded`。
+   * ⚠️ 本仓无 DOM ⇒ 注入替身 `document`（只实现 `querySelectorAll` 需要的那点形状），
+   *    ⛔ 不引 jsdom（与 `setDecoratorSink` 同一条既有边界）。
+   */
+  const origDoc = (globalThis as { document?: unknown }).document
+
+  /** 造假的 document：rows = [{id, expanded}] */
+  function stubDoc(rows: Array<{ id: string; expanded: boolean }>): void {
+    const fake = rows.map((r) => ({
+      getAttribute: (n: string) =>
+        n === 'data-row-key' ? `workspace:${r.id}` : n === 'aria-expanded' ? String(r.expanded) : null,
+    }))
+    ;(globalThis as { document?: unknown }).document = {
+      querySelectorAll: () => fake,
+    }
+  }
+
+  afterEach(() => {
+    ;(globalThis as { document?: unknown }).document = origDoc
+  })
+
+  it('🔴 唯一展开且有 id ⇒ 返回它', () => {
+    stubDoc([
+      { id: 'aaa', expanded: true },
+      { id: 'bbb', expanded: false },
+    ])
+    expect(currentWorkspaceId()).toBe('aaa')
+  })
+
+  it('🔴 多个展开 ⇒ 不猜，返回 undefined（真机上 home 与 home-serenity 会同时展开）', () => {
+    stubDoc([
+      { id: 'aaa', expanded: true },
+      { id: 'bbb', expanded: true },
+    ])
+    expect(currentWorkspaceId()).toBeUndefined()
+  })
+
+  it('🔴 全部收起 ⇒ undefined（⛔ 不许挑第一个当"当前"）', () => {
+    stubDoc([
+      { id: 'aaa', expanded: false },
+      { id: 'bbb', expanded: false },
+    ])
+    expect(currentWorkspaceId()).toBeUndefined()
+  })
+
+  it('「未分组」的空 id 不算工作区（它的 key 是 `workspace:`）', () => {
+    stubDoc([{ id: '', expanded: true }])
+    expect(currentWorkspaceId()).toBeUndefined()
+  })
+
+  it('正控：唯一展开的那个是空 id、另一个展开是空 ⇒ 仍 undefined（不是"随便给一个"）', () => {
+    stubDoc([
+      { id: '', expanded: true },
+      { id: 'ccc', expanded: false },
+    ])
+    expect(currentWorkspaceId()).toBeUndefined()
   })
 })
 

@@ -274,7 +274,46 @@ export function ownedSessionIdsOf(ctx: Context, workspace: string): Set<string> 
   return new Set(ids)
 }
 
-export function resolveWorkspace(ctx: Context, params: { sessionId?: string; workspace?: string }): string {
+/**
+ * 按宿主的**工作区 id** 取它的规范目录。取不到 ⇒ `undefined`（调用方回落既有链路）。
+ *
+ * 🔴 为什么需要这一档（v1.142.3，owner 裁 A144=① 之后的最后一环）：
+ * v1.142.1 起客户端不传任何 workspace，服务端只能按「当前会话 cwd」兜底，
+ * 而那个 cwd 恒是本会话所在工作区 ⇒ 用户把侧栏切到别的工作区也没用（真机第 4 格红的真因）。
+ * 而侧栏的工作区行 DOM 里**有稳定的 `data-row-key="workspace:<uuid>"`**（实测 6 条全带）
+ * ⇒ 客户端把 uuid 传上来 + `workspaceRegistry.get(id).path` 就能精确落在「用户此刻在哪个工作区」。
+ *
+ * ⛔ **不用工作区标题做键**：`WorkspaceEntity` 注释逐字
+ * *Different canonical paths may share a display title* ⇒ 标题可改、可重名，改名后静默接错。
+ */
+export function pathOfWorkspaceId(ctx: Context, workspaceId: string): string | undefined {
+  if (!workspaceId) return undefined
+  try {
+    const registry = hostService<{
+      get?: (id: string) => { path?: string } | undefined
+      list?: () => Array<{ id?: string; path?: string }>
+    }>(ctx, 'workspaceRegistry')
+    // ① 宿主有 get(id)（`WorkspaceRegistry` 逐字有，见 dsh-workspace 的 d.ts）
+    const one = registry?.get?.(workspaceId)
+    if (one && typeof one.path === 'string' && one.path !== '') return one.path
+    // ② 回落：按 id 在 list() 里找（不同宿主版本形状可能不同，⛔ 不因此判死）
+    const hit = (registry?.list?.() ?? []).find((w) => w.id === workspaceId)
+    if (hit && typeof hit.path === 'string' && hit.path !== '') return hit.path
+  } catch {
+    /* 台账不可用 ⇒ 回落既有链路（与 ownedSessionIdsOf 的保守方向一致） */
+  }
+  return undefined
+}
+
+export function resolveWorkspace(
+  ctx: Context,
+  params: { sessionId?: string; workspace?: string; workspaceId?: string },
+): string {
+  // ① **workspaceId 优先**：它精确指向"用户此刻在哪个工作区"，是唯一能区分多工作区的信号
+  if (params.workspaceId) {
+    const byId = pathOfWorkspaceId(ctx, params.workspaceId)
+    if (byId !== undefined) return byId
+  }
   let sessionCwd: string | undefined
   if (params.sessionId) {
     const session = hostSessions(ctx)?.get?.(params.sessionId as SessionId)
@@ -496,6 +535,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         const workspace = resolveWorkspace(ctx, {
           sessionId: url.searchParams.get('sessionId') ?? undefined,
           workspace: url.searchParams.get('workspace') ?? undefined,
+          workspaceId: url.searchParams.get('workspaceId') ?? undefined,
         })
         const root = cccRootForCwd(workspace)
         if (!root) {

@@ -297,23 +297,58 @@ async function fetchTrajectories(query: string): Promise<TrajectoriesWire | null
 }
 
 /**
+ * 找「用户此刻在看的那个工作区」的稳定 id。
+ *
+ * 🔴 信号来源（2026-12-13 真机取证，⛔ 非推测）：宿主的侧栏工作区行
+ * `data-row-key="workspace:<uuid>"`（实测 6 条全带），并带 `aria-expanded`。
+ *
+ * 判据按优先级：
+ *  ① **唯一展开且有会话行**的那个 ⇒ 就是它（最常见：用户只展开一个工作区）
+ *  ② 多个展开 ⇒ **不猜**，返回 `undefined`（让服务端按既有链路判）
+ *     ⚠️ 这是实测逼出来的：我一开始以为"展开的分组只有一个"，真机上点开 `home` 之后
+ *     `home` 与 `home-serenity` **同时展开**（3 行 + 6 行），那个假设当场不成立。
+ *  ③ 一个都没展开 ⇒ `undefined`
+ *
+ * ⛔ 用 **id** 而不是标题：标题可改、可重名（`WorkspaceEntity` 注释逐字
+ * *Different canonical paths may share a display title*）⇒ 拿标题当键，改名后静默接错。
+ */
+export function currentWorkspaceId(): string | undefined {
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-row-key^="workspace:"]')]
+  const expanded = rows.filter((r) => {
+    const id = workspaceIdOfRow(r)
+    if (id === '') return false // 「未分组」的 key 是 `workspace:`（空 id），它不是真工作区
+    if (r.getAttribute('aria-expanded') !== 'true') return false
+    return true
+  })
+  if (expanded.length !== 1) return undefined // ② 多展开或零展开 ⇒ 不猜
+  const id = workspaceIdOfRow(expanded[0] as HTMLElement)
+  return id === '' ? undefined : id
+}
+
+/** 从 `data-row-key="workspace:<uuid>"` 取 uuid；不是工作区行或 id 为空 ⇒ `''` */
+function workspaceIdOfRow(row: HTMLElement): string {
+  const key = row.getAttribute('data-row-key') ?? ''
+  const m = /^workspace:(.+)$/.exec(key)
+  return m?.[1] ?? ''
+}
+
+/**
  * 刷新缓存。
  *
  * 🔴 **闸门在这里，而且是「逐行」的**：服务端只返回**属于该 CCC 的**会话，
  * `root === null` ⇒ 一条都不给 ⇒ 我们清空并撤掉全部装饰。
  *
- * 🔴 **`workspace` 允许缺省，且缺省是常态**（2026-12-13 真机实测）：
- * 客户端拿不到任何工作区路径 —— `sessions.list` 的 `SessionListState` 只有
- * `ids/byId/phase`，行 DOM 里也只有 `data-row-key`。⇒ 这里**传 undefined**，
- * 由服务端的 `resolveWorkspace` 走它既有的**唯一 CCC 兜底**（`cccRootForCwd` 逐条判）。
- * ⛔ 不要在浏览器侧"猜一个 workspace"，那会把归属判错。
+ * 🔴 **必须传「当前工作区」的信号，否则闸门形同虚设**（2026-12-13 真机第 4 格）：
+ * 不传时服务端按「当前会话 cwd」兜底，而那个 cwd 恒是本会话所在工作区
+ * ⇒ 用户把侧栏切到别的工作区，拿到的还是本工作区的集合。
+ * ⇒ 传 `workspaceId`（宿主侧栏行的稳定 uuid）；拿不到时**退化为不传**（服务端按既有链路判）。
  *
- * @param workspace 工作区路径线索；`undefined` ⇒ 服务端自行解析（推荐）
+ * @param workspaceId 当前工作区的宿主 id；`undefined` ⇒ 不传，由服务端兜底
  */
-export async function refreshTrajectories(workspace: string | undefined): Promise<void> {
-  const qs = workspace === undefined || workspace === ''
+export async function refreshTrajectories(workspaceId: string | undefined): Promise<void> {
+  const qs = workspaceId === undefined || workspaceId === ''
     ? ''
-    : `?workspace=${encodeURIComponent(workspace)}`
+    : `?workspaceId=${encodeURIComponent(workspaceId)}`
   const wire = await fetchTrajectories(qs)
   const root = wire?.root ?? null
 
@@ -699,12 +734,14 @@ export function createTrajectoryPanel(): PanelHandle {
 /**
  * 启动侧边栏增强。
  *
- * @param currentWorkspace 取「当前工作区路径」的回调（**只是线索**；
- *   判「是不是 CCC」的是服务端的 `cccRootForCwd`）。
- *   返回 `undefined` ⇒ 本轮不装饰（等下一次轮询）。
+ * 🔴 **2026-12-13（v1.142.3）起不再收外部回调**：`currentWorkspace` 这个参数在 v1.142.1
+ * 被传成 `() => undefined`（当时"客户端拿不到工作区"），于是闸门形同虚设。
+ * 现在内部用 `currentWorkspaceId()` 读宿主侧栏的 `data-row-key="workspace:<uuid>"`，
+ * ⛔ 不再让调用方提供一个恒空的回调 —— 那种签名最容易在下一轮被再次传成 `() => undefined`。
+ *
  * @returns 拆除函数（插件卸载时调用；⛔ 不摘会留 observer 与注入的 `<style>`）
  */
-export function startTrajectorySidebar(currentWorkspace: () => string | undefined): () => void {
+export function startTrajectorySidebar(): () => void {
   if (rt.started) return () => { /* 幂等：第二次启动不重复装 */ }
   rt.started = true
 
@@ -716,7 +753,7 @@ export function startTrajectorySidebar(currentWorkspace: () => string | undefine
   }
 
   const refresh = (): void => {
-    void refreshTrajectories(currentWorkspace()).then(() => scheduleScan())
+    void refreshTrajectories(currentWorkspaceId()).then(() => scheduleScan())
   }
 
   // 首次
