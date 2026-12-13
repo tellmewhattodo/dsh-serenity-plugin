@@ -57,6 +57,14 @@ interface TrajectoriesWire {
    * ⇒ 客户端必须当**无操作**，⛔ 不许撤装饰（2026-12-13 真机）。
    */
   reason?: 'multi-root'
+  /**
+   * 🔴 **按 CCC 分组的逐行归属**（v1.142.8）。
+   *
+   * 有它之后 `root` 只在"恰好一个组"时才有值 —— 侧栏可以**同时展开多个 CCC**
+   * （owner 真机：侧栏里多个 CCC 分组同时展开），
+   * 旧实现遇到多根就整请求拒答 ⇒ 整屏失去装饰。⇒ 新客户端一律读 `groups`。
+   */
+  groups?: Array<{ root: string; sessions: TrajectoriesWire['sessions'] }>
   sessions: Array<{
     sessionId: string
     code: string
@@ -430,13 +438,19 @@ export async function refreshTrajectories(sessionIds: readonly string[]): Promis
   const wire = got.wire
   const root = wire.root ?? null
 
-  // 🔴🔴 **「无法判定」是无操作，⛔ 不是判决**（2026-12-13 真机＋owner「实现原理是不是不大对劲」）。
-  // 服务端此刻报上来的行里同时出现多个 CCC 根（`reason:'multi-root'`）时，它**不猜**
-  // ⇒ 这一格是"我没测出来"，与"确实不是 CCC"是两件事，必须保留界面原样。
-  if (wire.reason === 'multi-root') return false
+  /**
+   * 🔴🔴 **v1.142.8：按 `groups` 逐行判归属，⛔ 不再问「整个请求属于哪个 CCC」。**
+   *
+   * owner 真机原话：「别的 CCC 我不激活就没效果」—— 这是形状错，不是某个 CCC 的特例。
+   * 旧实现在多 CCC 同时展开时整请求拒答（`root:null`）⇒ **一条都不装饰**。
+   * 现在服务端按会话逐条判根并分组返回，客户端只把**各组里的会话**合起来查表 ——
+   * 于是「多个 CCC 同时展开」每一家的行都能各自装饰，而**非 CCC 的行仍然一条都不碰**。
+   */
+  const groups = wire.groups ?? []
+  const all = groups.length > 0 ? groups.flatMap((g) => g.sessions ?? []) : (wire.sessions ?? [])
 
-  if (root === null || root === '') {
-    // 🔴 服务端**明确**说不在 CCC ⇒ 清空并撤掉所有装饰（切到非 CCC 工作区要能干净退回）
+  if (all.length === 0) {
+    // 🔴 服务端**明确**说这些行一条都不属于任何 CCC ⇒ 清空并撤掉所有装饰
     rt.root = null
     rt.bySession = new Map()
     decoratorSink.setCcc(false)
@@ -445,8 +459,9 @@ export async function refreshTrajectories(sessionIds: readonly string[]): Promis
     return true
   }
 
-  rt.root = root
-  const list = toSidebarTrajectories(wire.sessions)
+  // 多个组时 root 记"多根"这件事本身：`sidebarActive()` 只关心"要不要装饰"，不关心是哪一个。
+  rt.root = groups.length > 1 ? (groups[0]?.root ?? root) : (groups[0]?.root ?? root)
+  const list = toSidebarTrajectories(all)
   const next = new Map(list.map(t => [t.carrierSessionId, t]))
   // 🔴 只在**内容真的变了**时才通知订阅者：`notify()` 会让详情面板重渲染，
   //    而 30 秒轮询拿到的绝大多数是同一份数据（真机读数：同样的 8 条轨迹）。

@@ -14,6 +14,47 @@
 
 ---
 
+## v1.142.8 — 2026-12-13（**修正形状**：归属是「行级」的，⛔ 不是「请求级」的 —— 多 CCC 同时展开才算对）
+
+> **一句话**：owner 一句话把根因说穿了 ——「别的 CCC 我不激活就没效果」。
+> 我把「归属」当成了**请求级**的一个值（整个请求只服务一个 CCC 根），
+> 而它本来就该是**行级**的（每一行只看它自己属于哪个 CCC）。形状错，所以怎么修都有一块是坏的。
+
+### ① 缺陷：多根 ⇒ 整请求拒答 ⇒ 整屏失去装饰
+
+旧实现在一次请求里发现两个不同 CCC 根就答 `reason:'multi-root'`、`root:null`。
+而 owner 的侧栏**同时展开多个 CCC**（本机实测：多个 CCC 分组同时可见）
+⇒ 那几家的会话行都在 DOM 里 ⇒ 一次请求必然带多个根 ⇒ **一条都不装饰**。
+
+⚠️ 我先前拿"伪造一个查不到的会话"试过，没触发 —— 因为那个会话**不在任何 CCC 里**，
+不贡献根。**假会话造不出多根**，必须是两个真实 CCC 的会话。
+⇒ 教训：验证「多值输入」的判据，必须用**能产生多个真实值**的样本，⛔ 不能用"多一个非法值"代替。
+
+### ② 修法：逐会话判根 ＋ 分组返回
+
+服务端按会话逐条判 CCC 根，用 `byRoot` 分组；响应新增 `groups: [{root, sessions}]`。
+客户端把**各组合并**后查表 ⇒ 每一家的行都能各自装饰，而**非 CCC 的行仍然一条都不碰**。
+`root` 只在"恰好一组"时有值（保留给旧客户端）；多组时它是 `null`，新客户端一律读 `groups`。
+
+### ③ 兼容档（同批发）
+
+v1.142.6 曾把 `?workspaceId=` / `?workspace=` 入口整个删掉，而浏览器**子资源走 HTTP 缓存**
+⇒ 在途页面（旧 bundle）会一直拿到 `root:null`。本版把这档接回来：旧参数**翻译成 sessionId 列表**，
+判归属仍走「每条会话自己的 `header.cwd`」—— 判据没退化，只是把旧参数译成新输入。
+
+### ④ 判据
+
+- 服务端：一次请求带两个真实 CCC 的会话 ⇒ `groups.length === 2`（⛔ 不是 `root:null` 拒答）。
+- 客户端：两组 ⇒ 两组的会话都被装饰，⛔ 不 `clearAll`。
+- 删掉旧的 `reason:'multi-root' ⇒ 不撤` 断言 —— 它钉的是**已被推翻的旧形状**。
+
+**变异**：把「多根 ⇒ 空 groups」写回去 ⇒ **精确红 1 条**（`expected +0 to be 2`），改回全绿。
+
+**门禁**：test **4242** ／ coverage **91.15%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／
+build（client 289,338 B）／ pack-check **208** ／ typecheck-scripts。
+
+---
+
 ## v1.142.7 — 2026-12-13（**修正**：首轮取数死锁 —— v1.142.6 装机后一条行都没装饰）
 
 > **一句话**：v1.142.6 装机后真机读数 `styleTag:true`（插件确实起来了）而 **15 秒内 0 次请求**、
@@ -35,7 +76,7 @@
 
 ### ③ 真机取证（修前）
 
-同一页面手工发正确请求：报 6 个 sessionId ⇒ `root=/home/yh/home/home-serenity` ＋ **5 条**轨迹
+同一页面手工发正确请求：报 6 个 sessionId ⇒ `root=<本 CCC 路径>` ＋ **5 条**轨迹
 （`miner` / `family-cfo` / `butler` …）。⇒ **服务端链路完全正确**，缺陷纯在客户端那一步的
 控制流顺序。这也是"手工请求能通 ≠ 用户走得到"的又一次实例。
 
@@ -6260,7 +6301,8 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
-| v1.142.7 | 2026-12-13 | **修正：首轮取数死锁**（v1.142.6 装机后一条行都没装饰）。① **真机读数**：`styleTag:true`（插件确实起来了）而 **15 秒内 0 次请求**、`decorated:0`。② **死锁形态**：`scanSidebar()` 第一行 `if (!sidebarActive()) return`，而 `rt.root` 只有刷新成功才有值 ⇒ 首轮刷新未回时当场 return ⇒ 永远走不到末尾那段「行集合变了就重问」⇒ 一次请求都不发 ⇒ `rt.root` 恒 null。**自锁**。根因是我把新判据插在了函数**末尾**，而末尾被一句早退挡着 —— 代码路径上根本到不了。③ **修法**：取数决策只依赖「DOM 里有没有行」（提到函数最前），`sidebarActive()` 只管装饰。④ **修前取证**：同页手工发正确请求，报 6 个 sessionId ⇒ `root=/home/yh/home/home-serenity` ＋ **5 条**（`miner`/`family-cfo`/`butler`…）⇒ 服务端链路完全正确，缺陷纯在控制流顺序 —— 又一次「手工请求能通 ≠ 用户走得到」。⑤ **判据**：取数调用必须排在 `sidebarActive()` 之前（剥注释后比位置）；变异把早退写回最前 ⇒ **精确红 1 条**（`expected 202 to be less than 48`）。⚠️ 这条判据第一版也栽了一次：按源码字面位置比先后，而函数头注为解释这条死锁**必然提到**这两个名字 ⇒ 当场红；剥注释后才对（与 v1.142.6 的 D10 同一教训，一天内第二次）。门禁 test **4238** ／ coverage **91.15%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 288,617 B）／ pack-check **208** ／ typecheck-scripts |
+| v1.142.8 | 2026-12-13 | **修正形状：归属是「行级」的，⛔ 不是「请求级」的**（owner：「别的 CCC 我不激活就没效果」）。① **缺陷**：旧实现一次请求里发现两个不同 CCC 根就答 `reason:'multi-root'` / `root:null`，而 owner 的侧栏**同时展开多个 CCC** ⇒ 一次请求必然带多个根 ⇒ **一条都不装饰**。② 🔴 **我先前验错过**：拿"伪造一个查不到的会话"试，没触发 —— 因为那个会话**不在任何 CCC 里、不贡献根**；**假会话造不出多根**，必须两个真实 CCC 的会话。⇒ 验证「多值输入」必须用**能产生多个真实值**的样本。③ **修法**：服务端逐会话判根 ＋ `byRoot` 分组，响应新增 `groups: [{root, sessions}]`；客户端合并各组查表 ⇒ 每一家都能各自装饰，「只对 CCC 生效」仍逐条成立；`root` 只在恰好一组时有值（留给旧客户端）。④ **兼容档**：v1.142.6 曾删掉 `?workspaceId=`/`?workspace=` 入口，而浏览器**子资源走 HTTP 缓存** ⇒ 在途页面会一直拿到 `root:null`；本版把旧参数**翻译成 sessionId 列表**，归属判据不退化。⑤ **判据**：服务端两真实 CCC ⇒ `groups.length===2`；客户端两组都装饰且不 `clearAll`；删掉旧的 `multi-root ⇒ 不撤` 断言（钉的是已推翻的形状）。**变异**：写回「多根 ⇒ 空 groups」⇒ **精确红 1 条**（`expected +0 to be 2`）。门禁 test **4242** ／ coverage **91.15%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 289,338 B）／ pack-check **208** ／ typecheck-scripts |
+| v1.142.7 | 2026-12-13 | **修正：首轮取数死锁**（v1.142.6 装机后一条行都没装饰）。① **真机读数**：`styleTag:true`（插件确实起来了）而 **15 秒内 0 次请求**、`decorated:0`。② **死锁形态**：`scanSidebar()` 第一行 `if (!sidebarActive()) return`，而 `rt.root` 只有刷新成功才有值 ⇒ 首轮刷新未回时当场 return ⇒ 永远走不到末尾那段「行集合变了就重问」⇒ 一次请求都不发 ⇒ `rt.root` 恒 null。**自锁**。根因是我把新判据插在了函数**末尾**，而末尾被一句早退挡着 —— 代码路径上根本到不了。③ **修法**：取数决策只依赖「DOM 里有没有行」（提到函数最前），`sidebarActive()` 只管装饰。④ **修前取证**：同页手工发正确请求，报 6 个 sessionId ⇒ `root=<本 CCC 路径>` ＋ **5 条**（`miner`/`family-cfo`/`butler`…）⇒ 服务端链路完全正确，缺陷纯在控制流顺序 —— 又一次「手工请求能通 ≠ 用户走得到」。⑤ **判据**：取数调用必须排在 `sidebarActive()` 之前（剥注释后比位置）；变异把早退写回最前 ⇒ **精确红 1 条**（`expected 202 to be less than 48`）。⚠️ 这条判据第一版也栽了一次：按源码字面位置比先后，而函数头注为解释这条死锁**必然提到**这两个名字 ⇒ 当场红；剥注释后才对（与 v1.142.6 的 D10 同一教训，一天内第二次）。门禁 test **4238** ／ coverage **91.15%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 288,617 B）／ pack-check **208** ／ typecheck-scripts |
 | v1.142.6 | 2026-12-13 | **架构重做：归属判定按「会话身份」，客户端退回纯渲染层**（owner「客户端不应当只是个渲染层吗」＋「44px 双层是一定要的」）。① **承认原理错了一处**：不是"客户端逻辑太多"，而是**它替服务端承担了判定** —— 从侧栏 DOM 的 `aria-expanded` 反推"用户此刻在哪个工作区"。三类逻辑分清：DOM 手术（observer/行高覆盖/回测）**去不掉**，因为宿主的行槽都是图标尺寸、没有任何槽能改变行高，44px 双层只能靠覆盖行；反推工作区**必须删**；归属判定**从来就在服务端**。② **「又消失」的机制**：`currentWorkspaceId()` 要求"恰好一个展开"，而宿主每重渲染一次会话列表（**时间戳「5 分钟」→「刚刚」**）都会重写 `aria-expanded`，中间有 0/2 个展开的**瞬时窗口** ⇒ `undefined` ⇒ 服务端落进"唯一 CCC"兜底答 `root:null` ⇒ 客户端当成「不在 CCC」⇒ `clearAll()`。真机指纹（只改一个变量）：`?workspaceId=<本 CCC>` ⇒ root ＋ **24 条**；无 query ⇒ `root:null` ＋ **0 条**；而 `root:null` 同时代表「不是 CCC」与「没采到」，客户端分不开。③ **新设计**：每个会话自带 `header.cwd`，`cccRootForCwd` 就能判它属哪个 CCC ⇒ 客户端只报「侧栏现存哪些会话行」（`?sessionIds=`），服务端逐条回答哪些是轨迹载体；归属与展开/折叠状态**彻底无关**。**删掉的**（均零生产调用点，⚠️ 连实现一起删，⛔ 不留"测试绿着、运行时没有"的死代码）：`currentWorkspaceId`／`rememberedWorkspaceId`／`workspaceIdOfRow`／`ownedSessionIdsOf`／端点 `?workspace=`·`?workspaceId=` 入口。④ **D8 替代物**：`scanSidebar` 比对「会话行 id 集合签名」，变了才重问 —— 时间戳变化**不改变 id 集合** ⇒ 不会因无关重渲染打服务端。⑤ **判据**：新增 D10 组（**剥注释后**源码不许再出现 aria-expanded/workspaceIdOfRow/lastWorkspaceId；取数只报 sessionIds —— ⚠️ 先剥注释，否则在惩罚留证据的人）；端点判据改按会话身份（cwd 不在 CCC ⇒ root:null／在 CCC ⇒ root 非空正控／不给 ids ⇒ 空表／**id 查不到 ⇒ root:null，⛔ 不许假装在 CCC 里**）。**变异**：让"判不出归属"回落 `process.cwd()` ⇒ **精确红 2 条**（正是那两条），改回全绿。门禁 test **4237** ／ coverage **91.11%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 287,835 B）／ pack-check **208** ／ typecheck-scripts |
 | v1.142.5 | 2026-12-13 | **修正：自触发环的过滤改成「逐条判归属」**（v1.142.4 发布后我自己又看出它的漏洞）。① **一刀切的害处**：`if (rt.writing > 0) return` 是一票否决，而 mutation 回调是**批**的 —— `decorate` 的写入与宿主的行重建可能同批到达 ⇒ 把「宿主真的变了」一起吞掉，要等下次宿主变化或 30 秒轮询才补上，**等于用一个静默失效换掉一个 CPU 缺陷**。② **改法**：`records.every(isOurMutation)` —— 只有**整批**都出自我方才早退；`isOurMutation` 两道判据＝在写入窗口内**且**目标是 `sr-stack`/`sr-l1`/`sr-l2` 或带 `MARK`/`SIG` 的行，或目标为 `body`（我们只在那儿加 `sr-row-ccc`）⇒ 宿主重建 `sessionRow` 时动的是它自己的子树 ⇒ 判为不是我方 ⇒ 照常扫描。③ 🔴 **判据侧我的第一版是假绿，变异检验当场抓出**：只断言源码「含 `rt.writing <= 0`／含 `CLS.stack`」，把子树判据整段改成死代码后**测试照样全绿**（字面量还在）—— 判据 ⑮ 的形态；改钉**控制流**：返回点恰为 **4** ＋ `CLS.stack` 必须出现在首个 `return false` **之后** ＋ 末尾 `hasAttribute` 必须真 `return`。变异复验：插入 `return false` ⇒ 红（`expected 5 to be 4`），改回全绿。④ 门禁 test **4242** ／ coverage **91.12%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 288,171 B）／ pack-check **208** ／ typecheck-scripts。⚠️ v1.142.4 的 tarball 当时仍 404 ⇒ **本版直接取代，⛔ 1.142.4 不单独装机** |
 | v1.142.4 | 2026-12-13 | **修正：自触发环 ＋ 「读不到」被当成「不在 CCC」**（owner 报「实现不稳定，而且 CPU 占用高」，先取证后改）。① **自触发环取证**（页面里**镜像插件自己的 observer 选项**来计数，⛔ 不是另造一个）：38 秒**静置**窗口 4 680 条 mutation，其中**我方写入 4 688 / 6 696 ≈ 99.9%**（宿主只占 8 条）⇒ `decorate` 的 `replaceChildren` ＋ `setAttribute` 就在被观察的树上，observer **自己叫醒自己**，节拍 = `scheduleScan` 的 60ms 防抖。② **主线程成本**：20 秒窗口 `scanSidebar` **15.4 次/秒**、`getBoundingClientRect` **2 482 次**共 **1 314 ms = 6.64% 主线程**、单次均值 **0.53 ms**（强制同步布局签名）；`replaceChildren`/`querySelector` ≈ 0 ⇒ **贵的就是那个写后读**。③ **修法三处**：`withWrite()` ＋ observer 里 `rt.writing > 0` 早退（用 `queueMicrotask` 复位，因为 MutationObserver 回调也是微任务且先入队）／`decorate` 加**内容指纹** `data-serenity-sig`（内容没变就一个字都不写）／行高测量走 `scheduleVerify`（`WeakSet` 每行一次 ＋ 攒一帧一起量，n 次强制 layout 收成 1 次；宿主重建行 ⇒ 新元素 ⇒ 自动重量，不漏真降级）。④ **「不稳定」的真因**：`fetchTrajectories` 把**网络失败/非 2xx** 与**服务端说不在 CCC** 都返回 `null` ⇒ 一次瞬时失败走「不在 CCC」分支 ⇒ `clearAll()`。**实测复现**：只让一次 fetch reject，`decorated` **15 秒内 8 → 0 且一直不回来**（下次轮询还要 30 秒）⇒ 用户看到的就是"时有时无"。修 = 取数结果改三态，`failed` ⇒ **保留上一轮状态**、返回 `false`、⛔ 绝不 `clearAll()`；`notify()` 只在轨迹内容真变时调。⑤ **顺带做掉 D8**：环修好后 observer 只在宿主真变时触发 ⇒ `scanSidebar` 比对 `currentWorkspaceId()` 与上一轮，**变了立刻刷新**。⚠️ 它是 ① 的结果、⛔ 不是 ① 的原因。⑥ **判据侧**：原有「网络失败 ⇒ 视为不在 CCC」与「非 2xx ⇒ 同样保守退回」两条**把缺陷钉成了期望行为**（所以绿了整整四版）⇒ 改成断言**读失败不撤**，并补正控（服务端**明确** `root:null` 时仍要撤）；新增 `D9` 组 5 条形态判据钉住三处止血点。**变异两靶**：改回 `clearAll` ⇒ 精确红 2（正是那两条）／反转 observer 判据 ＋ 指纹退化成只比 MARK ⇒ 精确红 2（正是 D9 对应两条）。门禁 test **4241** ／ coverage **91.19%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 286,946 B）／ pack-check **208** ／ typecheck-scripts。⚠️ 覆盖率首跑红在 `browser-slot-service.test.ts`，**不是回归** —— 我的 live 槽位 `b1` 与测试固定端口 9301 撞了；判据 = 释放 b1 后同命令复跑转绿（4190 tests） |

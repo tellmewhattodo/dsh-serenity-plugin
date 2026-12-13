@@ -241,6 +241,31 @@ export function resolveWorkspaceCore(
  * **单一真相源**，⛔ 不让调用方另写一份"找 CCC"的逻辑。
  */
 /**
+ * 某个工作区**管着哪些会话** —— 只服务**旧客户端兼容档**（见端点里的 `legacyWsId` 段）。
+ *
+ * ⚠️ 它不是 v1.142.6 删掉的那个 `ownedSessionIdsOf` 复活：那个函数当时是**归属判据本身**，
+ * 而"当前工作区"这个输入只能由客户端从 DOM 反推（那正是「又消失」的病根）。
+ * 这里它只是**把旧参数翻译成 sessionId 列表**，最终判归属仍走
+ * 「每条会话自己的 `header.cwd` 上溯 CCC 根」—— 判据没退化。
+ *
+ * @returns 该工作区管的会话 id；台账不可用 / 工作区不在台账 ⇒ `null`（= 无法判定）
+ */
+function sessionIdsOwnedByWorkspace(ctx: Context, workspace: string): string[] | null {
+  if (!workspace) return null
+  try {
+    const registry = hostService<{
+      list?: () => Array<{ path?: string; sessionIds?: readonly string[] }>
+    }>(ctx, 'workspaceRegistry')
+    const rows = registry?.list?.() ?? []
+    const hit = rows.find((w) => typeof w.path === 'string' && w.path === workspace)
+    if (hit === undefined) return null
+    return [...(hit.sessionIds ?? [])]
+  } catch {
+    return null
+  }
+}
+
+/**
  * 按宿主的**工作区 id** 取它的规范目录。取不到 ⇒ `undefined`（调用方回落既有链路）。
  *
  * 🔴 为什么需要这一档（v1.142.3，owner 裁 A144=① 之后的最后一环）：
@@ -517,6 +542,36 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
         const idsParam = url.searchParams.get('sessionIds') ?? ''
         const wanted = idsParam.split(',').map((s: string) => s.trim()).filter((s: string) => s !== '')
+
+        /**
+         * 🔴🔴 **v1.142.8 兼容档：旧客户端仍在用 `?workspaceId=` / `?workspace=` 打这个端点。**
+         *
+         * 真机事实（2026-12-13 14:5x，owner 报「完全没好」）：v1.142.6 把这个入口**整个删掉**了，
+         * 而浏览器子资源走 HTTP 缓存 ⇒ owner 那次 `F5` 之后**加载的仍是旧 bundle**，
+         * 旧 bundle 发 `?workspaceId=<uuid>` ⇒ 新端点只认真 `sessionIds` ⇒ 答 `root:null`
+         * ⇒ **客户端一条都不装饰**。实测三档同一页面：
+         *   `?workspaceId=<uuid>` ⇒ root:null / 0 条     （旧客户端，坏）
+         *   无 query                ⇒ root:null / 0 条      （旧客户端，坏）
+         *   `?sessionIds=<id>`      ⇒ root 有值 / 正常     （新客户端，好）
+         *
+         * ⇒ **删旧入口等于让在途页面变成废物**。兼容档不是"留旧实现"，而是把旧参数
+         * **翻译成新判据**：`?workspaceId=` ⇒ 该工作区路径 ⇒ `ownedSessionIdsOfWorkspace`
+         * 拿到它管的会话 ⇒ 再走同一条「按会话身份判归属」的链路。
+         * ⚠️ 它只服务"还开着的旧页面"，新客户端不会走这里；一旦确认无人使用即可再删。
+         */
+        const legacyWsId = url.searchParams.get('workspaceId') ?? undefined
+        const legacyWsPath = url.searchParams.get('workspace') ?? undefined
+        if (wanted.length === 0 && (legacyWsId !== undefined || legacyWsPath !== undefined)) {
+          const wsPath = legacyWsId !== undefined ? pathOfWorkspaceId(ctx, legacyWsId) : legacyWsPath
+          const legacyIds = wsPath === undefined ? null : sessionIdsOwnedByWorkspace(ctx, wsPath)
+          if (legacyIds === null) {
+            // 判不出这个工作区管着谁 ⇒ 无法判定，⛔ 不冒充"不在 CCC"
+            sendJson(res, 200, { root: null, sessions: [], reason: 'multi-root' })
+            return
+          }
+          wanted.push(...legacyIds)
+        }
+
         // 客户端把侧栏现存的会话行 id 一次报上来；空 ⇒ 没行可装饰（不是"不在 CCC"）
         if (wanted.length === 0) {
           sendJson(res, 200, { root: null, sessions: [] })
@@ -531,39 +586,56 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           const r = cccRootForCwd(cwd)
           return r === null ? null : { cwd, root: r }
         }
-        // 本次请求涉及的 CCC 根集合：本端点在单次请求里**只服务一个根**（多个根 ⇒ 客户端会分行问）
+        /**
+         * 🔴🔴 **v1.142.8：逐会话判定 ＋ 按 CCC 分组，⛔ 不再「整个请求只服务一个根」。**
+         *
+         * 旧实现只要发现两个不同 CCC 根就答 `reason:'multi-root'`、`root:null` ⇒ **一条都不装饰**。
+         * 而 owner 的侧栏**同时展开多个 CCC**（本机实测：多个 CCC 分组同时可见），
+         * 那几家的会话行都在 DOM 里 ⇒ 一次请求必然带多个根 ⇒ **整屏失去装饰**。
+         * 真机原话：「别的 CCC 我不激活就没效果」—— 一句话点出这是形状错，不是某个 CCC 的特例。
+         *
+         * 错在设计的形状：我把"归属"当成**请求级**的一个值，而它本来就该是**行级**的。
+         * ⇒ 现在按会话逐条判根、把结果**分组**返回；每一行只看**它自己那组**。
+         * 「只对 CCC 生效」仍然逐条成立（非 CCC 的行根本不出现在任何组里）。
+         */
         const wantedSet = new Set(wanted)
-        const roots = new Set<string>()
+        const byRoot = new Map<string, typeof wanted>()
         for (const sid of wantedSet) {
           const rel = relOf(sid)
-          if (rel !== null) roots.add(rel.root)
+          if (rel === null) continue
+          const list = byRoot.get(rel.root) ?? []
+          list.push(sid)
+          byRoot.set(rel.root, list)
         }
-        // 🔴 多个不同 CCC 根同时出现 ⇒ 不猜（与 `resolveWorkspaceCore` 的「多候选不猜」同一条纪律）。
-        //    实际上不会发生：轨迹载体只住在各自 CCC 的 AGENT_SESSIONS/ 下，跨根混杂说明客户端报错了。
-        if (roots.size > 1) {
-          sendJson(res, 200, { root: null, sessions: [], reason: 'multi-root' })
-          return
-        }
-        const root = roots.size === 1 ? [...roots][0] as string : null
-        if (!root) {
+        if (byRoot.size === 0) {
           // 这些行**逐条都不是 CCC 会话** ⇒ 确定性否定（客户端可以干净退回）
-          sendJson(res, 200, { root: null, sessions: [] })
+          sendJson(res, 200, { root: null, sessions: [], groups: [] })
           return
         }
-        // 逐条解析：轨迹 → 载体宿主会话 id → 该属性只在这一格成立
-        const sessions = listActiveTrajectories(root, alive)
-          // 🔴 只留客户端**此刻真有行**的那些（不再依赖任何工作区参数）
-          .filter((t) => t.carrierSessionId !== null && wantedSet.has(t.carrierSessionId))
-          .map((t) => ({
-            sessionId: t.carrierSessionId,
-            code: t.sessionId === '' ? t.dirName : t.sessionId,
-            name: trajectoryNameOf(t.dirName),
-            dirName: t.dirName,
-            carrierAlive: t.carrierAlive,
-            ageDays: t.ageDays,
-            hasSessionMd: t.hasSessionMd,
-          }))
-        sendJson(res, 200, { root, sessions })
+        const groups: Array<{ root: string; sessions: unknown[] }> = []
+        for (const [root, ids] of byRoot) {
+          const owned = new Set(ids)
+          const sessions = listActiveTrajectories(root, alive)
+            .filter((t) => t.carrierSessionId !== null && owned.has(t.carrierSessionId))
+            .map((t) => ({
+              sessionId: t.carrierSessionId,
+              code: t.sessionId === '' ? t.dirName : t.sessionId,
+              name: trajectoryNameOf(t.dirName),
+              dirName: t.dirName,
+              carrierAlive: t.carrierAlive,
+              ageDays: t.ageDays,
+              hasSessionMd: t.hasSessionMd,
+            }))
+          groups.push({ root, sessions })
+        }
+        // `root` / `sessions` 两格保留给**旧客户端**（它们只认平铺形状）；
+        // 多组时它们是不完整的，所以新客户端一律读 `groups`。
+        const flat = groups.flatMap((g) => g.sessions)
+        sendJson(res, 200, {
+          root: groups.length === 1 ? groups[0]!.root : null,
+          sessions: flat,
+          groups,
+        })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })
       }

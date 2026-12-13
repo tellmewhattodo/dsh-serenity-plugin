@@ -19,7 +19,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink } from '../src/client/trajectory-sidebar.js'
+import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, trajectoryOfSession } from '../src/client/trajectory-sidebar.js'
 import { trajectoryNameOf } from '../src/trajectory/core.js'
 
 describe('carrierStateOf —— 三态映射（⛔ 不许塌成 boolean）', () => {
@@ -195,18 +195,30 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
   })
 
   /**
-   * 🔴🔴 D10 —— **「无法判定」是无操作，⛔ 不是判决**（2026-12-13 装机后 owner 报「效果又消失了」）。
+   * 🔴🔴 D11 —— **多 CCC 同时展开时，每一家的行都要各自装饰**（2026-12-13 owner 原话：
+   * 「别的 CCC 我不激活就没效果」）。
    *
-   * v1.142.6 里这个错误的**唯一**存留入口 = 服务端在同一次请求里看到多个 CCC 根 ⇒
-   * 按「多候选不猜」拒绝（`reason:'multi-root'`）。那是"我没测出来"，⛔ 不是"不是 CCC"。
-   * （旧版那条"客户端采不到工作区"的入口已随架构重做整条删除 —— 客户端不再有这个概念。）
+   * 旧实现在一次请求里发现两个不同 CCC 根就答 `reason:'multi-root'` ⇒ 整屏失去装饰。
+   * 错在**形状**：归属被当成「请求级」的一个值，而它本来就该是「行级」的。
+   * ⇒ 现在服务端按会话逐条判根、分组返回 `groups`，客户端把各组合并查表。
+   *
+   * ⚠️ 原先这里有一条 `reason:'multi-root' ⇒ 不撤` 的断言 —— 它钉的是**旧形状**，
+   * 新形状下那个字段不再出现，故改为直接钉「多组都能装饰」。
    */
-  it('🔴 reason:multi-root ⇒ 保留上一轮状态（无法判定 ≠ 不在 CCC）', async () => {
-    cccOn = true
-    stubFetch({ root: null, sessions: [], reason: 'multi-root' })
-    await expect(refreshTrajectories(['s1'])).resolves.toBe(false)
-    expect(cccOn, '⛔ 「无法判定」不许撤装饰 —— 这就是 owner 看到的「又消失」').toBe(true)
-    expect(clears, '⛔ 无法判定不许 clearAll').toBe(0)
+  it('🔴 两组（两个 CCC）⇒ 两组的会话都被装饰，⛔ 不因多根整屏放弃', async () => {
+    stubFetch({
+      root: null,
+      sessions: [],
+      groups: [
+        { root: '/ccc-a', sessions: [{ sessionId: 'a1', code: 'A1', name: 'na', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true }] },
+        { root: '/ccc-b', sessions: [{ sessionId: 'b1', code: 'B1', name: 'nb', dirName: 'd', carrierAlive: true, ageDays: 2, hasSessionMd: true }] },
+      ],
+    })
+    await expect(refreshTrajectories(['a1', 'b1'])).resolves.toBe(true)
+    expect(cccOn, '多组必须照样打上 CCC 标记').toBe(true)
+    expect(clears, '⛔ 多组不许 clearAll').toBe(0)
+    expect(trajectoryOfSession('a1')?.code).toBe('A1')
+    expect(trajectoryOfSession('b1')?.code, '第二个 CCC 的行也必须被装饰').toBe('B1')
   })
 
   it('🔴 正控：没有 reason 字段的 root:null 仍要撤（证明上一条不是恒不撤）', async () => {

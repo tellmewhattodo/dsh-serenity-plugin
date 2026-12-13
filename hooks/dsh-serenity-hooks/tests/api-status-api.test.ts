@@ -55,6 +55,8 @@ async function bootApi(opts: {
   sessionGetThrows?: boolean
   /** 🆕 同上：让 `workspaceRegistry.list()` 抛错 —— 覆盖 config GET 的"工作区服务不可用"支线 */
   registryListThrows?: boolean
+  /** 🆕 v1.142.8：工作区台账（id → path ＋ sessionIds）—— 旧客户端兼容档要用它翻译 workspaceId */
+  workspaceById?: Record<string, { path: string; sessionIds: string[] }>
   /** 🆕 ⑤ 第 18 件：让 `sessions.list()` 抛错 —— 它在 `session-cleanup` 里是**裸调用**（不被收口层吞） */
   sessionListThrows?: boolean
 } = {}): Promise<Booted> {
@@ -74,6 +76,16 @@ async function bootApi(opts: {
     get: (name: string) => {
       if (name === 'workspaceRegistry' && opts.registryListThrows) {
         return { list: () => { throw new Error('workspaceRegistry.list boom') } }
+      }
+      if (name === 'workspaceRegistry' && opts.workspaceById !== undefined) {
+        const entries = Object.entries(opts.workspaceById)
+        return {
+          get: (id: string) => {
+            const hit = opts.workspaceById![id]
+            return hit === undefined ? undefined : { id, path: hit.path, sessionIds: hit.sessionIds }
+          },
+          list: () => entries.map(([id, v]) => ({ id, path: v.path, sessionIds: v.sessionIds })),
+        }
       }
       // 只有 cleanup 那组需要"宿主里正在跑的会话"（live 保护 = 该端点的安全底线）
       if (name !== 'sessions') return undefined
@@ -157,6 +169,7 @@ function raw(opts: { port: number; method: string; path: string; headers?: Recor
 const UI_HEADERS = { 'content-type': 'application/json', 'x-serenity-ui': '1' }
 
 let ccc: string
+let otherCcc: string
 let plain: string
 let cfgDir: string
 let prevCfgEnv: string | undefined
@@ -166,6 +179,9 @@ let dshHome: string
 beforeEach(() => {
   ccc = mkdtempSync(join(tmpdir(), 'hooks-api-ccc-'))
   writeFileSync(join(ccc, '.serenity'), 'test')
+  // 🆕 D11：第二个 CCC —— 用来验「多个 CCC 同时在侧栏里」时分组返回，⛔ 不整请求拒答
+  otherCcc = mkdtempSync(join(tmpdir(), 'hooks-api-ccc2-'))
+  writeFileSync(join(otherCcc, '.serenity'), 'test')
   plain = mkdtempSync(join(tmpdir(), 'hooks-api-plain-')) // 无 .serenity ⇒ cccRootForCwd 解析不到
   // 🔴 环境隔离（两条，都是"绝不碰真实环境"）：
   //   ① `SERENITY_HOOKS_CONFIG` → 临时文件：`/serenity/config` 的 PUT 与 public-ask 的 key
@@ -275,6 +291,74 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
       expect(r.status).toBe(200)
       const body = JSON.parse(r.body) as { root: string | null; sessions: unknown[] }
       expect(body.sessions).toEqual([])
+    } finally {
+      await api.close()
+    }
+  })
+
+  /**
+   * 🔴🔴 v1.142.8 —— **旧客户端兼容档**（owner 报「完全没好」的真因）。
+   *
+   * v1.142.6 把 `?workspaceId=` / `?workspace=` 入口整个删掉了，而浏览器**子资源走 HTTP 缓存**
+   * ⇒ owner 那次 `F5` 之后加载的仍是旧 bundle ⇒ 旧 bundle 发 `?workspaceId=` ⇒ 新端点答
+   * `root:null` ⇒ **一条都不装饰**。⇒ 删旧入口等于让在途页面变成废物。
+   *
+   * 兼容档**不是留旧实现**：它把旧参数**翻译成 sessionId 列表**，判归属仍走
+   * 「每条会话自己的 header.cwd 上溯 CCC 根」—— 判据没退化。
+   */
+  it('🔴 旧客户端 ?workspaceId= ⇒ 翻译成该工作区的会话，再按会话身份判归属（不是 root:null）', async () => {
+    const api = await bootApi({
+      sessionCwdById: { s1: ccc },
+      workspaceById: { 'ws-1': { path: ccc, sessionIds: ['s1'] } },
+    })
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?workspaceId=ws-1' })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as { root: string | null }
+      expect(body.root, '⛔ 旧客户端不许拿到 root:null —— 那会让整屏失去装饰').not.toBeNull()
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 正控：旧客户端给的 workspaceId 解析不出 ⇒ 报「无法判定」而不是「不在 CCC」', async () => {
+    const api = await bootApi({ workspaceById: {} })
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?workspaceId=ghost' })
+      const body = JSON.parse(r.body) as { root: string | null; reason?: string }
+      expect(body.reason, '⛔ 判不出归属必须说"无法判定"，客户端据此保留界面').toBe('multi-root')
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 正控：新客户端 sessionIds 仍走原路（兼容档不抢新路）', async () => {
+    const api = await bootApi({ sessionCwdById: { s1: plain } })
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?sessionIds=s1' })
+      const body = JSON.parse(r.body) as { root: string | null }
+      expect(body.root, '非 CCC 会话 ⇒ 确定性否定').toBeNull()
+    } finally {
+      await api.close()
+    }
+  })
+
+  /**
+   * 🔴🔴 D11 —— **多个 CCC 同时在侧栏里时，每一家的行都要有归属**。
+   *
+   * owner 真机原话：「别的 CCC 我不激活就没效果」。旧实现一发现两个不同 CCC 根就
+   * `reason:'multi-root'` ⇒ 整屏失去装饰。错在**形状**：归属被当成请求级的值，
+   * 而它本来就该是行级的 ⇒ 现在按会话逐条判根、分组返回。
+   */
+  it('🔴 一次请求里有两个 CCC 的会话 ⇒ 两组都要出来（⛔ 不因多根整屏放弃）', async () => {
+    const api = await bootApi({ sessionCwdById: { a1: ccc, b1: otherCcc } })
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?sessionIds=a1,b1' })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as { root: string | null; groups?: Array<{ root: string }> }
+      expect(body.groups, '多 CCC 必须分组返回，⛔ 不许整请求拒答').toBeDefined()
+      expect(body.groups!.length, '两个 CCC ⇒ 两组').toBe(2)
+      expect(body.root, '多组时 root 不该冒充"唯一根"').toBeNull()
     } finally {
       await api.close()
     }
