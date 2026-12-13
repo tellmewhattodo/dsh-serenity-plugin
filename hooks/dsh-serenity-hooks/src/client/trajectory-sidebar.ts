@@ -79,6 +79,12 @@ const ENDPOINT = '/serenity/trajectories'
 
 /** 我们填进行里的标记属性 —— `:has()` 靠它挑行，⛔ 不要改名而不改 CSS */
 const MARK = 'data-serenity-nested'
+/**
+ * 行内容指纹（`rowSignature` 的落点）。
+ * 🔴 存在的唯一目的 = 让 `decorate` 能**不写 DOM 就判"这行已经对了"**（自触发环的止血点）。
+ * ⚠️ 它不是调试字段，⛔ 别当冗余属性删掉 —— 删了环就回来。
+ */
+const SIG = 'data-serenity-sig'
 /** 降级标记（装订线触发时写，便于"降级要能被读出来"） */
 const DEGRADED = 'data-serenity-degraded'
 
@@ -184,9 +190,53 @@ interface SidebarRuntime {
   started: boolean
   /** 订阅者（详情面板要数据） */
   listeners: Set<() => void>
+  /** 🔴 正在写 DOM 的层数（>0 ⇒ observer 收到的是**我们自己的** mutation） */
+  writing: number
+  /** 已量过行高的行（⛔ 每行只强制 layout 一次；宿主重建行 ⇒ 新元素 ⇒ 自动重进） */
+  verified: WeakSet<Element>
+  /** 待量的行（攒到一帧里一起量 ⇒ n 次强制 layout 收成 1 次） */
+  verifyPending: HTMLElement[]
+  /** 已排的那一帧（null = 没有排） */
+  verifyHandle: number | null
+  /** 上一轮拿到的「当前工作区」信号（用于**事件驱动**刷新，D8） */
+  lastWorkspaceId: string | undefined
 }
 
-const rt: SidebarRuntime = { root: null, bySession: new Map(), observer: null, timer: null, started: false, listeners: new Set() }
+const rt: SidebarRuntime = {
+  root: null,
+  bySession: new Map(),
+  observer: null,
+  timer: null,
+  started: false,
+  listeners: new Set(),
+  writing: 0,
+  verified: new WeakSet<Element>(),
+  verifyPending: [],
+  verifyHandle: null,
+  lastWorkspaceId: undefined,
+}
+
+/**
+ * 把一段 DOM 写标记成「我们自己的」。
+ *
+ * 🔴🔴 **为什么必须有它**（2026-12-13 真机取证，⛔ 不是防御性编程）：
+ * 我们在 `document.body / {childList:true, subtree:true}` 上装了 MutationObserver，
+ * 而 `decorate()` 自己也在写这些行 ⇒ **我们的写入会再触发 observer ⇒ 自触发环**。
+ * 真机读数：38 秒**静置**窗口里 4 680 条 mutation，其中 **4 688 / 6 696 ≈ 99.9%
+ * 是我们自己写的**（宿主只占 8 条）。⇒ 这个环是**唯一**的触发源，60ms 防抖就是它的节拍器。
+ *
+ * 做法：写的时候 `writing++`，并在**同一个微任务队列里**排一个 `writing--`。
+ * MutationObserver 的回调**也是微任务**，且在我们写的那一刻就已入队 ⇒ 它一定先于
+ * 我们那个 `writing--` 跑，所以回调里看到的是 `writing > 0`。
+ */
+function withWrite<T>(fn: () => T): T {
+  rt.writing++
+  try {
+    return fn()
+  } finally {
+    queueMicrotask(() => { rt.writing-- })
+  }
+}
 
 /**
  * 装饰落点（DOM 侧的唯一写点）。
@@ -285,14 +335,30 @@ export function trajectoryNameOf(dirName: string): string {
   return (code ?? dirName).trim()
 }
 
+/**
+ * 取数结果 —— 🔴 **三态，⛔ 不是 `T | null`**。
+ *
+ * 真机缺陷（2026-12-13，owner 报「实现不稳定」的机制级成因）：
+ * 原实现把「**读不到**」与「**服务端说不在 CCC**」都压成 `null`，
+ * 于是一次瞬时网络失败就走「不在 CCC」分支 ⇒ `clearAll()` ⇒ 装饰**全撤**。
+ * 实测复现：只让一次 fetch reject，`decorated` 在 15 秒内 8 → 0，且**一直不回来**
+ * （下一次轮询还要 30 秒）⇒ 用户看到的就是"时有时无"。
+ *
+ * ⇒ 读失败必须**保留上一轮状态**（判据同族：「『读不到』⛔ 不等于『不存在』」）。
+ */
+export type TrajectoriesResult =
+  | { kind: 'ok'; wire: TrajectoriesWire }
+  | { kind: 'failed' }
+
 /** 拉一次服务端归属解析。`query` 决定"哪个 workspace"。 */
-async function fetchTrajectories(query: string): Promise<TrajectoriesWire | null> {
+async function fetchTrajectories(query: string): Promise<TrajectoriesResult> {
   try {
     const res = await fetch(`${ENDPOINT}${query}`, { headers: { accept: 'application/json' } })
-    if (!res.ok) return null
-    return (await res.json()) as TrajectoriesWire
+    if (!res.ok) return { kind: 'failed' }
+    return { kind: 'ok', wire: (await res.json()) as TrajectoriesWire }
   } catch {
-    return null // 网络/解析失败 ⇒ 当作"不在 CCC"（保守：不装饰任何行）
+    // 🔴 网络/解析失败 = **读不到**，⛔ 不是"不在 CCC" —— 见 `TrajectoriesResult` 头注
+    return { kind: 'failed' }
   }
 }
 
@@ -344,29 +410,50 @@ function workspaceIdOfRow(row: HTMLElement): string {
  * ⇒ 传 `workspaceId`（宿主侧栏行的稳定 uuid）；拿不到时**退化为不传**（服务端按既有链路判）。
  *
  * @param workspaceId 当前工作区的宿主 id；`undefined` ⇒ 不传，由服务端兜底
+ * @returns 🔴 **这次读数是否到达**（`false` = 读失败、**界面原样不动**）。
+ *   调用方据此决定"要不要重试"，⛔ 不要拿它当"在不在 CCC"。
  */
-export async function refreshTrajectories(workspaceId: string | undefined): Promise<void> {
+export async function refreshTrajectories(workspaceId: string | undefined): Promise<boolean> {
   const qs = workspaceId === undefined || workspaceId === ''
     ? ''
     : `?workspaceId=${encodeURIComponent(workspaceId)}`
-  const wire = await fetchTrajectories(qs)
-  const root = wire?.root ?? null
+  const got = await fetchTrajectories(qs)
+
+  // 🔴 **读失败 ⇒ 保留上一轮状态**（2026-12-13 真机：一次瞬时失败曾让装饰全撤并静置 15 秒以上）。
+  //    ⛔ 这里**绝不** `clearAll()` —— 那正是"时有时无"的来源。
+  if (got.kind === 'failed') return false
+
+  const wire = got.wire
+  const root = wire.root ?? null
 
   if (root === null || root === '') {
-    // 🔴 不在 CCC ⇒ 清空并**撤掉所有装饰**（切到非 CCC 工作区要能干净退回来）
+    // 🔴 服务端**明确**说不在 CCC ⇒ 清空并撤掉所有装饰（切到非 CCC 工作区要能干净退回）
     rt.root = null
     rt.bySession = new Map()
     decoratorSink.setCcc(false)
     decoratorSink.clearAll()
     notify()
-    return
+    return true
   }
 
   rt.root = root
-  const list = toSidebarTrajectories(wire?.sessions)
-  rt.bySession = new Map(list.map(t => [t.carrierSessionId, t]))
+  const list = toSidebarTrajectories(wire.sessions)
+  const next = new Map(list.map(t => [t.carrierSessionId, t]))
+  // 🔴 只在**内容真的变了**时才通知订阅者：`notify()` 会让详情面板重渲染，
+  //    而 30 秒轮询拿到的绝大多数是同一份数据（真机读数：同样的 8 条轨迹）。
+  const changed = next.size !== rt.bySession.size
+    || [...next].some(([k, v]) => {
+      const prev = rt.bySession.get(k)
+      return prev === undefined
+        || prev.carrierAlive !== v.carrierAlive
+        || prev.ageDays !== v.ageDays
+        || prev.name !== v.name
+        || prev.code !== v.code
+    })
+  rt.bySession = next
   decoratorSink.setCcc(true)
-  notify()
+  if (changed) notify()
+  return true
 }
 
 /** 装订线预期行高（px）——与 CSS 里的一致 */
@@ -376,15 +463,19 @@ const FALLBACK_ROW_H = 32
 
 /** 撤掉本模块加到某一行上的全部 DOM */
 function undecorate(row: HTMLElement): void {
-  row.querySelector(`[class*="sr-stack"]`)?.remove()
-  // 🔴 D5 之前的版本把状态点插在宿主槽里 ⇒ 撤销时**必须**把它也清掉，
-  //    否则旧产物会在宿主槽里永久残留一枚我们自己画的点（而那正是要修的缺陷）。
-  row.querySelector(`.${CLS.dot}`)?.remove()
-  row.removeAttribute(MARK)
-  row.removeAttribute(DEGRADED)
-  // 恢复宿主原本被我们隐藏的标题
-  const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
-  if (hostTitle) hostTitle.style.removeProperty('display')
+  withWrite(() => {
+    row.querySelector(`[class*="sr-stack"]`)?.remove()
+    // 🔴 D5 之前的版本把状态点插在宿主槽里 ⇒ 撤销时**必须**把它也清掉，
+    //    否则旧产物会在宿主槽里永久残留一枚我们自己画的点（而那正是要修的缺陷）。
+    row.querySelector(`.${CLS.dot}`)?.remove()
+    row.removeAttribute(MARK)
+    row.removeAttribute(SIG)
+    row.removeAttribute(DEGRADED)
+    // 恢复宿主原本被我们隐藏的标题
+    const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
+    if (hostTitle) hostTitle.style.removeProperty('display')
+  })
+  rt.verified.delete(row)
 }
 
 function clearAllDecorations(): void {
@@ -405,63 +496,82 @@ function el(tag: string, cls: string, text?: string): HTMLElement {
   return e
 }
 
+/** 一行渲染内容的**指纹**：只要它没变，就 ⛔ 不重写 DOM（见 `decorate` 头注） */
+function rowSignature(t: SidebarTrajectory, sessionTitle: string, timeText: string): string {
+  return [t.code, t.name, String(t.ageDays), String(t.carrierAlive), sessionTitle, timeText].join('\u0001')
+}
+
 /**
  * 装饰一行。
  *
- * @param row 会话行元素
- * @param t 该行对应的轨迹
- * @returns 是否成功进入双层（false ⇒ 已降级为单行）
+ * 🔴🔴 **幂等必须是「DOM 级」的，⛔ 不能只是「节点在不在」**（2026-12-13 真机取证）：
+ * 原实现每次都 `stack.replaceChildren(l1, l2)` 重建整棵子树 —— 哪怕内容一个字都没变。
+ * 真机读数：38 秒静置窗口里 **4 688 条 mutation 是我们自己写的**，就是这行 `replaceChildren`，
+ * 而 observer 又在 body 上 ⇒ 每次重建都把自己再叫醒一次（**自触发环**，60ms 一拍，15.4 次/秒）。
+ *
+ * ⇒ 用 `rowSignature` 与上一轮比对：内容没变就**一个字都不写**。
+ *
+ * @returns 是否成功进入双层（false ⇒ 不装饰；行高测量在 `scanSidebar` 里统一排）
  */
 function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
   const state = carrierStateOf(t.carrierAlive)
-  const slot = row.querySelector<HTMLElement>('span[class*="slot"]')
-  if (!slot) return false // 宿主结构变了 ⇒ 不硬塞
 
   // 宿主原标题：取出文字后隐藏（我们要把它排到第二行去）
   const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
   const sessionTitle = (hostTitle?.textContent ?? '').trim()
-  if (hostTitle) hostTitle.style.setProperty('display', 'none')
 
   // 时间（宿主右侧那个相对时间）
   const timeText = (row.querySelector<HTMLElement>('[class*="rowResting"]')?.textContent ?? '').trim()
 
-  // 双层块
-  let stack = row.querySelector<HTMLElement>(`[class*="sr-stack"]`)
-  if (!stack) {
-    stack = el('span', CLS.stack)
-    // 插到 slot 之后（保持 slot 在最左）
-    slot.insertAdjacentElement('afterend', stack)
-  }
+  const sig = rowSignature(t, sessionTitle, timeText)
+  // 🔴 指纹命中 ⇒ **完全不动 DOM**（也不写 setAttribute）—— 这是自触发环的止血点
+  if (row.getAttribute(MARK) === t.carrierSessionId && row.getAttribute(SIG) === sig) return true
 
-  const l1 = el('span', CLS.l1)
-  // 🔴 **D5 修（2026-12-13 真机 + owner「移动端效果不太对头」）**：状态标记**挪进我们自己这一行**，
-  //    ⛔ 不再追加到宿主 `slot` 里。理由全是实测：
-  //    ① 宿主本来就在那个槽里画**会话自己的**状态指示器（`-IMPnq_spinner[data-state=ongoing]`），
-  //       我们再塞一个 ⇒ 同一槽里两个状态标记；真机 8 行里宿主给的是 `ongoing/done/null×4`，
-  //       而我们全画 `run` ⇒ 屏幕上两个指示器**互相矛盾**。
-  //    ② 我们画的是「**轨迹载体会话**在不在跑」，与「**这一行会话**的状态」是两个事实
-  //       ⇒ 长成同一个样子（绿点/空心环）本身就是语义越权。移动端小尺寸下空心环与宿主的环
-  //       像素级重合，看起来就是一个"双球"。
-  //    ⇒ 改成**形状语言**（▸ 在跑 ／ ◦ 空闲 ／ ？ 未知）＋ 只在本行内出现 ＋ 带 `title` 说清是轨迹的。
-  l1.appendChild(el('span', CLS.mark, MARK_GLYPH[state]))
-  l1.appendChild(el('span', CLS.name, t.name))
-  l1.appendChild(el('span', CLS.code, t.code))
-  if (timeText !== '') l1.appendChild(el('span', CLS.time, timeText))
+  const slot = row.querySelector<HTMLElement>('span[class*="slot"]')
+  if (!slot) return false // 宿主结构变了 ⇒ 不硬塞
 
-  // 轨迹标记的 tooltip 要说清"这是轨迹的"，⛔ 不能让人以为是这一行的
-  const mark = l1.querySelector<HTMLElement>(`.${CLS.mark}`)
-  if (mark) mark.title = `轨迹 ${t.code} · 载体${CARRIER_LABEL[state]}`
+  return withWrite(() => {
+    // ⚠️ 这一段整体包在 `withWrite` 里：observer 收到这些 mutation 时能认出是我方
+    if (hostTitle) hostTitle.style.setProperty('display', 'none')
 
-  const l2 = el('span', CLS.l2)
-  // 第二行 = 会话标题（即"标题/副标题"那一层）＋ 存续天数；
-  // 🔴 ⛔ 不再放状态与完整会话 id：状态已在左侧，会话 id 属详情不属于列表（owner「第二行不需要重复」）
-  if (sessionTitle !== '') l2.appendChild(el('span', CLS.title, sessionTitle))
-  l2.appendChild(el('span', CLS.age, `${t.ageDays} 天`))
+    // 双层块
+    let stack = row.querySelector<HTMLElement>(`[class*="sr-stack"]`)
+    if (!stack) {
+      stack = el('span', CLS.stack)
+      // 插到 slot 之后（保持 slot 在最左）
+      slot.insertAdjacentElement('afterend', stack)
+    }
 
-  stack.replaceChildren(l1, l2)
-  row.setAttribute(MARK, t.carrierSessionId)
+    const l1 = el('span', CLS.l1)
+    // 🔴 **D5 修（2026-12-13 真机 + owner「移动端效果不太对头」）**：状态标记**挪进我们自己这一行**，
+    //    ⛔ 不再追加到宿主 `slot` 里。理由全是实测：
+    //    ① 宿主本来就在那个槽里画**会话自己的**状态指示器（`-IMPnq_spinner[data-state=ongoing]`），
+    //       我们再塞一个 ⇒ 同一槽里两个状态标记；真机 8 行里宿主给的是 `ongoing/done/null×4`，
+    //       而我们全画 `run` ⇒ 屏幕上两个指示器**互相矛盾**。
+    //    ② 我们画的是「**轨迹载体会话**在不在跑」，与「**这一行会话**的状态」是两个事实
+    //       ⇒ 长成同一个样子（绿点/空心环）本身就是语义越权。移动端小尺寸下空心环与宿主的环
+    //       像素级重合，看起来就是一个"双球"。
+    //    ⇒ 改成**形状语言**（▸ 在跑 ／ ◦ 空闲 ／ ？ 未知）＋ 只在本行内出现 ＋ 带 `title` 说清是轨迹的。
+    l1.appendChild(el('span', CLS.mark, MARK_GLYPH[state]))
+    l1.appendChild(el('span', CLS.name, t.name))
+    l1.appendChild(el('span', CLS.code, t.code))
+    if (timeText !== '') l1.appendChild(el('span', CLS.time, timeText))
 
-  return true
+    // 轨迹标记的 tooltip 要说清"这是轨迹的"，⛔ 不能让人以为是这一行的
+    const mark = l1.querySelector<HTMLElement>(`.${CLS.mark}`)
+    if (mark) mark.title = `轨迹 ${t.code} · 载体${CARRIER_LABEL[state]}`
+
+    const l2 = el('span', CLS.l2)
+    // 第二行 = 会话标题（即"标题/副标题"那一层）＋ 存续天数；
+    // 🔴 ⛔ 不再放状态与完整会话 id：状态已在左侧，会话 id 属详情不属于列表（owner「第二行不需要重复」）
+    if (sessionTitle !== '') l2.appendChild(el('span', CLS.title, sessionTitle))
+    l2.appendChild(el('span', CLS.age, `${t.ageDays} 天`))
+
+    stack.replaceChildren(l1, l2)
+    row.setAttribute(MARK, t.carrierSessionId)
+    row.setAttribute(SIG, sig)
+    return true
+  })
 }
 
 /**
@@ -474,11 +584,43 @@ function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
 function verifyAndMaybeDegrade(row: HTMLElement): void {
   const h = Math.round(row.getBoundingClientRect().height)
   if (h >= EXPECTED_ROW_H) {
-    row.removeAttribute(DEGRADED)
+    // ⚠️ 只在**有降级标记**时才写，否则每轮都会白写一次属性（也是 mutation）
+    if (row.hasAttribute(DEGRADED)) withWrite(() => row.removeAttribute(DEGRADED))
     return
   }
   // 覆盖没生效 ⇒ 降级：隐藏第二行，只留名称＋代号（仍比原来多信息，且不压字）
-  row.setAttribute(DEGRADED, String(FALLBACK_ROW_H))
+  withWrite(() => row.setAttribute(DEGRADED, String(FALLBACK_ROW_H)))
+}
+
+/**
+ * 把行高测量攒到**一帧里一起量**。
+ *
+ * 🔴 真机读数（2026-12-13）：20 秒窗口里 `getBoundingClientRect` 被调 **2 482 次**、
+ * 总计 **1 314 ms = 整个主线程的 6.64%**，单次均值 **0.53 ms**。
+ * 0.53 ms 是**强制同步布局**的签名（纯读一个值不会这么贵）—— 因为每一次都紧跟在
+ * DOM 写入之后 ⇒ 每次写后读都把整篇布局重算一遍。
+ *
+ * ⇒ 两个止血点：
+ *  ① **每行只量一次**（`rt.verified` 是 `WeakSet`：宿主重建行 ⇒ 是新元素 ⇒ 自动重新量一次，
+ *     所以"量一次就再也不回头"不会漏掉真降级）；
+ *  ② 同一轮里所有行**攒进同一个 rAF** 再量 ⇒ n 次强制 layout 收成 1 次。
+ */
+function scheduleVerify(row: HTMLElement): void {
+  if (rt.verified.has(row)) return
+  rt.verifyPending.push(row)
+  if (rt.verifyHandle !== null) return
+  const run = (): void => {
+    rt.verifyHandle = null
+    const pending = rt.verifyPending
+    rt.verifyPending = []
+    for (const r of pending) {
+      rt.verified.add(r)
+      verifyAndMaybeDegrade(r)
+    }
+  }
+  rt.verifyHandle = typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame(run)
+    : (setTimeout(run, 16) as unknown as number)
 }
 
 /**
@@ -499,12 +641,21 @@ export function scanSidebar(): void {
       continue
     }
     if (!decorate(row, t)) continue
-    verifyAndMaybeDegrade(row)
+    // 🔴 不再在这里直接量 —— 攒到一帧里统一量（见 `scheduleVerify` 头注）
+    scheduleVerify(row)
   }
-  // 已标记但轨迹已消失的行也要撤
+  // 已标记但轨迹已消失的行也要撤（只扫带标记的，⛔ 不做全场扫描：这是每次回调都要跑的路径）
   for (const row of document.querySelectorAll<HTMLElement>(`[${MARK}]`)) {
     const sid = sessionIdOfRow(row)
     if (sid === null || !rt.bySession.has(sid)) undecorate(row)
+  }
+  // 🔴 **工作区变化 ⇒ 立刻刷新**（D8 自触发环修好之后，这条路径终于有意义了）。
+  //    修前：observer 每 60ms 就因我们自己的写入被叫醒，这里若也 fetch 会打爆服务端；
+  //    现在 `reading` 把我们的写入挡在门外 ⇒ 这条只会在宿主真变（展开/收起工作区）时触发。
+  const ws = currentWorkspaceId()
+  if (ws !== rt.lastWorkspaceId) {
+    rt.lastWorkspaceId = ws
+    void refreshTrajectories(ws).then(() => scheduleScan())
   }
 }
 
@@ -763,7 +914,16 @@ export function startTrajectorySidebar(): () => void {
   const poll = setInterval(refresh, 30_000)
 
   // DOM 变化时重扫（会话列表重渲染、展开分组、滚动加载）
-  const observer = new MutationObserver(() => scheduleScan())
+  //
+  // 🔴🔴 **必须滤掉我们自己的写入**（2026-12-13 真机取证，本版主要缺陷）：
+  //  `decorate` / `undecorate` 写的正是被观察的那棵树 ⇒ 不过滤就是**自触发环**。
+  //  真机 38 秒静置窗口：4 680 条 mutation，**4 688/6 696 ≈ 99.9% 出自我方**；
+  //  环的节拍 = `scheduleScan` 的 60ms 防抖 ⇒ **15.4 次扫描/秒**，永久不停。
+  //  ⇒ 过滤依据 = `rt.writing > 0`（写在 `withWrite` 里，见其头注）。
+  const observer = new MutationObserver(() => {
+    if (rt.writing > 0) return // 我方写入 ⇒ ⛔ 不自己叫醒自己
+    scheduleScan()
+  })
   observer.observe(document.body, { childList: true, subtree: true })
   rt.observer = observer
   scheduleScan()
@@ -771,6 +931,12 @@ export function startTrajectorySidebar(): () => void {
   return () => {
     clearInterval(poll)
     if (rt.timer !== null) { clearTimeout(rt.timer); rt.timer = null }
+    if (rt.verifyHandle !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rt.verifyHandle)
+      rt.verifyHandle = null
+    }
+    rt.verifyPending = []
+    rt.verified = new WeakSet<Element>()
     observer.disconnect()
     rt.observer = null
     decoratorSink.clearAll()
@@ -778,6 +944,7 @@ export function startTrajectorySidebar(): () => void {
     rt.started = false
     rt.root = null
     rt.bySession = new Map()
+    rt.lastWorkspaceId = undefined
     document.getElementById(STYLE_ID)?.remove()
     notify()
   }

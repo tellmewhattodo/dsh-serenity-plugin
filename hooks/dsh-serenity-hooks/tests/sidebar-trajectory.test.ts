@@ -162,16 +162,37 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
     expect(clears).toBe(0)
   })
 
-  it('网络失败 ⇒ 视为不在 CCC（保守：不装饰），且不抛', async () => {
+  /**
+   * 🔴🔴 这一组钉的是 **2026-12-13 owner 报「实现不稳定」的机制级成因**。
+   *
+   * 原实现把「**读不到**」与「**服务端说不在 CCC**」压成同一个 `null` ⇒
+   * 一次瞬时网络失败就走「不在 CCC」分支 ⇒ `clearAll()` ⇒ 装饰全撤。
+   * 真机实测：只让一次 fetch reject，`decorated` **15 秒内 8 → 0 且一直不回来**
+   * （下一次轮询还要 30 秒）⇒ 用户看到的就是"时有时无"。
+   *
+   * ⚠️ 旧断言正好**把这个缺陷钉成了期望行为**（`expect(cccOn).toBe(false)` / `clears===1`）
+   * —— 所以它绿了整整四版。这正是「判据在钉一个错的现实」的形态。
+   */
+  it('🔴 网络失败 ⇒ **保留上一轮状态**（读不到 ≠ 不在 CCC），返回 false 且不抛', async () => {
+    cccOn = true // 前态：已经装饰好了
     globalThis.fetch = (async () => { throw new Error('boom') }) as unknown as typeof fetch
-    await expect(refreshTrajectories(undefined)).resolves.toBeUndefined()
-    expect(cccOn).toBe(false)
+    await expect(refreshTrajectories(undefined)).resolves.toBe(false)
+    expect(cccOn, '⛔ 一次瞬时失败就撤装饰 = 「时有时无」的真因').toBe(true)
+    expect(clears, '⛔ 读失败不许 clearAll').toBe(0)
   })
 
-  it('非 2xx ⇒ 同样保守退回，⛔ 不把上一轮的装饰留在界面上', async () => {
+  it('🔴 非 2xx ⇒ 同样保留上一轮状态，⛔ 不撤（正控：与上面那条不同路径、同一结论）', async () => {
     cccOn = true
     globalThis.fetch = (async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch
-    await refreshTrajectories(undefined)
+    await expect(refreshTrajectories(undefined)).resolves.toBe(false)
+    expect(cccOn).toBe(true)
+    expect(clears).toBe(0)
+  })
+
+  it('🔴 正控：服务端**明确**说 root:null 时仍然要撤（证明上面两条不是"恒不撤"）', async () => {
+    cccOn = true
+    stubFetch({ root: null, sessions: [] })
+    await expect(refreshTrajectories(undefined)).resolves.toBe(true)
     expect(cccOn).toBe(false)
     expect(clears).toBe(1)
   })
@@ -371,5 +392,68 @@ describe('D6 —— 详情面板窄屏不盖满整屏', () => {
     const block = /@media \(max-width: \d+px\) \{[\s\S]*?\n\}/.exec(src)?.[0] ?? ''
     expect(block).toContain('bottom: 0')
     expect(block).toContain('100vw')
+  })
+})
+
+describe('D9 —— 自触发环：observer ⛔ 不许被我们自己的写入叫醒（2026-12-13 真机取证）', () => {
+  /**
+   * 🔴🔴 这条钉的是 owner 报「CPU 占用高」的头号机制。
+   *
+   * 真机读数（38 秒**静置**、无任何用户操作）：
+   *  - 4 680 条 mutation，其中 **4 688 / 6 696 ≈ 99.9% 是我方写入**（宿主只占 8 条）；
+   *  - `scanSidebar` 实际 **15.4 次/秒**（= `scheduleScan` 的 60ms 防抖节拍）；
+   *  - `getBoundingClientRect` 20 秒里 **2 482 次**、共 **1 314 ms = 6.64% 主线程**、单次均值 **0.53 ms**
+   *    （强制同步布局的签名），且**静置时永久燃烧**。
+   *
+   * 三处止血点各有一条判据（形态断言 —— 本仓 client 侧无 DOM 环境，抓不到运行时行为）：
+   *  ① observer 回调里有 `rt.writing > 0` 早退；
+   *  ② `decorate` 有内容指纹（同一份数据 ⇒ 一个字都不写）；
+   *  ③ 行高测量走 `scheduleVerify`（每行一次 ＋ 攒一帧），⛔ 不再每轮每行直接量。
+   */
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
+
+  it('🔴 observer 回调必须先判 `rt.writing` 再 scheduleScan', () => {
+    const cb = /new MutationObserver\(\(\) => \{[\s\S]*?\n  \}\)/.exec(src)?.[0]
+    expect(cb, '找不到 MutationObserver 回调 —— 判据要跟着实现一起更新').toBeDefined()
+    expect(cb as string, '⛔ 不过滤我方写入 ⇒ 自触发环（真机 99.9% 的 mutation 是我方）')
+      .toMatch(/rt\.writing > 0/)
+    // 正控：确认它**仍然**会对宿主变化重扫（不是干脆不扫了）
+    expect(cb as string).toContain('scheduleScan()')
+  })
+
+  it('🔴 `withWrite` 用微任务复位计数（MutationObserver 回调同为微任务 ⇒ 一定读到 >0）', () => {
+    const body = /function withWrite<T>\(fn: \(\) => T\): T \{[\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 withWrite —— 判据要跟着实现一起更新').toBeDefined()
+    expect(body as string).toContain('rt.writing++')
+    expect(body as string, '必须 queueMicrotask 复位：同步复位会让 observer 读不到 >0').toContain('queueMicrotask')
+    expect(body as string).toContain('rt.writing--')
+  })
+
+  it('🔴 decorate 有内容指纹：内容没变时直接 return，⛔ 不 replaceChildren', () => {
+    const body = /function decorate\([\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 decorate —— 判据要跟着实现一起更新').toBeDefined()
+    const b = body as string
+    // 指纹比对必须在 replaceChildren **之前**
+    const sigAt = b.indexOf('SIG')
+    const replaceAt = b.indexOf('replaceChildren')
+    expect(sigAt, 'decorate 里找不到指纹属性 —— 自触发环的止血点丢了').toBeGreaterThan(-1)
+    expect(replaceAt, 'decorate 里找不到 replaceChildren（正控：靶还在）').toBeGreaterThan(-1)
+    expect(sigAt, '指纹比对必须在写 DOM 之前').toBeLessThan(replaceAt)
+    expect(b, '内容没变 ⇒ 必须早退').toMatch(/return true/)
+  })
+
+  it('🔴 scanSidebar ⛔ 不再每轮每行直接量行高（走 scheduleVerify）', () => {
+    const body = /export function scanSidebar\(\): void \{[\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 scanSidebar —— 判据要跟着实现一起更新').toBeDefined()
+    expect(body as string, '⛔ 直接量 = 每行一次强制 layout（真机 6.64% 主线程）')
+      .not.toContain('verifyAndMaybeDegrade(')
+    expect(body as string).toContain('scheduleVerify(')
+  })
+
+  it('🔴 scheduleVerify 用 WeakSet 去重 ＋ 攒到一帧（n 次强制 layout 收成 1 次）', () => {
+    const body = /function scheduleVerify\([\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 scheduleVerify —— 判据要跟着实现一起更新').toBeDefined()
+    expect(body as string).toContain('rt.verified.has(row)')
+    expect(body as string).toMatch(/requestAnimationFrame|setTimeout/)
   })
 })
