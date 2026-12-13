@@ -52,6 +52,7 @@ import { uploadFile } from './file-fallback-api.js'
 import { SettingsSection, SettingsSectionInjected, SerenitySimpleWire } from './SettingsSection.js'
 import { DiagramToolView } from './DiagramToolView.js'
 import { DiagramImageTail, diagramTailInjected } from './DiagramImageTail.js'
+import { startTrajectorySidebar, createTrajectoryPanel, registerTrajectoryMenu } from './trajectory-sidebar.js'
 
 // v1.51.3 加 `uiConversation`：轮尾图行要用宿主的 Chat 快照（`binding().target('chat')`）
 // 与宿主的会话授权图片 URL 缓存（`imageUrl` / `peekImageUrl`）—— 两者都在这个服务上。
@@ -176,6 +177,42 @@ export function apply(ctx: ClientContext): void {
           ),
         ),
       'serenity: diagram image tail',
+    )
+    // ── 侧边栏「有轨迹的会话」双层化（2026-12-13，owner 定档 A）─────────────
+    // 🔴 只对 **CCC 工作空间**生效（ACC 老规矩）。闸门在服务端 `/serenity/trajectories`：
+    //    它用 `cccRootForCwd` 逐条判归属，`root:null` ⇒ 浏览器侧一个字都不改。
+    //    浏览器这边只提供「当前工作区路径」这条**线索**，⛔ 不自己判是不是 CCC。
+    // 用 effect 注册拆除：⛔ 不摘会留下 MutationObserver 与注入的 <style>。
+    scope.effect(
+      () => {
+        const panel = createTrajectoryPanel()
+        const stopRows = startTrajectorySidebar(() => {
+          const snap = scope.sessions?.list?.getSnapshot?.() as
+            | { byId?: Record<string, { header?: { cwd?: string } }>; ids?: string[]; currentSessionId?: string }
+            | undefined
+          if (!snap) return undefined
+          const cur = snap.currentSessionId
+          if (typeof cur === 'string' && cur !== '') return snap.byId?.[cur]?.header?.cwd
+          // 没有"当前会话"时退回任一已知会话的 cwd（服务端仍会判它是不是 CCC）
+          const first = Array.isArray(snap.ids) && snap.ids.length > 0 ? snap.ids[0] : undefined
+          return first === undefined ? undefined : snap.byId?.[first]?.header?.cwd
+        })
+        // 右键「查看轨迹详情」：宿主内建能力（ContextMenuTargetMap 已有 session 族），
+        // ⛔ 不是自绘浮层 —— 渲染由宿主的 shell.overlay 负责。
+        // 只有在 `trajectoryOfSession` 命中（该会话真是某条轨迹的载体）时才贡献该项。
+        const menus = scope.get?.('contextMenus') as
+          | { register: (c: never) => () => void }
+          | undefined
+        const stopMenu = menus === undefined
+          ? () => { /* 宿主没有菜单服务 ⇒ 不做右键（⛔ 不崩、不假装有） */ }
+          : registerTrajectoryMenu(menus, (t) => { panel.show(t) })
+        return () => {
+          stopMenu()
+          stopRows()
+          panel.dispose()
+        }
+      },
+      'serenity: trajectory sidebar rows',
     )
   })
 }

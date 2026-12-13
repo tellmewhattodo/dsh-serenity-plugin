@@ -20,7 +20,8 @@ import { hostService, hostSessions } from '../host/access.js'
 import { withRouteDisposal } from '../host/effect.js'
 import { getStatus, setSafeMode } from './status.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
-import { parseTrajectoryCode, trajectoryDescOf } from '../trajectory/core.js'
+import { parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryNameOf } from '../trajectory/core.js'
+import { hostAliveProbe } from '../trajectory/alive.js'
 import { subscriptionStats, subscriptionEval } from '../trajectory/subscriptions.js'
 // C2（CCC 发现面归一）：L1 单根解析 / L2 枚举一律问 ccc-roots（本文件不再自写上溯包裹）
 import { cccRootForCwd, listCccs } from '../kernel/ccc-roots.js'
@@ -34,7 +35,18 @@ const CONFIG_PATH = '/serenity/config'
 const CCCS_PATH = '/serenity/cccs'
 const WEIXIN_PATH = '/serenity/weixin'
 const SUBSCRIPTIONS_PATH = '/serenity/subscriptions'
-
+/**
+ * `/serenity/trajectories` —— 侧边栏双层行 + 右键轨迹详情的数据源（2026-12-13）。
+ *
+ * 🔴 **为什么必须有这个端点**（而不是让浏览器自己算）：
+ *   ① 「哪条会话属于哪条轨迹」的真相源 = `current.dsh_session_bind`（**宿主侧 fs 事实**），
+ *      浏览器读不到；
+ *   ② 「这个会话在不在 CCC 里」的真相源 = `cccRootForCwd`（同上）；
+ *   ③ 侧边栏同时列**多个工作区**的会话 ⇒ **必须逐条判归属**，
+ *      ⛔ 不能用"当前会话属于哪个 CCC"当作全局闸门（那会把别的 CCC 的行一起装饰掉）。
+ * ⇒ 服务端逐条解析、浏览器只渲染（与 `/serenity/status`、`/serenity/subscriptions` 同规格）。
+ */
+const TRAJECTORIES_PATH = '/serenity/trajectories'
 /** 图片落盘目录（CCC 根相对；S142 图片自动识别基础设施——粘贴图片落盘供 agent 经 CCC vlm MSM 自主处理） */
 export const IMAGE_UPLOAD_DIR = '_tmp/images_from_user'
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -325,7 +337,10 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         if (req.method === 'GET') {
           const url = new URL(req.url ?? '/', 'http://127.0.0.1')
           const workspace = resolveWorkspace(ctx, { sessionId: url.searchParams.get('sessionId') ?? undefined, workspace: url.searchParams.get('workspace') ?? undefined })
-          const status = getStatus(workspace, configPaths)
+          // 🔴 2026-12-13：把**唯一判活入口** `hostAliveProbe(ctx)` 传进去 ——
+          //    侧边栏双层行要显示「在跑 / 空闲 / 未知」三态，靠的就是轨迹项的
+          //    `carrierAlive`。⛔ 不在这里另判"文件在不在"（那会长出第二份会漂的判据）。
+          const status = getStatus(workspace, configPaths, hostAliveProbe(ctx))
           // P2-7：附加 codeRuntime 装配态（WebUI 停靠栏可显示 PTC/Code Mode 是否可用）
           const runtime = ctx.get('codeRuntime') as { language?: string; isolation?: string } | undefined
           sendJson(res, 200, {
@@ -428,8 +443,53 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
     },
   })
 
-  // /serenity/subscriptions：轨迹消息订阅的**只读**读数（v1.108.0，owner 2026-11-01 P3）
+  // /serenity/trajectories?workspace=<路径>：侧边栏双层行的**只读**数据源（2026-12-13）
   //
+  // 返回**逐会话**的归属解析结果：`{ sessionId, code, name, dirName, carrierAlive, ageDays, hasSessionMd }`。
+  // 🔴 `workspace` 为空 ⇒ 返回 `{ root: null, sessions: [] }`（**不在 CCC ⇒ 一条都不装饰**）。
+  // 🔴 这是「只对 CCC 工作空间生效」的**服务端闸门**：判定用既有的 `cccRootForCwd`，
+  //    ⛔ 不让浏览器自己拼路径（它会猜错 symlink / 相对路径 / 大小写）。
+  webServer.register({
+    kind: 'exact',
+    path: TRAJECTORIES_PATH,
+    handler: async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'method not allowed' })
+          return
+        }
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+        const workspace = resolveWorkspace(ctx, {
+          sessionId: url.searchParams.get('sessionId') ?? undefined,
+          workspace: url.searchParams.get('workspace') ?? undefined,
+        })
+        const root = cccRootForCwd(workspace)
+        if (!root) {
+          // ⛔ 不是 CCC ⇒ 空表 + root:null。浏览器侧看到这个就**一个字都不改**。
+          sendJson(res, 200, { root: null, sessions: [] })
+          return
+        }
+        const alive = hostAliveProbe(ctx)
+        // 逐条解析：轨迹 → 载体宿主会话 id → 该属性只在这一格成立
+        const sessions = listActiveTrajectories(root, alive)
+          .filter((t) => t.carrierSessionId !== null)
+          .map((t) => ({
+            sessionId: t.carrierSessionId,
+            code: t.sessionId === '' ? t.dirName : t.sessionId,
+            name: trajectoryNameOf(t.dirName),
+            dirName: t.dirName,
+            carrierAlive: t.carrierAlive,
+            ageDays: t.ageDays,
+            hasSessionMd: t.hasSessionMd,
+          }))
+        sendJson(res, 200, { root, sessions })
+      } catch (err: any) {
+        sendJson(res, 400, { error: err.message ?? String(err) })
+      }
+    },
+  })
+
+  // /serenity/subscriptions：轨迹消息订阅的**只读**读数（v1.108.0，owner 2026-11-01 P3）  //
   // 🔴 为什么必须有这个端点（而不是让面板自己读文件）：
   //    ① **投递计数只存在于插件进程内**（`trajectory/subscriptions.ts` 的模块级表），
   //       面板是浏览器里跑的，**读不到进程内存**；② `privacy-scan` 与「取数单一出口」都要求

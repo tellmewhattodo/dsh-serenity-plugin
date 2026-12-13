@@ -210,6 +210,8 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
           '/serenity/cccs',
           '/serenity/weixin',
           '/serenity/session-cleanup',
+          // 2026-12-13：侧边栏双层行 / 右键轨迹详情的只读数据源
+          '/serenity/trajectories',
         ]
         for (const p of expected) expect(api.routes, `未注册：${p}`).toContain(p)
         // 🔴 否定面：退场端点不得残留（否则前端会拿到一个"永远空表"的假读数）
@@ -222,6 +224,52 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
         await api.close()
       }
     })
+  })
+
+  it('🔴 /serenity/trajectories：非 CCC ⇒ root:null 且 sessions 空（CCC 闸门的负控）', async () => {
+    const api = await bootApi()
+    try {
+      // `plain` 没有 `.serenity` ⇒ `cccRootForCwd` 解析不到 ⇒ **一条都不能装饰**
+      const r = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectories?workspace=${encodeURIComponent(plain)}` })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as { root: string | null; sessions: unknown[] }
+      expect(body.root, '非 CCC 必须回 null（浏览器据此"一个字都不改"）').toBeNull()
+      expect(body.sessions, '非 CCC 必须回空表').toEqual([])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 /serenity/trajectories：CCC 内 ⇒ root 非空，且只列**有载体**的轨迹（正控）', async () => {
+    const api = await bootApi()
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectories?workspace=${encodeURIComponent(ccc)}` })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as {
+        root: string | null
+        sessions: Array<{ sessionId: string; code: string; name: string }>
+      }
+      expect(body.root, 'CCC 内必须解析出根（否则上面那条负控是空转）').not.toBeNull()
+      // 🔴 正控配对：这条断言只有在"取数域真的读到东西"时才有意义。
+      //    当前夹具里没有绑定文件 ⇒ sessions 为空是**预期**；但 root 非空证明端点真走到了业务层。
+      expect(Array.isArray(body.sessions)).toBe(true)
+      for (const s of body.sessions) {
+        expect(s.sessionId, '有载体的条目必须带宿主会话 id（行槽只给这个）').not.toBe('')
+        expect(s.name, '名称不得为空（空串在界面上等于"没名字"）').not.toBe('')
+      }
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('/serenity/trajectories 非 GET ⇒ 405（只读面）', async () => {
+    const api = await bootApi()
+    try {
+      const r = await raw({ port: api.port, method: 'POST', path: `/serenity/trajectories?workspace=${encodeURIComponent(ccc)}` })
+      expect(r.status).toBe(405)
+    } finally {
+      await api.close()
+    }
   })
 
   it('🔴 /serenity/cheap-workers 已退场：GET 与 POST 都走 404（不是"空表"）', async () => {

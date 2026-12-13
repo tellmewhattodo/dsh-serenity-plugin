@@ -48,6 +48,10 @@ import {
 import { join, basename, dirname } from 'node:path'
 import { localDate, localDateTimeMinutes } from '../kernel/time.js'
 import { readTrajectoryFile } from './policy/files.js'
+// 🔴 从 `bind-file.js` 取，⛔ 不从 `bound.js` 取 —— 后者 import 了本文件（`./core.js`），
+//    反向 import 会成环。`bind-file.ts` 是**零依赖层**（只用 node:fs / node:path），
+//    正是为了"谁 import 它都不会成环"而设计的。
+import { readBindDeclaration } from './bind-file.js'
 
 /**
  * `cognitive_trajectory` 工具的动作集合（v1.33，S142 §32 用户裁决后的收敛结果）。
@@ -1154,17 +1158,108 @@ export interface TrajectorySummary {
   uid: string | null
   ageDays: number
   hasSessionMd: boolean
+  /**
+   * 载体的 **dsh 会话 id**（`current.dsh_session_bind` 里的那个）。
+   *
+   * 🔴 与 {@link sessionId} **不是一回事**：上面那个是**轨迹编码**
+   * （`parseTrajectoryCode(dirName)`，如 `S142`），而本字段是**宿主会话 id**
+   * （`session-52b1ab6a-…`）。侧边栏行槽只给宿主会话 id ⇒ 「这一行属于哪条轨迹」
+   * 必须靠本字段对，⛔ 不能拿 `sessionId` 去对。
+   *
+   * 读不到声明文件 ⇒ `null`（不是空字符串：空串会被当成一个合法 id 去匹配）。
+   */
+  carrierSessionId: string | null
+  /**
+   * 载体**此刻是否还活着**。三态，⛔ 不能塌成 boolean：
+   *
+   * | 值 | 含义 |
+   * |---|---|
+   * | `true` | 活（宿主 `hostAliveProbe`：归档优先 → 进程内 loaded → 磁盘日志） |
+   * | `false` | 死（探针明确回答"没有"） |
+   * | `null` | **探针读不到／自己抛错** |
+   *
+   * 🔴 **`null` 为什么不并入 `false`**：`isBindUsable` 的 `catch`
+   * （`bind-file.ts:262-265`）把「探针判死」与「探针自己抛错」一起返回 `stale`
+   * —— 那是**已登记未修**的真缺陷（`LOG-2026-11-27T0005.md:47`）。
+   * 照搬它 ⇒ **一次 IO 抖动会在界面上伪装成"这条轨迹没有载体"**，
+   * 而那是**一个看起来完全像事实的错读数**。
+   * ⇒ 本字段**不复用 `isBindUsable`**，直接调探针并把异常单独映射成 `null`。
+   */
+  carrierAlive: boolean | null
 }
 
-export function listActiveTrajectories(root: string): TrajectorySummary[] {
+/**
+ * 活跃轨迹清单（面板 / 侧边栏消费）。
+ *
+ * @param root CCC 根
+ * @param alive **可选**判活探针（生产一律传 `hostAliveProbe(ctx)`）。
+ *   缺省 ⇒ 所有载体的 `carrierAlive` 都是 `null`（**未知**），⛔ 不是 `false`
+ *   —— 「没有探针」与「探针说它死了」是两件事。
+ */
+export function listActiveTrajectories(
+  root: string,
+  alive?: (sessionId: string) => boolean,
+): TrajectorySummary[] {
   const now = Date.now()
-  return readAllSessions(sessionsRoot(root)).map((s) => ({
-    dirName: s.dirName,
-    sessionId: extractSessionId(s.dirName),
-    uid: readTrajectoryUid(s.path),
-    ageDays: Math.floor((now - s.mtime.getTime()) / DAY),
-    hasSessionMd: s.status.hasSessionMd,
-  }))
+  return readAllSessions(sessionsRoot(root)).map((s) => {
+    const decl = readBindDeclaration(s.path)
+    const carrierSessionId = decl?.sessionId ?? null
+    return {
+      dirName: s.dirName,
+      sessionId: extractSessionId(s.dirName),
+      uid: readTrajectoryUid(s.path),
+      ageDays: Math.floor((now - s.mtime.getTime()) / DAY),
+      hasSessionMd: s.status.hasSessionMd,
+      carrierSessionId,
+      // 🔴 三态：无声明 ⇒ 无载体（这里用 false 表示"确实没有载体"是**对的**，
+      //    因为那不是"读不到"——声明文件的存在性本身就是 fs 事实，readBindDeclaration 永不抛）。
+      //    ⛔ 与 isBindUsable 的区别：这里探针抛错 → null，**不塌成 false**。
+      carrierAlive: carrierSessionId === null ? false : probeAlive(alive, carrierSessionId),
+    }
+  })
+}
+
+/**
+ * 调判活探针，**把异常与"缺省"都映射成 `null`**（未知）而不是 `false`（死）。
+ *
+ * 分开成一个函数是为了让「未知」这一态**只有一个产生点** —— 分散在调用处迟早有一处写成 `false`。
+ */
+function probeAlive(alive: ((sessionId: string) => boolean) | undefined, sessionId: string): boolean | null {
+  if (alive === undefined) return null // 没有探针 ≠ 会话死了
+  try {
+    const r = alive(sessionId)
+    // 探针返回非布尔（宿主服务半坏）⇒ 也是"读不到"，不是"死"
+    return typeof r === 'boolean' ? r : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 从轨迹目录名取「名称」（人类可读的那一段）。
+ *
+ * 形态 = `YYYY-MM-DD--<code>[--<desc>]`（见本文件头注）。
+ * 剥掉日期前缀与 code 段，剩下的 desc 就是名称；**没有 desc ⇒ 退回 code**
+ * （⛔ 不返回空串：空串在界面上等于"这一行没名字"，比显示代号更糟）。
+ *
+ * ⚠️ 与 `parseTrajectoryCode` / `trajectoryDescOf` 同族，放在本文件是为了**只有一份**解析 `--` 的实现。
+ *
+ * @param dirName 轨迹目录名
+ * @returns 名称（永不空串；最差退回整个 dirName）
+ */
+export function trajectoryNameOf(dirName: string): string {
+  const parts = dirName.split('--')
+  if (parts.length >= 3) {
+    const desc = parts.slice(2).join('--').trim()
+    if (desc !== '') return desc
+  }
+  const code = parts.length >= 2 ? parts[1] : parts[0]
+  const trimmed = (code ?? '').trim()
+  // 🔴 兜底必须回到 dirName 本身，而**不是空串**：空串在界面上等于"这一行没名字"。
+  //    ⚠️ 但 dirName 本身也可能是 `''`/`'--'`（调用方传了垃圾）⇒ 最后退回一个可读占位。
+  if (trimmed !== '') return trimmed
+  const fallback = dirName.trim()
+  return fallback === '' ? '(未命名轨迹)' : fallback
 }
 
 export interface ArchiveResult {

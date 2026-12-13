@@ -1,0 +1,667 @@
+/**
+ * client/trajectory-sidebar.ts — 侧边栏「有轨迹的会话」双层化（2026-12-13，owner 定档 A）
+ *
+ * ## owner 的要求（逐字）
+ * 「A；状态放左侧我很喜欢，但 第二行就不需要重复了，右键应当可以查看轨迹的详细信息，要精美干练」
+ * 「（双层要）标题副标题，轨迹的代号，存续时间，名称都在」
+ *
+ * ## 🔴 三条硬约束（每条都有实测依据，⛔ 不是设计偏好）
+ *
+ * ### ① 只对 **CCC 工作空间**生效（ACC 老规矩）
+ * 判据 = **当前会话能否解析出 CCC 根**（`GET /serenity/status?sessionId=<id>` 的 `root`）。
+ * `root === null` ⇒ 不在任何 CCC 里 ⇒ **一个字都不改**（不加标记、不加状态点、不贡献右键项）。
+ * ⚠️ 为什么不在浏览器侧自己判路径：实测「会话行的 DOM 里没有任何工作区事实」
+ * （只有 `data-row-key=session:<id>`），工作区归属只有宿主侧 `cccRootForCwd` 知道
+ * ⇒ **闸门必须建在服务端的解析结果上**，⛔ 不能在浏览器侧猜。
+ *
+ * ### ② 行高必须在 CCC 内部才被打开，且**只在有轨迹的行上**
+ * 宿主 `.sessionRow{height:32px}` 是**硬编码**（实测），必须外部覆盖。覆盖用
+ * `[class*="sessionRow"]:has([data-serenity-nested])`：
+ *  - `[class*="sessionRow"]` ⛔ 不用带哈希的精确类名（`YDXeBa_sessionRow` 会随构建变）；
+ *  - `:has(标记)` ⇒ **只有我们真填充过的行**才变高，其余行（包括非 CCC 的）保持 32px。
+ * 实测双向成立：打标记 44px ⇄ 移标记 32px。
+ *
+ * ### ③ 装订线：覆盖失败要**降级**，⛔ 不许两行挤在 32px 里压字
+ * 填充后**回测行高**；若没到预期 ⇒ 撤回双层、回到单行（名称＋代号），并**留一条可读的降级标记**。
+ *
+ * ## 状态三态（⛔ 不许塌成 boolean）
+ * 在跑 = `carrierAlive === true`／空闲 = `false`／**未知 = `null`（探针读不到）**。
+ * 未知有色有形，**不与空闲合并** —— 合并会让一次 IO 抖动伪装成「这条轨迹没有载体」。
+ */
+
+/** 一条轨迹在侧边栏需要的最小事实（来自 `/serenity/status` 的 `trajectories[]`） */
+export interface SidebarTrajectory {
+  /** 轨迹编码（`S142` / `butler` / 工单号）—— 这是「代号」 */
+  code: string
+  /** 轨迹名称（目录名里 `--` 之后的描述段） */
+  name: string
+  /** 轨迹目录名（右键详情要用） */
+  dirName: string
+  /** 载体宿主会话 id；行槽只给宿主 id ⇒ 靠它把「行」对到「轨迹」 */
+  carrierSessionId: string
+  /** 活 / 死 / **未知**（`null` = 探针读不到） */
+  carrierAlive: boolean | null
+  /** 存续天数 */
+  ageDays: number
+  /** 是否已有 SESSION.md */
+  hasSessionMd: boolean
+}
+
+/** 服务端 `/serenity/trajectories` 的线形 */
+interface TrajectoriesWire {
+  /** CCC 根；`null` ⇒ 不在任何 CCC 里 ⇒ 一条都不装饰 */
+  root: string | null
+  sessions: Array<{
+    sessionId: string
+    code: string
+    name: string
+    dirName: string
+    carrierAlive: boolean | null
+    ageDays: number
+    hasSessionMd: boolean
+  }>
+}
+
+/** 状态机的三态（UI 只认这三个，⛔ 不认 boolean） */
+export type CarrierState = 'run' | 'idle' | 'unknown'
+
+/** 从 `carrierAlive` 映射到三态 —— **唯一映射点**，⛔ 别在别处再写一遍 */
+export function carrierStateOf(alive: boolean | null | undefined): CarrierState {
+  if (alive === true) return 'run'
+  if (alive === false) return 'idle'
+  return 'unknown'
+}
+
+/** 三态标签（右键盘/详情面板共用） */
+export const CARRIER_LABEL: Record<CarrierState, string> = { run: '在跑', idle: '空闲', unknown: '未知' }
+
+const ENDPOINT = '/serenity/trajectories'
+
+/** 我们填进行里的标记属性 —— `:has()` 靠它挑行，⛔ 不要改名而不改 CSS */
+const MARK = 'data-serenity-nested'
+/** 降级标记（装订线触发时写，便于"降级要能被读出来"） */
+const DEGRADED = 'data-serenity-degraded'
+
+/** 行内容 DOM 结构用的类名（全是我们自己的，⛔ 不碰宿主类名） */
+const CLS = {
+  dot: 'sr-dot',
+  stack: 'sr-stack',
+  l1: 'sr-l1',
+  name: 'sr-name',
+  code: 'sr-code',
+  time: 'sr-time',
+  l2: 'sr-l2',
+  title: 'sr-title',
+  age: 'sr-age',
+} as const
+
+/**
+ * 注入样式。`sr-row-ccc` 是本模块自己加到 `body` 上的**CCC 在场标记** ——
+ * 没有它，这批样式一行都不生效（这是「只对 CCC 生效」的第二道保险：
+ * 第一道是"不填充行"，第二道是"填充了也不给样式"）。
+ */
+const STYLE_ID = 'serenity-trajectory-sidebar-style'
+const CSS = `
+body.sr-row-ccc [class*="sessionRow"]:has([${MARK}]) { height: 44px !important; }
+body.sr-row-ccc [class*="sessionRow"] { position: relative; }
+
+body.sr-row-ccc .${CLS.stack} {
+  flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column;
+  justify-content: center; gap: 2px; margin: 0 8px; pointer-events: none;
+}
+/* 🔴 行盒高度由 line-height 决定、不由子元素 font-size 决定 ⇒ 两行都钉死 */
+body.sr-row-ccc .${CLS.l1} {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  height: 17px; line-height: 17px;
+}
+body.sr-row-ccc .${CLS.name} {
+  font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary, #f9fafb);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; flex: 0 1 auto; line-height: 17px;
+}
+body.sr-row-ccc .${CLS.code} {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 10px; font-weight: 600; line-height: 17px; flex: 0 0 auto;
+  letter-spacing: -.02em; opacity: .9;
+  color: var(--dsw-alias-brand-primary, #7fb2f0);
+}
+body.sr-row-ccc .${CLS.time} {
+  font-size: 10px; line-height: 17px; flex: 0 0 auto; margin-left: auto;
+  color: var(--dsw-alias-label-tertiary, #adb2b8);
+}
+body.sr-row-ccc .${CLS.l2} {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  height: 13px; line-height: 13px; font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, #adb2b8);
+  white-space: nowrap; overflow: hidden;
+}
+body.sr-row-ccc .${CLS.title} {
+  overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto;
+}
+body.sr-row-ccc .${CLS.age} { flex: 0 0 auto; }
+
+/* 状态点：三态各自有形有色（⛔ 未知不许与空闲同形） */
+body.sr-row-ccc .${CLS.dot} { display: inline-block; border-radius: 50%; flex: 0 0 auto; }
+body.sr-row-ccc .${CLS.dot}[data-st="run"] {
+  width: 8px; height: 8px; background: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, .15);
+}
+body.sr-row-ccc .${CLS.dot}[data-st="idle"] {
+  width: 7px; height: 7px; background: transparent;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+body.sr-row-ccc .${CLS.dot}[data-st="unknown"] {
+  width: 8px; height: 8px; background: #f5b942;
+  box-shadow: 0 0 0 3px rgba(245, 185, 66, .15);
+}
+/* 装订线：双层没生效时**不留空块**（退回单行的样子） */
+body.sr-row-ccc [${DEGRADED}] .${CLS.l2} { display: none; }
+`
+
+/** 我们的运行态（单例；模块级 = 一个浏览器窗口一份） */
+interface SidebarRuntime {
+  /** CCC 根（null ⇒ 不在 CCC 里 ⇒ 全关） */
+  root: string | null
+  /** 宿主会话 id → 轨迹 */
+  bySession: Map<string, SidebarTrajectory>
+  /** MutationObserver */
+  observer: MutationObserver | null
+  /** 防抖句柄 */
+  timer: ReturnType<typeof setTimeout> | null
+  /** 每次扫描前是否已就绪 */
+  started: boolean
+  /** 订阅者（详情面板要数据） */
+  listeners: Set<() => void>
+}
+
+const rt: SidebarRuntime = { root: null, bySession: new Map(), observer: null, timer: null, started: false, listeners: new Set() }
+
+/** 读我们缓存的那条轨迹（右键详情用）。⛔ 没命中 ⇒ null（= 不是轨迹行，不贡献菜单项） */
+export function trajectoryOfSession(sessionId: string | undefined | null): SidebarTrajectory | null {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  return rt.bySession.get(sessionId) ?? null
+}
+
+/** 当前是否已在 CCC 内（详情面板据此决定要不要渲染） */
+export function sidebarActive(): boolean {
+  return rt.root !== null && rt.root !== ''
+}
+
+/** 订阅缓存变化（详情面板刷新用） */
+export function subscribeSidebar(fn: () => void): () => void {
+  rt.listeners.add(fn)
+  return () => { rt.listeners.delete(fn) }
+}
+
+function notify(): void {
+  for (const fn of rt.listeners) {
+    try { fn() } catch { /* 单个订阅者坏了不该拖垮扫描 */ }
+  }
+}
+
+/**
+ * 把服务端的 `trajectories[]` 归一成我们要的形状。
+ *
+ * 🔴 **只有 `carrierSessionId` 非空的条目才进表**：没有载体的轨迹在侧边栏里
+ * 「没有对应的会话行」，留着只会让右键菜单出现点了没反应的死项。
+ */
+export function toSidebarTrajectories(raw: TrajectoriesWire['sessions'] | undefined): SidebarTrajectory[] {
+  const out: SidebarTrajectory[] = []
+  for (const t of raw ?? []) {
+    const sid = typeof t.sessionId === 'string' ? t.sessionId : ''
+    if (sid === '') continue
+    out.push({
+      code: typeof t.code === 'string' && t.code !== '' ? t.code : t.dirName,
+      name: typeof t.name === 'string' && t.name !== '' ? t.name : t.dirName,
+      dirName: t.dirName,
+      carrierSessionId: sid,
+      carrierAlive: typeof t.carrierAlive === 'boolean' ? t.carrierAlive : null,
+      ageDays: typeof t.ageDays === 'number' ? t.ageDays : 0,
+      hasSessionMd: t.hasSessionMd === true,
+    })
+  }
+  return out
+}
+
+/**
+ * 从目录名取「名称」。
+ *
+ * 目录名形态 = `YYYY-MM-DD--<code>[--<desc>]`（见 `trajectory/core.ts` 头注）。
+ * 剥掉日期前缀与 code 段，剩下的 desc 就是人类可读的名称；**没有 desc ⇒ 退回 code**
+ * （⛔ 不返回空串：空串在界面上是"这一行没名字"，比显示代号更糟）。
+ */
+export function trajectoryNameOf(dirName: string): string {
+  const parts = dirName.split('--')
+  if (parts.length >= 3) {
+    const desc = parts.slice(2).join('--').trim()
+    if (desc !== '') return desc
+  }
+  const code = parts.length >= 2 ? parts[1] : parts[0]
+  return (code ?? dirName).trim()
+}
+
+/** 拉一次服务端归属解析。`query` 决定"哪个 workspace"。 */
+async function fetchTrajectories(query: string): Promise<TrajectoriesWire | null> {
+  try {
+    const res = await fetch(`${ENDPOINT}${query}`, { headers: { accept: 'application/json' } })
+    if (!res.ok) return null
+    return (await res.json()) as TrajectoriesWire
+  } catch {
+    return null // 网络/解析失败 ⇒ 当作"不在 CCC"（保守：不装饰任何行）
+  }
+}
+
+/**
+ * 刷新缓存。
+ *
+ * 🔴 **闸门在这里，而且是「逐行」的**：服务端只返回**属于该 CCC 的**会话，
+ * `root === null` ⇒ 一条都不给 ⇒ 我们清空并撤掉全部装饰。
+ *
+ * ⚠️ 为什么不用 `sessionId` 解析「当前在哪个 CCC」：侧边栏同时列**多个工作区**的会话，
+ * 用"当前会话所属 CCC"当全局闸门会把别的 CCC 的行一起装饰掉。
+ * ⇒ 改为按 `workspace` 问，服务端用 `cccRootForCwd` 逐条判归属。
+ *
+ * @param workspace 当前工作区路径（浏览器侧只提供这个**线索**，判归属的是服务端）
+ */
+export async function refreshTrajectories(workspace: string | undefined): Promise<void> {
+  const wire = workspace ? await fetchTrajectories(`?workspace=${encodeURIComponent(workspace)}`) : null
+  const root = wire?.root ?? null
+
+  if (root === null || root === '') {
+    // 🔴 不在 CCC ⇒ 清空并**撤掉所有装饰**（切到非 CCC 工作区要能干净退回来）
+    rt.root = null
+    rt.bySession = new Map()
+    document.body.classList.remove('sr-row-ccc')
+    clearAllDecorations()
+    notify()
+    return
+  }
+
+  rt.root = root
+  const list = toSidebarTrajectories(wire?.sessions)
+  rt.bySession = new Map(list.map(t => [t.carrierSessionId, t]))
+  document.body.classList.add('sr-row-ccc')
+  notify()
+}
+
+/** 装订线预期行高（px）——与 CSS 里的一致 */
+const EXPECTED_ROW_H = 44
+/** 降级后的行高（宿主的原始值） */
+const FALLBACK_ROW_H = 32
+
+/** 撤掉本模块加到某一行上的全部 DOM */
+function undecorate(row: HTMLElement): void {
+  row.querySelector(`[class*="sr-stack"]`)?.remove()
+  row.querySelector(`.${CLS.dot}`)?.remove()
+  row.removeAttribute(MARK)
+  row.removeAttribute(DEGRADED)
+  // 恢复宿主原本被我们隐藏的标题
+  const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
+  if (hostTitle) hostTitle.style.removeProperty('display')
+}
+
+function clearAllDecorations(): void {
+  for (const row of document.querySelectorAll<HTMLElement>(`[${MARK}]`)) undecorate(row)
+}
+
+/** 从行上取宿主会话 id（`data-row-key="session:<id>"`） */
+function sessionIdOfRow(row: HTMLElement): string | null {
+  const key = row.getAttribute('data-row-key') ?? ''
+  const m = /^session:(.+)$/.exec(key)
+  return m?.[1] ?? null
+}
+
+function el(tag: string, cls: string, text?: string): HTMLElement {
+  const e = document.createElement(tag)
+  e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+/**
+ * 装饰一行。
+ *
+ * @param row 会话行元素
+ * @param t 该行对应的轨迹
+ * @returns 是否成功进入双层（false ⇒ 已降级为单行）
+ */
+function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
+  const state = carrierStateOf(t.carrierAlive)
+  const slot = row.querySelector<HTMLElement>('span[class*="slot"]')
+  if (!slot) return false // 宿主结构变了 ⇒ 不硬塞
+
+  // 状态点（左侧常驻，owner 指定的位置）
+  let dot = slot.querySelector<HTMLElement>(`.${CLS.dot}`)
+  if (!dot) {
+    dot = el('span', CLS.dot)
+    slot.appendChild(dot)
+  }
+  dot.setAttribute('data-st', state)
+  dot.title = `轨迹 ${t.code} · ${CARRIER_LABEL[state]}`
+
+  // 宿主原标题：取出文字后隐藏（我们要把它排到第二行去）
+  const hostTitle = row.querySelector<HTMLElement>('[class*="title"]')
+  const sessionTitle = (hostTitle?.textContent ?? '').trim()
+  if (hostTitle) hostTitle.style.setProperty('display', 'none')
+
+  // 时间（宿主右侧那个相对时间）
+  const timeText = (row.querySelector<HTMLElement>('[class*="rowResting"]')?.textContent ?? '').trim()
+
+  // 双层块
+  let stack = row.querySelector<HTMLElement>(`[class*="sr-stack"]`)
+  if (!stack) {
+    stack = el('span', CLS.stack)
+    // 插到 slot 之后（保持 slot 在最左）
+    slot.insertAdjacentElement('afterend', stack)
+  }
+
+  const l1 = el('span', CLS.l1)
+  l1.appendChild(el('span', CLS.name, t.name))
+  l1.appendChild(el('span', CLS.code, t.code))
+  if (timeText !== '') l1.appendChild(el('span', CLS.time, timeText))
+
+  const l2 = el('span', CLS.l2)
+  // 第二行 = 会话标题（即"标题/副标题"那一层）＋ 存续天数；
+  // 🔴 ⛔ 不再放状态与完整会话 id：状态已在左侧，会话 id 属详情不属于列表（owner「第二行不需要重复」）
+  if (sessionTitle !== '') l2.appendChild(el('span', CLS.title, sessionTitle))
+  l2.appendChild(el('span', CLS.age, `${t.ageDays} 天`))
+
+  stack.replaceChildren(l1, l2)
+  row.setAttribute(MARK, t.carrierSessionId)
+
+  return true
+}
+
+/**
+ * 装订线：回测行高。
+ *
+ * 🔴 判据 = **实测行高**，⛔ 不是"CSS 里写了就算"。宿主若把 `height:32px` 挪到
+ * inline style 或更高特异性上，我们的覆盖会静默失效 —— 那时必须**降级成单行**，
+ * 否则两行会被压进 32px、字叠在一起（比不做还糟）。
+ */
+function verifyAndMaybeDegrade(row: HTMLElement): void {
+  const h = Math.round(row.getBoundingClientRect().height)
+  if (h >= EXPECTED_ROW_H) {
+    row.removeAttribute(DEGRADED)
+    return
+  }
+  // 覆盖没生效 ⇒ 降级：隐藏第二行，只留名称＋代号（仍比原来多信息，且不压字）
+  row.setAttribute(DEGRADED, String(FALLBACK_ROW_H))
+}
+
+/**
+ * 扫一遍侧边栏，把有轨迹的行装饰起来；**没有轨迹的行原样不动**（等级差一眼可见）。
+ *
+ * 幂等：重复调用不会重复插入（靠 `stack` 存在性判断）。
+ */
+export function scanSidebar(): void {
+  if (!sidebarActive()) return
+  const rows = document.querySelectorAll<HTMLElement>('[data-row-key^="session:"]')
+  for (const row of rows) {
+    const sid = sessionIdOfRow(row)
+    if (sid === null) continue
+    const t = rt.bySession.get(sid)
+    if (t === undefined) {
+      // 不属于任何轨迹 ⇒ 若之前装饰过（例如换了 CCC），撤掉
+      if (row.hasAttribute(MARK)) undecorate(row)
+      continue
+    }
+    if (!decorate(row, t)) continue
+    verifyAndMaybeDegrade(row)
+  }
+  // 已标记但轨迹已消失的行也要撤
+  for (const row of document.querySelectorAll<HTMLElement>(`[${MARK}]`)) {
+    const sid = sessionIdOfRow(row)
+    if (sid === null || !rt.bySession.has(sid)) undecorate(row)
+  }
+}
+
+/** 防抖扫描（宿主每次渲染会话树都会产生大量 mutation） */
+function scheduleScan(): void {
+  if (rt.timer !== null) clearTimeout(rt.timer)
+  rt.timer = setTimeout(() => { rt.timer = null; scanSidebar() }, 60)
+}
+
+/**
+ * 注册右键菜单贡献：「查看轨迹详情」。
+ *
+ * ## 🔴 这是**宿主内建能力**，⛔ 不是我们自绘浮层
+ * `ContextMenuTargetMap` 里已有 `session` 族（`{ sessionId, displayTitle }`），
+ * 源码注释逐字：*External plugins extend this map with their own target families*。
+ * 渲染由宿主的 `shell.overlay` 负责（`ui-context-menu` 的 `menu` 条目）。
+ *
+ * ## 🔴 判据：**只有真是轨迹的会话才贡献**
+ * `resolve` 里查我们缓存；不命中 ⇒ 返回 `[]`。
+ * ⛔ 否则菜单里会出现**点了没反应的死项** —— 那是「退役功能残留引用」同族的坏味道。
+ *
+ * @param contextMenus 宿主的 `ctx.contextMenus`
+ * @param onOpen 选中后要做什么（打开详情面板）
+ * @returns 拆除函数
+ */
+export function registerTrajectoryMenu(
+  contextMenus: { register: (c: never) => () => void },
+  onOpen: (t: SidebarTrajectory) => void,
+): () => void {
+  const register = contextMenus.register as unknown as (c: {
+    id: string
+    target: 'session'
+    order: number
+    resolve: (target: { sessionId: string; displayTitle: string }) => Array<{
+      id: string
+      label: string
+      run: () => void
+    }>
+  }) => () => void
+
+  return register({
+    id: 'serenity-trajectory-detail',
+    target: 'session',
+    // 负数 order ⇒ 排在内建项（置顶/重命名/归档…）**之前**，因为它是本需求的主动作
+    order: -100,
+    resolve: (target) => {
+      const t = trajectoryOfSession(target.sessionId)
+      if (t === null) return [] // ⛔ 不是轨迹 ⇒ 不贡献（不做死项）
+      return [
+        {
+          id: 'serenity-trajectory-detail',
+          label: `查看轨迹详情 · ${t.code}`,
+          run: () => onOpen(t),
+        },
+      ]
+    },
+  })
+}
+
+/**
+ * 轨迹详情面板（**纯 DOM**，不走 React）。
+ *
+ * 🔴 为什么是纯 DOM：本模块挂的位置（会话行内部 + 右键菜单回调）宿主没有提供 React 槽。
+ * 自建 React root 会与宿主 renderer 的生命周期打架（卸载时机不可控，热重载时会出现两个 root）。
+ * 纯 DOM 的拆除点是明确的 `remove()`。
+ *
+ * ## 三条实测过的实现细节
+ * 1. **两行都必须钉死 `line-height` 与 `height`** —— 行盒高度由 `line-height` 决定，
+ *    不由子元素 `font-size` 决定（原型阶段实测：子 span 12.5px 而父行盒 19px ⇒ 两行重叠）。
+ * 2. **状态三态各有形色**，`unknown` ⛔ 不与 `idle` 同形。
+ * 3. 关闭路径三条：✕ / 点面板外 / Escape —— 少一条就留一个关不掉的浮层。
+ */
+export interface PanelHandle {
+  /** 打开并显示某条轨迹 */
+  show(t: SidebarTrajectory): void
+  /** 卸载（插件拆除时调用） */
+  dispose(): void
+}
+
+const PANEL_CLS = 'sr-panel'
+const PANEL_STYLE_ID = 'serenity-trajectory-panel-style'
+const PANEL_CSS = `
+.sr-panel{position:fixed;z-index:1200;width:430px;max-width:calc(100vw - 24px);
+  background:var(--dsw-alias-bg-base,#1e1f22);border:1px solid var(--dsw-alias-border-l2,#ffffff1f);
+  border-radius:14px;box-shadow:0 18px 48px rgba(0,0,0,.5),0 3px 10px rgba(0,0,0,.35);
+  overflow:hidden;font-size:12.5px;color:var(--dsw-alias-label-secondary,#cfd3d6)}
+.sr-panel .sr-ph{padding:15px 17px 13px;border-bottom:1px solid var(--dsw-alias-border-l1,#ffffff0f);position:relative}
+.sr-panel .sr-ph .sr-ttl{display:flex;align-items:center;gap:9px;margin-bottom:3px}
+.sr-panel .sr-ph .sr-c{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;font-weight:600;
+  color:var(--dsw-alias-brand-primary,#7fb2f0)}
+.sr-panel .sr-ph .sr-n{font-size:13px}
+.sr-panel .sr-ph .sr-sub{font-size:11px;color:var(--dsw-alias-label-tertiary,#adb2b8)}
+.sr-panel .sr-x{position:absolute;right:12px;top:13px;width:22px;height:22px;border-radius:6px;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  color:var(--dsw-alias-label-tertiary,#adb2b8)}
+.sr-panel .sr-x:hover{background:#ffffff14}
+.sr-panel .sr-kv{display:flex;gap:10px;line-height:1.55;padding:4px 0}
+.sr-panel .sr-kv .k{flex:0 0 66px;color:var(--dsw-alias-label-tertiary,#adb2b8)}
+.sr-panel .sr-kv .v{min-width:0;word-break:break-all}
+.sr-panel .sr-kv .v.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px}
+.sr-panel .sr-body{padding:13px 17px 16px;max-height:330px;overflow-y:auto}
+.sr-panel .sr-pill{display:inline-flex;align-items:center;gap:5px;height:18px;padding:0 8px;
+  border-radius:999px;font-size:10.5px;border:1px solid var(--dsw-alias-border-l2,#ffffff1f)}
+.sr-panel .sr-pill .d{width:5px;height:5px;border-radius:50%;background:currentColor}
+.sr-panel .sr-pill[data-st=run]{color:#4ade80;border-color:rgba(74,222,128,.25);background:rgba(74,222,128,.08)}
+.sr-panel .sr-pill[data-st=idle]{color:#8b8f96}
+.sr-panel .sr-pill[data-st=unknown]{color:#f5b942;border-color:rgba(245,185,66,.25);background:rgba(245,185,66,.08)}
+`
+
+/** 建一个详情面板实例 */
+export function createTrajectoryPanel(): PanelHandle {
+  if (!document.getElementById(PANEL_STYLE_ID)) {
+    const s = document.createElement('style')
+    s.id = PANEL_STYLE_ID
+    s.textContent = PANEL_CSS
+    document.head.appendChild(s)
+  }
+
+  const panel = document.createElement('div')
+  panel.className = PANEL_CLS
+  panel.style.display = 'none'
+  panel.setAttribute('role', 'dialog')
+  panel.setAttribute('aria-label', '轨迹详情')
+
+  const close = (): void => { panel.style.display = 'none' }
+  const onDocPointer = (e: PointerEvent): void => {
+    if (panel.style.display === 'none') return
+    if (!panel.contains(e.target as Node)) close()
+  }
+  const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') close() }
+  document.addEventListener('pointerdown', onDocPointer)
+  window.addEventListener('keydown', onKey, true)
+
+  const show = (t: SidebarTrajectory): void => {
+    const state = carrierStateOf(t.carrierAlive)
+    panel.replaceChildren()
+
+    const ph = el('div', 'sr-ph')
+    const ttl = el('div', 'sr-ttl')
+    ttl.appendChild(el('span', 'sr-c', t.code))
+    ttl.appendChild(el('span', 'sr-n', t.name))
+    ph.appendChild(ttl)
+    ph.appendChild(el('div', 'sr-sub', '认知轨迹 · 无生命周期 · 只换存放位置'))
+    const x = el('div', 'sr-x', '✕')
+    x.addEventListener('click', close)
+    ph.appendChild(x)
+    panel.appendChild(ph)
+
+    const body = el('div', 'sr-body')
+    const kv = (k: string, v: string, mono = false): void => {
+      const row = el('div', 'sr-kv')
+      row.appendChild(el('span', 'k', k))
+      row.appendChild(el('span', mono ? 'v mono' : 'v', v))
+      body.appendChild(row)
+    }
+
+    // 状态：三态各有形色（这里是详情页，用文字 pill；行内用点）
+    const rowSt = el('div', 'sr-kv')
+    rowSt.appendChild(el('span', 'k', '状态'))
+    const pill = el('span', 'sr-pill')
+    pill.setAttribute('data-st', state)
+    pill.appendChild(el('span', 'd'))
+    pill.appendChild(document.createTextNode(CARRIER_LABEL[state]))
+    const cell = el('span', 'v')
+    cell.appendChild(pill)
+    rowSt.appendChild(cell)
+    body.appendChild(rowSt)
+
+    kv('存续', `${t.ageDays} 天${t.hasSessionMd ? ' · 已有 SESSION.md' : ' · 尚无 SESSION.md'}`)
+    kv('载体', t.carrierSessionId, true)
+    kv('目录', t.dirName, true)
+    if (state === 'unknown') {
+      // 🔴「未知不许并入空闲」在界面上的落点：说清它**不是**什么
+      const row = el('div', 'sr-kv')
+      row.appendChild(el('span', 'k', ''))
+      const warn = el('span', 'v', '探针读不到 —— 不等于没有载体')
+      warn.style.color = '#f5b942'
+      row.appendChild(warn)
+      body.appendChild(row)
+    }
+    panel.appendChild(body)
+
+    // 位置：贴侧栏右侧，夹在视口内（⛔ 不许超出）
+    panel.style.display = 'block'
+    const w = panel.offsetWidth || 430
+    const h = panel.offsetHeight || 260
+    panel.style.left = `${Math.max(8, Math.min(296, window.innerWidth - w - 12))}px`
+    panel.style.top = `${Math.max(56, Math.min(120, window.innerHeight - h - 12))}px`
+  }
+
+  document.body.appendChild(panel)
+
+  return {
+    show,
+    dispose: (): void => {
+      document.removeEventListener('pointerdown', onDocPointer)
+      window.removeEventListener('keydown', onKey, true)
+      panel.remove()
+      document.getElementById(PANEL_STYLE_ID)?.remove()
+    },
+  }
+}
+
+/**
+ * 启动侧边栏增强。
+ *
+ * @param currentWorkspace 取「当前工作区路径」的回调（**只是线索**；
+ *   判「是不是 CCC」的是服务端的 `cccRootForCwd`）。
+ *   返回 `undefined` ⇒ 本轮不装饰（等下一次轮询）。
+ * @returns 拆除函数（插件卸载时调用；⛔ 不摘会留 observer 与注入的 `<style>`）
+ */
+export function startTrajectorySidebar(currentWorkspace: () => string | undefined): () => void {
+  if (rt.started) return () => { /* 幂等：第二次启动不重复装 */ }
+  rt.started = true
+
+  if (!document.getElementById(STYLE_ID)) {
+    const style = document.createElement('style')
+    style.id = STYLE_ID
+    style.textContent = CSS
+    document.head.appendChild(style)
+  }
+
+  const refresh = (): void => {
+    void refreshTrajectories(currentWorkspace()).then(() => scheduleScan())
+  }
+
+  // 首次
+  refresh()
+  // CCC 根与轨迹清单会变（切换工作区 / 新建轨迹 / 载体换代）⇒ 定期刷新。
+  // 30s 是**折中**：太密会打服务端，太疏则换工作区后装饰要等很久才撤。
+  const poll = setInterval(refresh, 30_000)
+
+  // DOM 变化时重扫（会话列表重渲染、展开分组、滚动加载）
+  const observer = new MutationObserver(() => scheduleScan())
+  observer.observe(document.body, { childList: true, subtree: true })
+  rt.observer = observer
+  scheduleScan()
+
+  return () => {
+    clearInterval(poll)
+    if (rt.timer !== null) { clearTimeout(rt.timer); rt.timer = null }
+    observer.disconnect()
+    rt.observer = null
+    clearAllDecorations()
+    document.body.classList.remove('sr-row-ccc')
+    rt.started = false
+    rt.root = null
+    rt.bySession = new Map()
+    document.getElementById(STYLE_ID)?.remove()
+    notify()
+  }
+}
