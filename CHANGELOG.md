@@ -14,6 +14,54 @@
 
 ---
 
+## v1.142.5 — 2026-12-13（**修正**：自触发环的过滤改成「逐条判归属」—— v1.142.4 那一刀切会吞掉宿主的账）
+
+> **一句话**：v1.142.4 发布后我自己又看出它的漏洞 —— `if (rt.writing > 0) return` 是**一票否决**，
+> 而 mutation 回调是**批**的。本版把过滤改成 `records.every(isOurMutation)`。
+> ⚠️ v1.142.4 的 tarball 当时还没传播到（record/tarball 均 404）⇒ **直接由本版取代，⛔ 不单独装机**。
+
+### ① 一刀切会吞掉宿主的账
+
+`decorate` 的写入与宿主的行重建**可能落在同一批 mutation 里**。一刀切下去，
+那一批里「宿主真的变了」这条事实被一起丢掉 ⇒ 要等下一次宿主变化或 30 秒轮询才补上。
+**等于用一个静默失效换掉一个 CPU 缺陷** —— 这类"修法自己引入新缺陷"必须当场堵掉。
+
+### ② 改法：逐条判归属
+
+```ts
+const observer = new MutationObserver((records) => {
+  if (records.length > 0 && records.every(isOurMutation)) return
+  scheduleScan()
+})
+```
+
+`isOurMutation` 两道判据，任一成立即算我方：
+1. **在写入窗口内**（`rt.writing > 0`）**且**目标落在我们自己填的那棵子树
+   （`sr-stack` / `sr-l1` / `sr-l2`），或目标行带我们的属性（`MARK` / `SIG`）；
+2. 目标是 `body`（我们只在 `body` 上加/去 `sr-row-ccc`）。
+
+⇒ 宿主重建 `sessionRow` 时动的是**它自己的子树** ⇒ 判为不是我方 ⇒ **照常扫描**。
+即便 `rt.writing` 因微任务时序错位读到 0，宿主的行重建也**不会**被误判成我方。
+
+### ③ 🔴 判据侧：我的第一版断言是**假绿**，变异检验当场抓出
+
+第一版判据只断言源码里「含 `rt.writing <= 0`」与「含 `CLS.stack`」。
+我把 `isOurMutation` 改成 `if (writing<=0) return false; … return false`（子树判据整段变成**死代码**）
+—— **测试照样全绿**：因为那两个字面量还在。这正是判据 ⑮「绿，是因为它只读了字面量」。
+
+改法 = 钉**控制流**而不是钉字面量：
+- 断言返回点数量恰为 **4**（写入窗口负控／非 Element 负控／body 正控／子树正控），
+  外加末尾那条 `hasAttribute` 表达式必须真 `return`；
+- 断言 `CLS.stack` **出现在**首个 `return false` **之后**（顺序错了也算红）。
+变异复验：插入 `return false` 的死代码 ⇒ **红**（`expected 5 to be 4`）。改回全绿。
+
+### ④ 门禁
+
+test **4242** ／ coverage **91.12%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／
+build（client 288,171 B）／ pack-check **208** ／ typecheck-scripts。
+
+---
+
 ## v1.142.4 — 2026-12-13（**修正**：自触发环 ＋ 「读不到」被当成「不在 CCC」 —— owner 报的两件事）
 
 > **一句话**：owner 报「实现不稳定，而且 CPU 占用高」。我**先取证后改**，量出两个独立缺陷，
@@ -6105,6 +6153,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.142.5 | 2026-12-13 | **修正：自触发环的过滤改成「逐条判归属」**（v1.142.4 发布后我自己又看出它的漏洞）。① **一刀切的害处**：`if (rt.writing > 0) return` 是一票否决，而 mutation 回调是**批**的 —— `decorate` 的写入与宿主的行重建可能同批到达 ⇒ 把「宿主真的变了」一起吞掉，要等下次宿主变化或 30 秒轮询才补上，**等于用一个静默失效换掉一个 CPU 缺陷**。② **改法**：`records.every(isOurMutation)` —— 只有**整批**都出自我方才早退；`isOurMutation` 两道判据＝在写入窗口内**且**目标是 `sr-stack`/`sr-l1`/`sr-l2` 或带 `MARK`/`SIG` 的行，或目标为 `body`（我们只在那儿加 `sr-row-ccc`）⇒ 宿主重建 `sessionRow` 时动的是它自己的子树 ⇒ 判为不是我方 ⇒ 照常扫描。③ 🔴 **判据侧我的第一版是假绿，变异检验当场抓出**：只断言源码「含 `rt.writing <= 0`／含 `CLS.stack`」，把子树判据整段改成死代码后**测试照样全绿**（字面量还在）—— 判据 ⑮ 的形态；改钉**控制流**：返回点恰为 **4** ＋ `CLS.stack` 必须出现在首个 `return false` **之后** ＋ 末尾 `hasAttribute` 必须真 `return`。变异复验：插入 `return false` ⇒ 红（`expected 5 to be 4`），改回全绿。④ 门禁 test **4242** ／ coverage **91.12%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 288,171 B）／ pack-check **208** ／ typecheck-scripts。⚠️ v1.142.4 的 tarball 当时仍 404 ⇒ **本版直接取代，⛔ 1.142.4 不单独装机** |
 | v1.142.4 | 2026-12-13 | **修正：自触发环 ＋ 「读不到」被当成「不在 CCC」**（owner 报「实现不稳定，而且 CPU 占用高」，先取证后改）。① **自触发环取证**（页面里**镜像插件自己的 observer 选项**来计数，⛔ 不是另造一个）：38 秒**静置**窗口 4 680 条 mutation，其中**我方写入 4 688 / 6 696 ≈ 99.9%**（宿主只占 8 条）⇒ `decorate` 的 `replaceChildren` ＋ `setAttribute` 就在被观察的树上，observer **自己叫醒自己**，节拍 = `scheduleScan` 的 60ms 防抖。② **主线程成本**：20 秒窗口 `scanSidebar` **15.4 次/秒**、`getBoundingClientRect` **2 482 次**共 **1 314 ms = 6.64% 主线程**、单次均值 **0.53 ms**（强制同步布局签名）；`replaceChildren`/`querySelector` ≈ 0 ⇒ **贵的就是那个写后读**。③ **修法三处**：`withWrite()` ＋ observer 里 `rt.writing > 0` 早退（用 `queueMicrotask` 复位，因为 MutationObserver 回调也是微任务且先入队）／`decorate` 加**内容指纹** `data-serenity-sig`（内容没变就一个字都不写）／行高测量走 `scheduleVerify`（`WeakSet` 每行一次 ＋ 攒一帧一起量，n 次强制 layout 收成 1 次；宿主重建行 ⇒ 新元素 ⇒ 自动重量，不漏真降级）。④ **「不稳定」的真因**：`fetchTrajectories` 把**网络失败/非 2xx** 与**服务端说不在 CCC** 都返回 `null` ⇒ 一次瞬时失败走「不在 CCC」分支 ⇒ `clearAll()`。**实测复现**：只让一次 fetch reject，`decorated` **15 秒内 8 → 0 且一直不回来**（下次轮询还要 30 秒）⇒ 用户看到的就是"时有时无"。修 = 取数结果改三态，`failed` ⇒ **保留上一轮状态**、返回 `false`、⛔ 绝不 `clearAll()`；`notify()` 只在轨迹内容真变时调。⑤ **顺带做掉 D8**：环修好后 observer 只在宿主真变时触发 ⇒ `scanSidebar` 比对 `currentWorkspaceId()` 与上一轮，**变了立刻刷新**。⚠️ 它是 ① 的结果、⛔ 不是 ① 的原因。⑥ **判据侧**：原有「网络失败 ⇒ 视为不在 CCC」与「非 2xx ⇒ 同样保守退回」两条**把缺陷钉成了期望行为**（所以绿了整整四版）⇒ 改成断言**读失败不撤**，并补正控（服务端**明确** `root:null` 时仍要撤）；新增 `D9` 组 5 条形态判据钉住三处止血点。**变异两靶**：改回 `clearAll` ⇒ 精确红 2（正是那两条）／反转 observer 判据 ＋ 指纹退化成只比 MARK ⇒ 精确红 2（正是 D9 对应两条）。门禁 test **4241** ／ coverage **91.19%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 286,946 B）／ pack-check **208** ／ typecheck-scripts。⚠️ 覆盖率首跑红在 `browser-slot-service.test.ts`，**不是回归** —— 我的 live 槽位 `b1` 与测试固定端口 9301 撞了；判据 = 释放 b1 后同命令复跑转绿（4190 tests） |
 | v1.142.3 | 2026-12-13 | **修正：补上「当前工作区」信号 —— 闸门最后一环**。① v1.142.2 把服务端的**逐行归属过滤**做对了，但真机第 4 格（非 CCC 负控）**仍红**；三组只改一个变量的对照：无参（**真实客户端就是这样打的**）⇒ root=本 CCC / 24 条；`?workspace=<另一个 CCC 的规范路径>` ⇒ root=那个 CCC / **0 条**；过滤前 ⇒ 26 条 ⇒ **过滤有效，但客户端从不传**，服务端只能按「当前会话 cwd」兜底，而那个 cwd 恒是本会话所在工作区 ⇒ 用户切工作区没用。② **取证：信号一直都在，是我看错了地方** —— 侧栏工作区行逐字带 `data-row-key="workspace:<uuid>"`（6 条全带）＋ `aria-expanded`，宿主 `workspaceRegistry.get(id)` → `WorkspaceEntity.get path()` 现成；v1.142.1 我找的是 `sessions.list` 快照里的 `cwd`（那里确实没有），而**侧栏自己的工作区行里一直有**。🔴 **实测还推翻了我自己的假设**：原以为"展开的分组只有一个"，真机上点开 `home` 后 `home` 与 `home-serenity` **同时展开**（3+6 行）⇒ 不能取"非空分组"、也不能"多个就挑第一个"。③ **修法**：客户端 `currentWorkspaceId()` 取**唯一** `aria-expanded="true"` 且有非空 id 的行（**多展开/零展开一律 undefined，不猜**；「未分组」空 id 不算），`refreshTrajectories` 参数由 `workspace`（路径）改成 **`workspaceId`**（uuid）；🔴 `startTrajectorySidebar` **去掉那个外部回调参数** —— 它在 v1.142.1 被传成 `() => undefined`，签名留着就等于邀请下一轮再传一次恒空值；服务端新增 `pathOfWorkspaceId()`（`get(id).path`，回落按 id 在 `list()` 里找，都取不到则回落既有链路）与 `resolveWorkspace` 的 `workspaceId` 档（**排在一切兜底之前**）。⛔ **不用工作区标题做键** —— `WorkspaceEntity` 注释逐字 *Different canonical paths may share a display title*，标题可改可重名，改名后静默接错。④ **判据 +5（共 33）**，含**反面断言「⛔ 不许退回 `workspace=<路径>`」**；变异：把「多展开不猜」改成「挑第一个」⇒ **精确红 1**（`expected 'aaa' to be undefined`），而那条红的形态正是真机上的静默接错 —— 同时展开两个工作区时装饰会跳到另一个工作区。门禁 test **4235**／build client **281,825 B**。⚠️ **诚实边界**：`workspaceRegistry.get(id)` 在本装配是否可用**未验**（`.d.ts` 逐字有，但本轨迹已两次栽在「`.d.ts` 有而装配里没有」：`webApp`／`connection.authentication`）⇒ 已写两级回落，但装机后**必须真打一次 `?workspaceId=<真 uuid>` 看 root 是否真变**；多工作区负控与 D6 窄屏弹层同样仍未验 |
 | v1.142.2 | 2026-12-13 | **修正：v1.142.1 装上后装饰真的出现了，随后照出四个一直存在、只在 0 装饰时看不见的缺陷**。① **行高恒 32px**：`[class*="sessionRow"]:has([MARK])` 里 `:has()` 找的是**后代**，而 `MARK` 写在**行自身**（真机 `descendantsWithAttr=0`）⇒ 规则**恒不匹配**（无效 CSS 选择器不报错，只有装订线写的 `degraded` 留下痕迹）⇒ 全部降级单行；改属性选择器后真机页内实测 5/5 → **44px**。② **存续恒 0 天**：`ageDays` 取**目录 mtime**，而 LOG 追加会不断刷新它 ⇒ 只要轨迹还在被写就恒为 0（S142 建于 2026-08-24、真机显示「0 天」）；改 `ageDaysOf` 按**目录名日期前缀**算（本地零点口径），无前缀旧目录退回 mtime。③ **状态标记越权（owner「移动端效果不太对头」）**：宿主槽里**本来就有** `-IMPnq_spinner[data-state]`，我们又追加 `.sr-dot` ⇒ 同一槽两个指示器、且宿主 `ongoing/done/null×4` 与我们的 `run`×8 **互相矛盾**；`idle` 的 1.5px 空心环还与宿主的环**像素级重合**（移动端小尺寸＝一个"双球"）；改**挪进我们自己那一行**＋**形状语言**（▸ ◦ ？）＋ `title` 写明「轨迹 X · 载体在跑」。④ **多工作区闸门失效（D3/D4，A144=① owner 裁定）**：真机负控红了 —— 切到 `home` 后 home-serenity 的 5 行仍被装饰；根因是 `resolveWorkspace` 无参时走「**唯一** CCC 根」兜底，而那条兜底是为「单 CCC 部署＋远程访问缺 sessionId」设计的，「侧边栏同时列多个工作区」正是把闸门推到服务端的理由 ⇒ **两个前提互相抵消**；修法 = 用 `workspaceRegistry.list()` 的 `path` ＋ `sessionIds` **逐行**判归属，且**三个失败方向一律「谁都不装饰」**（台账不可用／workspace 不在台账／零会话），⛔ 不「全都归它」。⑤ **详情面板窄屏盖满整屏（D6）**：定位靠以 296 为上限的夹位常量（桌面侧栏宽），移动端 430px 会盖满 ⇒ 加 `@media (max-width:560px)` 底部弹层并把断点抽成 `PANEL_NARROW_PX`。**变异四靶全精确**：`:has()` 放回 ⇒ 红 1／`ageDays` 改回 mtime ⇒ 红 2（正控绿）／`owned` 两处 `return null` 改成"全给" ⇒ 红 3／形状三态塌陷 ⇒ 红 1。门禁 test **4230** ／ build client **280,032 B**。⚠️ **诚实边界**：`workspaceRegistry` 本装配可用已真机证实（`/serenity/config` 返回 4 条真实路径），但 **`sessionIds` 在这个装配里是否非空未验**（它是 `record.sessionIds.filter(candidateMatches)`，静态读不出值）—— 若为空则安全地不装饰但功能静默失效 ⇒ 装机后必须看 `decorated > 0`；移动端观感与装机产物里的 44px **均未复核** |

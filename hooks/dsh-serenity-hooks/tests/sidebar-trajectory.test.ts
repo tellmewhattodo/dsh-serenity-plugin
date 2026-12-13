@@ -412,13 +412,41 @@ describe('D9 —— 自触发环：observer ⛔ 不许被我们自己的写入�
    */
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
 
-  it('🔴 observer 回调必须先判 `rt.writing` 再 scheduleScan', () => {
-    const cb = /new MutationObserver\(\(\) => \{[\s\S]*?\n  \}\)/.exec(src)?.[0]
+  it('🔴 observer 回调必须按归属过滤（全是我方才早退），且仍会对宿主变化重扫', () => {
+    const cb = /new MutationObserver\(\(records\) => \{[\s\S]*?\n  \}\)/.exec(src)?.[0]
     expect(cb, '找不到 MutationObserver 回调 —— 判据要跟着实现一起更新').toBeDefined()
     expect(cb as string, '⛔ 不过滤我方写入 ⇒ 自触发环（真机 99.9% 的 mutation 是我方）')
-      .toMatch(/rt\.writing > 0/)
+      .toContain('isOurMutation')
+    // 🔴 必须是 `every`（逐条判归属）而⛔ 不是一刀切：我方与宿主的 mutation 会同批到达，
+    //    一刀切会把「宿主真的变了」一起吞掉。
+    expect(cb as string, '必须逐条判：`every` 才等价于"这一批全是我方"').toContain('every')
+    expect(cb as string, '⛔ 不要退回 `rt.writing > 0` 一票否决').not.toMatch(/if \(rt\.writing > 0\) return/)
     // 正控：确认它**仍然**会对宿主变化重扫（不是干脆不扫了）
     expect(cb as string).toContain('scheduleScan()')
+  })
+
+  it('🔴 `isOurMutation` 有两道判据：写入窗口 ＋ 目标必须是我们填的那棵子树', () => {
+    const body = /function isOurMutation[\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 isOurMutation —— 判据要跟着实现一起更新').toBeDefined()
+    // ⚠️ 这条判据原先只断言「含 `rt.writing <= 0` / `CLS.stack`」—— **变异检验当场证伪**：
+    //    把函数体改成 `if (writing<=0) return false; ... return false`（子树判据整段变成死代码）
+    //    时它**照样绿**，因为那两个字面量还在。⇒ 改成钉**控制流顺序**：
+    //    子树判据必须真的**在**返回路径上，而 `return false` 只能有一次（最前那道负控）。
+    //    这是「绿，是因为它只读了字面量」的同族（判据 ⑮）。
+    const returns = (body as string).match(/return\s+\w+|return\s*$/g) ?? []
+    // 4 个返回点 = ①写入窗口负控 ②非 Element 负控 ③body 正控 ④子树正控（末尾那条 hasAttribute 表达式另算）
+    expect(returns.length, '`isOurMutation` 的返回点数量突变 —— 多半是某段判据变成了死代码').toBe(4)
+    expect(body as string, '末尾的行属性判据必须真的 return（⛔ 不能变成死代码）')
+      .toMatch(/return \(t as Element\)\.hasAttribute\?\.\(MARK\)/)
+    expect(body as string).toMatch(/if \(rt\.writing <= 0\) return false/)
+    // 正向判据必须出现在负控之后、且真的 return true
+    const clsAt = (body as string).indexOf('CLS.stack')
+    const firstFalse = (body as string).indexOf('return false')
+    expect(clsAt, 'CLS.stack 判据不见了').toBeGreaterThan(-1)
+    expect(clsAt, '子树判据落在负控之前 ⇒ 顺序错了').toBeGreaterThan(firstFalse)
+    expect(body as string, '子树命中必须 return true').toMatch(/\)\s*return true/)
+    // 行自身被我们改属性那一档也要在返回路径上
+    expect(body as string).toMatch(/hasAttribute\?\.\(MARK\)/)
   })
 
   it('🔴 `withWrite` 用微任务复位计数（MutationObserver 回调同为微任务 ⇒ 一定读到 >0）', () => {

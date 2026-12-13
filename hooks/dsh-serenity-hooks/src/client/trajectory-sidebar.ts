@@ -239,6 +239,29 @@ function withWrite<T>(fn: () => T): T {
 }
 
 /**
+ * 这条 mutation 是不是**我们自己的**写入？
+ *
+ * 判据两条，任一成立即算我方：
+ *  ① 我们在写（`rt.writing > 0`）**且**目标落在我们自己填的那棵子树里
+ *     （`sr-stack` / `sr-l1` / `sr-l2`，或行自身被改属性 `data-serenity-*`）；
+ *  ② 目标是 `body`（我们只在 `body` 上加/去 `sr-row-ccc` 那个类）。
+ *
+ * 🔴 「目标是不是宿主节点」这件事**同时**是第二道保险：即便 `rt.writing` 因为某种
+ * 微任务时序错位读到了 0，宿主的行重建（`sessionRow` 子节点变化）也**不会**被误判成我方；
+ * 反过来，就算宿主在我们的写入窗口里也动了，它动的是它自己的子树 ⇒ 判为「不是我方」⇒ 照常扫描。
+ */
+function isOurMutation(r: MutationRecord): boolean {
+  if (rt.writing <= 0) return false
+  const t = r.target
+  if (!(t instanceof Element)) return false
+  if (t === document.body) return true
+  const cls = String((t as Element).className ?? '')
+  if (cls.includes(CLS.stack) || cls.includes(CLS.l1) || cls.includes(CLS.l2)) return true
+  // 行自身被我们改属性（MARK / SIG / DEGRADED）—— 行是宿主的节点，但**改动是我们发起的**
+  return (t as Element).hasAttribute?.(MARK) === true || (t as Element).hasAttribute?.(SIG) === true
+}
+
+/**
  * 装饰落点（DOM 侧的唯一写点）。
  *
  * 🔴 **为什么做成可注入的**（2026-12-13）：本仓 **client 侧没有 DOM 测试环境**
@@ -918,10 +941,15 @@ export function startTrajectorySidebar(): () => void {
   // 🔴🔴 **必须滤掉我们自己的写入**（2026-12-13 真机取证，本版主要缺陷）：
   //  `decorate` / `undecorate` 写的正是被观察的那棵树 ⇒ 不过滤就是**自触发环**。
   //  真机 38 秒静置窗口：4 680 条 mutation，**4 688/6 696 ≈ 99.9% 出自我方**；
-  //  环的节拍 = `scheduleScan` 的 60ms 防抖 ⇒ **15.4 次扫描/秒**，永久不停。
-  //  ⇒ 过滤依据 = `rt.writing > 0`（写在 `withWrite` 里，见其头注）。
-  const observer = new MutationObserver(() => {
-    if (rt.writing > 0) return // 我方写入 ⇒ ⛔ 不自己叫醒自己
+ //  环的节拍 = `scheduleScan` 的 60ms 防抖 ⇒ **15.4 次扫描/秒**，永久不停。
+  //
+  //  🔴 **过滤必须逐条判归属，⛔ 不能只凭 `rt.writing > 0` 一票否决**：
+  //  mutation 回调是**批**的，我方写入与宿主写入可能落在同一批里；一刀切会把
+  //  「宿主真的变了」一起吞掉，那一格就要等到下一次宿主变化或 30 秒轮询才补上。
+  //  ⇒ 判据 = 这一批**是否全部出自我方**（见 `isOurMutation`）：全是 ⇒ 不叫醒自己；
+  //     只要有一条不是 ⇒ 照常扫描（宿主的账不能赖掉）。
+  const observer = new MutationObserver((records) => {
+    if (records.length > 0 && records.every(isOurMutation)) return // 全是我方 ⇒ ⛔ 不自己叫醒自己
     scheduleScan()
   })
   observer.observe(document.body, { childList: true, subtree: true })
