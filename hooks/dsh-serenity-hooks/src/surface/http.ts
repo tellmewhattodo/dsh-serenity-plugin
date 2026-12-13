@@ -241,40 +241,6 @@ export function resolveWorkspaceCore(
  * **单一真相源**，⛔ 不让调用方另写一份"找 CCC"的逻辑。
  */
 /**
- * 当前工作区**管着哪些会话**（A144=① 的判据来源）。
- *
- * 用宿主自己的台账（`ctx.workspaceRegistry.list()`）：每个 Workspace 带
- * `path`（`fs.realpath` 规范化过的目录）与 `sessionIds`（归它管的会话）。
- * 按 `path` 找到当前工作区 ⇒ 返回它的会话集合 ⇒ 调用方**逐行**过滤。
- *
- * ⚠️ **三种情形一律返回 `null`（= 谁都不装饰），⛔ 不返回"全部"**：
- *   ① 台账服务不可用（未装配 / `list()` 抛）
- *   ② 当前 workspace 不在台账里（进程 cwd 兜底出来的路径不归任何工作区）
- *   ③ 该工作区 `sessionIds` 为空
- * 理由与既有裁决同源（`resolveWorkspaceCore` 的「多候选不猜」）：**响亮地不装饰，优于静默接错**。
- * 把「判不出来」当成「全部归它」正是本轮要修的那条缺陷的形态。
- *
- * @param ctx 宿主上下文
- * @param workspace 当前工作区路径（来自 `resolveWorkspace`）
- */
-export function ownedSessionIdsOf(ctx: Context, workspace: string): Set<string> | null {  if (!workspace) return null
-  let rows: Array<{ path?: string; sessionIds?: readonly string[] }> = []
-  try {
-    const registry = hostService<{
-      list?: () => Array<{ path?: string; sessionIds?: readonly string[] }>
-    }>(ctx, 'workspaceRegistry')
-    rows = registry?.list?.() ?? []
-  } catch {
-    return null // ① 台账不可用
-  }
-  const hit = rows.find((w) => typeof w.path === 'string' && w.path === workspace)
-  if (hit === undefined) return null // ② 不在台账里
-  const ids = hit.sessionIds ?? []
-  if (ids.length === 0) return null // ③ 空工作区
-  return new Set(ids)
-}
-
-/**
  * 按宿主的**工作区 id** 取它的规范目录。取不到 ⇒ `undefined`（调用方回落既有链路）。
  *
  * 🔴 为什么需要这一档（v1.142.3，owner 裁 A144=① 之后的最后一环）：
@@ -531,22 +497,63 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           sendJson(res, 405, { error: 'method not allowed' })
           return
         }
+        /**
+         * 🔴🔴 **v1.142.6 架构重做：归属判定按「会话自己的身份」，⛔ 不再按「当前展开了哪个工作区」**
+         *
+         * 旧设计（v1.142.0~.5）要客户端从侧栏 DOM 的 `aria-expanded` 反推"用户此刻在哪个工作区"
+         * 再传上来。那条路有三个结构性毛病，全部在真机上咬过人：
+         *  ① 宿主每重渲染一次会话列表（时间戳「5 分钟」→「刚刚」）都会重写 `aria-expanded`，
+         *     中间存在 0 / 2 个展开的**瞬时窗口** ⇒ 一次坏采样就答 `root:null` ⇒ 整屏装饰被撤。
+         *  ② `root:null` 同时代表「这不是 CCC 工作区」与「我没采到」，客户端**分不开**。
+         *  ③ 它让浏览器承担**判定**职责 —— 而归属本来就只有服务端知道（`cccRootForCwd`）。
+         *
+         * 新设计：**每个会话自己就有 `header.cwd`**，`cccRootForCwd(cwd)` 就能判它属于哪个 CCC。
+         * 于是客户端**不需要知道任何工作区信息**，它只问"这些 sessionId 里哪些是轨迹载体"。
+         * ⇒ 客户端退回纯渲染层；「只对 CCC 生效」这条硬规矩**在服务端逐条成立**，
+         *   而且**与用户的展开/折叠状态完全无关**。
+         *
+         * 判据：行的归属 = 它自己的 cwd 上溯出的 CCC 根，⛔ 不是"用户此刻看着哪个分组"。
+         */
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-        const workspace = resolveWorkspace(ctx, {
-          sessionId: url.searchParams.get('sessionId') ?? undefined,
-          workspace: url.searchParams.get('workspace') ?? undefined,
-          workspaceId: url.searchParams.get('workspaceId') ?? undefined,
-        })
-        const root = cccRootForCwd(workspace)
-        if (!root) {
-          // ⛔ 不是 CCC ⇒ 空表 + root:null。浏览器侧看到这个就**一个字都不改**。
+        const idsParam = url.searchParams.get('sessionIds') ?? ''
+        const wanted = idsParam.split(',').map((s: string) => s.trim()).filter((s: string) => s !== '')
+        // 客户端把侧栏现存的会话行 id 一次报上来；空 ⇒ 没行可装饰（不是"不在 CCC"）
+        if (wanted.length === 0) {
           sendJson(res, 200, { root: null, sessions: [] })
           return
         }
         const alive = hostAliveProbe(ctx)
+        /** sessionId → 它自己所属的 CCC 根（`null` = 不在任何 CCC 里） */
+        const relOf = (sessionId: string): { cwd: string; root: string } | null => {
+          const session = hostSessions(ctx)?.get?.(sessionId as SessionId)
+          const cwd = session?.header?.cwd
+          if (typeof cwd !== 'string' || cwd === '') return null
+          const r = cccRootForCwd(cwd)
+          return r === null ? null : { cwd, root: r }
+        }
+        // 本次请求涉及的 CCC 根集合：本端点在单次请求里**只服务一个根**（多个根 ⇒ 客户端会分行问）
+        const wantedSet = new Set(wanted)
+        const roots = new Set<string>()
+        for (const sid of wantedSet) {
+          const rel = relOf(sid)
+          if (rel !== null) roots.add(rel.root)
+        }
+        // 🔴 多个不同 CCC 根同时出现 ⇒ 不猜（与 `resolveWorkspaceCore` 的「多候选不猜」同一条纪律）。
+        //    实际上不会发生：轨迹载体只住在各自 CCC 的 AGENT_SESSIONS/ 下，跨根混杂说明客户端报错了。
+        if (roots.size > 1) {
+          sendJson(res, 200, { root: null, sessions: [], reason: 'multi-root' })
+          return
+        }
+        const root = roots.size === 1 ? [...roots][0] as string : null
+        if (!root) {
+          // 这些行**逐条都不是 CCC 会话** ⇒ 确定性否定（客户端可以干净退回）
+          sendJson(res, 200, { root: null, sessions: [] })
+          return
+        }
         // 逐条解析：轨迹 → 载体宿主会话 id → 该属性只在这一格成立
         const sessions = listActiveTrajectories(root, alive)
-          .filter((t) => t.carrierSessionId !== null)
+          // 🔴 只留客户端**此刻真有行**的那些（不再依赖任何工作区参数）
+          .filter((t) => t.carrierSessionId !== null && wantedSet.has(t.carrierSessionId))
           .map((t) => ({
             sessionId: t.carrierSessionId,
             code: t.sessionId === '' ? t.dirName : t.sessionId,
@@ -556,23 +563,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             ageDays: t.ageDays,
             hasSessionMd: t.hasSessionMd,
           }))
-        // 🔴 **A144=①（owner 2026-12-13 裁）：按「行」判归属，⛔ 不按「进程里唯一的 CCC」判**
-        //
-        // 缺陷（真机负控红了）：`resolveWorkspace` 无参时走「**唯一** CCC 根」兜底，而本机非 `_`
-        // 前缀的 CCC 根确实只有一个 ⇒ 无论用户切到哪个工作区，都返回 home-serenity 的轨迹
-        // ⇒ 浏览器把 home-serenity 的会话行装饰掉，「只对 CCC 生效」不成立。
-        //
-        // 修法 = 用宿主自己的工作区台账逐条过滤：`workspaceRegistry.list()` 的每个 Workspace
-        // 带 `path`（规范目录）与 `sessionIds`（归它管的会话）。把每条轨迹的载体会话
-        // 只保留**属于当前工作区**的那些 ⇒ 归属判在「行」上，闸门才真的成立。
-        //
-        // ⚠️ 三个失败方向都按「保守 = 不装饰」处理，⛔ 不按「那就全给」处理：
-        //   台账不可用 / 当前 workspace 不在台账里 / 该 workspace 一条会话都没有。
-        const owned = ownedSessionIdsOf(ctx, workspace)
-        // `s.sessionId` 的类型是 `string | null`（上面的 filter 已排除 null，但闭包里收窄不过去）
-        const filtered =
-          owned === null ? [] : sessions.filter((s) => s.sessionId !== null && owned.has(s.sessionId))
-        sendJson(res, 200, { root, sessions: filtered })
+        sendJson(res, 200, { root, sessions })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })
       }

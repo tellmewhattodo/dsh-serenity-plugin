@@ -51,6 +51,12 @@ export interface SidebarTrajectory {
 interface TrajectoriesWire {
   /** CCC 根；`null` ⇒ 不在任何 CCC 里 ⇒ 一条都不装饰 */
   root: string | null
+  /**
+   * 服务端**无法判定**（本次报上来的行跨了多个 CCC 根 ⇒ 服务端按「多候选不猜」拒绝）。
+   * 与 `root:null` 是两件事：前者是"我没测出来"，后者是"测出来了，不是 CCC"。
+   * ⇒ 客户端必须当**无操作**，⛔ 不许撤装饰（2026-12-13 真机）。
+   */
+  reason?: 'multi-root'
   sessions: Array<{
     sessionId: string
     code: string
@@ -198,8 +204,8 @@ interface SidebarRuntime {
   verifyPending: HTMLElement[]
   /** 已排的那一帧（null = 没有排） */
   verifyHandle: number | null
-  /** 上一轮拿到的「当前工作区」信号（用于**事件驱动**刷新，D8） */
-  lastWorkspaceId: string | undefined
+  /** 上一轮侧栏会话行 id 集合的签名（用于**事件驱动**刷新，D8 的替代物） */
+  lastRowSig: string
 }
 
 const rt: SidebarRuntime = {
@@ -213,7 +219,7 @@ const rt: SidebarRuntime = {
   verified: new WeakSet<Element>(),
   verifyPending: [],
   verifyHandle: null,
-  lastWorkspaceId: undefined,
+  lastRowSig: '',
 }
 
 /**
@@ -386,61 +392,36 @@ async function fetchTrajectories(query: string): Promise<TrajectoriesResult> {
 }
 
 /**
- * 找「用户此刻在看的那个工作区」的稳定 id。
+ * 🔴🔴 **v1.142.6 架构重做：客户端不再有任何"当前工作区"的概念**（owner「客户端不应当只是个
+ * 渲染层吗」「44px 双层是一定要的」）。
  *
- * 🔴 信号来源（2026-12-13 真机取证，⛔ 非推测）：宿主的侧栏工作区行
- * `data-row-key="workspace:<uuid>"`（实测 6 条全带），并带 `aria-expanded`。
+ * 被删掉的是 `currentWorkspaceId()` / `rememberedWorkspaceId()` / `workspaceIdOfRow()` 一整套：
+ * 它们从侧栏 DOM 的 `aria-expanded` 反推"用户此刻在哪个工作区"，再传给服务端。
+ * 那条路把**判定**职责放进了浏览器，而归属本来只有服务端知道；更糟的是宿主每重渲染一次
+ * 会话列表（时间戳「5 分钟」→「刚刚」）都会重写 `aria-expanded`，中间有 0/2 个展开的
+ * 瞬时窗口 ⇒ 一次坏采样答出 `root:null` ⇒ **整屏装饰被撤**（owner 看到的「又消失」）。
  *
- * 判据按优先级：
- *  ① **唯一展开且有会话行**的那个 ⇒ 就是它（最常见：用户只展开一个工作区）
- *  ② 多个展开 ⇒ **不猜**，返回 `undefined`（让服务端按既有链路判）
- *     ⚠️ 这是实测逼出来的：我一开始以为"展开的分组只有一个"，真机上点开 `home` 之后
- *     `home` 与 `home-serenity` **同时展开**（3 行 + 6 行），那个假设当场不成立。
- *  ③ 一个都没展开 ⇒ `undefined`
- *
- * ⛔ 用 **id** 而不是标题：标题可改、可重名（`WorkspaceEntity` 注释逐字
- * *Different canonical paths may share a display title*）⇒ 拿标题当键，改名后静默接错。
+ * 现在客户端只做一件事：**把侧栏现存的会话行 id 报上去**，服务端逐条按
+ * "该会话自己的 cwd 属于哪个 CCC" 回答"哪些是轨迹载体"。
+ * ⇒ 归属与用户的展开/折叠状态**彻底无关**，客户端退回纯渲染层。
  */
-export function currentWorkspaceId(): string | undefined {
-  const rows = [...document.querySelectorAll<HTMLElement>('[data-row-key^="workspace:"]')]
-  const expanded = rows.filter((r) => {
-    const id = workspaceIdOfRow(r)
-    if (id === '') return false // 「未分组」的 key 是 `workspace:`（空 id），它不是真工作区
-    if (r.getAttribute('aria-expanded') !== 'true') return false
-    return true
-  })
-  if (expanded.length !== 1) return undefined // ② 多展开或零展开 ⇒ 不猜
-  const id = workspaceIdOfRow(expanded[0] as HTMLElement)
-  return id === '' ? undefined : id
-}
-
-/** 从 `data-row-key="workspace:<uuid>"` 取 uuid；不是工作区行或 id 为空 ⇒ `''` */
-function workspaceIdOfRow(row: HTMLElement): string {
-  const key = row.getAttribute('data-row-key') ?? ''
-  const m = /^workspace:(.+)$/.exec(key)
-  return m?.[1] ?? ''
-}
 
 /**
  * 刷新缓存。
  *
- * 🔴 **闸门在这里，而且是「逐行」的**：服务端只返回**属于该 CCC 的**会话，
- * `root === null` ⇒ 一条都不给 ⇒ 我们清空并撤掉全部装饰。
+ * 🔴 **闸门在服务端，而且是「逐条按会话身份」的**：客户端只报"侧栏现存哪些会话行"，
+ * 服务端用每条会话**自己的** `header.cwd` 上溯 CCC 根 ⇒ 只有真属于某个 CCC 的行才被回答。
+ * 因此「只对 CCC 生效」与用户的展开/折叠状态**彻底无关**，浏览器不再承担判定。
  *
- * 🔴 **必须传「当前工作区」的信号，否则闸门形同虚设**（2026-12-13 真机第 4 格）：
- * 不传时服务端按「当前会话 cwd」兜底，而那个 cwd 恒是本会话所在工作区
- * ⇒ 用户把侧栏切到别的工作区，拿到的还是本工作区的集合。
- * ⇒ 传 `workspaceId`（宿主侧栏行的稳定 uuid）；拿不到时**退化为不传**（服务端按既有链路判）。
- *
- * @param workspaceId 当前工作区的宿主 id；`undefined` ⇒ 不传，由服务端兜底
+ * @param sessionIds 侧栏此刻存在的会话行 id（空 ⇒ 没行可装饰，不是"不在 CCC"）
  * @returns 🔴 **这次读数是否到达**（`false` = 读失败、**界面原样不动**）。
  *   调用方据此决定"要不要重试"，⛔ 不要拿它当"在不在 CCC"。
  */
-export async function refreshTrajectories(workspaceId: string | undefined): Promise<boolean> {
-  const qs = workspaceId === undefined || workspaceId === ''
-    ? ''
-    : `?workspaceId=${encodeURIComponent(workspaceId)}`
-  const got = await fetchTrajectories(qs)
+export async function refreshTrajectories(sessionIds: readonly string[]): Promise<boolean> {
+  const ids = sessionIds.filter((s) => s !== '')
+  const got = await fetchTrajectories(
+    ids.length === 0 ? '' : `?sessionIds=${encodeURIComponent(ids.join(','))}`,
+  )
 
   // 🔴 **读失败 ⇒ 保留上一轮状态**（2026-12-13 真机：一次瞬时失败曾让装饰全撤并静置 15 秒以上）。
   //    ⛔ 这里**绝不** `clearAll()` —— 那正是"时有时无"的来源。
@@ -448,6 +429,11 @@ export async function refreshTrajectories(workspaceId: string | undefined): Prom
 
   const wire = got.wire
   const root = wire.root ?? null
+
+  // 🔴🔴 **「无法判定」是无操作，⛔ 不是判决**（2026-12-13 真机＋owner「实现原理是不是不大对劲」）。
+  // 服务端此刻报上来的行里同时出现多个 CCC 根（`reason:'multi-root'`）时，它**不猜**
+  // ⇒ 这一格是"我没测出来"，与"确实不是 CCC"是两件事，必须保留界面原样。
+  if (wire.reason === 'multi-root') return false
 
   if (root === null || root === '') {
     // 🔴 服务端**明确**说不在 CCC ⇒ 清空并撤掉所有装饰（切到非 CCC 工作区要能干净退回）
@@ -672,14 +658,25 @@ export function scanSidebar(): void {
     const sid = sessionIdOfRow(row)
     if (sid === null || !rt.bySession.has(sid)) undecorate(row)
   }
-  // 🔴 **工作区变化 ⇒ 立刻刷新**（D8 自触发环修好之后，这条路径终于有意义了）。
-  //    修前：observer 每 60ms 就因我们自己的写入被叫醒，这里若也 fetch 会打爆服务端；
-  //    现在 `reading` 把我们的写入挡在门外 ⇒ 这条只会在宿主真变（展开/收起工作区）时触发。
-  const ws = currentWorkspaceId()
-  if (ws !== rt.lastWorkspaceId) {
-    rt.lastWorkspaceId = ws
-    void refreshTrajectories(ws).then(() => scheduleScan())
+  // 🔴 **会话行集合变了 ⇒ 立刻重问一次**（D8 的替代物，而它不再依赖任何工作区状态）。
+  //    判据 = 侧栏现存的行 id 集合签名；宿主重渲染/展开分组/切换工作区都会改变这个集合，
+  //    而**时间戳从「5 分钟」变「刚刚」不会**（id 没变）⇒ 不会因为无关重渲染反复打服务端。
+  const ids = collectRowSessionIds()
+  const sig = ids.join(',')
+  if (sig !== rt.lastRowSig) {
+    rt.lastRowSig = sig
+    void refreshTrajectories(ids).then(() => scheduleScan())
   }
+}
+
+/** 侧栏此刻存在的会话行 id（顺序稳定：按 DOM 顺序，⛔ 不排序 —— 排序会让签名丢失"顺序变了"这件事实） */
+function collectRowSessionIds(): string[] {
+  const out: string[] = []
+  for (const row of document.querySelectorAll<HTMLElement>('[data-row-key^="session:"]')) {
+    const sid = sessionIdOfRow(row)
+    if (sid !== null && sid !== '') out.push(sid)
+  }
+  return out
 }
 
 /** 防抖扫描（宿主每次渲染会话树都会产生大量 mutation） */
@@ -908,10 +905,10 @@ export function createTrajectoryPanel(): PanelHandle {
 /**
  * 启动侧边栏增强。
  *
- * 🔴 **2026-12-13（v1.142.3）起不再收外部回调**：`currentWorkspace` 这个参数在 v1.142.1
- * 被传成 `() => undefined`（当时"客户端拿不到工作区"），于是闸门形同虚设。
- * 现在内部用 `currentWorkspaceId()` 读宿主侧栏的 `data-row-key="workspace:<uuid>"`，
- * ⛔ 不再让调用方提供一个恒空的回调 —— 那种签名最容易在下一轮被再次传成 `() => undefined`。
+ * 🔴 **v1.142.6：本函数不再有任何"工作区"输入**。v1.142.0~.5 曾让客户端从侧栏 DOM 的
+ * `aria-expanded` 反推"当前工作区"再传上来，那条路把**判定**职责放进了浏览器，
+ * 且会被宿主重渲染时的瞬时窗口打坏（详见文件内 §v1.142.6 架构重做）。
+ * 现在唯一的输入是**侧栏现存哪些会话行**，归属由服务端按每条会话自己的 cwd 判。
  *
  * @returns 拆除函数（插件卸载时调用；⛔ 不摘会留 observer 与注入的 `<style>`）
  */
@@ -927,7 +924,8 @@ export function startTrajectorySidebar(): () => void {
   }
 
   const refresh = (): void => {
-    void refreshTrajectories(currentWorkspaceId()).then(() => scheduleScan())
+    // 只报"侧栏现存哪些会话行"，⛔ 不报任何工作区信息 —— 归属归服务端判。
+    void refreshTrajectories(collectRowSessionIds()).then(() => scheduleScan())
   }
 
   // 首次
@@ -972,7 +970,7 @@ export function startTrajectorySidebar(): () => void {
     rt.started = false
     rt.root = null
     rt.bySession = new Map()
-    rt.lastWorkspaceId = undefined
+    rt.lastRowSig = ''
     document.getElementById(STYLE_ID)?.remove()
     notify()
   }

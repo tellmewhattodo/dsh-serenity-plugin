@@ -19,7 +19,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, currentWorkspaceId } from '../src/client/trajectory-sidebar.js'
+import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink } from '../src/client/trajectory-sidebar.js'
 import { trajectoryNameOf } from '../src/trajectory/core.js'
 
 describe('carrierStateOf —— 三态映射（⛔ 不许塌成 boolean）', () => {
@@ -122,42 +122,39 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
     }) as unknown as typeof fetch
   }
 
-  it('🔴 workspace=undefined 时仍然发请求（⛔ 不是直接放弃）', async () => {
+  /**
+   * 🔴🔴 v1.142.6 架构重做（owner「客户端不应当只是个渲染层吗」）：
+   * 客户端**不再传任何工作区信息**，只报"侧栏现存哪些会话行"。
+   * 归属由服务端按每条会话自己的 `header.cwd` 上溯 CCC 根判定。
+   * ⇒ 这一组钉的是"请求里出现的是 sessionIds，⛔ 不是 workspaceId"。
+   */
+  it('🔴 只报 sessionIds（⛔ 请求里不许再出现 workspace / workspaceId）', async () => {
     stubFetch({ root: '/ccc', sessions: [] })
-    await refreshTrajectories(undefined)
+    await refreshTrajectories(['s1', 's2'])
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toBe('/serenity/trajectories') // 无 query
+    expect(calls[0]).toContain('sessionIds=s1%2Cs2')
+    expect(calls[0], '⛔ 客户端不许再传工作区 —— 那是它不该承担的判定').not.toContain('workspaceId')
+    expect(calls[0]).not.toContain('workspace=')
   })
 
-  it('空串 workspaceId 与 undefined 同路（⛔ 不发 `?workspaceId=` 空值）', async () => {
-    stubFetch({ root: '/ccc', sessions: [] })
-    await refreshTrajectories('')
+  it('🔴 没有行 ⇒ 空请求，且这只是"没行可装饰"，⛔ 不是"不在 CCC"', async () => {
+    stubFetch({ root: null, sessions: [] })
+    await refreshTrajectories([])
     expect(calls).toHaveLength(1)
     expect(calls[0]).toBe('/serenity/trajectories')
-  })
-
-  it('给了 workspaceId ⇒ 带 workspaceId query（⛔ 不再用路径）', async () => {
-    stubFetch({ root: '/ccc', sessions: [] })
-    await refreshTrajectories('4d7de1cc-88f4-4e00-a846-7cba6cbf6a8a')
-    expect(calls[0]).toBe(
-      `/serenity/trajectories?workspaceId=${encodeURIComponent('4d7de1cc-88f4-4e00-a846-7cba6cbf6a8a')}`,
-    )
-    // 🔴 反面：⛔ 不许退回 `workspace=<路径>` —— 那条路 v1.142.1 已经证过"用户走不到"
-    //    （客户端从不传），真机第 4 格因此红了整整两版。
-    expect(calls[0]).not.toContain('workspace=')
   })
 
   it('root:null ⇒ 撤掉 CCC 标记并清空装饰（切到非 CCC 要能干净退回）', async () => {
     cccOn = true // 先造出"已经在 CCC 里装饰过了"的前态
     stubFetch({ root: null, sessions: [] })
-    await refreshTrajectories(undefined)
+    await refreshTrajectories(['s1'])
     expect(cccOn).toBe(false)
     expect(clears).toBe(1)
   })
 
   it('root 非空 ⇒ 打上 CCC 标记，且**不**清空装饰（正控：证明上一条不是恒撤）', async () => {
     stubFetch({ root: '/ccc', sessions: [{ sessionId: 's1', code: 'S1', name: 'n', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true }] })
-    await refreshTrajectories(undefined)
+    await refreshTrajectories(['s1'])
     expect(cccOn).toBe(true)
     expect(clears).toBe(0)
   })
@@ -176,7 +173,7 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
   it('🔴 网络失败 ⇒ **保留上一轮状态**（读不到 ≠ 不在 CCC），返回 false 且不抛', async () => {
     cccOn = true // 前态：已经装饰好了
     globalThis.fetch = (async () => { throw new Error('boom') }) as unknown as typeof fetch
-    await expect(refreshTrajectories(undefined)).resolves.toBe(false)
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(false)
     expect(cccOn, '⛔ 一次瞬时失败就撤装饰 = 「时有时无」的真因').toBe(true)
     expect(clears, '⛔ 读失败不许 clearAll').toBe(0)
   })
@@ -184,7 +181,7 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
   it('🔴 非 2xx ⇒ 同样保留上一轮状态，⛔ 不撤（正控：与上面那条不同路径、同一结论）', async () => {
     cccOn = true
     globalThis.fetch = (async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch
-    await expect(refreshTrajectories(undefined)).resolves.toBe(false)
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(false)
     expect(cccOn).toBe(true)
     expect(clears).toBe(0)
   })
@@ -192,9 +189,31 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
   it('🔴 正控：服务端**明确**说 root:null 时仍然要撤（证明上面两条不是"恒不撤"）', async () => {
     cccOn = true
     stubFetch({ root: null, sessions: [] })
-    await expect(refreshTrajectories(undefined)).resolves.toBe(true)
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
     expect(cccOn).toBe(false)
     expect(clears).toBe(1)
+  })
+
+  /**
+   * 🔴🔴 D10 —— **「无法判定」是无操作，⛔ 不是判决**（2026-12-13 装机后 owner 报「效果又消失了」）。
+   *
+   * v1.142.6 里这个错误的**唯一**存留入口 = 服务端在同一次请求里看到多个 CCC 根 ⇒
+   * 按「多候选不猜」拒绝（`reason:'multi-root'`）。那是"我没测出来"，⛔ 不是"不是 CCC"。
+   * （旧版那条"客户端采不到工作区"的入口已随架构重做整条删除 —— 客户端不再有这个概念。）
+   */
+  it('🔴 reason:multi-root ⇒ 保留上一轮状态（无法判定 ≠ 不在 CCC）', async () => {
+    cccOn = true
+    stubFetch({ root: null, sessions: [], reason: 'multi-root' })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(false)
+    expect(cccOn, '⛔ 「无法判定」不许撤装饰 —— 这就是 owner 看到的「又消失」').toBe(true)
+    expect(clears, '⛔ 无法判定不许 clearAll').toBe(0)
+  })
+
+  it('🔴 正控：没有 reason 字段的 root:null 仍要撤（证明上一条不是恒不撤）', async () => {
+    cccOn = true
+    stubFetch({ root: null, sessions: [] })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
+    expect(cccOn).toBe(false)
   })
 })
 
@@ -268,68 +287,46 @@ describe('行高覆盖选择器 —— 形态判据（真机缺陷回归）', ()
   })
 })
 
-describe('currentWorkspaceId —— 「用户此刻在哪个工作区」的取值（v1.142.3 核心）', () => {
+/**
+ * 🔴🔴 v1.142.6 —— **这一整套被删掉了**，「当前工作区」不再是客户端的概念。
+ *
+ * 原来的 `currentWorkspaceId` / `rememberedWorkspaceId` 从侧栏 DOM 的 `aria-expanded`
+ * 反推"用户此刻在哪个工作区"，再传给服务端做归属判定。三个问题全在真机上咬过人：
+ *  ① 宿主每重渲染一次会话列表（时间戳「5 分钟」→「刚刚」）都会重写 `aria-expanded`，
+ *     中间存在 0/2 个展开的**瞬时窗口** ⇒ 一次坏采样 ⇒ `root:null` ⇒ **整屏装饰被撤**；
+ *  ② `root:null` 同时代表「不是 CCC」与「没采到」，客户端分不开；
+ *  ③ 它把**判定**职责放进了浏览器，而归属本来只有服务端知道。
+ *
+ * 新设计：客户端只报"侧栏现存哪些会话行 id"，服务端逐条按**该会话自己的 cwd** 判归属。
+ * ⇒ 与展开/折叠状态彻底无关，`aria-expanded` 一个字节都不读。
+ *
+ * ⚠️ 这里**故意不保留旧断言**：它们钉的是一个已被判为错误的设计。
+ * 要防"有人把 DOM 反推又加回来"，下面这条形态判据比保留一整套测试更直接。
+ */
+describe('D10 —— 客户端不得再反推「当前工作区」（v1.142.6 架构重做）', () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
+
   /**
-   * 🔴 这条补的是 v1.142.1~.2 一直缺的那一环：**闸门要靠一个"当前工作区"的信号才成立**。
-   * 没有它，服务端只能按「当前会话 cwd」兜底，那个 cwd 恒是本会话所在工作区
-   * ⇒ 用户切换工作区无效（真机第 4 格连红两版）。
-   *
-   * 信号 = 宿主侧栏工作区行的 `data-row-key="workspace:<uuid>"` + `aria-expanded`。
-   * ⚠️ 本仓无 DOM ⇒ 注入替身 `document`（只实现 `querySelectorAll` 需要的那点形状），
-   *    ⛔ 不引 jsdom（与 `setDecoratorSink` 同一条既有边界）。
+   * ⚠️ 判据必须**先剥注释再断言**：解释"为什么删掉"的注释里当然会提到 `aria-expanded`，
+   * 把它算作违规就是在惩罚留证据的人（本轨迹反复栽过这一形态）。剥完再判才有意义。
    */
-  const origDoc = (globalThis as { document?: unknown }).document
+  const codeOnly = src
+    .replace(/\/\*[\s\S]*?\*\//g, '')  // 块注释
+    .replace(/(^|[^:])\/\/.*$/gm, '$1') // 行注释（`[^:]` 保护 https:// 之类）
 
-  /** 造假的 document：rows = [{id, expanded}] */
-  function stubDoc(rows: Array<{ id: string; expanded: boolean }>): void {
-    const fake = rows.map((r) => ({
-      getAttribute: (n: string) =>
-        n === 'data-row-key' ? `workspace:${r.id}` : n === 'aria-expanded' ? String(r.expanded) : null,
-    }))
-    ;(globalThis as { document?: unknown }).document = {
-      querySelectorAll: () => fake,
-    }
-  }
-
-  afterEach(() => {
-    ;(globalThis as { document?: unknown }).document = origDoc
+  it('🔴 源码（剥掉注释后）不许再出现 aria-expanded / 从工作区行反推', () => {
+    expect(src, '正控：注释里应当仍在解释这件事，否则说明整段说明被删了').toContain('aria-expanded')
+    expect(codeOnly, '⛔ aria-expanded 反推已被判为错误设计（瞬时窗口会撤掉整屏装饰）')
+      .not.toContain('aria-expanded')
+    expect(codeOnly, '⛔ 不许再读 workspace: 行').not.toContain('workspaceIdOfRow')
+    expect(codeOnly, '⛔ 不许再有"当前工作区"的粘性缓存').not.toContain('lastWorkspaceId')
   })
 
-  it('🔴 唯一展开且有 id ⇒ 返回它', () => {
-    stubDoc([
-      { id: 'aaa', expanded: true },
-      { id: 'bbb', expanded: false },
-    ])
-    expect(currentWorkspaceId()).toBe('aaa')
-  })
-
-  it('🔴 多个展开 ⇒ 不猜，返回 undefined（真机上 home 与 home-serenity 会同时展开）', () => {
-    stubDoc([
-      { id: 'aaa', expanded: true },
-      { id: 'bbb', expanded: true },
-    ])
-    expect(currentWorkspaceId()).toBeUndefined()
-  })
-
-  it('🔴 全部收起 ⇒ undefined（⛔ 不许挑第一个当"当前"）', () => {
-    stubDoc([
-      { id: 'aaa', expanded: false },
-      { id: 'bbb', expanded: false },
-    ])
-    expect(currentWorkspaceId()).toBeUndefined()
-  })
-
-  it('「未分组」的空 id 不算工作区（它的 key 是 `workspace:`）', () => {
-    stubDoc([{ id: '', expanded: true }])
-    expect(currentWorkspaceId()).toBeUndefined()
-  })
-
-  it('正控：唯一展开的那个是空 id、另一个展开是空 ⇒ 仍 undefined（不是"随便给一个"）', () => {
-    stubDoc([
-      { id: '', expanded: true },
-      { id: 'ccc', expanded: false },
-    ])
-    expect(currentWorkspaceId()).toBeUndefined()
+  it('🔴 取数只报 sessionIds（形态判据：请求里没有 workspace 字样）', () => {
+    const body = /export async function refreshTrajectories[\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 refreshTrajectories —— 判据要跟着实现一起更新').toBeDefined()
+    expect(body as string).toContain('sessionIds=')
+    expect(body as string, '⛔ 客户端不许再传工作区').not.toContain('workspaceId=')
   })
 })
 

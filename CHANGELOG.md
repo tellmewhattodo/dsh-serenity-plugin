@@ -14,6 +14,73 @@
 
 ---
 
+## v1.142.6 — 2026-12-13（**架构重做**：归属判定按「会话身份」，客户端退回纯渲染层 —— owner 问「客户端为啥有逻辑」）
+
+> **一句话**：owner 两句话定了方向 ——「客户端不应当只是个渲染层吗」＋「44px 双层是一定要的」。
+> 我承认原理错了一处：**让浏览器去反推"用户此刻在哪个工作区"**。本版把这条整根拔掉，
+> 客户端不再有任何工作区概念；归属改由服务端按**每条会话自己的 `header.cwd`** 判定。
+> 44px 双层保留（DOM 干预是这套视觉的固有成本，收敛在一处并写明）。
+
+### ① 客户端的真问题不是"有逻辑"，而是这一条逻辑
+
+先分清三类，性质完全不同：
+
+| 客户端里的逻辑 | 能不能去掉 |
+|---|---|
+| `MutationObserver` / `decorate` / 覆盖 32px 行高 / 回测降级 | **不能** —— 宿主的行槽都是图标尺寸，没有任何槽能改变行高，44px 双层只能靠覆盖行实现 |
+| **从 `aria-expanded` 反推「当前工作区」** | **能，且必须删** —— 这就是缺陷本体 |
+| 归属判定（属不属于 CCC、是不是轨迹） | **从来就在服务端**，客户端没做过 |
+
+⇒ 根因不是"客户端承担了渲染以外的一切"，而是**它替服务端承担了判定**，而且还是从一个
+**会被无关重渲染打坏的 DOM 属性**上推。
+
+### ② 「又消失」的机制（owner 第三次报的那个）
+
+`currentWorkspaceId()` 要求「恰好一个工作区展开」。宿主每重渲染一次会话列表
+（**时间戳从「5 分钟」变成「刚刚」**）都会重写 `aria-expanded`，中间存在 0 个或 2 个展开的
+**瞬时窗口** ⇒ 返回 `undefined` ⇒ 服务端落进"唯一 CCC"兜底并答 `root:null`
+⇒ 客户端当成「不在 CCC」⇒ `clearAll()` ⇒ **整屏装饰被撤**。
+
+真机指纹（同一端点只改一个变量）：
+`?workspaceId=<本 CCC>` ⇒ `root` ＋ **24 条**；无 query ⇒ `root:null` ＋ **0 条**。
+而 `root:null` 同时代表「这不是 CCC」与「我没采到」，客户端**分不开**。
+
+### ③ 新设计：按会话身份判归属
+
+每个访存会话自己就有 `header.cwd`，`cccRootForCwd(cwd)` 就能判它属于哪个 CCC。
+⇒ 客户端只报「侧栏现存哪些会话行 id」（`?sessionIds=a,b,c`），服务端逐条回答
+「这些里哪些是轨迹载体」。归属与用户的展开/折叠状态**彻底无关**。
+
+**删掉的东西（全部零生产调用点，⚠️ 连同实现一起删，⛔ 不留下"测试绿着、运行时没有"的死代码）**：
+- `currentWorkspaceId()` / `rememberedWorkspaceId()` / `workspaceIdOfRow()`
+- `ownedSessionIdsOf()` —— 它按「当前工作区管着哪些会话」过滤，而那个信号正是上面那条坏路
+- 端点的 `?workspace=` / `?workspaceId=` 入口
+
+**保留并写明的例外**：DOM 手术（observer / 行高覆盖 / 指纹 / 挂载）是 44px 双层的**固有成本**，
+不多不少就这些，已收敛在 `trajectory-sidebar.ts` 一处。
+
+### ④ D8 的替代物（不依赖任何工作区状态）
+
+`scanSidebar` 比对「侧栏会话行 id 集合签名」，变了才立刻重问一次。
+判据：宿主重渲染 / 展开分组 / 切换工作区都会改变集合，而**时间戳从「5 分钟」变「刚刚」不会**
+⇒ 不会因无关重渲染反复打服务端。
+
+### ⑤ 判据侧
+
+- 新增 `D10` 组：**剥掉注释后**源码里不许再出现 `aria-expanded` / `workspaceIdOfRow` /
+  `lastWorkspaceId`；取数只报 `sessionIds`。（⚠️ 先剥注释再断言 —— 解释"为何删掉"的注释里
+  当然会提到它，把它算违规是在惩罚留证据的人。）
+- 端点判据改为按会话身份：会话 cwd 不在 CCC ⇒ `root:null`；在 CCC ⇒ root 非空（正控）；
+  不给 `sessionIds` ⇒ 空表；**会话 id 查不到 ⇒ `root:null`（⛔ 不许假装在 CCC 里）**。
+
+**变异检验**：让"判不出归属"回落成 `process.cwd()` ⇒ **精确红 2 条**，正是那两条
+「判不出归属时不许假装在 CCC 里」的判据；改回全绿。
+
+**门禁**：test **4237** ／ coverage **91.11%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／
+build（client 287,835 B）／ pack-check **208** ／ typecheck-scripts。
+
+---
+
 ## v1.142.5 — 2026-12-13（**修正**：自触发环的过滤改成「逐条判归属」—— v1.142.4 那一刀切会吞掉宿主的账）
 
 > **一句话**：v1.142.4 发布后我自己又看出它的漏洞 —— `if (rt.writing > 0) return` 是**一票否决**，
@@ -6153,6 +6220,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.142.6 | 2026-12-13 | **架构重做：归属判定按「会话身份」，客户端退回纯渲染层**（owner「客户端不应当只是个渲染层吗」＋「44px 双层是一定要的」）。① **承认原理错了一处**：不是"客户端逻辑太多"，而是**它替服务端承担了判定** —— 从侧栏 DOM 的 `aria-expanded` 反推"用户此刻在哪个工作区"。三类逻辑分清：DOM 手术（observer/行高覆盖/回测）**去不掉**，因为宿主的行槽都是图标尺寸、没有任何槽能改变行高，44px 双层只能靠覆盖行；反推工作区**必须删**；归属判定**从来就在服务端**。② **「又消失」的机制**：`currentWorkspaceId()` 要求"恰好一个展开"，而宿主每重渲染一次会话列表（**时间戳「5 分钟」→「刚刚」**）都会重写 `aria-expanded`，中间有 0/2 个展开的**瞬时窗口** ⇒ `undefined` ⇒ 服务端落进"唯一 CCC"兜底答 `root:null` ⇒ 客户端当成「不在 CCC」⇒ `clearAll()`。真机指纹（只改一个变量）：`?workspaceId=<本 CCC>` ⇒ root ＋ **24 条**；无 query ⇒ `root:null` ＋ **0 条**；而 `root:null` 同时代表「不是 CCC」与「没采到」，客户端分不开。③ **新设计**：每个会话自带 `header.cwd`，`cccRootForCwd` 就能判它属哪个 CCC ⇒ 客户端只报「侧栏现存哪些会话行」（`?sessionIds=`），服务端逐条回答哪些是轨迹载体；归属与展开/折叠状态**彻底无关**。**删掉的**（均零生产调用点，⚠️ 连实现一起删，⛔ 不留"测试绿着、运行时没有"的死代码）：`currentWorkspaceId`／`rememberedWorkspaceId`／`workspaceIdOfRow`／`ownedSessionIdsOf`／端点 `?workspace=`·`?workspaceId=` 入口。④ **D8 替代物**：`scanSidebar` 比对「会话行 id 集合签名」，变了才重问 —— 时间戳变化**不改变 id 集合** ⇒ 不会因无关重渲染打服务端。⑤ **判据**：新增 D10 组（**剥注释后**源码不许再出现 aria-expanded/workspaceIdOfRow/lastWorkspaceId；取数只报 sessionIds —— ⚠️ 先剥注释，否则在惩罚留证据的人）；端点判据改按会话身份（cwd 不在 CCC ⇒ root:null／在 CCC ⇒ root 非空正控／不给 ids ⇒ 空表／**id 查不到 ⇒ root:null，⛔ 不许假装在 CCC 里**）。**变异**：让"判不出归属"回落 `process.cwd()` ⇒ **精确红 2 条**（正是那两条），改回全绿。门禁 test **4237** ／ coverage **91.11%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 287,835 B）／ pack-check **208** ／ typecheck-scripts |
 | v1.142.5 | 2026-12-13 | **修正：自触发环的过滤改成「逐条判归属」**（v1.142.4 发布后我自己又看出它的漏洞）。① **一刀切的害处**：`if (rt.writing > 0) return` 是一票否决，而 mutation 回调是**批**的 —— `decorate` 的写入与宿主的行重建可能同批到达 ⇒ 把「宿主真的变了」一起吞掉，要等下次宿主变化或 30 秒轮询才补上，**等于用一个静默失效换掉一个 CPU 缺陷**。② **改法**：`records.every(isOurMutation)` —— 只有**整批**都出自我方才早退；`isOurMutation` 两道判据＝在写入窗口内**且**目标是 `sr-stack`/`sr-l1`/`sr-l2` 或带 `MARK`/`SIG` 的行，或目标为 `body`（我们只在那儿加 `sr-row-ccc`）⇒ 宿主重建 `sessionRow` 时动的是它自己的子树 ⇒ 判为不是我方 ⇒ 照常扫描。③ 🔴 **判据侧我的第一版是假绿，变异检验当场抓出**：只断言源码「含 `rt.writing <= 0`／含 `CLS.stack`」，把子树判据整段改成死代码后**测试照样全绿**（字面量还在）—— 判据 ⑮ 的形态；改钉**控制流**：返回点恰为 **4** ＋ `CLS.stack` 必须出现在首个 `return false` **之后** ＋ 末尾 `hasAttribute` 必须真 `return`。变异复验：插入 `return false` ⇒ 红（`expected 5 to be 4`），改回全绿。④ 门禁 test **4242** ／ coverage **91.12%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 288,171 B）／ pack-check **208** ／ typecheck-scripts。⚠️ v1.142.4 的 tarball 当时仍 404 ⇒ **本版直接取代，⛔ 1.142.4 不单独装机** |
 | v1.142.4 | 2026-12-13 | **修正：自触发环 ＋ 「读不到」被当成「不在 CCC」**（owner 报「实现不稳定，而且 CPU 占用高」，先取证后改）。① **自触发环取证**（页面里**镜像插件自己的 observer 选项**来计数，⛔ 不是另造一个）：38 秒**静置**窗口 4 680 条 mutation，其中**我方写入 4 688 / 6 696 ≈ 99.9%**（宿主只占 8 条）⇒ `decorate` 的 `replaceChildren` ＋ `setAttribute` 就在被观察的树上，observer **自己叫醒自己**，节拍 = `scheduleScan` 的 60ms 防抖。② **主线程成本**：20 秒窗口 `scanSidebar` **15.4 次/秒**、`getBoundingClientRect` **2 482 次**共 **1 314 ms = 6.64% 主线程**、单次均值 **0.53 ms**（强制同步布局签名）；`replaceChildren`/`querySelector` ≈ 0 ⇒ **贵的就是那个写后读**。③ **修法三处**：`withWrite()` ＋ observer 里 `rt.writing > 0` 早退（用 `queueMicrotask` 复位，因为 MutationObserver 回调也是微任务且先入队）／`decorate` 加**内容指纹** `data-serenity-sig`（内容没变就一个字都不写）／行高测量走 `scheduleVerify`（`WeakSet` 每行一次 ＋ 攒一帧一起量，n 次强制 layout 收成 1 次；宿主重建行 ⇒ 新元素 ⇒ 自动重量，不漏真降级）。④ **「不稳定」的真因**：`fetchTrajectories` 把**网络失败/非 2xx** 与**服务端说不在 CCC** 都返回 `null` ⇒ 一次瞬时失败走「不在 CCC」分支 ⇒ `clearAll()`。**实测复现**：只让一次 fetch reject，`decorated` **15 秒内 8 → 0 且一直不回来**（下次轮询还要 30 秒）⇒ 用户看到的就是"时有时无"。修 = 取数结果改三态，`failed` ⇒ **保留上一轮状态**、返回 `false`、⛔ 绝不 `clearAll()`；`notify()` 只在轨迹内容真变时调。⑤ **顺带做掉 D8**：环修好后 observer 只在宿主真变时触发 ⇒ `scanSidebar` 比对 `currentWorkspaceId()` 与上一轮，**变了立刻刷新**。⚠️ 它是 ① 的结果、⛔ 不是 ① 的原因。⑥ **判据侧**：原有「网络失败 ⇒ 视为不在 CCC」与「非 2xx ⇒ 同样保守退回」两条**把缺陷钉成了期望行为**（所以绿了整整四版）⇒ 改成断言**读失败不撤**，并补正控（服务端**明确** `root:null` 时仍要撤）；新增 `D9` 组 5 条形态判据钉住三处止血点。**变异两靶**：改回 `clearAll` ⇒ 精确红 2（正是那两条）／反转 observer 判据 ＋ 指纹退化成只比 MARK ⇒ 精确红 2（正是 D9 对应两条）。门禁 test **4241** ／ coverage **91.19%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 286,946 B）／ pack-check **208** ／ typecheck-scripts。⚠️ 覆盖率首跑红在 `browser-slot-service.test.ts`，**不是回归** —— 我的 live 槽位 `b1` 与测试固定端口 9301 撞了；判据 = 释放 b1 后同命令复跑转绿（4190 tests） |
 | v1.142.3 | 2026-12-13 | **修正：补上「当前工作区」信号 —— 闸门最后一环**。① v1.142.2 把服务端的**逐行归属过滤**做对了，但真机第 4 格（非 CCC 负控）**仍红**；三组只改一个变量的对照：无参（**真实客户端就是这样打的**）⇒ root=本 CCC / 24 条；`?workspace=<另一个 CCC 的规范路径>` ⇒ root=那个 CCC / **0 条**；过滤前 ⇒ 26 条 ⇒ **过滤有效，但客户端从不传**，服务端只能按「当前会话 cwd」兜底，而那个 cwd 恒是本会话所在工作区 ⇒ 用户切工作区没用。② **取证：信号一直都在，是我看错了地方** —— 侧栏工作区行逐字带 `data-row-key="workspace:<uuid>"`（6 条全带）＋ `aria-expanded`，宿主 `workspaceRegistry.get(id)` → `WorkspaceEntity.get path()` 现成；v1.142.1 我找的是 `sessions.list` 快照里的 `cwd`（那里确实没有），而**侧栏自己的工作区行里一直有**。🔴 **实测还推翻了我自己的假设**：原以为"展开的分组只有一个"，真机上点开 `home` 后 `home` 与 `home-serenity` **同时展开**（3+6 行）⇒ 不能取"非空分组"、也不能"多个就挑第一个"。③ **修法**：客户端 `currentWorkspaceId()` 取**唯一** `aria-expanded="true"` 且有非空 id 的行（**多展开/零展开一律 undefined，不猜**；「未分组」空 id 不算），`refreshTrajectories` 参数由 `workspace`（路径）改成 **`workspaceId`**（uuid）；🔴 `startTrajectorySidebar` **去掉那个外部回调参数** —— 它在 v1.142.1 被传成 `() => undefined`，签名留着就等于邀请下一轮再传一次恒空值；服务端新增 `pathOfWorkspaceId()`（`get(id).path`，回落按 id 在 `list()` 里找，都取不到则回落既有链路）与 `resolveWorkspace` 的 `workspaceId` 档（**排在一切兜底之前**）。⛔ **不用工作区标题做键** —— `WorkspaceEntity` 注释逐字 *Different canonical paths may share a display title*，标题可改可重名，改名后静默接错。④ **判据 +5（共 33）**，含**反面断言「⛔ 不许退回 `workspace=<路径>`」**；变异：把「多展开不猜」改成「挑第一个」⇒ **精确红 1**（`expected 'aaa' to be undefined`），而那条红的形态正是真机上的静默接错 —— 同时展开两个工作区时装饰会跳到另一个工作区。门禁 test **4235**／build client **281,825 B**。⚠️ **诚实边界**：`workspaceRegistry.get(id)` 在本装配是否可用**未验**（`.d.ts` 逐字有，但本轨迹已两次栽在「`.d.ts` 有而装配里没有」：`webApp`／`connection.authentication`）⇒ 已写两级回落，但装机后**必须真打一次 `?workspaceId=<真 uuid>` 看 root 是否真变**；多工作区负控与 D6 窄屏弹层同样仍未验 |

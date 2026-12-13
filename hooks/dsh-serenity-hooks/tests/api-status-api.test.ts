@@ -226,11 +226,16 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
     })
   })
 
-  it('🔴 /serenity/trajectories：非 CCC ⇒ root:null 且 sessions 空（CCC 闸门的负控）', async () => {
-    const api = await bootApi()
+  /**
+   * 🔴🔴 v1.142.6 架构重做：端点改为**按每条会话自己的 cwd** 判归属，
+   * 入参由 `?workspace=<路径>`（客户端反推的）改成 `?sessionIds=<逗号分隔>`（客户端只报它真有的行）。
+   * ⇒ 这两条判据也跟着改成"给会话，看它归到哪个根"，⛔ 不再假装客户端能传工作区。
+   */
+  it('🔴 /serenity/trajectories：会话不在 CCC 内 ⇒ root:null 且 sessions 空（CCC 闸门的负控）', async () => {
+    // `plain` 没有 `.serenity` ⇒ 该会话的 cwd 上溯不到 CCC 根 ⇒ **一条都不能装饰**
+    const api = await bootApi({ sessionCwdById: { s1: plain } })
     try {
-      // `plain` 没有 `.serenity` ⇒ `cccRootForCwd` 解析不到 ⇒ **一条都不能装饰**
-      const r = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectories?workspace=${encodeURIComponent(plain)}` })
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?sessionIds=s1' })
       expect(r.status).toBe(200)
       const body = JSON.parse(r.body) as { root: string | null; sessions: unknown[] }
       expect(body.root, '非 CCC 必须回 null（浏览器据此"一个字都不改"）').toBeNull()
@@ -240,10 +245,11 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
     }
   })
 
-  it('🔴 /serenity/trajectories：CCC 内 ⇒ root 非空，且只列**有载体**的轨迹（正控）', async () => {
-    const api = await bootApi()
+  it('🔴 /serenity/trajectories：会话在 CCC 内 ⇒ root 非空，且只列**有载体**的轨迹（正控）', async () => {
+    // 正控：同一条链路，只把 cwd 换到 CCC 里 ⇒ 必须解析出根
+    const api = await bootApi({ sessionCwdById: { s1: ccc } })
     try {
-      const r = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectories?workspace=${encodeURIComponent(ccc)}` })
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?sessionIds=s1' })
       expect(r.status).toBe(200)
       const body = JSON.parse(r.body) as {
         root: string | null
@@ -257,6 +263,31 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
         expect(s.sessionId, '有载体的条目必须带宿主会话 id（行槽只给这个）').not.toBe('')
         expect(s.name, '名称不得为空（空串在界面上等于"没名字"）').not.toBe('')
       }
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 不给 sessionIds ⇒ 空表且 root:null（"没行可装饰"，⛔ 不是"不在 CCC"）', async () => {
+    const api = await bootApi()
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories' })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as { root: string | null; sessions: unknown[] }
+      expect(body.sessions).toEqual([])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 会话 id 查不到（宿主没有它）⇒ root:null，⛔ 不许把所有轨迹都吐出来', async () => {
+    const api = await bootApi({ sessionCwdById: { other: ccc } })
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?sessionIds=unknown-id' })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as { root: string | null; sessions: unknown[] }
+      expect(body.root, '查不到会话 ⇒ 判不出归属 ⇒ 不许假装在 CCC 里').toBeNull()
+      expect(body.sessions).toEqual([])
     } finally {
       await api.close()
     }

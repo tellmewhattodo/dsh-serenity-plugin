@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { resolveWorkspaceCore, ownedSessionIdsOf } from '../src/surface/http.js'
+import { resolveWorkspaceCore } from '../src/surface/http.js'
 import type { Context } from '@deepseek-ai/cordis'
 
 let dir: string
@@ -100,47 +100,17 @@ describe('resolveWorkspaceCore：多 CCC 共存时**不跨区猜测**（2026-10-
   })
 })
 
-describe('ownedSessionIdsOf —— 按「行」判归属（A144=①，owner 2026-12-13 裁）', () => {
-  /**
-   * 🔴 这条防的缺陷（真机负控红了）：`resolveWorkspace` 无参时走「**唯一** CCC 根」兜底，
-   * 而本机非 `_` 前缀的 CCC 根确实只有一个 ⇒ 无论用户切到哪个工作区，服务端都返回
-   * home-serenity 的轨迹 ⇒ 浏览器把 home-serenity 的会话行装饰掉，
-   * 「所有功能只对 CCC 工作空间生效」在**多工作区**下不成立。
-   *
-   * 修法 = 用宿主自己的工作区台账逐条过滤。判据的重点是**三个失败方向都返回 null**：
-   * 判「谁都不装饰」优于猜「全都归它」—— 后者正是要修的形态。
-   */
-  /** 造一个最小 ctx：只提供 `get('workspaceRegistry')` */
-  function ctxWith(registry: unknown): Context {
-    return { get: (name: string) => (name === 'workspaceRegistry' ? registry : undefined) } as unknown as Context
-  }
-
-  const ws = (path: string, ids: string[]) => ({ path, sessionIds: ids })
-
-  it('命中工作区 ⇒ 返回它的会话集合', () => {
-    const ctx = ctxWith({ list: () => [ws('/a', ['s1', 's2']), ws('/b', ['s3'])] })
-    const got = ownedSessionIdsOf(ctx, '/b')
-    expect(got).not.toBeNull()
-    expect([...(got as Set<string>)]).toEqual(['s3'])
-  })
-
-  it('🔴 台账不可用 ⇒ null（⛔ 不是「全给」）', () => {
-    expect(ownedSessionIdsOf(ctxWith(undefined), '/a')).toBeNull()
-    expect(ownedSessionIdsOf(ctxWith({ list: () => { throw new Error('boom') } }), '/a')).toBeNull()
-  })
-
-  it('🔴 当前 workspace 不在台账里 ⇒ null（⛔ 不是「全给」）', () => {
-    const ctx = ctxWith({ list: () => [ws('/a', ['s1'])] })
-    expect(ownedSessionIdsOf(ctx, '/not-registered')).toBeNull()
-  })
-
-  it('🔴 该工作区没有会话 ⇒ null（空表没有可判的归属）', () => {
-    const ctx = ctxWith({ list: () => [ws('/a', [])] })
-    expect(ownedSessionIdsOf(ctx, '/a')).toBeNull()
-  })
-
-  it('正控：`workspace` 为空串 ⇒ null（与上面几条同一条失败方向）', () => {
-    const ctx = ctxWith({ list: () => [ws('', ['s1'])] })
-    expect(ownedSessionIdsOf(ctx, '')).toBeNull()
-  })
-})
+/**
+ * 🔴🔴 v1.142.6：`ownedSessionIdsOf` 这一整套**已删除**（连实现一起）。
+ *
+ * 它曾按「当前工作区管着哪些会话」过滤轨迹。但"当前工作区"这个信号只能由客户端从
+ * DOM 的 `aria-expanded` 反推 —— 宿主每重渲染一次会话列表就会给出瞬时 0/2 个展开的窗口，
+ * 一次坏采样就把整屏装饰撤掉（owner 报的「又消失」）。
+ *
+ * 现在归属改由每条会话**自己的** `header.cwd` 上溯 CCC 根判定（`cccRootForCwd`），
+ * 不需要任何"当前工作区"概念 ⇒ 这个函数**零生产调用点**。
+ *
+ * ⚠️ 为什么连实现一起删而不是留着：只被测试消费的 `export` 会被 tree-shaking 摇掉
+ * （本轨迹已栽两次），留着它等于留一份"测试绿着、运行时根本没有"的假证据。
+ * 相应的判据搬到 `api-status-api.test.ts`，钉在端点行为上（更强的档）。
+ */
