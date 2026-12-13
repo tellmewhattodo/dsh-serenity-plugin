@@ -65,6 +65,19 @@ interface TrajectoriesWire {
    * 旧实现遇到多根就整请求拒答 ⇒ 整屏失去装饰。⇒ 新客户端一律读 `groups`。
    */
   groups?: Array<{ root: string; sessions: TrajectoriesWire['sessions'] }>
+  /**
+   * 🔴 **报上来的行里，服务端读不到 cwd 的那些**（v1.142.9）。
+   *
+   * 它与 `root:null` 是**两件事**：`root:null` 是「这些行确实都不在 CCC」，
+   * 而 `unresolved` 是「这些行我没读到事实」。
+   *
+   * 真机缺陷（2026-12-13 16:1x，owner「部分有部分没」）：服务端把两者压成同一个空结果，
+   * 客户端只能当「不在 CCC」处理 ⇒ 那些行被撤装饰，且**没有任何信号说明是读不到**。
+   * ⇒ 有它时客户端**保留那些行的上一轮状态**，⛔ 不撤装饰。
+   */
+  unresolved?: string[]
+  /** 有 cwd 但确实不在任何 CCC 里的条数（诊断用） */
+  outside?: number
   sessions: Array<{
     sessionId: string
     code: string
@@ -198,6 +211,10 @@ interface SidebarRuntime {
   bySession: Map<string, SidebarTrajectory>
   /** MutationObserver */
   observer: MutationObserver | null
+  /** 首屏等待容器出现的观察器（定位成功后立刻断开；仅 boot 期存在） */
+  bootObserver: MutationObserver | null
+  /** 当前 observer 实际挂在哪个容器上（`null` = 还没挂上） */
+  observedRoot: Element | null
   /** 防抖句柄 */
   timer: ReturnType<typeof setTimeout> | null
   /** 每次扫描前是否已就绪 */
@@ -220,6 +237,8 @@ const rt: SidebarRuntime = {
   root: null,
   bySession: new Map(),
   observer: null,
+  bootObserver: null,
+  observedRoot: null,
   timer: null,
   started: false,
   listeners: new Set(),
@@ -450,7 +469,41 @@ export async function refreshTrajectories(sessionIds: readonly string[]): Promis
   const all = groups.length > 0 ? groups.flatMap((g) => g.sessions ?? []) : (wire.sessions ?? [])
 
   if (all.length === 0) {
-    // 🔴 服务端**明确**说这些行一条都不属于任何 CCC ⇒ 清空并撤掉所有装饰
+    /**
+     * 🔴🔴 **v1.142.9：`unresolved` 非空时，⛔ 不许把「读不到」当「不在 CCC」。**
+     *
+     * 真机（2026-12-13 16:1x）：服务端对「读不到 cwd 的行」与「确实不在 CCC 的行」
+     * 曾返回**同一个空结果** ⇒ 客户端一律清空 ⇒ owner 看到的是「部分有部分没」，
+     * 而且那是**一次读不到**被固定成了结论。
+     *
+     * ⇒ 分两种走法：
+     *  · 全部 unresolved（一个确定答案都没拿到）⇒ **完全无操作**，保留上一轮状态；
+     *  · 有确定答案（outside > 0）＋ 部分 unresolved ⇒ 只清确定的那些，
+     *    ⛔ 不整表清空（整表清空会把「读不到」的行一起判死）。
+     */
+    const unresolved = wire.unresolved ?? []
+    if (unresolved.length > 0) {
+      const known = unresolved.length < ids.length
+      if (!known) {
+        // 一条确定答案都没有 ⇒ 这一轮等于没读到，界面原样不动
+        return true
+      }
+      // 部分是读不到 ⇒ 只把**不在 unresolved 里**的旧条目撤掉，其余保留
+      const keep = new Map<string, SidebarTrajectory>()
+      const stillUnknown = new Set(unresolved)
+      for (const [sid, t] of rt.bySession) {
+        if (stillUnknown.has(sid)) keep.set(sid, t)
+      }
+      rt.bySession = keep
+      if (keep.size === 0) {
+        rt.root = null
+        decoratorSink.setCcc(false)
+        decoratorSink.clearAll()
+        notify()
+      }
+      return true
+    }
+    // 服务端**明确**说这些行一条都不属于任何 CCC（且没有读不到的行）⇒ 清空并撤装饰
     rt.root = null
     rt.bySession = new Map()
     decoratorSink.setCcc(false)
@@ -670,7 +723,30 @@ export function scanSidebar(): void {
     rt.lastRowSig = sig
     void refreshTrajectories(ids).then(() => scheduleScan())
   }
+  /**
+   * 🔴 **v1.142.9：观察域可能在两种情况下失效，这里补挂**（观察域收窄后的必要配套）：
+   *  ① 首屏时侧栏还没渲染 ⇒ 装的是等待器，容器一出现就要改挂；
+   *  ② 宿主重建列表容器（切工作区 / 重挂载）⇒ 旧容器已脱离文档，observer 静默失效。
+   * 判据用「当前容器是否还包住现有行」，⛔ 不猜类名。
+   */
+  if (ids.length > 0 && rt.observer !== null) {
+    const want = sidebarObservationRoot()
+    if (want !== null && rt.observedRoot !== want) {
+      rt.observer.disconnect()
+      rt.bootObserver?.disconnect()
+      rt.bootObserver = null
+      rt.observer.observe(want, { childList: true, subtree: true })
+      rt.observedRoot = want
+    }
+  }
   if (!sidebarActive()) return
+  /**
+   * 🔴🔴 **v1.142.9：一轮只做一次全场查询。**
+   *
+   * 旧实现这条路每轮跑**两次**全场 `querySelectorAll`（一次找行、一次找已标记行），
+   * 而「已标记行必然也是会话行」—— 第二次是纯重复。改成同一次遍历里按标记分流。
+   * ⚠️ 判决语义不变：**在 `bySession` 里 ⇒ 装饰；不在 ⇒ 撤**（含"已标记但轨迹已消失"）。
+   */
   const rows = document.querySelectorAll<HTMLElement>('[data-row-key^="session:"]')
   for (const row of rows) {
     const sid = sessionIdOfRow(row)
@@ -684,11 +760,6 @@ export function scanSidebar(): void {
     if (!decorate(row, t)) continue
     // 🔴 不再在这里直接量 —— 攒到一帧里统一量（见 `scheduleVerify` 头注）
     scheduleVerify(row)
-  }
-  // 已标记但轨迹已消失的行也要撤（只扫带标记的，⛔ 不做全场扫描：这是每次回调都要跑的路径）
-  for (const row of document.querySelectorAll<HTMLElement>(`[${MARK}]`)) {
-    const sid = sessionIdOfRow(row)
-    if (sid === null || !rt.bySession.has(sid)) undecorate(row)
   }
   // 注：「行集合变了就重问」这在上面已经做过（且必须在 `sidebarActive()` 判据**之前**，
   //    否则首轮永远发不出请求 —— 见函数头注）。
@@ -708,6 +779,37 @@ function collectRowSessionIds(): string[] {
 function scheduleScan(): void {
   if (rt.timer !== null) clearTimeout(rt.timer)
   rt.timer = setTimeout(() => { rt.timer = null; scanSidebar() }, 60)
+}
+
+/**
+ * 找出**包住全部会话行**的最小容器 —— observer 的观察域就该是它。
+ *
+ * 🔴🔴 **为什么必须收窄**（2026-12-13 owner 原话「你的实现方式 很奇怪啊」）：
+ * 旧实现观察 `document.body` ＋ `subtree` ⇒ **整个应用**每一次 DOM 变化都叫醒我们，
+ * 而我们只关心侧栏那几行。单条成本很小（实测 0.45 µs），但
+ * **观察域的宽度是独立于单次成本的一维** —— 挂 body 上就是按全应用 mutation 次数计费。
+ *
+ * ⚠️ **不能按类名找容器**：宿主类名带哈希（`bhn1Oq_list`），随构建变。
+ * ⇒ 判据只用**结构**：从第一行向上爬，取「仍然包含全部行」的最高祖先。
+ * 这样得到的是宿主自己那棵列表子树，与类名无关（换构建、换皮肤都不影响）。
+ *
+ * @returns 容器；**尚无任何会话行** ⇒ `null`（无从定位，调用方须稍后重试）
+ */
+function sidebarObservationRoot(): Element | null {
+  const rows = document.querySelectorAll<HTMLElement>('[data-row-key^="session:"]')
+  if (rows.length === 0) return null
+  let el: Element | null = rows[0]!.parentElement
+  let best: Element | null = null
+  while (el !== null && el !== document.body && el !== document.documentElement) {
+    let holdsAll = true
+    for (const r of rows) {
+      if (!el.contains(r)) { holdsAll = false; break }
+    }
+    if (!holdsAll) break
+    best = el
+    el = el.parentElement
+  }
+  return best
 }
 
 /**
@@ -975,7 +1077,42 @@ export function startTrajectorySidebar(): () => void {
     if (records.length > 0 && records.every(isOurMutation)) return // 全是我方 ⇒ ⛔ 不自己叫醒自己
     scheduleScan()
   })
-  observer.observe(document.body, { childList: true, subtree: true })
+  /**
+   * 🔴🔴 **v1.142.9：观察域从 `document.body` 收窄到侧栏列表容器。**
+   *
+   * 旧做法挂 body ⇒ 一个**行级**关切收**全应用**的 mutation（owner 点名的「实现方式很奇怪」）。
+   *
+   * ⚠️ **时序陷阱**：插件 `apply` 时侧栏列表**常常还没渲染**（首屏异步挂载）
+   * ⇒ 那一刻找不到容器。⛔ 不能因此不装 observer（那样就再也不会有 DOM 驱动了）。
+   * ⇒ 双段式：先在 `document.documentElement` 上装一个**只等容器出现**的等待器
+   *   （`childList`＋`subtree`，但回调里一旦定位到容器就**立刻断开**并改装到容器上）；
+   *   定位成功后，长期观察域就只有侧栏那棵子树。
+   */
+  let attaching = false
+  const attachToSidebar = (): boolean => {
+    if (attaching) return false
+    const root = sidebarObservationRoot()
+    if (root === null) return false
+    observer.disconnect()
+    observer.observe(root, { childList: true, subtree: true })
+    rt.observedRoot = root
+    return true
+  }
+  if (!attachToSidebar()) {
+    // 等侧栏列表出现：这个等待器**只在容器定位成功前存在**，之后立刻断开
+    const boot = new MutationObserver(() => {
+      attaching = true
+      try {
+        if (attachToSidebar()) boot.disconnect()
+        else scheduleScan()
+      } finally {
+        attaching = false
+      }
+    })
+    boot.observe(document.documentElement, { childList: true, subtree: true })
+    rt.bootObserver = boot
+    scheduleScan()
+  }
   rt.observer = observer
   scheduleScan()
 
@@ -990,6 +1127,9 @@ export function startTrajectorySidebar(): () => void {
     rt.verified = new WeakSet<Element>()
     observer.disconnect()
     rt.observer = null
+    rt.bootObserver?.disconnect()
+    rt.bootObserver = null
+    rt.observedRoot = null
     decoratorSink.clearAll()
     decoratorSink.setCcc(false)
     rt.started = false

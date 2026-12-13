@@ -578,13 +578,57 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           return
         }
         const alive = hostAliveProbe(ctx)
-        /** sessionId → 它自己所属的 CCC 根（`null` = 不在任何 CCC 里） */
-        const relOf = (sessionId: string): { cwd: string; root: string } | null => {
-          const session = hostSessions(ctx)?.get?.(sessionId as SessionId)
-          const cwd = session?.header?.cwd
-          if (typeof cwd !== 'string' || cwd === '') return null
-          const r = cccRootForCwd(cwd)
-          return r === null ? null : { cwd, root: r }
+        /**
+         * 🔴🔴 **v1.142.9 修：归属判定改从「持久化会话头」取 cwd，⛔ 不再只查进程内对象。**
+         *
+         * 真机缺陷（2026-12-13 16:1x，owner 截图「部分有部分没」）：旧 `relOf` 用
+         * `sessions.get(id).header.cwd`，而 `get` **只查进程内对象**。于是——
+         *
+         *   ① 轨迹载体**允许不在跑**（`carrierAlive:false` 就是「空闲」态，面板专为它画 `◦`）；
+         *   ② 但只要它此刻不在内存里，`get` 就返回 `undefined` ⇒ `null` ⇒ 不进任何分组
+         *      ⇒ 客户端那行查不到轨迹 ⇒ **不装饰，且没有任何错误信号**。
+         *
+         * 实测（本机）：把侧栏现存的一批载体 id 一次打给这个端点，**只回答其中 live 的几个** ——
+         * 恰好等于 `dashboard diag` 的 live 会话集合。有 bind ＋ 磁盘日志、只是不在内存的
+         * 载体**全部被静默跳过**（去标识化：不写具体角色名／会话 id）。
+         *
+         * ⇒ **归属是磁盘事实，不是运行时状态**：`sessionPersistence.list()` 从持久化层读
+         * 全部会话头（宿主启动时正是用它建 `workspaceRegistry` 的索引），进程内查询只作补充。
+         * 判据：**「这个事实在我重启宿主之后还成立吗」** —— 成立的是磁盘层。
+         *
+         * ⚠️ 三处都取不到 ⇒ `null`（不在 CCC）。这与「读不到」在响应里**仍然同形**，
+         *    所以下面单独给出 `unresolved` 计数，让「读不到」在界面外可被判读。
+         */
+        const persistedCwd = new Map<string, string>()
+        try {
+          const sp = hostService<{ list?: () => Promise<Array<{ header?: { id?: string; cwd?: string } }>> }>(
+            ctx,
+            'sessionPersistence',
+          )
+          for (const snap of (await sp?.list?.()) ?? []) {
+            const id = snap?.header?.id
+            const cwd = snap?.header?.cwd
+            if (typeof id === 'string' && typeof cwd === 'string' && cwd !== '') persistedCwd.set(id, cwd)
+          }
+        } catch {
+          /* 持久化不可用 ⇒ 回落 live（降级，⛔ 不是"不在 CCC"） */
+        }
+        /**
+         * sessionId → 它自己所属的 CCC 根。
+         * @returns `{cwd, root}`；`root:null` = **确定**不属于任何 CCC；
+         *   `undefined` = **读不到这个会话的 cwd**（与"不在 CCC"是两件事）
+         */
+        const relOf = (sessionId: string): { cwd: string; root: string | null } | undefined => {
+          // ① 持久化层（覆盖全部历史会话，⛔ 不要求进程内 live）
+          let cwd = persistedCwd.get(sessionId)
+          // ② 回落：进程内 live（持久化缺这条时仍有机会；双源比单源好）
+          if (cwd === undefined) {
+            const session = hostSessions(ctx)?.get?.(sessionId as SessionId)
+            const live = session?.header?.cwd
+            if (typeof live === 'string' && live !== '') cwd = live
+          }
+          if (cwd === undefined) return undefined
+          return { cwd, root: cccRootForCwd(cwd) }
         }
         /**
          * 🔴🔴 **v1.142.8：逐会话判定 ＋ 按 CCC 分组，⛔ 不再「整个请求只服务一个根」。**
@@ -600,16 +644,34 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
          */
         const wantedSet = new Set(wanted)
         const byRoot = new Map<string, typeof wanted>()
+        /** 报上来的行里，**读不到 cwd** 的条数（既不是"在 CCC"也不是"不在 CCC"） */
+        const unresolved: string[] = []
+        /** 有 cwd 但不在任何 CCC 里（确定性否定） */
+        let outside = 0
         for (const sid of wantedSet) {
           const rel = relOf(sid)
-          if (rel === null) continue
+          if (rel === undefined) {
+            unresolved.push(sid)
+            continue
+          }
+          if (rel.root === null) {
+            outside++
+            continue
+          }
           const list = byRoot.get(rel.root) ?? []
           list.push(sid)
           byRoot.set(rel.root, list)
         }
         if (byRoot.size === 0) {
-          // 这些行**逐条都不是 CCC 会话** ⇒ 确定性否定（客户端可以干净退回）
-          sendJson(res, 200, { root: null, sessions: [], groups: [] })
+          // 这些行**逐条都不是 CCC 会话** ⇒ 确定性否定（客户端可以干净退回）。
+          // 🔴 `unresolved` 非空时，这个"空"里混着「读不到」⇒ 一次性把两件事分开报出来，
+          //    否则这一响应与"确实不在 CCC"在客户端完全同形（v1.142.5 修过网络层，这里是对象层）。
+          sendJson(res, 200, {
+            root: null,
+            sessions: [],
+            groups: [],
+            ...(unresolved.length > 0 ? { unresolved, outside } : {}),
+          })
           return
         }
         const groups: Array<{ root: string; sessions: unknown[] }> = []
@@ -635,6 +697,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           root: groups.length === 1 ? groups[0]!.root : null,
           sessions: flat,
           groups,
+          ...(unresolved.length > 0 ? { unresolved, outside } : {}),
         })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })

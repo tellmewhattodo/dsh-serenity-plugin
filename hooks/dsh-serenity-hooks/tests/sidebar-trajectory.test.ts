@@ -227,6 +227,69 @@ describe('refreshTrajectories —— CCC 闸门（真机缺陷回归）', () => 
     await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
     expect(cccOn).toBe(false)
   })
+
+  /**
+   * 🔴🔴 **D12 —— 「读不到」⛔ 不许被当成「不在 CCC」**（2026-12-13 16:1x 真机，
+   * owner 截图上标注的「部分有部分没」）。
+   *
+   * 服务端缺陷（同一版已修）：归属判定原本只查**进程内 live 会话**的 `header.cwd`，
+   * 于是「有 bind ＋ 磁盘日志、但此刻不在内存」的载体被判成「不在任何 CCC」并静默跳过。
+   * 客户端这一侧同样要能区分：响应带 `unresolved`（服务端读不到 cwd 的那些行）时，
+   * ⛔ 不能把它们当确定否定。
+   *
+   * 这三条是**同一族的第六条**：v1.142.5 我修了网络层（`fetch` 失败 ≠ 不在 CCC），
+   * 漏了对象层（`relOf` 的 null 同时代表两件事）。
+   */
+  it('🔴 全部 unresolved ⇒ 完全无操作（保留上一轮装饰，⛔ 不清空）', async () => {
+    // 先建立一轮正常状态
+    stubFetch({
+      root: '/ccc',
+      sessions: [{ sessionId: 's1', code: 'A1', name: 'na', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true }],
+    })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
+    expect(trajectoryOfSession('s1')?.code).toBe('A1')
+    clears = 0
+
+    // 再来一轮：服务端说这一行**读不到**（不是"不在 CCC"）
+    stubFetch({ root: null, sessions: [], groups: [], unresolved: ['s1'], outside: 0 })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
+    expect(clears, '读不到 ⇒ ⛔ 不许撤装饰').toBe(0)
+    expect(cccOn, '读不到 ⇒ ⛔ 不许撤 CCC 标记').toBe(true)
+    expect(trajectoryOfSession('s1')?.code, '读不到 ⇒ 保留上一轮那条轨迹').toBe('A1')
+  })
+
+  it('🔴 部分 unresolved ＋ 部分确定否 ⇒ 只撤确定的，⛔ 不整表清空', async () => {
+    stubFetch({
+      root: '/ccc',
+      groups: [{ root: '/ccc', sessions: [
+        { sessionId: 'keep', code: 'KEEP', name: 'nk', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true },
+        { sessionId: 'gone', code: 'GONE', name: 'ng', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true },
+      ] }],
+      sessions: [],
+    })
+    await expect(refreshTrajectories(['keep', 'gone'])).resolves.toBe(true)
+    expect(trajectoryOfSession('keep')?.code).toBe('KEEP')
+    expect(trajectoryOfSession('gone')?.code).toBe('GONE')
+
+    // keep 读不到；gone 被确定判为不在 CCC
+    stubFetch({ root: null, sessions: [], groups: [], unresolved: ['keep'], outside: 1 })
+    await expect(refreshTrajectories(['keep', 'gone'])).resolves.toBe(true)
+    expect(trajectoryOfSession('keep')?.code, '读不到的那条必须留着').toBe('KEEP')
+    expect(trajectoryOfSession('gone'), '确定否的那条要被去掉').toBeNull()
+  })
+
+  it('🔴 正控：没有 unresolved 字段 ⇒ 空结果照旧要撤（证明上面两条不是"恒不撤"）', async () => {
+    stubFetch({
+      root: '/ccc',
+      sessions: [{ sessionId: 's1', code: 'A1', name: 'na', dirName: 'd', carrierAlive: true, ageDays: 1, hasSessionMd: true }],
+    })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
+    clears = 0
+    stubFetch({ root: null, sessions: [] })
+    await expect(refreshTrajectories(['s1'])).resolves.toBe(true)
+    expect(clears, '确定否定时仍要清空').toBe(1)
+    expect(cccOn).toBe(false)
+  })
 })
 
 describe('toSidebarTrajectories —— 服务端线形归一', () => {
@@ -511,5 +574,86 @@ describe('D9 —— 自触发环：observer ⛔ 不许被我们自己的写入�
     expect(body, '找不到 scheduleVerify —— 判据要跟着实现一起更新').toBeDefined()
     expect(body as string).toContain('rt.verified.has(row)')
     expect(body as string).toMatch(/requestAnimationFrame|setTimeout/)
+  })
+})
+
+/**
+ * 🔴🔴 **D13 —— 观察域⛔ 不许是 `document.body`**（2026-12-13 owner 原话「实现方式 很奇怪啊」）。
+ *
+ * 一个**行级**关切只该被「侧栏那棵树」的变化叫醒。挂在 `body` 上就是按**全应用**的
+ * mutation 次数计费 —— 单条成本再小，观察域宽度也是独立的一维。
+ *
+ * ⚠️ 为什么是形态断言：本仓 client 侧无 DOM 环境，拿不到真实的 MutationObserver 回调。
+ * 真机那格由「静置窗口 mutation 条数」独立复量（见 LOG）。
+ */
+describe('D13 —— observer 观察域收窄（2026-12-13 owner 点名）', () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-sidebar.ts'), 'utf-8')
+
+  it('🔴 ⛔ 不许再 observe(document.body)', () => {
+    expect(src, '观察域退回 body ⇒ 全应用 mutation 都会叫醒我们').not.toMatch(
+      /observer\.observe\(\s*document\.body/,
+    )
+  })
+
+  it('🔴 必须有「按结构定位容器」的那一步（⛔ 不靠带哈希的类名）', () => {
+    const body = /function sidebarObservationRoot\(\): Element \| null \{[\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 sidebarObservationRoot —— 判据要跟着实现一起更新').toBeDefined()
+    expect(body as string, '容器判据必须基于「是否包住全部行」，⛔ 不是类名').toContain('contains(')
+    expect(body as string).toContain('data-row-key^="session:"')
+  })
+
+  it('🔴 首屏容器还没出现时必须有 boot 等待器（否则 observer 永不装上）', () => {
+    expect(src, '缺 boot 等待器 ⇒ 首屏无容器时 observer 装不上，之后再也不会有 DOM 驱动')
+      .toContain('bootObserver')
+  })
+
+  it('🔴 scanSidebar 一轮只做一次全场查询（⛔ 两次）', () => {
+    const body = /export function scanSidebar\(\): void \{[\s\S]*?\n\}/.exec(src)?.[0]
+    expect(body, '找不到 scanSidebar —— 判据要跟着实现一起更新').toBeDefined()
+    const scans = (body as string).match(/document\.querySelectorAll<HTMLElement>\('\[data-row-key/g) ?? []
+    expect(scans.length, '这条路每轮都会跑，重复的全场查询是白付').toBeLessThanOrEqual(1)
+  })
+})
+
+/**
+ * 🔴🔴 **D14 —— 归属判定的取数层**（2026-12-13 16:1x 真机，「部分有部分没」的真因）。
+ *
+ * 归属是**磁盘事实**（轨迹 carrier 可以不跑），⛔ 不是运行时状态。
+ * 旧实现只查 `sessions.get(id)`（进程内对象）⇒ 不在内存的载体全被静默跳过。
+ * 实测：25 个 home-serenity 载体一次打端点，**只回答 4 个**（＝ live 集合）。
+ *
+ * ⚠️ 为什么只能用形态断言：这段是 HTTP handler 内的闭包，取数是宿主服务，
+ * 本仓没有装配级 fixture。真机那格由「端点回答数 vs diag live 数」独立复量（见 LOG）。
+ */
+describe('D14 —— 归属判定不许只认进程内 live 会话', () => {
+  const httpSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'surface', 'http.ts'), 'utf-8')
+
+  it('🔴 必须先读持久化层的会话头（sessionPersistence.list）', () => {
+    expect(httpSrc, '持久化层没接上 ⇒ 不在内存的载体又会被跳过').toContain("'sessionPersistence'")
+    expect(httpSrc).toMatch(/sessionPersistence[\s\S]{0,400}header\?\.cwd/)
+  })
+
+  it('🔴「读不到」必须与「不在 CCC」分成两个返回值（⛔ 都塌成 null）', () => {
+    // ⚠️ 不能按 `\n}` 截：函数体里有嵌套块，正则会提前收尾（第一次就这么假红了）。
+    //    改取「从函数头到下一个顶层声明」之间那段。
+    const start = httpSrc.indexOf('const relOf = (sessionId: string)')
+    expect(start, '找不到 relOf —— 判据要跟着实现一起更新').toBeGreaterThan(-1)
+    const end = httpSrc.indexOf('const wantedSet', start)
+    expect(end, '找不到 relOf 之后的分组段（正控：靶还在）').toBeGreaterThan(start)
+    const body = httpSrc.slice(start, end)
+    expect(body, '⛔ 读不到不许 return null（那样与"不在 CCC"同形）').toContain('return undefined')
+    expect(body, '必须有持久化层优先的那一步').toContain('persistedCwd.get(sessionId)')
+  })
+
+  it('🔴 响应里要能把「读不到」报出来（否则界面外无法判读）', () => {
+    expect(httpSrc).toContain('unresolved')
+    expect(httpSrc, 'unresolved 必须真的进响应体').toMatch(/unresolved, outside/)
+  })
+
+  it('🔴 正控：仍保留 live 回落（持久化缺这条时还有第二次机会）', () => {
+    const start = httpSrc.indexOf('const relOf = (sessionId: string)')
+    const end = httpSrc.indexOf('const wantedSet', start)
+    const body = httpSrc.slice(start, end)
+    expect(body, '双源比单源好：持久化缺这条时 live 仍应能答').toContain('hostSessions(ctx)')
   })
 })

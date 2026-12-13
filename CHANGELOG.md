@@ -14,6 +14,67 @@
 
 ---
 
+## v1.142.9 — 2026-12-13（**取数层修错**：归属是**磁盘事实**，⛔ 不是「进程内 live 状态」）
+
+> **一句话**：owner 截图标注「部分有部分没」——同一个 CCC 分组里有的行被装饰、有的没有。
+> 真因不是随机：归属判定只查**进程内 live 会话**的 `header.cwd`，于是
+> 「有 bind ＋ 磁盘日志、但此刻不在内存」的载体**被当成「不在任何 CCC」静默跳过**。
+
+### ① 缺陷：归属判定与运行时状态同源（实测，⛔ 非推断）
+
+旧 `relOf()` 用 `hostSessions(ctx).get(id)?.header?.cwd` 判归属。`get` **只查进程内对象**。
+而轨迹载体**允许不在跑**（`carrierAlive:false` 就是「空闲」态，面板专为它画 `◦`）
+⇒ 只要它此刻不在内存，`get` 返回 `undefined` ⇒ `null` ⇒ 不进任何分组
+⇒ 客户端那行查不到轨迹 ⇒ **不装饰，且没有任何错误信号**。
+
+真机读数（本机）：把 25 个 home-serenity 载体 id 一次打给 `/serenity/trajectories`，
+**只回答 4 个** —— 恰好等于 `dashboard diag` 的 live 会话集合。
+
+⇒ 判据写成一句可复算的：**「这个事实在我重启宿主之后还成立吗」**
+——成立的是磁盘层，不成立的是进程层；凡**重启会改变**的读数，
+⛔ 不能用来判**不随重启改变**的性质。
+
+### ② 修法：持久化层优先，live 回落
+
+`relOf` 改为两级取数：① `sessionPersistence.list()` 的会话头 `cwd`（覆盖全部历史会话）
+→ ② 取不到才回落进程内 `sessions.get`（双源比单源好）。
+宿主建 `workspaceRegistry` 索引时用的正是同一份持久化会话头，所以这一层**认非 live 会话**。
+
+### ③ 「读不到」与「不在 CCC」分开（同族第六条）
+
+v1.142.5 我修的是**网络层**（`fetch` 失败 ≠ 不在 CCC），漏了**对象层**：
+`relOf` 返回 `null` 同时代表「不在 CCC」与「查不到这个会话」。
+
+⇒ 返回值改成 `{cwd, root} | undefined`：`root:null` = 确定不属于任何 CCC；
+`undefined` = **读不到**。响应新增 `unresolved: string[]` 与 `outside: number`，
+客户端据此分流：
+
+· 全部 unresolved ⇒ **完全无操作**（保留上一轮装饰）；
+· 部分 unresolved ＋ 部分确定否 ⇒ **只撤确定的那些**，⛔ 不整表清空。
+
+### ④ observer 观察域收窄（owner 原话「你的实现方式 很奇怪啊」）
+
+旧实现观察 `document.body` ＋ `subtree` ⇒ 一个**行级**关切收**全应用**的 mutation。
+单条成本很小（实测 0.45 µs），但**观察域的宽度是独立于单次成本的一维**。
+
+⇒ 改为按**结构**定位容器（从首个会话行向上爬，取「仍包住全部行」的最高祖先，
+⛔ 不靠带哈希的宿主类名），只观察那棵子树。
+⚠️ 时序：插件装上前侧栏常常还没渲染 ⇒ 双段式（先装"等容器出现"的等待器，
+定位成功立刻断开并改装到容器上；`scanSidebar` 每轮再核一次容器是否被宿主换掉）。
+
+### ⑤ `scanSidebar` 一轮只做一次全场查询
+
+旧实现每轮跑**两次** `querySelectorAll`（一次找行、一次找已标记行），
+而「已标记行必然也是会话行」⇒ 第二次是纯重复。合成同一次遍历。
+
+### 门禁与变异检验
+
+· 六项门禁全绿；`sidebar-trajectory` **50** 条测试。
+· **三个变异靶全部精确红**（⛔ 不是"改了还绿"）：
+  ① 去掉 `unresolved` 分支 ⇒ 精确红 **2** 条（保留上一轮 / 只撤确定的）；
+  ② `relOf` 退回只查 live ⇒ 精确红 **1** 条（持久化层那步）；
+  ③ observer 挂回 `document.body` ⇒ 精确红 **1** 条（观察域）。
+
 ## v1.142.8 — 2026-12-13（**修正形状**：归属是「行级」的，⛔ 不是「请求级」的 —— 多 CCC 同时展开才算对）
 
 > **一句话**：owner 一句话把根因说穿了 ——「别的 CCC 我不激活就没效果」。
@@ -6301,6 +6362,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.142.9 | 2026-12-13 | **取数层修错：归属是「磁盘事实」，⛔ 不是「进程内 live 状态」**（owner 截图标注「部分有部分没」）。① **缺陷**：`relOf()` 用 `hostSessions(ctx).get(id)?.header?.cwd` 判归属，而 `get` **只查进程内对象**；轨迹载体**允许不在跑**（`carrierAlive:false` 就是「空闲」态）⇒ 不在内存就 `undefined` ⇒ `null` ⇒ 不进任何分组 ⇒ 客户端那行查不到轨迹 ⇒ **不装饰且无任何错误信号**。② **真机读数**：25 个 home-serenity 载体 id 一次打 `/serenity/trajectories`，**只回答 4 个** ＝ `dashboard diag` 的 live 集合。③ **判据**：**「这个事实在我重启宿主之后还成立吗」** —— 成立的是磁盘层，不成立的是进程层；凡重启会改变的读数 ⛔ 不能判不随重启改变的性质。④ **修法**：`relOf` 两级取数 —— `sessionPersistence.list()` 的会话头 `cwd`（宿主建 `workspaceRegistry` 索引用的是同一份，**认非 live 会话**）优先，取不到才回落 `sessions.get`。⑤ **「读不到」与「不在 CCC」分开**（v1.142.5 修了网络层，漏了对象层）：返回 `{cwd,root}\|undefined`，响应新增 `unresolved`/`outside`；客户端分流 —— 全 unresolved ⇒ **完全无操作**，部分 ⇒ **只撤确定的**，⛔ 不整表清空。⑥ **observer 观察域收窄**（owner「你的实现方式 很奇怪啊」）：`document.body`＋`subtree` ⇒ 行级关切收全应用 mutation；改为按**结构**定位容器（从首个会话行上爬取「仍包住全部行」的最高祖先，⛔ 不靠带哈希类名）；时序用双段式（先「等容器出现」的等待器，定位成功立刻断开改装）。⑦ `scanSidebar` 每轮两次全场查询合成一次。**变异三靶全部精确红**：去 `unresolved` 分支 ⇒ 红 **2**；`relOf` 退回只查 live ⇒ 红 **1**；observer 挂回 body ⇒ 红 **1**。门禁 test **4242** ／ coverage **91.15%** ／ typecheck ／ typecheck-host 0.3.0-rc.1 ／ build（client 289,338 B）／ pack-check **208** ／ typecheck-scripts |
 | v1.142.8 | 2026-12-13 | **修正形状：归属是「行级」的，⛔ 不是「请求级」的**（owner：「别的 CCC 我不激活就没效果」）。① **缺陷**：旧实现一次请求里发现两个不同 CCC 根就答 `reason:'multi-root'` / `root:null`，而 owner 的侧栏**同时展开多个 CCC** ⇒ 一次请求必然带多个根 ⇒ **一条都不装饰**。② 🔴 **我先前验错过**：拿"伪造一个查不到的会话"试，没触发 —— 因为那个会话**不在任何 CCC 里、不贡献根**；**假会话造不出多根**，必须两个真实 CCC 的会话。⇒ 验证「多值输入」必须用**能产生多个真实值**的样本。③ **修法**：服务端逐会话判根 ＋ `byRoot` 分组，响应新增 `groups: [{root, sessions}]`；客户端合并各组查表 ⇒ 每一家都能各自装饰，「只对 CCC 生效」仍逐条成立；`root` 只在恰好一组时有值（留给旧客户端）。④ **兼容档**：v1.142.6 曾删掉 `?workspaceId=`/`?workspace=` 入口，而浏览器**子资源走 HTTP 缓存** ⇒ 在途页面会一直拿到 `root:null`；本版把旧参数**翻译成 sessionId 列表**，归属判据不退化。⑤ **判据**：服务端两真实 CCC ⇒ `groups.length===2`；客户端两组都装饰且不 `clearAll`；删掉旧的 `multi-root ⇒ 不撤` 断言（钉的是已推翻的形状）。**变异**：写回「多根 ⇒ 空 groups」⇒ **精确红 1 条**（`expected +0 to be 2`）。门禁 test **4242** ／ coverage **91.15%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 289,338 B）／ pack-check **208** ／ typecheck-scripts |
 | v1.142.7 | 2026-12-13 | **修正：首轮取数死锁**（v1.142.6 装机后一条行都没装饰）。① **真机读数**：`styleTag:true`（插件确实起来了）而 **15 秒内 0 次请求**、`decorated:0`。② **死锁形态**：`scanSidebar()` 第一行 `if (!sidebarActive()) return`，而 `rt.root` 只有刷新成功才有值 ⇒ 首轮刷新未回时当场 return ⇒ 永远走不到末尾那段「行集合变了就重问」⇒ 一次请求都不发 ⇒ `rt.root` 恒 null。**自锁**。根因是我把新判据插在了函数**末尾**，而末尾被一句早退挡着 —— 代码路径上根本到不了。③ **修法**：取数决策只依赖「DOM 里有没有行」（提到函数最前），`sidebarActive()` 只管装饰。④ **修前取证**：同页手工发正确请求，报 6 个 sessionId ⇒ `root=<本 CCC 路径>` ＋ **5 条**（`miner`/`family-cfo`/`butler`…）⇒ 服务端链路完全正确，缺陷纯在控制流顺序 —— 又一次「手工请求能通 ≠ 用户走得到」。⑤ **判据**：取数调用必须排在 `sidebarActive()` 之前（剥注释后比位置）；变异把早退写回最前 ⇒ **精确红 1 条**（`expected 202 to be less than 48`）。⚠️ 这条判据第一版也栽了一次：按源码字面位置比先后，而函数头注为解释这条死锁**必然提到**这两个名字 ⇒ 当场红；剥注释后才对（与 v1.142.6 的 D10 同一教训，一天内第二次）。门禁 test **4238** ／ coverage **91.15%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 288,617 B）／ pack-check **208** ／ typecheck-scripts |
 | v1.142.6 | 2026-12-13 | **架构重做：归属判定按「会话身份」，客户端退回纯渲染层**（owner「客户端不应当只是个渲染层吗」＋「44px 双层是一定要的」）。① **承认原理错了一处**：不是"客户端逻辑太多"，而是**它替服务端承担了判定** —— 从侧栏 DOM 的 `aria-expanded` 反推"用户此刻在哪个工作区"。三类逻辑分清：DOM 手术（observer/行高覆盖/回测）**去不掉**，因为宿主的行槽都是图标尺寸、没有任何槽能改变行高，44px 双层只能靠覆盖行；反推工作区**必须删**；归属判定**从来就在服务端**。② **「又消失」的机制**：`currentWorkspaceId()` 要求"恰好一个展开"，而宿主每重渲染一次会话列表（**时间戳「5 分钟」→「刚刚」**）都会重写 `aria-expanded`，中间有 0/2 个展开的**瞬时窗口** ⇒ `undefined` ⇒ 服务端落进"唯一 CCC"兜底答 `root:null` ⇒ 客户端当成「不在 CCC」⇒ `clearAll()`。真机指纹（只改一个变量）：`?workspaceId=<本 CCC>` ⇒ root ＋ **24 条**；无 query ⇒ `root:null` ＋ **0 条**；而 `root:null` 同时代表「不是 CCC」与「没采到」，客户端分不开。③ **新设计**：每个会话自带 `header.cwd`，`cccRootForCwd` 就能判它属哪个 CCC ⇒ 客户端只报「侧栏现存哪些会话行」（`?sessionIds=`），服务端逐条回答哪些是轨迹载体；归属与展开/折叠状态**彻底无关**。**删掉的**（均零生产调用点，⚠️ 连实现一起删，⛔ 不留"测试绿着、运行时没有"的死代码）：`currentWorkspaceId`／`rememberedWorkspaceId`／`workspaceIdOfRow`／`ownedSessionIdsOf`／端点 `?workspace=`·`?workspaceId=` 入口。④ **D8 替代物**：`scanSidebar` 比对「会话行 id 集合签名」，变了才重问 —— 时间戳变化**不改变 id 集合** ⇒ 不会因无关重渲染打服务端。⑤ **判据**：新增 D10 组（**剥注释后**源码不许再出现 aria-expanded/workspaceIdOfRow/lastWorkspaceId；取数只报 sessionIds —— ⚠️ 先剥注释，否则在惩罚留证据的人）；端点判据改按会话身份（cwd 不在 CCC ⇒ root:null／在 CCC ⇒ root 非空正控／不给 ids ⇒ 空表／**id 查不到 ⇒ root:null，⛔ 不许假装在 CCC 里**）。**变异**：让"判不出归属"回落 `process.cwd()` ⇒ **精确红 2 条**（正是那两条），改回全绿。门禁 test **4237** ／ coverage **91.11%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 287,835 B）／ pack-check **208** ／ typecheck-scripts |
