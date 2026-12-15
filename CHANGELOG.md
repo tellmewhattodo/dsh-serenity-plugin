@@ -44,7 +44,7 @@
 - 新增测试 `tests/no-compaction.test.ts`（7 条）；变异两靶：取数域恒空 ⇒ 红 4；
   绑定判定恒真 ⇒ 红 2。
 - 门禁：typecheck ✓／typecheck-host 0.3.0-rc.1 ✓／test 4297 ✓／coverage 91.08% ✓／
-  build（node 1,052,993 B＋client 302,162 B）✓／pack-check 209 ✓／version 三处一致 ✓／索引行覆盖 ✓。
+  build（node 1,052,993 B＋client 302,162 B）✓／pack-check 210 ✓／version 三处一致 ✓／索引行覆盖 ✓。
 
 ---
 
