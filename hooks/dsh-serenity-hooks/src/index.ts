@@ -32,6 +32,7 @@ import { registerSkillMsmNotice } from './seams/msm-skill-notice.js'
 import { registerContext } from './seams/context.js'
 import { registerEntrySkillSectionGlobal } from './seams/system-prompt.js'
 import { registerCompactRetention } from './seams/compact.js'
+import { registerBoundSessionNoCompaction } from './seams/no-compaction.js'
 import { registerStatusApi, resolveWorkspace } from './surface/http.js'
 import { registerVoyageApi } from './surface/voyage/page.js'
 import { registerEnv } from './seams/env.js'
@@ -433,6 +434,9 @@ export function apply(ctx: Context, config: Config): void {
   if (config.compactRetention) {
     registerCompactRetention(ctx, { configPaths: config.serenityConfigPaths, entrySkillMaxChars: config.entrySkillMaxChars })
   }
+  // 绑定轨迹的会话由 ACC rebuild 接管，宿主 compaction-basic 不得再自动压一次。
+  // 手动 /compact 仍走 compactNow，保留为人明确要求的逃生口。
+  registerBoundSessionNoCompaction(ctx)
   if (config.api) {
     registerStatusApi(ctx, { configPaths: config.serenityConfigPaths })
     // S142 §12.44：宁静号航行动画（ACC 层静态资产）——

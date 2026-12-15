@@ -61,6 +61,7 @@ import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-shell-env'
 import type {} from '@deepseek-ai/dsh-agent-loop'
 import type {} from '@deepseek-ai/dsh-compaction'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 
 /** 编译期断言：T 必须为 true，否则该行报错（错误行名 = 被破坏的契约） */
 type Expect<T extends true> = T
@@ -100,6 +101,12 @@ type _ProjectionsSnapshot = Expect<Extends<Ret<HostContext['sessionProjections']
 
 /** shadow-price 定价（`trajectory/rebuild.ts:356` `meter.estimateMessage(message)`） */
 type _TokenMeterEstimate = Expect<Extends<Ret<HostContext['tokenMeter']['estimateMessage']>, number>>
+
+/** 绑定轨迹会话禁自动压缩（`seams/no-compaction.ts`）：按 agent 所属 preset 取隔离压缩引擎 */
+type _AgentPresetsServiceFor = Expect<Extends<
+  HostContext['agentPresets']['serviceFor'],
+  (agent: { ctx: Context }, name: 'compaction') => unknown
+>>
 
 /** rebuild 后重命名会话标题（`trajectory/rebuild.ts:renameAfterRebuild`——签名 `(session, title)`） */
 type _SessionTitleRename = Expect<Extends<HostContext['sessionTitle']['rename'], (session: never, title: string) => unknown>>

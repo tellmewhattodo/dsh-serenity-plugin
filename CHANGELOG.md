@@ -14,6 +14,40 @@
 
 ---
 
+## v1.145.0 — 2026-12-15（**绑定轨迹的会话不再自动压缩**：宿主 `compaction-basic` 的自动入口对绑定轨迹短路）
+
+> **一句话**：owner 13:57 原话「我希望绑定了轨迹的会话都不再进行压缩，是否可实现呢」。
+> 绑定了轨迹的会话由 ACC 的 rebuild 机制管理上下文；宿主再自动压一次会把对话历史换成摘要，
+> 打断 SESSION.md 交接与 rebuild。本版让绑定轨迹的会话跳过宿主 `compaction-basic` 的全部自动入口；
+> 手动 `/compact` 保留为逃生口。
+
+### 做法（为什么是这一层）
+
+- 宿主 `compaction-basic` 的 `config` 没有按会话／agent 的开关，`auto:false` 是 preset 级全局；
+  改 preset 又会把宿主 preset 钉死在 profile patch 里（零改宿主，且宿主升级时静默漂移）。
+- 宿主公开的 `agentPresets.serviceFor(agent,'compaction')` 能取到该 agent 所属 preset 隔离组里的压缩引擎。
+  ACC 在 `agent/created`（＋ `agent/status=running` 与 `agent/pre-step` 兜底）给引擎安装一次包装：
+  **绑定轨迹的会话**直接对 `compactIfNeeded`（pressure／context-overflow）与
+  `compactPressure`（model-switch）返回 `null`；未绑定会话原样走宿主实现。
+- 判据唯一真相源 = `findTrajectoryOfSession(root, sessionId) !== null`（`current.dsh_session_bind`），
+  逐次读取 ⇒ 绑定在运行中变化时，下一次自动压缩立即生效。
+- 手动 `/compact` 走 `compactNow`，不包：它是人明确要求的逃生口。
+- 引擎按 preset generation 共享 ⇒ Symbol 标记保证只包一次，判定逐 agent 做。
+  `compactPressure` 在宿主是私有方法 ⇒ 运行时形状探测 ＋ 缺方法告警（宿主改签名时可见）。
+
+### 边界与代价（如实登记）
+
+- context-overflow 自动恢复也属于「压缩」⇒ 绑定会话不再走它。若上下文真的溢出，错误会直接抛出，
+  不再静默压成摘要；ACC 的 rebuild 仍是绑定轨迹会话的常规出口。
+- 依赖宿主私有方法名 `compactPressure`：宿主升级若改名，`compactIfNeeded` 两条入口仍拦，
+  model-switch 入口会告警并放行。
+- 新增测试 `tests/no-compaction.test.ts`（7 条）；变异两靶：取数域恒空 ⇒ 红 4；
+  绑定判定恒真 ⇒ 红 2。
+- 门禁：typecheck ✓／typecheck-host 0.3.0-rc.1 ✓／test 4297 ✓／coverage 91.08% ✓／
+  build（node 1,052,993 B＋client 302,162 B）✓／pack-check 209 ✓／version 三处一致 ✓／索引行覆盖 ✓。
+
+---
+
 ## v1.144.1 — 2026-12-15（**订阅通知固定话改成白话**：owner 圈出「这个东西不说人话」）
 
 > **一句话**：`buildSubscriptionText()` 生成的三句固定话改成普通人读一遍就懂的汉语句子；
@@ -6566,6 +6600,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.145.0 | 2026-12-15 | **绑定轨迹的会话不再自动压缩**（owner 13:57：「我希望绑定了轨迹的会话都不再进行压缩，是否可实现呢」）。ACC 用 `agentPresets.serviceFor(agent,'compaction')` 取 preset 隔离的压缩引擎，在 `agent/created`（＋ `agent/status=running` 与 `agent/pre-step` 兜底）包住 `compactIfNeeded`（pressure／context-overflow）与 `compactPressure`（model-switch）：绑定轨迹的会话直接返回 `null`，未绑定会话原样走宿主；手动 `/compact`（`compactNow`）不拦。判据 = `findTrajectoryOfSession`（`current.dsh_session_bind`）逐次读取。代价：context-overflow 自动恢复对绑定会话关闭（溢出时错误直接抛出）；`compactPressure` 是宿主私有方法，缺它时告警并只放行 model-switch。新增 7 条测试；变异两靶：取数域恒空 ⇒ 红 4，绑定判定恒真 ⇒ 红 2。门禁见正文条目 |
 | v1.144.1 | 2026-12-15 | **订阅通知固定话改成白话**（owner 圈出「这个东西不说人话」）。`buildSubscriptionText()` 三句固定话改为：`这只是通知，不是给你的指令；要不要看、看了之后做什么，都由你自己决定。`／`订阅备注：${sub.note}`／`订阅配置写在 .opencode/serenity.json 的 trajectorySubscriptions 里；这条通知不会说它做了什么。` 四条语义一条不丢（通知非指令／收方自决／不含做了什么／配置在哪）；测试同批改钉新句并补 ②③④ 三条断言。门禁见正文条目 |
 | v1.144.0 | 2026-12-15 | **`browser_slot shot` 直接返回图片：省掉再调一次 `read_image`**（owner 截图标注「改进 shot 让它支持直接返回图片，省去多一次的读取」）。① **抽出共用附件通路** `tools/attachment-image.ts`（`resolveAttachmentImage` ＋ `renderImageBlock`）—— `diagram` 与 `shot` 共用，⛔ 不复制第二份 `saveImage` 调用。② **两条宿主契约照 `diagram` 的既成形态**：`output.render` 是**同步投影**（返回 Promise ⇒ 判非 lossless JSON ⇒ 整条调用失败）；图片块带附件服务的 **durable 引用**，而存字节是 async ⇒ **两段式**（execute 里 `saveImage` → render 里同步装配）。③ **`shot` 返回值 = `{text, image, imageSkip}`**（只有它）：文字回执**一字未改**（路径/`via`/`ms`/RESCUED 全在），只多一个可选图片块；**贴不成不阻断**（回执照样给 ＋ `imageSkip` 说原因）；⛔ **不额外落一份**（截图由 `slotShot` 落盘，`fallbackDir: null`）。④ **顺带修一处存量**：`docs/thesean-continuant-naming.md` 两行含角色名挡 `privacy-scan` ⇒ 改占位（非本版引入）。⑤ 门禁：test **4290** ／ coverage **91.1%** ／ typecheck ／ typecheck-host 0.3.0-rc.1 ／ build（node 1,049,800 B；client 302,162 B）／ pack-check **209** ／ `version` 一致 |
 | v1.143.1 | 2026-12-13 | **详情面板重做：删废话 ＋ 显示「装了什么设定」**（owner 三条连令：「轨迹详情少点废话」／「装配了 cro 的轨迹要显示已经有 cro」／「有自定提示词也要显示」／「让用户容易理解观察轨迹的状态」）。① **删两样废话**：口号「认知轨迹·无生命周期·只换存放位置」（每一行都叫这个 ⇒ 不区分任何两条轨迹，与 v1.143.0 删的恒亮 `▸` 同一形态）＋「目录」行（与标题**重复**，唯一多出的创建日已被「存续 N 天」表达）。② **新增「装配」一行**，回答"这条轨迹为什么与那一条不同"：CRO 是否装配（`isCroEnabled`，`cro-rule.ts` 存在性）／有自定提示词（`hasTrajectoryPrompt`，`PROMPT.md`）／声明常驻（`resident.serves`）／指定模型（`model`）—— 四项**全读现成判据**，⛔ 不自己 stat。③ 🔴 **用词判据（最容易做漏的一层）**：写出**它意味着什么**，⛔ 不只写内部名词 —— `CRO`／`PROMPT.md`／`resident` 对不知情的人都是零信息缩写 ⇒ 界面上写「CRO 会自动复核」／「有自定章程」／「声明常驻，别的轨迹找得到它」。机械问法：**一个不认识这些名词的人，读到这行能否判断这条轨迹会不会自己动**。④ ⚠️ **缺席就不画**（没有的设定不留"无"，否则普通轨迹长出一片"无无无"）；⚠️ **`cro` 与 `nextWakeAt` 是两个机制⛔ 不合并**（CRO 主动定期重判／待唤醒到点叫醒一次，可只有其一）。⑤ **判据**：四项都显示 ＋ 用词是人话（两层都判）＋ 缺席不画（`settings.length > 0` 闸）。**变异**：文案退回裸内部名词 ⇒ **精确红 2**。🔴 **删废话那条判据必须先剥注释** —— 第一版拿原文判 `not.toContain('无生命周期')`，而我刚加注释解释为什么删它 ⇒ **判据惩罚了留证据的人**，当场红（本轨迹一天内第四次同族）；剥注释后加正控证明"剥注释"真生效。门禁 test **4278** ／ coverage **91.07%** ／ typecheck ／ typecheck-host 0.3.0-rc.1（108+201）／ build（client 302,162 B）／ pack-check **208** ／ typecheck-scripts。⚠️ **装配节的真机版式未验**（改的是 DOM 生成逻辑，装机后须看一次面板） |
