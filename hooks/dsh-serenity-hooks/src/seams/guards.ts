@@ -396,6 +396,19 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
   //    放在这里是为了让"常驻项"与"条件项"在源码上仍读得出来是两回事。
   out.push(sourceOf('alwaysDeny', () => ({ deny: [...ALWAYS_DENY_TOOLS] })))
 
+  // ⑧ v1.152.0（owner 2026-12-16 令「safe_bash 代替 container_fs」）：container_fs 模型侧恒隐。
+  //    注册面保留（代码与测试不拆），模型看到的是 safe_bash；两者跑的是同一套 runCcFs。
+  out.push(sourceOf('containerFsReplaced', () => ({ deny: ['container_fs'] })))
+
+  // ⑨ v1.152.0（owner 2026-12-16 令「安全模式开启是 safe_bash，否则是原生 bash」）：
+  //    安全模式开 ⇒ safe_bash 可见（bash 由 ② 隐藏）；安全模式关 ⇒ safe_bash 隐藏（原生 bash 可见）。
+  out.push(
+    sourceOf('safeBash', () => {
+      if (isSafeModeOn(root)) return { deny: [] }
+      return { deny: ['safe_bash'] }
+    }),
+  )
+
   return out
 }
 

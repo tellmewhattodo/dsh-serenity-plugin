@@ -14,6 +14,20 @@
 
 ---
 
+## v1.152.0 — 2026-12-16（**safe_bash 接线：代替 container_fs；安全模式开 → safe_bash、关 → 原生 bash；CCC 撤销宿主 runtime-context 可选条目**）
+
+> **一句话**：owner 2026-12-16 定：「safe_bash 代替 container_fs；实现了 container_fs 所有的限制；安全模式开启是 safe_bash，否则是原生 bash」。本版把 v1 已提交实现（`0b594ed`，当时未注册）接进工具面，并按「对于宁静号的 CCC，这种注入是无意义的」撤掉 CCC 会话的宿主 runtime-context 可选条目（required 的 `working-directory:current` 保留）。
+
+- **注册与声明面（13→14 个工具，常驻 11→12）**：`src/index.ts` 注册 `safeBashTool`；`kernel/invariant.ts` `REGISTERED_TOOLS` 加 `safe_bash`；`dsh.plugin.json` `contributes.tools` 加 `safe_bash`；`package.json` / `dsh.plugin.json` 两份 description 改「14 个工具」并把 `safe_bash` 写进名单；两份 `README.md` §3.1 标题改「十四个工具」并补 `safe_bash` 行。`docs/safe-bash-design.md` 状态改为「已接线」。
+- **可见性（`src/seams/guards.ts` 新增两个源）**：⑧ `containerFsReplaced` 恒隐 `container_fs`（「safe_bash 代替 container_fs」；仍注册、代码不拆）；⑨ `safeBash` 在安全模式**关**时隐 `safe_bash`（安全模式开时 `bash`/`pwsh` 由 ② 隐藏 ⇒ 安全模式开只有 safe_bash、关只有原生 bash）。两源与 `safeMode` / `alwaysDeny` 解耦；`computeVisibilitySources` 非 CCC 早返回路径不变。
+- **限制面**：safe_bash 每个路径操作数都走 `decideGuard`（越界 / 凭据硬名单 / 治理文件 / mech-registry 聚合档与 references 祖先 / safeMode.blacklist / 轨迹写白名单 / symlink realpath 逃逸），执行复用 `runCcFs`（`container_fs` 同一实现）；语法是有限集 fail-closed（无管道/重定向/变量/通配/多命令/控制流/赋值）。
+- **cwd 固定为 CCC 根（owner 2026-12-16 令：「workdir 应当固定为 CCC 根目录，这样会简单很多」）**：safe_bash 工具不再暴露 `workdir` 参数；`runSafeBash` 的 cwd 恒为 CCC 根，`pwd` 恒打印根，相对路径一律相对根解析。
+- **CCC 撤销宿主 runtime-context 可选条目（owner 2026-12-16 令）**：`seams/system-prompt.ts` 新增 `suppressAgentRuntimeContext(agent)`（按 agent 幂等，调 `agent.ctx.systemPrompt.suppressRuntimeContext()`，旧宿主没这个成员时静默跳过）；`seams/context.ts` 在 `agent/created` 播种处与 `agent/pre-step`（含自带章程的轨迹之前）调用。宿主 `dsh-agent-loop` 的 runtime-context 快照里 optional 的 `sandbox:policy` / `approval:policy` / `harness:source` / `app:web-surface` 消失；`working-directory:current` 是宿主 required 且 `refreshContext()` 每步会补回、`dsh-working-directory-context` 的 prepend 监听器强制写回 ⇒ 保留（实测不足的替代路径已否决：禁用该插件行会连带丢 `workingDirectory.ensure()` 校验）。`host/contract.ts` 的 `systemPrompt` callSites 补 `seams/context`。
+- **测试**：`tests/tools-execute-face.test.ts` 把 `safe_bash` 加进 execute 靶（5→6；无 CCC 抛 `NO_CCC_FROM_AGENT_CWD` 政策组 3→4；CCC 内 `ls` 真跑出根条目）；`tests/guards.test.ts` 新增 safe_bash/container_fs 可见性组；`tests/seams/context-register.test.ts` 新增 CCC 调 suppress、非 CCC 不调、幂等三条；`tests/trajectory-constraint-hot-reload.test.ts` 的白名单探针由恒隐的 `container_fs` 换成 `dashboard`（行为判据不变）。
+- 门禁：typecheck ／ typecheck-host 0.3.0-rc.2 ／ typecheck-scripts ／ test ／ coverage ／ build ／ pack-check ／ version ／ lockfile（逐项读数见 S142 LOG）。
+
+---
+
 ## v1.151.1 — 2026-12-16（**修 v1.151.0 的 web boot 死锁：插件 inject 循环**）
 
 > **一句话**：v1.151.0 装机后 web 页面报 `Failed to load plugins — web boot: 2 required entries did not activate`：本插件 client 顶层 `inject` 并入了 `workspaceInject` 里的 `uiConversation`，又保留了自己的 `conversation`；而它们所在的 `ui-conversation` 在等 `uiWorkspace`（由本插件 vendored 的 `applyWorkspace` 提供）⇒ 两插件互相等待、`uiWorkspace` 永远不出现，全部 client 插件 pending（页面没有任何 UI）。修法 = 顶层 `inject` 不再要求 `conversation` / `uiConversation`；`apply` 先 `applyWorkspace(ctx, …)`（`UiWorkspaceService` 构造即提供 `uiWorkspace`），再用嵌套 `ctx.inject(['slots','conversation','sessions','configForms','uiConversation'], cb)` 在它们就绪后注册依赖它们的 UI 面（头部徽章、`conversation.input.dock` 两条、设置 section、diagram tool view、`conversation.chat.turnTail`、轨迹侧栏）。
@@ -6803,6 +6817,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.152.0 | 2026-12-16 | **safe_bash 接线：代替 container_fs**（14 个工具，常驻 12）：注册 `safeBashTool` + `REGISTERED_TOOLS`/`contributes.tools`/两份 description/README；`guards.ts` 新源 `containerFsReplaced`（`container_fs` 恒隐）与 `safeBash`（安全模式关时隐 `safe_bash`，开时 bash 被 hide ⇒ 开=safe_bash/关=原生 bash）；CCC 会话调 `agent.ctx.systemPrompt.suppressRuntimeContext()`（幂等，agent scope）撤掉 runtime-context 的可选条目（required 的 `working-directory:current` 保留）；`host/contract.ts` systemPrompt callSites + `seams/context`。门禁见正文条目 |
 | v1.151.1 | 2026-12-16 | **修 v1.151.0 的 web boot 死锁（插件 inject 循环）**：client 顶层 `inject` 去掉 `conversation` / `uiConversation`（它们所在的 ui-conversation 在等 `uiWorkspace`，而 `uiWorkspace` 由本插件 `applyWorkspace` 提供）；`apply` 先 `applyWorkspace(ctx, …)` 提供 `uiWorkspace`，再用嵌套 `ctx.inject(['slots','conversation','sessions','configForms','uiConversation'], …)` 等它们就绪后注册依赖 UI 面。bench `v8b-browser-check` 新增 **P5**「web boot 全部 required 入口激活（无 Failed to load plugins / did not activate）」；`verify.sh` V8b 标签同步；**docker 安装验证（bench-docker）纳入发布前门禁**。门禁见正文条目 |
 | v1.151.0 | 2026-12-16 | **左侧会话列表改用本插件 vendored 的官方 ui-workspace（仍只有一个 dsp 插件）**：owner 定照抄官方起步；官方 `@deepseek-ai/dsh-client-ui-workspace@0.3.0-rc.2` client 半 vendored 进 `src/client/workspace/`，同 bundle `apply` 调用，`cordis.patch.yml` disabled 官方 `ui-workspace` 行，`dsh.client.inject` 并入官方 14 包；`recentViewLimit` 用常量 10（官方缺省，避动 volatile 面板键 pin）；tsdown 增 3 个 external ＋ 5 个内联包白名单 ＋ CSS modules 插件；`host/contract.ts` 增 `surface:'client'`，9 个 client 服务登记且 node 探针跳过（变异：去跳过 ⇒ 红 2）；**宿主底档抬到 `^0.3.0-rc.2`（devDeps 52 个宿主包同批、paths 51 条、typecheck-host 补解包宿主自解析链接）**；新增 `THIRD-PARTY-NOTICES.md`。独立包路线已按 owner 令撤回 |
 | v1.150.2 | 2026-12-16 | **修 `container_fs mkdir` 不认 schema 公布的 `paths`**：`mkdir` 现在合并 `paths`（批量）与 `path`（单条），先全批校验再创建、逐条回执；`rm` 同形已支持。`path` 描述补 `mkdir`；新增批量/合并/坏目标三态测试。门禁见正文条目 |

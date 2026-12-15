@@ -295,15 +295,9 @@ describe('safe-bash 执行', () => {
     for (const c of SAFE_BASH_COMMANDS) expect(o.stdout).toContain(c.usage)
   })
 
-  it('workdir：相对根解析；越界/非目录 → 拒绝', () => {
-    expect(run('ls', { workdir: 'docs' }).stdout).toBe('a.md\nsub\n')
-    expect(run('pwd', { workdir: 'docs' }).stdout).toBe(`${resolve(root, 'docs')}\n`)
-    const escape = run('ls', { workdir: '../' })
-    expect(escape.exitCode).toBe(2)
-    expect(escape.stderr).toMatch(/workdir escapes the CCC root/i)
-    const notDir = run('ls', { workdir: 'notes.txt' })
-    expect(notDir.exitCode).toBe(2)
-    expect(notDir.stderr).toMatch(/not a directory/i)
+  it('cwd 固定为 CCC 根（v1.152.0 owner 令）：pwd/相对路径一律相对根', () => {
+    expect(run('pwd').stdout).toBe(`${root}\n`)
+    expect(run('ls docs').stdout).toBe('a.md\nsub\n')
   })
 })
 

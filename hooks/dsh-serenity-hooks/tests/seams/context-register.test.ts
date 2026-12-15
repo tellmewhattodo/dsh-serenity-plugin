@@ -551,3 +551,46 @@ describe('registerContext: agent/pre-step（"context-only 必须 next() 委托"�
     expect(decision).toEqual(downstream) // 不再前置 ACC 消息
   })
 })
+
+describe('registerContext: v1.152.0 CCC 会话撤销宿主 runtime-context 可选条目', () => {
+  function agentWithSuppress(cwd: string, id: string, counter: { n: number }): unknown {
+    return {
+      session: { id, header: { cwd } },
+      inject: () => {},
+      ctx: {
+        systemPrompt: {
+          suppressRuntimeContext: () => {
+            counter.n += 1
+            return () => {}
+          },
+        },
+      },
+    }
+  }
+
+  it('CCC 内 ⇒ agent/created 播种时调一次 suppressRuntimeContext（按 agent scope）', async () => {
+    const counter = { n: 0 }
+    const ctx = fakeCtx()
+    registerContext(ctx as never, { injectOnPrompt: false })
+    await fireCreated(ctx, agentWithSuppress(dir, 'rc-suppress-ccc-1', counter))
+    expect(counter.n).toBe(1)
+  })
+
+  it('不在 CCC ⇒ 不调（非 CCC 会话保留宿主 runtime-context）', async () => {
+    const counter = { n: 0 }
+    const ctx = fakeCtx()
+    registerContext(ctx as never, { injectOnPrompt: false })
+    await fireCreated(ctx, agentWithSuppress(outside, 'rc-suppress-out-1', counter))
+    expect(counter.n).toBe(0)
+  })
+
+  it('同一 agent 重复触发 ⇒ 只登记一次（多条 suppressor 会叠加）', async () => {
+    const counter = { n: 0 }
+    const ctx = fakeCtx()
+    registerContext(ctx as never, { injectOnPrompt: false })
+    const agent = agentWithSuppress(dir, 'rc-suppress-ccc-2', counter)
+    await fireCreated(ctx, agent)
+    await fireCreated(ctx, agent)
+    expect(counter.n).toBe(1)
+  })
+})

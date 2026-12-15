@@ -42,7 +42,7 @@ export function safeBashToolDescription(): string {
   return 'Run one command in a limited, sandboxed bash-like shell confined to the CCC root. '
     + 'Only the declared command set is supported: no pipes, redirections, command/process substitution, variables, '
     + 'globbing, assignments, control flow, or multiple commands — anything outside the set is rejected. '
-    + 'Paths resolve against `workdir` (default: the CCC root); escaping the root is blocked. '
+    + 'Relative paths resolve against the CCC root (the only cwd); escaping the root is blocked. '
     + 'Returns stdout/stderr text like the bash tool; a non-zero exit is reported as `[exit code: N]`. '
     + 'Provide `description` before `command` in the arguments. '
     + 'Supported commands (run `help` for the same list):\n' + list

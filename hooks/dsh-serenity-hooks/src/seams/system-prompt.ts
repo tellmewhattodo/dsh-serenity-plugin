@@ -943,6 +943,31 @@ export function registerEntrySkillSection(agent: Agent, root: string): boolean {
 }
 
 /**
+ * v1.152.0（owner 2026-12-16 令）：CCC 会话撤销宿主「上下文注入 · runtime-context」里的可选条目。
+ * 宿主 `systemPrompt.suppressRuntimeContext()` 按调用者 ctx 的 scope 生效 ⇒ 铸进 agent 自身层，
+ * 只影响这一条会话。宿主标 required 的 working-directory:current 不受影响（refreshContext 会补回）。
+ * 幂等：同一 agent 只登记一条 suppressor（多条会叠加在层里）。
+ */
+const runtimeContextSuppressedAgents = new Set<string>()
+
+export function suppressAgentRuntimeContext(agent: Agent): boolean {
+  const key = (agent.session as { id?: string }).id ?? 'global'
+  if (runtimeContextSuppressedAgents.has(key)) return false
+  /**
+   * 宿主 0.3.0-rc.2 起才有这个成员；旧宿主没有时静默跳过（注入仍在，不是错误）。
+   */
+  const sp = (agent.ctx as unknown as { systemPrompt?: { suppressRuntimeContext?: () => unknown } } | undefined)?.systemPrompt
+  if (typeof sp?.suppressRuntimeContext !== 'function') return false
+  try {
+    sp.suppressRuntimeContext()
+    runtimeContextSuppressedAgents.add(key)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * 轨迹 skill 注入 section（规格 `docs/cognitive-trajectory-skill-injection.md` §3，v1.34.1）。
  *
  * **声明来源（两条，并集）**：

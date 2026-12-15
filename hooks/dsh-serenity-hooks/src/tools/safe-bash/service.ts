@@ -6,7 +6,7 @@
  *  - 只有基础设施失败（无 CCC 根、参数校验）才抛错；命令级失败一律走 stderr + 退出码。
  */
 
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../../kernel/ccc.js'
 import { trajectoryConstraintForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
@@ -28,8 +28,6 @@ export interface SafeBashOutcome {
 
 export interface SafeBashRunOptions {
   root: string
-  /** tool 的 `workdir` 参数（相对 CCC 根或根内绝对路径）；缺省 = CCC 根 */
-  workdir?: string
   safeModeOn?: boolean
   blacklist?: BlacklistRule[]
   trajectoryConstraint?: TrajectoryConstraint | null
@@ -155,23 +153,15 @@ export function runSafeBash(script: string, options: SafeBashRunOptions): SafeBa
   const ir = translated.ir
   if (ir.op === 'help') return { stdout: `${safeBashHelpText()}\n`, stderr: '', exitCode: 0 }
 
-  // workdir：绝对/相对都按「根内」校验（路径逃逸在进入解析前就拒）
-  let base = root
-  if (options.workdir !== undefined && options.workdir !== '') {
-    const absBase = isAbsolute(options.workdir) ? resolve(options.workdir) : resolve(root, options.workdir)
-    if (!pathInside(root, absBase)) return fail(`INVALID_ARGS: workdir escapes the CCC root: ${options.workdir}`, 2)
-    if (!existsSync(absBase) || !statSync(absBase).isDirectory()) {
-      return fail(`INVALID_ARGS: workdir is not a directory: ${options.workdir}`, 2)
-    }
-    base = absBase
-  }
+  // v1.152.0（owner 2026-12-16 令）：cwd 固定为 CCC 根（不接 workdir 参数）
+  const base = root
 
   const safeModeOn = options.safeModeOn ?? isSafeModeOn(root)
   const blacklist = options.blacklist ?? readBlacklist(root)
   const trajectoryConstraint = options.trajectoryConstraint
     ?? (options.sessionId === undefined ? null : trajectoryConstraintForSession(root, options.sessionId))
 
-  // pwd = 虚拟 cwd（workdir 缺省时就是 CCC 根）
+  // pwd = 虚拟 cwd（固定 = CCC 根）
   if (ir.op === 'root') return { stdout: `${base}\n`, stderr: '', exitCode: 0 }
   const baseRel = relative(root, base) || '.'
 

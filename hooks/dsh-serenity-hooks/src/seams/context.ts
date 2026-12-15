@@ -20,7 +20,7 @@ import { cccRootForCwd } from '../kernel/ccc-roots.js'
 import { ACC_VERSION } from '../kernel/constants.js'
 import { makeInjection, toMessage } from '../kernel/injection.js'
 import { truncateContent } from '../skills/discovery.js'
-import { registerEntrySkillSection, registerCognitiveTrajectorySkillSection } from './system-prompt.js'
+import { registerEntrySkillSection, registerCognitiveTrajectorySkillSection, suppressAgentRuntimeContext } from './system-prompt.js'
 import { syncToolVisibility } from './guards.js'
 import { parseSessionContextFromEvents, getActiveSessionInfo, setActiveSessionInfo, DEFAULT_SESSION_SCOPE, sessionEvents, resolveSessionByTitle, sessionsRoot } from '../trajectory/core.js'
 import { readLastBound, appendBound } from '../trajectory/bound.js'
@@ -297,6 +297,8 @@ export function registerContext(ctx: Context, opts: ContextRegistration = {}): v
     }
     if (!root) return
     const key = agentKey(agent)
+    // v1.152.0（owner 2026-12-16 令）：CCC 会话不需要宿主那套 runtime-context 注入（cwd 那条 required 除外）
+    suppressAgentRuntimeContext(agent)
     // 轨迹：**只有自带章程**才完全旁路（不注入 ACC 身份；CCC 提示词全替换）
     // 🔴 D183（owner 2026-10-20）：判据从「有 trajectory.json」收窄为「有 systemPromptFile/systemPrompt」。
     //    只写 model／resident／白名单 的轨迹**照常拿 ACC 身份** —— 那些 key 不取代"我是谁"。
@@ -475,6 +477,7 @@ export function registerContext(ctx: Context, opts: ContextRegistration = {}): v
       // 轨迹：只有**自带章程**才旁路身份注入（D183；见上方 seed 处同段说明）
       // ⚠️ 本行不可省：它决定"这条轨迹还要不要拿 ACC 身份"。方案 C 只合并**可见性发射**，
       //    不碰身份注入的旁路判据 —— 两件事无关，合并时误删过一次，此处显式留住。
+      if (root) suppressAgentRuntimeContext(agent)
       if (root && hasTrajectoryOwnCharter(root, key)) return downstream
       if (root) {
         // P0-1：pre-step 兜底路径也启用 scoped 身份 section（session-start 之外的 agent）
