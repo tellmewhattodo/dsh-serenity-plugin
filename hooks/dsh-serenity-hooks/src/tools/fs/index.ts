@@ -26,7 +26,7 @@ export const ccFsTool = defineTool({
       required: true,
       description: 'Subcommand',
     },
-    path: { type: 'string', description: 'Primary path argument (single-path ops: resolve/exists/list/tree/relative/touch/info/rm)' },
+    path: { type: 'string', description: 'Primary path argument (single-path ops: resolve/exists/list/tree/relative/touch/info/rm/mkdir)' },
     paths: { type: 'array', items: { type: 'string' }, description: 'Batch paths (mkdir/rm)' },
     src: { type: 'string', description: 'mv/cp source path' },
     dst: { type: 'string', description: 'mv/cp destination path' },

@@ -59,7 +59,7 @@ describe('fs-ops：守卫（缺参·不存在·未知动作）—— 响亮报�
     ['list', { path: 'nope' }, /list: path .* does not exist/],
     ['tree', { path: 'nope' }, /tree: path .* does not exist/],
     ['relative', {}, /relative requires path/],
-    ['mkdir', {}, /mkdir requires path/],
+    ['mkdir', {}, /mkdir requires at least one path argument \(path or paths\)/],
     ['rm', {}, /rm requires at least one path argument/],
     ['mv', { src: 'a.md' }, /mv requires src \+ dst/],
     ['mv', { src: 'nope.md', dst: 'x.md' }, /mv: source not found/],
@@ -148,6 +148,23 @@ describe('fs-ops：写动作的分支档', () => {
   it('mkdir 两态：已存在**目录** ⇒ 友好返回；已存在**文件** ⇒ 抛错', () => {
     expect(run('mkdir', { path: 'docs' })).toBe('directory already exists: docs')
     expect(() => run('mkdir', { path: 'docs/nested/a.md' })).toThrow(/exists but is not a directory/)
+  })
+
+  it('mkdir 批量（paths）与 path 合并：逐条回执、先校验后创建', () => {
+    // schema 公布 `paths` 是 mkdir/rm 的批量形态 —— 实现必须真认它（只认 path 是缺陷）
+    const out = run('mkdir', { paths: ['batch/a', 'batch/b'] }) as string
+    expect(out).toBe('created directory: batch/a\ncreated directory: batch/b')
+    expect(existsSync(join(dir, 'batch/a'))).toBe(true)
+    expect(existsSync(join(dir, 'batch/b'))).toBe(true)
+
+    // 与 path 合并（path 排在 paths 之后，与 rm 的合并顺序一致）
+    const merged = run('mkdir', { path: 'batch/c', paths: ['batch/a'] }) as string
+    expect(merged).toContain('directory already exists: batch/a')
+    expect(merged).toContain('created directory: batch/c')
+
+    // 坏目标（已存在同名文件）⇒ 整批先校验失败，一个目录都没建
+    expect(() => run('mkdir', { paths: ['batch/ok', 'docs/nested/a.md'] })).toThrow(/exists but is not a directory/)
+    expect(existsSync(join(dir, 'batch/ok'))).toBe(false)
   })
 
   it('touch 已存在 ⇒ 只更新时间戳（内容不截断）', () => {

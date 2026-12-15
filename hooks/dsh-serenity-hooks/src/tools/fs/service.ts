@@ -291,15 +291,28 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
       return safeRel(root, absPath)
     }
     case 'mkdir': {
-      if (!args.path) throw new Error('mkdir requires path')
-      const absPath = validateWritePath(root, args.path)
-      if (existsSync(absPath)) {
-        const stat = statSync(absPath)
-        if (stat.isDirectory()) return `directory already exists: ${args.path}`
-        throw new Error(`mkdir: path "${args.path}" exists but is not a directory`)
+      // `paths` 是 schema 公布的批量形态（与 rm 同格）；`path` 仍接受，两者合并成一批。
+      const targets: string[] = [...(args.paths ?? [])].filter((p) => typeof p === 'string' && p !== '')
+      if (args.path) targets.push(args.path)
+      if (targets.length === 0) throw new Error('mkdir requires at least one path argument (path or paths)')
+      // 先全批校验再创建 —— 坏目标不该留下半批目录。
+      const absTargets = targets.map((target) => {
+        const abs = validateWritePath(root, target)
+        if (existsSync(abs) && !statSync(abs).isDirectory()) {
+          throw new Error(`mkdir: path "${target}" exists but is not a directory`)
+        }
+        return { target, abs }
+      })
+      const results: string[] = []
+      for (const { target, abs } of absTargets) {
+        if (existsSync(abs)) {
+          results.push(`directory already exists: ${target}`)
+          continue
+        }
+        mkdirSync(abs, { recursive: true })
+        results.push(`created directory: ${target}`)
       }
-      mkdirSync(absPath, { recursive: true })
-      return `created directory: ${args.path}`
+      return results.join('\n')
     }
     case 'rm': {
       // 合并单路径和多路径参数（对齐 osp）

@@ -14,6 +14,17 @@
 
 ---
 
+## v1.150.2 — 2026-12-16（**修 `container_fs mkdir` 不认 schema 公布的 `paths`**）
+
+> **一句话**：schema 写 `paths` 是「Batch paths (mkdir/rm)」，而实现里 `mkdir` 只读 `path` —— 传 `paths: [...]` 直接抛 `mkdir requires path`。这次与 `rm` 对齐成批量。
+
+- `src/tools/fs/service.ts` 的 `mkdir`：合并 `paths`（批量）与 `path`（单条）；**先全批校验再创建**（坏目标不留半批目录）；每个目标一行回执（`created directory: X`／`directory already exists: X`），单条形态与旧版逐字一致。
+- `src/tools/fs/index.ts`：`path` 参数描述补上 `mkdir`。
+- 测试 `tests/fs-ops-guards.test.ts`：新增「mkdir 批量（paths）与 path 合并：逐条回执、先校验后创建」；缺参守卫文案改为 `mkdir requires at least one path argument (path or paths)`。
+- 门禁：见提交记录。
+
+---
+
 ## v1.150.1 — 2026-12-15（**DSH 0.3.0-rc.2 适配已验：代码零改动**）
 
 > **一句话**：owner 2026-12-15 令：DSH 0.3.0-rc.2 发布，做适配并仔细探测兼容性（docker 验证重要）。三面探测（类型、运行时 diff、docker 测试台）都显示**无需改代码**；声明范围 `^0.3.0-rc.1`（`VERIFIED_HOST_BANDS` `[0.3.0-rc.1, 0.4.0)`）按 semver 覆盖 rc.2，**单档不动**；本版只把「0.3.0-rc.2 已验证」记进声明面与 CHANGELOG。
@@ -6767,6 +6778,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.150.2 | 2026-12-16 | **修 `container_fs mkdir` 不认 schema 公布的 `paths`**：`mkdir` 现在合并 `paths`（批量）与 `path`（单条），先全批校验再创建、逐条回执；`rm` 同形已支持。`path` 描述补 `mkdir`；新增批量/合并/坏目标三态测试。门禁见正文条目 |
 | v1.150.1 | 2026-12-15 | **DSH 0.3.0-rc.2 适配已验：代码零改动**。host-probe latest=next=0.3.0-rc.2；typecheck-host 0.3.0-rc.2 node 115 / client 201 零类型错误；运行时 174 文件 diff 行为性仅 dsh-agent-loop 的 `agents?: never→unknown` 与 dsh-llm-deepseek listing-cache 日志，package.json 仅版本 pin；docker 测试台（宿主 rc.2 ＋ tarball 1.150.0）PASS=33/FAIL=12（均为 rc.1 轮同一批已知分类）。peer `^0.3.0-rc.1` 单档不动（semver 覆盖 rc.2，devDeps/锁文件不动）；description 与 CHANGELOG 记 rc.2 已验证。门禁见正文条目 |
 | v1.150.0 | 2026-12-15 | **轨迹命名提示改走 additionalContexts**（owner 令）。`registerTrajectoryNameHint` 从 `systemPrompt.context` 改为 `tools/post-execute`：CCC 内绑定轨迹无 `name.md` 时随工具结果追加结构化 notice（不覆盖 downstream 其它字段、已有 additionalContexts 保留），有 name.md/无绑定/非 CCC/无 agent 不附加；`contract.ts` systemPrompt callSites 去掉该缝、tools/post-execute site 补上；注入点表加 #17（16 行）。测试 7 条重写；变异：删 name.md 检查 ⇒ 红 2；绑定取数域恒空 ⇒ 红 3。门禁见正文条目 |
 | v1.149.0 | 2026-12-15 | **侧边栏第二行过滤宿主占位标题「未命名」**。`secondLineOf` 把 `未命名`/`未命名会话`/`Untitled`/`Untitled chat`/`Unnamed`/`New chat`/`新会话` 视为无信息返回 null；真标题仍显示、唤醒仍优先。测试加占位标题反例＋真标题正控；变异删过滤 ⇒ 红 1 |
