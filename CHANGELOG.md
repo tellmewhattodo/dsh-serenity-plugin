@@ -14,6 +14,25 @@
 
 ---
 
+## v1.150.1 — 2026-12-15（**DSH 0.3.0-rc.2 适配已验：代码零改动**）
+
+> **一句话**：owner 2026-12-15 令：DSH 0.3.0-rc.2 发布，做适配并仔细探测兼容性（docker 验证重要）。三面探测（类型、运行时 diff、docker 测试台）都显示**无需改代码**；声明范围 `^0.3.0-rc.1`（`VERIFIED_HOST_BANDS` `[0.3.0-rc.1, 0.4.0)`）按 semver 覆盖 rc.2，**单档不动**；本版只把「0.3.0-rc.2 已验证」记进声明面与 CHANGELOG。
+
+### 探测证据
+
+- `dsp-develop host-probe`：dist-tags `latest`=`next`=`0.3.0-rc.2`（`alpha`=0.3.0-alpha.1）；探测时本机现值 `0.3.0-rc.1`。
+- `host-fetch 0.3.0-rc.2` → 43 包；**`typecheck-host 0.3.0-rc.2` node 115 文件 / client 201 文件零类型错误**。
+- 运行时文件面 diff（174 文件变化）：**行为性仅两处** —— ① `dsh-agent-loop/src/index.ts` 的 `agents?: never` → `agents?: unknown`（启动时忽略、非空数组打一条 warn；我们的配置零 `agents:`）② `dsh-llm-deepseek/src/listing-cache.ts` 日志只在该变化时打；其余为 README/注释链接/版本号/`.map`。`package.json` 差异仅版本 pin rc.1→rc.2，**无 peer/exports/engines 语义变化**。
+- docker 测试台（宿主 0.3.0-rc.2 ＋ 本地 tarball 插件 v1.150.0）：`verify` **PASS=33 / FAIL=12**；12 条 FAIL 均为与 rc.1 轮**同一批已知未覆盖分类**（V11~V15 diagram 组无前提／V23b·V23c 无前提／V8c-P2~P4 客户端行为面／已退役面 E 的 V18~V21）；关键面 V1~V9（含 V6 host contract、V9 真实轮次）全 PASS。容器与镜像已清理。
+
+### 声明面
+
+- `package.json` / `dsh.plugin.json` 的 description：「适配 DSH 0.3.0-rc.1」→「适配 DSH 0.3.0-rc.1／0.3.0-rc.2」。
+- 不动 peer 范围、devDeps、锁文件（`^0.3.0-rc.1` 已覆盖 rc.2；F7d 要求 devDeps == peer 档底 `0.3.0-rc.1`）。
+- 门禁：typecheck ／ typecheck-host 0.3.0-rc.2 ／ test ／ coverage ／ build ／ pack-check ／ version 全绿（逐项读数见 S142 LOG）。
+
+---
+
 ## v1.150.0 — 2026-12-15（**轨迹命名提示改走 additionalContexts**）
 
 > **一句话**：owner 2026-12-15 令：轨迹命名这件事走 `additionalContexts` —— 新版本发好后，旧轨迹在第一次工具执行后就会收到起名提示（持续到 name.md 出现），不再依赖 systemPrompt.context 的动态上下文快照。
@@ -6748,6 +6767,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.150.1 | 2026-12-15 | **DSH 0.3.0-rc.2 适配已验：代码零改动**。host-probe latest=next=0.3.0-rc.2；typecheck-host 0.3.0-rc.2 node 115 / client 201 零类型错误；运行时 174 文件 diff 行为性仅 dsh-agent-loop 的 `agents?: never→unknown` 与 dsh-llm-deepseek listing-cache 日志，package.json 仅版本 pin；docker 测试台（宿主 rc.2 ＋ tarball 1.150.0）PASS=33/FAIL=12（均为 rc.1 轮同一批已知分类）。peer `^0.3.0-rc.1` 单档不动（semver 覆盖 rc.2，devDeps/锁文件不动）；description 与 CHANGELOG 记 rc.2 已验证。门禁见正文条目 |
 | v1.150.0 | 2026-12-15 | **轨迹命名提示改走 additionalContexts**（owner 令）。`registerTrajectoryNameHint` 从 `systemPrompt.context` 改为 `tools/post-execute`：CCC 内绑定轨迹无 `name.md` 时随工具结果追加结构化 notice（不覆盖 downstream 其它字段、已有 additionalContexts 保留），有 name.md/无绑定/非 CCC/无 agent 不附加；`contract.ts` systemPrompt callSites 去掉该缝、tools/post-execute site 补上；注入点表加 #17（16 行）。测试 7 条重写；变异：删 name.md 检查 ⇒ 红 2；绑定取数域恒空 ⇒ 红 3。门禁见正文条目 |
 | v1.149.0 | 2026-12-15 | **侧边栏第二行过滤宿主占位标题「未命名」**。`secondLineOf` 把 `未命名`/`未命名会话`/`Untitled`/`Untitled chat`/`Unnamed`/`New chat`/`新会话` 视为无信息返回 null；真标题仍显示、唤醒仍优先。测试加占位标题反例＋真标题正控；变异删过滤 ⇒ 红 1 |
 | v1.148.0 | 2026-12-15 | **轨迹命名提示改走上下文注入 ＋ 侧边栏编号放第二行**。① `seams/trajectory-name-hint.ts` 改 `ctx.systemPrompt.context`（name `serenity-trajectory-name`，order 230，动态上下文快照 = UI「上下文注入」），不再注册系统提示词 section；`host/contract.ts` 的 `systemPrompt` callSites 增该缝。② `trajectory-sidebar.ts`：`l1SegmentsOf` 只留 name；新增 `codeOnSecondLine`（name != code 时把编号放第二行，name == code 不重复画）；第二行 = 编号段 + wake/宿主标题段；`.sr-code` 行高改 13px。测试：hint 断言 context 注册且 section 零调用；sidebar 新增 l1 只 name 与 codeOnSecondLine 正反例。变异：context→section ⇒ 红 3；codeOnSecondLine 恒 null ⇒ 红 1。门禁见正文条目 |
