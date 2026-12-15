@@ -432,7 +432,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   // 全局注册入口 skill 系统提示词 section（任何会话自动获得 xx-serenity 全文）
   registerEntrySkillSectionGlobal(ctx)
-  // 轨迹命名提示：绑定的轨迹没有 name.md 时，以『上下文注入』（动态上下文快照）提醒它起名
+  // 轨迹命名提示：绑定的轨迹没有 name.md 时，经 additionalContexts 在工具结果后提醒它起名
   registerTrajectoryNameHint(ctx)
   if (config.compactRetention) {
     registerCompactRetention(ctx, { configPaths: config.serenityConfigPaths, entrySkillMaxChars: config.entrySkillMaxChars })

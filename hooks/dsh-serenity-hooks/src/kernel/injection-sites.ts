@@ -337,6 +337,21 @@ export const INJECTION_SITES: readonly InjectionSite[] = [
     // ⚠️ 真机验证要等本批部署后做（见 SESSION.md 当前状态的待办）
     realMachineVerified: false,
   },
+  {
+    id: 17,
+    name: '轨迹命名提示（无 name.md，随工具结果注入）',
+    at: 'seams/trajectory-name-hint.ts registerTrajectoryNameHint',
+    textFrom: 'trajectoryNameHintText',
+    origin: 'acc',
+    form: 'notice',
+    delivery: 'this-step',
+    channel: 'additionalContexts',
+    wakes: false,
+    kind: 'plugin:dsh-serenity-hooks',
+    migrated: true,
+    // ⚠️ 真机验证要等本批部署后做（见 SESSION.md 当前状态的待办）
+    realMachineVerified: false,
+  },
 ] as const
 
 /**
@@ -361,4 +376,6 @@ export const MIGRATION_ORDER: readonly number[] = [
   11,
   // ⑦ M2 施工时补登的两处（工厂形态，grep 看不见）—— 与 #13/#14 同类，风险相同
   15, 16,
+  // ⑧ 轨迹命名提示（v1.150.0 从 systemPrompt.context 改走 additionalContexts）
+  17,
 ]

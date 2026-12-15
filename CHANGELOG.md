@@ -14,6 +14,18 @@
 
 ---
 
+## v1.150.0 — 2026-12-15（**轨迹命名提示改走 additionalContexts**）
+
+> **一句话**：owner 2026-12-15 令：轨迹命名这件事走 `additionalContexts` —— 新版本发好后，旧轨迹在第一次工具执行后就会收到起名提示（持续到 name.md 出现），不再依赖 systemPrompt.context 的动态上下文快照。
+
+- `src/seams/trajectory-name-hint.ts`：`registerTrajectoryNameHint` 由 `ctx.systemPrompt.context(...)` 改为 `tools/post-execute` 钩子：先 `await next()`，会话在 CCC 内、绑定到轨迹且该轨迹没有 `name.md` 时，向返回决策的 `additionalContexts` 追加一条 `makeInjection({origin:'acc',form:'notice',summary:'轨迹命名提示',...})` 消息（⛔ 不覆盖 downstream 其它字段与已有 additionalContexts；例外/失败一律原样放行）；有 name.md / 无绑定 / 非 CCC / 无 agent ⇒ 不附加。⚠️ 一次轮次内若多次工具执行且仍未命名会重复附加（与 lifecycle 提醒同形：持续到 name.md 出现）。
+- `src/host/contract.ts`：`systemPrompt` callSites 去掉 `seams/trajectory-name-hint`；`tools/post-execute` site 列表补上 `seams/trajectory-name-hint.ts` 等。
+- `src/kernel/injection-sites.ts`：注入点表加 #17（轨迹命名提示，additionalContexts，wakes=false）；测试同步（16 行，ids 1..17 去掉 7）。
+- 测试：重写 `tests/trajectory-name-hint.test.ts`（7 条：注册到 tools/post-execute；无 name.md 追加结构化消息含 NAME 标记与 name.md 路径；有 name.md 不附加；无绑定/非 CCC/无 agent 不附加；连续两次都附加、写完后停止；下游已有 additionalContexts 保留并追加；纯函数文案/注册失败不抛）。变异两靶（均已还原）：① 删掉 name.md 存在性检查 ⇒ 精确红 2；② `boundDirNameOf` 恒 null（取数域死）⇒ 红 3。
+- 门禁：见提交记录。
+
+---
+
 ## v1.149.0 — 2026-12-15（**侧边栏第二行不再显示宿主占位标题「未命名」**）
 
 > **一句话**：owner 反馈 v1.148.0 侧边栏里的 `未命名` 小字是什么 —— 那是宿主给未命名会话的占位标题，
@@ -6736,6 +6748,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.150.0 | 2026-12-15 | **轨迹命名提示改走 additionalContexts**（owner 令）。`registerTrajectoryNameHint` 从 `systemPrompt.context` 改为 `tools/post-execute`：CCC 内绑定轨迹无 `name.md` 时随工具结果追加结构化 notice（不覆盖 downstream 其它字段、已有 additionalContexts 保留），有 name.md/无绑定/非 CCC/无 agent 不附加；`contract.ts` systemPrompt callSites 去掉该缝、tools/post-execute site 补上；注入点表加 #17（16 行）。测试 7 条重写；变异：删 name.md 检查 ⇒ 红 2；绑定取数域恒空 ⇒ 红 3。门禁见正文条目 |
 | v1.149.0 | 2026-12-15 | **侧边栏第二行过滤宿主占位标题「未命名」**。`secondLineOf` 把 `未命名`/`未命名会话`/`Untitled`/`Untitled chat`/`Unnamed`/`New chat`/`新会话` 视为无信息返回 null；真标题仍显示、唤醒仍优先。测试加占位标题反例＋真标题正控；变异删过滤 ⇒ 红 1 |
 | v1.148.0 | 2026-12-15 | **轨迹命名提示改走上下文注入 ＋ 侧边栏编号放第二行**。① `seams/trajectory-name-hint.ts` 改 `ctx.systemPrompt.context`（name `serenity-trajectory-name`，order 230，动态上下文快照 = UI「上下文注入」），不再注册系统提示词 section；`host/contract.ts` 的 `systemPrompt` callSites 增该缝。② `trajectory-sidebar.ts`：`l1SegmentsOf` 只留 name；新增 `codeOnSecondLine`（name != code 时把编号放第二行，name == code 不重复画）；第二行 = 编号段 + wake/宿主标题段；`.sr-code` 行高改 13px。测试：hint 断言 context 注册且 section 零调用；sidebar 新增 l1 只 name 与 codeOnSecondLine 正反例。变异：context→section ⇒ 红 3；codeOnSecondLine 恒 null ⇒ 红 1。门禁见正文条目 |
 | v1.147.0 | 2026-12-15 | **旧会话标题命名整条删除 ＋ 无 `name.md` 动态命名提示 ＋ 修 CCC 贴图仍进 chat**。① 删除旧会话标题命名整条链（`core.ts` 的 naming 函数、`tools/cognitive-trajectory.ts` 的改名门面与 summary 必填、`rebuild.ts` / `reconstruct.ts` / `wake/scheduler.ts` 的改名、`host/contract.ts` 的 `sessionTitle` 零调用声明、`type-contract.ts` 的 `_SessionTitleRename`）。② 新 `src/seams/trajectory-name-hint.ts`：全局 systemPrompt section `serenity-trajectory-name`（order -44），每次装配重读：有绑定且无 `name.md` ⇒ 注入 NAME 提示让会话写 `AGENT_SESSIONS/<dir>/name.md`；有 `name.md`/无绑定/非 CCC/无 agent ⇒ 空串（宿主丢弃）。③ 修图片仍进 chat：宿主 Lexical `PASTE_COMMAND` 不检查 `defaultPrevented` ⇒ `file-fallback-api.ts` 新增 `claimPasteEvent`（接管时同时 `preventDefault` 与 `stopPropagation`），`FileFallbackDock.tsx` 改用它。删两个旧测试、新增 `trajectory-name-hint.test.ts`（5 条）＋ `claimPasteEvent` 3 条；变异三靶各精确红 1。门禁见正文条目 |
