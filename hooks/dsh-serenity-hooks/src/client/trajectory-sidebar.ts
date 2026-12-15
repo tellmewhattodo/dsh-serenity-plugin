@@ -228,7 +228,7 @@ body.sr-row-ccc .${CLS.name} {
 }
 body.sr-row-ccc .${CLS.code} {
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 10px; font-weight: 600; line-height: 17px; flex: 0 0 auto;
+  font-size: 10px; font-weight: 600; line-height: 13px; flex: 0 0 auto;
   letter-spacing: -.02em; opacity: .9;
   color: var(--dsw-alias-brand-primary, #7fb2f0);
 }
@@ -685,11 +685,14 @@ export function secondLineOf(t: SidebarTrajectory, sessionTitle: string): string
   return null
 }
 
-/** 第一行要显示哪些段（唯一判据点）：名字/目录名兜底成了 code 时，⛔ 不再重复画一遍编号。 */
+/** 第一行要显示哪些段（唯一判据点）：只画名称，⛔ 不再把编号挤在同一行（名字可能很长）。 */
 export function l1SegmentsOf(t: SidebarTrajectory): Array<{ kind: 'name' | 'code'; text: string }> {
-  const out: Array<{ kind: 'name' | 'code'; text: string }> = [{ kind: 'name', text: t.name }]
-  if (t.code !== t.name) out.push({ kind: 'code', text: t.code })
-  return out
+  return [{ kind: 'name', text: t.name }]
+}
+
+/** 第二行的编号段：name 与 code 相同时不重复画；否则编号放第二行。 */
+export function codeOnSecondLine(t: SidebarTrajectory): string | null {
+  return t.code !== t.name ? t.code : null
 }
 
 /**
@@ -781,7 +784,12 @@ function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
      * 解析出来的 desc 段 ⇒ 两行显示同一份数据，只是切成两段（同样零信息）。
      */
     const l2Text = secondLineOf(t, sessionTitle)
-    const l2 = l2Text === null ? null : el('span', CLS.l2, l2Text)
+    const codeText = codeOnSecondLine(t)
+    const l2 = l2Text === null && codeText === null ? null : el('span', CLS.l2)
+    if (l2 !== null) {
+      if (codeText !== null) l2.appendChild(el('span', CLS.code, codeText))
+      if (l2Text !== null) l2.appendChild(el('span', CLS.title, l2Text))
+    }
 
     stack.replaceChildren(...(l2 === null ? [l1] : [l1, l2]))
     /**

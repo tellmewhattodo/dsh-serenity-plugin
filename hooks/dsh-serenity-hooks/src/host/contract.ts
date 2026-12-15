@@ -187,7 +187,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'systemPrompt',
     name: 'systemPrompt',
     access: 'injected',
-    callSites: ['seams/system-prompt', 'trajectory/session'],
+    callSites: ['seams/system-prompt', 'seams/trajectory-name-hint', 'trajectory/session'],
     members: [],
     impact: 'Induction（入口 skill 段）注入失效',
     required: true,

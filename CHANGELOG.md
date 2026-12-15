@@ -14,6 +14,37 @@
 
 ---
 
+## v1.148.0 — 2026-12-15（**轨迹命名提示改走上下文注入** ＋ **侧边栏编号移到第二行**）
+
+> **一句话**：owner 2026-12-15 两条反馈 —— ① 命名提示不该出现在「系统提示词更新」里，应当是「上下文注入」；
+> ② 侧边栏名字可能很长，编号应放到第二行。
+
+### 命名提示改走上下文注入
+
+- `src/seams/trajectory-name-hint.ts` 的 `registerTrajectoryNameHint`（原 `…Section`）改为
+  `ctx.systemPrompt.context({ name:'serenity-trajectory-name', order:230, text })` —— 宿主的
+  动态上下文快照（UI 的「上下文注入」，与 `runtime-context` / `time-context` 同类）；
+  ⛔ 不再用 `systemPrompt.section`（系统提示词段）。绑定/name.md 的逻辑不变：每次装配重读，
+  无 name.md ⇒ 返回 NAME 提示，有 ⇒ 空串（宿主不贡献该段）。
+- `src/host/contract.ts` 的 `systemPrompt` callSites 增 `seams/trajectory-name-hint`。
+
+### 侧边栏：编号放第二行
+
+- `src/client/trajectory-sidebar.ts`：`l1SegmentsOf` 只返回 name（第一行只画名字）；
+  新增 `codeOnSecondLine(t)`（name != code 时给 code，name == code 不重复画）；
+  `decorate` 的第二行由「编号段（`.sr-code`）＋ 原第二行信息段（wake / 宿主标题）」组成；
+  `.sr-code` 行高改 13px 适配第二行。
+
+### 测试与变异
+
+- `tests/trajectory-name-hint.test.ts`：断言走 `systemPrompt.context`（name/order）且
+  `systemPrompt.section` **零调用**；`sidebar-trajectory.test.ts`：l1 只 name 一段 ＋
+  `codeOnSecondLine` 正反例。
+- 变异：① `context` → `section` ⇒ `trajectory-name-hint` 红 3；② `codeOnSecondLine` 恒 null ⇒ 红 1。
+- 门禁：见提交记录（test 4275／coverage／build／pack-check 全绿后发布）。
+
+---
+
 ## v1.147.0 — 2026-12-15（**旧会话标题命名整条删除** ＋ **无 `name.md` 时动态注入命名提示** ＋ **修 CCC 贴图仍进 chat**）
 
 > **一句话**：owner 2026-12-15 定案：轨迹显示名只认 `name.md`，不再折腾 dsh 会话标题；
@@ -6692,6 +6723,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.148.0 | 2026-12-15 | **轨迹命名提示改走上下文注入 ＋ 侧边栏编号放第二行**。① `seams/trajectory-name-hint.ts` 改 `ctx.systemPrompt.context`（name `serenity-trajectory-name`，order 230，动态上下文快照 = UI「上下文注入」），不再注册系统提示词 section；`host/contract.ts` 的 `systemPrompt` callSites 增该缝。② `trajectory-sidebar.ts`：`l1SegmentsOf` 只留 name；新增 `codeOnSecondLine`（name != code 时把编号放第二行，name == code 不重复画）；第二行 = 编号段 + wake/宿主标题段；`.sr-code` 行高改 13px。测试：hint 断言 context 注册且 section 零调用；sidebar 新增 l1 只 name 与 codeOnSecondLine 正反例。变异：context→section ⇒ 红 3；codeOnSecondLine 恒 null ⇒ 红 1。门禁见正文条目 |
 | v1.147.0 | 2026-12-15 | **旧会话标题命名整条删除 ＋ 无 `name.md` 动态命名提示 ＋ 修 CCC 贴图仍进 chat**。① 删除旧会话标题命名整条链（`core.ts` 的 naming 函数、`tools/cognitive-trajectory.ts` 的改名门面与 summary 必填、`rebuild.ts` / `reconstruct.ts` / `wake/scheduler.ts` 的改名、`host/contract.ts` 的 `sessionTitle` 零调用声明、`type-contract.ts` 的 `_SessionTitleRename`）。② 新 `src/seams/trajectory-name-hint.ts`：全局 systemPrompt section `serenity-trajectory-name`（order -44），每次装配重读：有绑定且无 `name.md` ⇒ 注入 NAME 提示让会话写 `AGENT_SESSIONS/<dir>/name.md`；有 `name.md`/无绑定/非 CCC/无 agent ⇒ 空串（宿主丢弃）。③ 修图片仍进 chat：宿主 Lexical `PASTE_COMMAND` 不检查 `defaultPrevented` ⇒ `file-fallback-api.ts` 新增 `claimPasteEvent`（接管时同时 `preventDefault` 与 `stopPropagation`），`FileFallbackDock.tsx` 改用它。删两个旧测试、新增 `trajectory-name-hint.test.ts`（5 条）＋ `claimPasteEvent` 3 条；变异三靶各精确红 1。门禁见正文条目 |
 | v1.146.0 | 2026-12-15 | **轨迹命名 `name.md` ＋ CCC 内图片粘贴方案 A**。① 轨迹目录根 `<轨迹目录>/name.md` 作为显示名（取第一行非空文本，允许 Markdown 标题，剥 `#`），`/serenity/trajectories` 的 `name` 优先读它，回退目录 desc → code；每次读盘，改了即生效。② 侧边栏 `l1SegmentsOf`（name==code 只画一次）＋ `secondLineOf`（与 code 相同的宿主标题视为重复）。③ **name.md 存在时不再改写宿主会话标题**（`renameDshSessionForActive`／`renameAfterRebuild`／`renameCarrierTitle` 三处跳过并出声）；无 name.md 保持旧行为。④ **CCC 会话内图片粘贴主动落盘**：`planPaste`（纯函数）＋ `fetchSessionInCcc`（`/serenity/status?sessionId=` 判归属）＋ `FileFallbackDock` 拦截 → `uploadImage` → `_tmp/images_from_user/` → draft 追加路径提示（不自动发送），与文件共用串行队列；非 CCC 图片交还 DSH；旧 `ImageFallbackDock` 兜底保留。新增测试 21 条；变异：取数域死 ⇒ 红 2+3、不剥 `#` ⇒ 红 1、CCC 闸门短路 ⇒ 红 4。门禁见正文条目 |
 | v1.145.0 | 2026-12-15 | **绑定轨迹的会话不再自动压缩**（owner 13:57：「我希望绑定了轨迹的会话都不再进行压缩，是否可实现呢」）。ACC 用 `agentPresets.serviceFor(agent,'compaction')` 取 preset 隔离的压缩引擎，在 `agent/created`（＋ `agent/status=running` 与 `agent/pre-step` 兜底）包住 `compactIfNeeded`（pressure／context-overflow）与 `compactPressure`（model-switch）：绑定轨迹的会话直接返回 `null`，未绑定会话原样走宿主；手动 `/compact`（`compactNow`）不拦。判据 = `findTrajectoryOfSession`（`current.dsh_session_bind`）逐次读取。代价：context-overflow 自动恢复对绑定会话关闭（溢出时错误直接抛出）；`compactPressure` 是宿主私有方法，缺它时告警并只放行 model-switch。新增 7 条测试；变异两靶：取数域恒空 ⇒ 红 4，绑定判定恒真 ⇒ 红 2。门禁见正文条目 |

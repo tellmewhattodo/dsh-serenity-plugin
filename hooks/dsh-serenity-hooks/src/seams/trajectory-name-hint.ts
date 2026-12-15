@@ -1,9 +1,10 @@
 /**
- * seams/trajectory-name-hint.ts — 轨迹命名提示（动态提示词单独立线）
+ * seams/trajectory-name-hint.ts — 轨迹命名提示（动态上下文的单独立线）
  *
  * owner 2026-12-15：轨迹的显示名来自 `<轨迹目录>/name.md`。没有 name.md 的轨迹，
- * 本 section 在系统提示词每次装配时注入一句提示，让会话给它的轨迹起名并创建 name.md。
- * name.md 一旦存在，下一次装配返回空串（宿主丢弃空 section）——提示自动消失，无需状态。
+ * 每次装配把一句提示放进**动态上下文快照**（systemPrompt.context —— UI 的「上下文注入」，
+ * 与 runtime-context/time-context 同类），⛔ 不放进系统提示词 section。
+ * name.md 一旦存在，下一次装配返回空串（宿主不贡献该段）——提示自动消失，无需状态。
  */
 
 import type { Context } from 'cordis'
@@ -31,16 +32,19 @@ function boundDirNameOf(session: unknown): string | null {
   }
 }
 
+/** 动态上下文的位置：排在宿主的 PLUGIN_CLIS(220) 之后。 */
+export const TRAJECTORY_NAME_HINT_ORDER = 230
+
 /**
- * 全局注册轨迹命名提示 section（order -44，排在入口身份 -50 与 skill -45 之后）。
+ * 全局注册轨迹命名提示动态上下文（上下文注入，⛔ 不进系统提示词）。
  *
  * text 每次装配重新求值：绑定变化 / name.md 建好或删掉都即时生效，不缓存。
  */
-export function registerTrajectoryNameHintSection(ctx: Context): void {
+export function registerTrajectoryNameHint(ctx: Context): void {
   try {
-    ctx.systemPrompt.section({
+    ctx.systemPrompt.context({
       name: 'serenity-trajectory-name',
-      order: -44,
+      order: TRAJECTORY_NAME_HINT_ORDER,
       text: (context: AssembleContext) => {
         const agent = context.agent
         if (!agent) return ''
@@ -51,8 +55,8 @@ export function registerTrajectoryNameHintSection(ctx: Context): void {
         return readTrajectoryName(root, dirName) === null ? trajectoryNameHintText(dirName) : ''
       },
     })
-    console.log('[serenity-hooks] ✓ 轨迹命名提示 section 已注册（无 name.md 时注入）')
+    console.log('[serenity-hooks] ✓ 轨迹命名提示上下文已注册（无 name.md 时注入）')
   } catch (err) {
-    console.error(`[serenity-hooks] ✗ 轨迹命名提示 section 注册失败: ${(err as Error).message}`)
+    console.error(`[serenity-hooks] ✗ 轨迹命名提示上下文注册失败: ${(err as Error).message}`)
   }
 }

@@ -19,7 +19,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, trajectoryOfSession, relativeWakeOf, secondLineOf, l1SegmentsOf } from '../src/client/trajectory-sidebar.js'
+import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, trajectoryOfSession, relativeWakeOf, secondLineOf, l1SegmentsOf, codeOnSecondLine } from '../src/client/trajectory-sidebar.js'
 import { trajectoryNameOf } from '../src/trajectory/core.js'
 
 describe('secondLineOf —— 第二行该显示什么（"行高是信息的函数"的唯一判据点）', () => {
@@ -69,7 +69,7 @@ describe('secondLineOf —— 第二行该显示什么（"行高是信息的函�
   })
 })
 
-describe('l1SegmentsOf —— 第一行分段（name==code 时只画一次编号）', () => {
+describe('l1SegmentsOf / codeOnSecondLine —— 编号放第二行（名字可能很长）', () => {
   const t = {
     code: 'platform-9231',
     name: 'platform-9231',
@@ -80,15 +80,16 @@ describe('l1SegmentsOf —— 第一行分段（name==code 时只画一次编号
     hasSessionMd: true,
   }
 
-  it('无自定义名字/desc ⇒ name 与 code 相同时只出 name 一段', () => {
+  it('第一行只出 name 一段（即使有名字也 ⛔ 不把 code 挤在同行）', () => {
     expect(l1SegmentsOf(t)).toEqual([{ kind: 'name', text: 'platform-9231' }])
-  })
-
-  it('有名字（name.md 或目录 desc）⇒ 名字 + code 两段', () => {
     expect(l1SegmentsOf({ ...t, name: '平台 9231 需求' })).toEqual([
       { kind: 'name', text: '平台 9231 需求' },
-      { kind: 'code', text: 'platform-9231' },
     ])
+  })
+
+  it('name != code ⇒ code 放第二行；name == code ⇒ 不重复画', () => {
+    expect(codeOnSecondLine({ ...t, name: '平台 9231 需求' })).toBe('platform-9231')
+    expect(codeOnSecondLine(t)).toBeNull()
   })
 })
 
