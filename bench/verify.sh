@@ -200,14 +200,14 @@ if [ -f /usr/local/bin/v8b-browser-check.mjs ]; then
     v8bout=$(node /usr/local/bin/v8b-browser-check.mjs 2>&1)
     v8bok=$?
     v8bdetail=$(printf '%s' "$v8bout" | grep -c '^PASS' | tr -d '\n')
-    check V8b "真浏览器面（页面真渲染 ＋ 我方客户端模块真被浏览器请求）" "$v8bok" "PASS ${v8bdetail:-0} 项；$(printf '%s' "$v8bout" | grep -m1 '^FAIL' || echo '无 FAIL 行')"
+    check V8b "真浏览器面（页面真渲染 ＋ 我方客户端模块真被浏览器请求 ＋ web boot 无失败入口）" "$v8bok" "PASS ${v8bdetail:-0} 项；$(printf '%s' "$v8bout" | grep -m1 '^FAIL' || echo '无 FAIL 行')"
     if [ "$v8bok" != "0" ]; then printf '%s\n' "$v8bout" | sed 's/^/      /'; fi
   else
     # 🔴 读数器缺失 ⇒ **报 FAIL 而不是 PASS**（"判不了"与"过了"在验收表上不能长得一样）
-    check V8b "真浏览器面（页面真渲染 ＋ 我方客户端模块真被浏览器请求）" 1 "读数器缺失：镜像里没有 chromium（重建镜像）"
+    check V8b "真浏览器面（页面真渲染 ＋ 我方客户端模块真被浏览器请求 ＋ web boot 无失败入口）" 1 "读数器缺失：镜像里没有 chromium（重建镜像）"
   fi
 else
-  check V8b "真浏览器面（页面真渲染 ＋ 我方客户端模块真被浏览器请求）" 1 "探针不在（`vpush` 未推 v8b-browser-check.mjs）"
+  check V8b "真浏览器面（页面真渲染 ＋ 我方客户端模块真被浏览器请求 ＋ web boot 无失败入口）" 1 "探针不在（`vpush` 未推 v8b-browser-check.mjs）"
 fi
 
 # ── V8c 🆕 设置面板的**元素级**证据（容器内 CDP：真点开设置页，querySelector 断言）──

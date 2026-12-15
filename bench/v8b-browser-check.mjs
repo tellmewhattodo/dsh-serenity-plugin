@@ -14,8 +14,11 @@
  *   P2 我方 UI **真的渲染出来了**：DOM 里出现我们的品牌/面板标记（`Serenity` ／ `sp-brand` ／ `ss-title`）
  *   P3 渲染过程**无 JS 致命错误**（chromium stderr 里无 `Uncaught`/`ReferenceError`/`TypeError` 命中）
  *   P4 落一张**截图**到 /logs（证据工件，不参与判断）
+ *   P5 web boot **全部 required 入口激活**：DOM 里不得出现 `Failed to load plugins` / `did not activate`
+ *      ／ `pending (waiting for service`（v1.151.0 实测：插件间 inject 循环 ⇒ web boot 起不来，
+ *      但 P1/P2/P3 仍可能全绿 —— DOM 挂载了、模块请求了、无 JS 异常，只是插件全部 pending）。
  *
- * 退出码：0 = P1&P2&P3 全过 ｜ 1 = 判据失败 ｜ 2 = 读数器不可用（chromium 不在 ⇒ 明确报，不静默绿）
+ * 退出码：0 = P1&P2&P3&P5 全过 ｜ 1 = 判据失败 ｜ 2 = 读数器不可用（chromium 不在 ⇒ 明确报，不静默绿）
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -131,6 +134,15 @@ const errText = results.map((r) => r.err).join('\n')
 const fatalHits = (errText.match(/Uncaught|ReferenceError|TypeError/g) ?? []).length
 say(fatalHits === 0, 'V8b-P3', '渲染过程无致命 JS 错误', `命中 ${fatalHits}`)
 
+// ── P5：web boot 全部 required 入口激活（v1.151.0 真机崩溃的判据化）──
+// 失效形态：插件 A 等插件 B 的服务，B 又等 A 提供的服务 ⇒ 两插件都 pending，
+// 页面落「Failed to load plugins / web boot: N required entries did not activate」。
+// P1/P2/P3 都看不见它（DOM 挂了、bundle 拉了、无 JS 异常）⇒ 必须按失败文案判。
+const BOOT_FAIL_SIGNALS = ['did not activate', 'Failed to load plugins', 'pending (waiting for service']
+const bootHits = [...new Set(results.flatMap((r) => BOOT_FAIL_SIGNALS.filter((s) => r.html.includes(s))))]
+say(bootHits.length === 0, 'V8b-P5', 'web boot 全部 required 入口激活（无 Failed to load plugins / did not activate）',
+  bootHits.length === 0 ? '失败标记 0 处' : `命中失败标记：${bootHits.join(' / ')}`)
+
 // ── P4：截图（证据工件；失败不影响判据）──
 const shot = `${LOG}/v8b-panel.png`
 const shotRes = chromium([...BASE, `--screenshot=${shot}`, '--window-size=1280,900', url], 90_000)
@@ -138,7 +150,7 @@ const shotOk = shotRes.ok && existsSync(shot)
 console.log(`      · 截图${shotOk ? '已落' : '未落'}: ${shot}`)
 
 // 失败时的现场摘要（不打印整页，避免噪声；§陷阱 §1 输出体量）
-if (!mounted || ourPkgHits === 0) {
+if (!mounted || ourPkgHits === 0 || bootHits.length > 0) {
   const head = html.slice(0, 600).replace(/\s+/g, ' ')
   console.log(`      · DOM 摘要(前 600 字符): ${head}`)
   writeFileSync(`${LOG}/v8b-dom.html`, html)

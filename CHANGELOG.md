@@ -14,6 +14,16 @@
 
 ---
 
+## v1.151.1 — 2026-12-16（**修 v1.151.0 的 web boot 死锁：插件 inject 循环**）
+
+> **一句话**：v1.151.0 装机后 web 页面报 `Failed to load plugins — web boot: 2 required entries did not activate`：本插件 client 顶层 `inject` 并入了 `workspaceInject` 里的 `uiConversation`，又保留了自己的 `conversation`；而它们所在的 `ui-conversation` 在等 `uiWorkspace`（由本插件 vendored 的 `applyWorkspace` 提供）⇒ 两插件互相等待、`uiWorkspace` 永远不出现，全部 client 插件 pending（页面没有任何 UI）。修法 = 顶层 `inject` 不再要求 `conversation` / `uiConversation`；`apply` 先 `applyWorkspace(ctx, …)`（`UiWorkspaceService` 构造即提供 `uiWorkspace`），再用嵌套 `ctx.inject(['slots','conversation','sessions','configForms','uiConversation'], cb)` 在它们就绪后注册依赖它们的 UI 面（头部徽章、`conversation.input.dock` 两条、设置 section、diagram tool view、`conversation.chat.turnTail`、轨迹侧栏）。
+
+- **代码**：`src/client/index.ts` —— `export const inject = [...new Set(['configForms', ...workspaceInject])]`；`apply(ctx)` 先调 `applyWorkspace(ctx, WORKSPACE_CONFIG)`，原 `ctx.inject(inject, scope => …)` 的整段注册体改包在 `ctx.inject(['slots','conversation','sessions','configForms','uiConversation'], scope => …)` 里。
+- **判据化（真机崩溃 → docker 安装验证可抓）**：`bench/v8b-browser-check.mjs` 新增 **P5**：DOM 里不得出现 `did not activate` / `Failed to load plugins` / `pending (waiting for service`（v1.151.0 的失效形态里 P1/P2/P3 仍可能全绿：DOM 挂载了、bundle 请求了、无 JS 异常，只是插件全部 pending）；`bench/verify.sh` 的 V8b 标签同步改为「页面真渲染 ＋ 模块真被请求 ＋ web boot 无失败入口」。发布前改为跑 **bench-docker 安装验证**（`up --plugin-tarball` → `turn` → `vpush` → `verify`）再 publish。
+- **实测（真机）**：v1.151.0 装机 → 3080 页面 `Failed to load plugins`；回滚 1.150.2 后 UI 恢复（侧栏 20 行、`data-serenity-nested` 11 处）。v1.151.1 真机验证见 S142 LOG。
+
+---
+
 ## v1.151.0 — 2026-12-16（**左侧会话列表改用本插件 vendored 的官方 ui-workspace（仍只有一个 dsp 插件）**）
 
 > **一句话**：owner 定（2026-12-16）：「参考 morlay 的路子，完整的实现我们自己的，第一版从照抄官方开始」＋「我们仍然只有一个 dsp 插件，我不想做第二个插件」⇒ 把官方 `@deepseek-ai/dsh-client-ui-workspace@0.3.0-rc.2` 的 client 半 vendored 进本插件 `src/client/workspace/`，由本插件同一个 client bundle 的 `apply` 调用；bundle patch 里 `disabled` 官方 `ui-workspace` 行。v1 逐字照抄官方（仅一处 import 路径适配新目录），功能与官方一致；后续在此之上实现左侧会话标题双行。
@@ -6793,6 +6803,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.151.1 | 2026-12-16 | **修 v1.151.0 的 web boot 死锁（插件 inject 循环）**：client 顶层 `inject` 去掉 `conversation` / `uiConversation`（它们所在的 ui-conversation 在等 `uiWorkspace`，而 `uiWorkspace` 由本插件 `applyWorkspace` 提供）；`apply` 先 `applyWorkspace(ctx, …)` 提供 `uiWorkspace`，再用嵌套 `ctx.inject(['slots','conversation','sessions','configForms','uiConversation'], …)` 等它们就绪后注册依赖 UI 面。bench `v8b-browser-check` 新增 **P5**「web boot 全部 required 入口激活（无 Failed to load plugins / did not activate）」；`verify.sh` V8b 标签同步；**docker 安装验证（bench-docker）纳入发布前门禁**。门禁见正文条目 |
 | v1.151.0 | 2026-12-16 | **左侧会话列表改用本插件 vendored 的官方 ui-workspace（仍只有一个 dsp 插件）**：owner 定照抄官方起步；官方 `@deepseek-ai/dsh-client-ui-workspace@0.3.0-rc.2` client 半 vendored 进 `src/client/workspace/`，同 bundle `apply` 调用，`cordis.patch.yml` disabled 官方 `ui-workspace` 行，`dsh.client.inject` 并入官方 14 包；`recentViewLimit` 用常量 10（官方缺省，避动 volatile 面板键 pin）；tsdown 增 3 个 external ＋ 5 个内联包白名单 ＋ CSS modules 插件；`host/contract.ts` 增 `surface:'client'`，9 个 client 服务登记且 node 探针跳过（变异：去跳过 ⇒ 红 2）；**宿主底档抬到 `^0.3.0-rc.2`（devDeps 52 个宿主包同批、paths 51 条、typecheck-host 补解包宿主自解析链接）**；新增 `THIRD-PARTY-NOTICES.md`。独立包路线已按 owner 令撤回 |
 | v1.150.2 | 2026-12-16 | **修 `container_fs mkdir` 不认 schema 公布的 `paths`**：`mkdir` 现在合并 `paths`（批量）与 `path`（单条），先全批校验再创建、逐条回执；`rm` 同形已支持。`path` 描述补 `mkdir`；新增批量/合并/坏目标三态测试。门禁见正文条目 |
 | v1.150.1 | 2026-12-15 | **DSH 0.3.0-rc.2 适配已验：代码零改动**。host-probe latest=next=0.3.0-rc.2；typecheck-host 0.3.0-rc.2 node 115 / client 201 零类型错误；运行时 174 文件 diff 行为性仅 dsh-agent-loop 的 `agents?: never→unknown` 与 dsh-llm-deepseek listing-cache 日志，package.json 仅版本 pin；docker 测试台（宿主 rc.2 ＋ tarball 1.150.0）PASS=33/FAIL=12（均为 rc.1 轮同一批已知分类）。peer `^0.3.0-rc.1` 单档不动（semver 覆盖 rc.2，devDeps/锁文件不动）；description 与 CHANGELOG 记 rc.2 已验证。门禁见正文条目 |

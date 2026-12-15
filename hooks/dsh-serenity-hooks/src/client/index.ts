@@ -57,10 +57,15 @@ import { apply as applyWorkspace, inject as workspaceInject } from './workspace/
 
 // v1.51.3 加 `uiConversation`：轮尾图行要用宿主的 Chat 快照（`binding().target('chat')`）
 // 与宿主的会话授权图片 URL 缓存（`imageUrl` / `peekImageUrl`）—— 两者都在这个服务上。
-// 2026-12-16 fork ui-workspace：同一个插件承担官方 ui-workspace 的 client 半 ⇒ 并入它 require 的服务。
+// 🔴 2026-12-16 v1.151.1 修复真机 boot 死锁：本插件同时承担 ui-workspace 的 client 半并
+// 注入 `conversation` / `uiConversation` —— 而那两个服务所在的插件（ui-conversation）
+// 自己在等 `uiWorkspace`（由本插件 applyWorkspace 提供）⇒ 顶层 inject 里只要留着它们，
+// 两插件互相等待、web boot 起不来（v1.151.0 实测：web boot: 2 required entries did not
+// activate）。顶层只留 workspace 那套（+ configForms）；`conversation` / `uiConversation`
+// 改由 apply 里的嵌套 ctx.inject 等 ui-workspace 就位后再注册。
 export const inject = [
   ...new Set([
-    'slots', 'conversation', 'sessions', 'configForms', 'uiConversation',
+    'configForms',
     ...workspaceInject,
   ]),
 ]
@@ -77,12 +82,13 @@ const WORKSPACE_CONFIG = {
 }
 
 export function apply(ctx: ClientContext): void {
-  ctx.inject(inject, (scope: ClientContext) => {
-    // 左侧会话列表 / 工作区浏览：官方 ui-workspace 的 fork（官方行已在 cordis.patch.yml 里 disabled）
-    applyWorkspace(scope, WORKSPACE_CONFIG as never)
-    // v1.22.4 定稿：container_trajectory rebuild 复用旧会话原地清空（turn 结束 surface replace），
-    // 无新会话创建 → 无需 client 自动切换（同会话 id、同工作区天然保持）。
-
+  // 左侧会话列表 / 工作区浏览：官方 ui-workspace 的 fork（官方行已在 cordis.patch.yml 里 disabled）。
+  // 必须先于下面的嵌套 inject 调用：UiWorkspaceService 的构造就提供 `uiWorkspace` 服务，
+  // 那是 ui-sidebar / ui-conversation 等插件等的东西（它们就绪后才会有 conversation / uiConversation）。
+  applyWorkspace(ctx, WORKSPACE_CONFIG as never)
+  // v1.22.4 定稿：container_trajectory rebuild 复用旧会话原地清空（turn 结束 surface replace），
+  // 无新会话创建 → 无需 client 自动切换（同会话 id、同工作区天然保持）。
+  ctx.inject(['slots', 'conversation', 'sessions', 'configForms', 'uiConversation'], (scope: ClientContext) => {
     scope.effect(
       () =>
         scope.slots.register(
