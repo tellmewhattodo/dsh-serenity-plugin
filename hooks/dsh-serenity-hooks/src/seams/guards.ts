@@ -55,11 +55,12 @@ export interface GuardInput {
 }
 
 /** 写类工具名（黑名单/治理文件只拦这些；读工具只做路径越界检查——对齐 osp） */
-const WRITE_TOOLS = new Set(['write', 'edit', 'str_replace_editor', 'container_fs', 'bash', 'touch'])
+const WRITE_TOOLS = new Set(['write', 'edit', 'str_replace_editor', 'container_fs', 'bash', 'touch', 'safe_bash'])
 
 /** container_fs 的写类子命令（mkdir/rm/mv/cp/touch）；其余 9 子命令（root/resolve/exists/
  *  list/tree/relative/reveal/info/find）为只读——只读子命令不查黑名单（同 read 语义）
- *  🔴 `append` 已于 v1.101.0 退役（owner 2026-10-26），故不在此集合。 */
+ *  🔴 `append` 已于 v1.101.0 退役（owner 2026-10-26），故不在此集合。
+ *  safe_bash 的 IR 写动作沿用同名（mkdir/rm/mv/cp/touch），由 service 逐路径传 action。 */
 const CC_FS_WRITE_ACTIONS = new Set(['mkdir', 'rm', 'mv', 'cp', 'touch'])
 
 /**
@@ -119,10 +120,11 @@ function isProtectedRegistryRel(root: string, rel: string): boolean {
   return false
 }
 
-/** 判定工具是否为写类：普通工具按名；container_fs 复合工具按子命令 action */
+/** 判定工具是否为写类：普通工具按名；container_fs ／ safe_bash 复合工具按子命令 action */
 function isWriteTool(toolName: string, action?: string): boolean {
   if (!WRITE_TOOLS.has(toolName)) return false
   if (toolName === 'container_fs') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
+  if (toolName === 'safe_bash') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
   return true
 }
 

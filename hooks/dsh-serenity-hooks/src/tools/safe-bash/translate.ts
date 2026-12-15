@@ -1,0 +1,238 @@
+/**
+ * safe-bash 翻译层：字面量命令 → 与平台无关的标准指令集（IR）。
+ * 每条命令只接受声明过的参数形态；未知选项/参数个数不对 ⇒ 整条拒绝（INVALID_ARGS）。
+ */
+
+import { SAFE_BASH_COMMAND_NAMES } from './registry.js'
+import type { SafeBashCall, SafeBashFailure } from './parse.js'
+
+export type SafeBashIr =
+  | { op: 'root' }
+  | { op: 'resolve'; target: string }
+  | { op: 'exists'; target: string }
+  | { op: 'list'; target?: string }
+  | { op: 'tree'; target?: string; depth?: number; only?: 'files' | 'dirs' }
+  | { op: 'relative'; target: string }
+  | { op: 'mkdir'; targets: string[]; recursive: boolean }
+  | { op: 'rm'; targets: string[]; recursive: boolean; dryRun: boolean }
+  | { op: 'mv'; src: string; dst: string }
+  | { op: 'cp'; src: string; dst: string; recursive: boolean }
+  | { op: 'touch'; target: string }
+  | { op: 'reveal'; target: string }
+  | { op: 'info'; target: string }
+  | { op: 'find'; target?: string; pattern: string; maxDepth?: number; absolute: boolean }
+  | { op: 'help' }
+
+export type TranslateOutcome =
+  | { ok: true; ir: SafeBashIr }
+  | { ok: false; failure: SafeBashFailure }
+
+interface ParsedArgs {
+  flags: Map<string, string | true>
+  positional: string[]
+}
+
+interface FlagSpec {
+  bool?: readonly string[]
+  value?: readonly string[]
+}
+
+/** 解析选项与位置参数：支持 `--` 终止符、`--k=v`、以及单横线短 bool 的合并（`-rf`） */
+export function parseArgs(args: string[], spec: FlagSpec = {}): ParsedArgs | string {
+  const boolFlags = spec.bool ?? []
+  const valueFlags = spec.value ?? []
+  const flags = new Map<string, string | true>()
+  const positional: string[] = []
+  let ended = false
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!
+    if (!ended && a === '--') { ended = true; continue }
+    if (!ended && a.length > 1 && a.startsWith('-')) {
+      // 精确命中长/短选项名（含 -name 这类多字母短选项）
+      let name = a
+      let inline: string | undefined
+      if (a.startsWith('--')) {
+        const eq = a.indexOf('=')
+        if (eq > 1) { name = a.slice(0, eq); inline = a.slice(eq + 1) }
+      }
+      if (boolFlags.includes(name)) {
+        if (inline !== undefined) return `option ${name} takes no value`
+        flags.set(name, true)
+        continue
+      }
+      if (valueFlags.includes(name)) {
+        if (inline !== undefined) { flags.set(name, inline); continue }
+        const value = args[i + 1]
+        if (value === undefined) return `option ${name} requires a value`
+        flags.set(name, value)
+        i += 1
+        continue
+      }
+      // 合并短 bool：-rf ⇒ -r -f（每个字符都得是已声明短选项）
+      if (!a.startsWith('--') && a.length > 2) {
+        const chars = [...a.slice(1)]
+        if (chars.every((c) => boolFlags.includes(`-${c}`))) {
+          for (const c of chars) flags.set(`-${c}`, true)
+          continue
+        }
+      }
+      return `unsupported option: ${a}`
+    }
+    positional.push(a)
+  }
+  return { flags, positional }
+}
+
+function badArgs(message: string): TranslateOutcome {
+  return { ok: false, failure: { code: 'INVALID_ARGS', message } }
+}
+
+function integerFlag(value: string | true | undefined): number | null {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
+  const n = Number(value)
+  return Number.isSafeInteger(n) ? n : null
+}
+
+function singlePath(args: string[], command: string): string | TranslateOutcome {
+  const parsed = parseArgs(args)
+  if (typeof parsed === 'string') return badArgs(`${command}: ${parsed}`)
+  if (parsed.positional.length !== 1) return badArgs(`${command}: usage: ${command} <path>`)
+  return parsed.positional[0]!
+}
+
+export function translateCall(call: SafeBashCall): TranslateOutcome {
+  const { name, args } = call
+  if (!SAFE_BASH_COMMAND_NAMES.includes(name)) {
+    return {
+      ok: false,
+      failure: {
+        code: 'UNSUPPORTED_COMMAND',
+        message: `unknown command: ${name}. Supported: ${SAFE_BASH_COMMAND_NAMES.join(', ')}`,
+      },
+    }
+  }
+  switch (name) {
+    case 'pwd': {
+      if (args.length !== 0) return badArgs('pwd: takes no arguments')
+      return { ok: true, ir: { op: 'root' } }
+    }
+    case 'realpath': {
+      const p = singlePath(args, 'realpath')
+      if (typeof p !== 'string') return p
+      return { ok: true, ir: { op: 'resolve', target: p } }
+    }
+    case 'test': {
+      if (args.length !== 2 || args[0] !== '-e') return badArgs('test: usage: test -e <path>')
+      return { ok: true, ir: { op: 'exists', target: args[1]! } }
+    }
+    case 'ls': {
+      const parsed = parseArgs(args)
+      if (typeof parsed === 'string') return badArgs(`ls: ${parsed}`)
+      if (parsed.positional.length > 1) return badArgs('ls: usage: ls [path]')
+      const target = parsed.positional[0]
+      return { ok: true, ir: target === undefined ? { op: 'list' } : { op: 'list', target } }
+    }
+    case 'tree': {
+      const parsed = parseArgs(args, { bool: ['--files-only', '--dirs-only'], value: ['-L'] })
+      if (typeof parsed === 'string') return badArgs(`tree: ${parsed}`)
+      if (parsed.positional.length > 1) return badArgs('tree: usage: tree [-L <n>] [--files-only|--dirs-only] [path]')
+      const onlyFiles = parsed.flags.has('--files-only')
+      const onlyDirs = parsed.flags.has('--dirs-only')
+      if (onlyFiles && onlyDirs) return badArgs('tree: --files-only and --dirs-only are mutually exclusive')
+      let depth: number | undefined
+      const rawDepth = parsed.flags.get('-L')
+      if (rawDepth !== undefined) {
+        const n = integerFlag(rawDepth)
+        if (n === null || n < 1 || n > 10) return badArgs(`tree: -L must be an integer between 1 and 10, got ${String(rawDepth)}`)
+        depth = n
+      }
+      const target = parsed.positional[0]
+      return {
+        ok: true,
+        ir: {
+          op: 'tree',
+          ...(target === undefined ? {} : { target }),
+          ...(depth === undefined ? {} : { depth }),
+          ...(onlyFiles ? { only: 'files' as const } : onlyDirs ? { only: 'dirs' as const } : {}),
+        },
+      }
+    }
+    case 'relpath': {
+      const p = singlePath(args, 'relpath')
+      if (typeof p !== 'string') return p
+      return { ok: true, ir: { op: 'relative', target: p } }
+    }
+    case 'mkdir': {
+      const parsed = parseArgs(args, { bool: ['-p'] })
+      if (typeof parsed === 'string') return badArgs(`mkdir: ${parsed}`)
+      if (parsed.positional.length === 0) return badArgs('mkdir: usage: mkdir [-p] <dir>...')
+      return { ok: true, ir: { op: 'mkdir', targets: parsed.positional, recursive: parsed.flags.has('-p') } }
+    }
+    case 'rm': {
+      const parsed = parseArgs(args, { bool: ['-r', '-R', '-f', '--recursive', '--force', '--dry-run'] })
+      if (typeof parsed === 'string') return badArgs(`rm: ${parsed}`)
+      if (parsed.positional.length === 0) return badArgs('rm: usage: rm [-r] [--dry-run] <path>...')
+      const recursive = parsed.flags.has('-r') || parsed.flags.has('-R') || parsed.flags.has('--recursive')
+      return { ok: true, ir: { op: 'rm', targets: parsed.positional, recursive, dryRun: parsed.flags.has('--dry-run') } }
+    }
+    case 'mv': {
+      const parsed = parseArgs(args)
+      if (typeof parsed === 'string') return badArgs(`mv: ${parsed}`)
+      if (parsed.positional.length !== 2) return badArgs('mv: usage: mv <src> <dst>')
+      return { ok: true, ir: { op: 'mv', src: parsed.positional[0]!, dst: parsed.positional[1]! } }
+    }
+    case 'cp': {
+      const parsed = parseArgs(args, { bool: ['-r', '-R', '--recursive'] })
+      if (typeof parsed === 'string') return badArgs(`cp: ${parsed}`)
+      if (parsed.positional.length !== 2) return badArgs('cp: usage: cp [-r] <src> <dst>')
+      const recursive = parsed.flags.has('-r') || parsed.flags.has('-R') || parsed.flags.has('--recursive')
+      return { ok: true, ir: { op: 'cp', src: parsed.positional[0]!, dst: parsed.positional[1]!, recursive } }
+    }
+    case 'touch': {
+      const p = singlePath(args, 'touch')
+      if (typeof p !== 'string') return p
+      return { ok: true, ir: { op: 'touch', target: p } }
+    }
+    case 'reveal': {
+      const p = singlePath(args, 'reveal')
+      if (typeof p !== 'string') return p
+      return { ok: true, ir: { op: 'reveal', target: p } }
+    }
+    case 'info': {
+      const p = singlePath(args, 'info')
+      if (typeof p !== 'string') return p
+      return { ok: true, ir: { op: 'info', target: p } }
+    }
+    case 'find': {
+      const parsed = parseArgs(args, { bool: ['--absolute'], value: ['-name', '--maxdepth'] })
+      if (typeof parsed === 'string') return badArgs(`find: ${parsed}`)
+      if (parsed.positional.length > 1) return badArgs('find: usage: find [path] -name <pattern> [--maxdepth <n>] [--absolute]')
+      const pattern = parsed.flags.get('-name')
+      if (typeof pattern !== 'string' || pattern === '') return badArgs('find: -name <pattern> is required')
+      let maxDepth: number | undefined
+      const rawDepth = parsed.flags.get('--maxdepth')
+      if (rawDepth !== undefined) {
+        const n = integerFlag(rawDepth)
+        if (n === null || n > 50) return badArgs(`find: --maxdepth must be an integer between 0 and 50, got ${String(rawDepth)}`)
+        maxDepth = n
+      }
+      const target = parsed.positional[0]
+      return {
+        ok: true,
+        ir: {
+          op: 'find',
+          ...(target === undefined ? {} : { target }),
+          pattern,
+          ...(maxDepth === undefined ? {} : { maxDepth }),
+          absolute: parsed.flags.has('--absolute'),
+        },
+      }
+    }
+    case 'help': {
+      if (args.length !== 0) return badArgs('help: takes no arguments')
+      return { ok: true, ir: { op: 'help' } }
+    }
+    default:
+      return { ok: false, failure: { code: 'UNSUPPORTED_COMMAND', message: `unknown command: ${name}` } }
+  }
+}

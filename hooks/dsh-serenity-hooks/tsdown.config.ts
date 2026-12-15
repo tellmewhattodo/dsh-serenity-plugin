@@ -132,8 +132,9 @@ export default [
     dts: false,
     clean: true,
     // v1.25.9：marked（Skiff 调试页 markdown 渲染）打包进 lib/index.js——
-    // 非 DSH 生态依赖（peerDeps 不覆盖），插件运行时无 node_modules 解析面
-    noExternal: ['marked'],
+    // 非 DSH 生态依赖（peerDeps 不覆盖），插件运行时无 node_modules 解析面。
+    // 2026-12-16：unbash（safe_bash 的 bash 解析器，0 依赖纯 TS）同样内联。
+    noExternal: ['marked', 'unbash'],
   },
   {
     // Browser bundle: lib/client.js, served by the harness at /plugins/<id>/client.js
