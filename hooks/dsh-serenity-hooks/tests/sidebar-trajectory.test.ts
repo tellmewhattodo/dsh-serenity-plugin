@@ -67,6 +67,14 @@ describe('secondLineOf —— 第二行该显示什么（"行高是信息的函�
   it('🔴 ⑦ 宿主标题只是 code 的副本 ⇒ 不画第二行（name.md 起名后旧标题停在编号上）', () => {
     expect(secondLineOf(t, t.code)).toBeNull()
   })
+
+  it('🔴 ⑧ 宿主占位标题（未命名 / Untitled）⇒ 不画第二行（那不是信息）', () => {
+    expect(secondLineOf(t, '未命名')).toBeNull()
+    expect(secondLineOf(t, 'Untitled')).toBeNull()
+    expect(secondLineOf(t, ' 未命名 ')).toBeNull()
+    // 正控：真实的宿主标题仍然显示
+    expect(secondLineOf(t, '真实的会话标题')).toBe('真实的会话标题')
+  })
 })
 
 describe('l1SegmentsOf / codeOnSecondLine —— 编号放第二行（名字可能很长）', () => {

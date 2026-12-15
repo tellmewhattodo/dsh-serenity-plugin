@@ -660,6 +660,9 @@ function rowSignature(t: SidebarTrajectory, sessionTitle: string, hostTime: stri
   return [t.code, t.name, String(t.ageDays), sessionTitle, hostTime, secondLineOf(t, sessionTitle) ?? ''].join('\u0001')
 }
 
+/** 宿主给尚未命名会话的占位标题 —— 不是信息，第二行不显示。 */
+const PLACEHOLDER_TITLES = new Set(['未命名', '未命名会话', 'Untitled', 'Untitled chat', 'Unnamed', 'New chat', '新会话'])
+
 /**
  * **第二行该显示什么** —— 唯一的判据点（⛔ 别在别处再推一遍）。
  *
@@ -679,6 +682,8 @@ export function secondLineOf(t: SidebarTrajectory, sessionTitle: string): string
   }
   // ② 宿主标题，但**只在它带来新信息时**
   const title = sessionTitle.trim()
+  // 宿主给未命名会话的占位标题（「未命名」/「Untitled」…）不是信息，⛔ 不显示
+  if (PLACEHOLDER_TITLES.has(title)) return null
   // 与 code 相同也属重复（name.md 起名后，旧宿主标题往往还停在编号上）
   if (title !== '' && title !== t.name && title !== t.dirName && title !== t.code) return title
   // ③ 没有第二行信息 ⇒ 不画

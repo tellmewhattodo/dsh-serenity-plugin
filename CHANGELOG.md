@@ -14,6 +14,19 @@
 
 ---
 
+## v1.149.0 — 2026-12-15（**侧边栏第二行不再显示宿主占位标题「未命名」**）
+
+> **一句话**：owner 反馈 v1.148.0 侧边栏里的 `未命名` 小字是什么 —— 那是宿主给未命名会话的占位标题，
+> 被「宿主标题与名称不同就显示」的规则读成了第二行信息。占位标题不是信息，过滤掉。
+
+- `src/client/trajectory-sidebar.ts` 的 `secondLineOf`：宿主标题为占位值
+  （`未命名` / `未命名会话` / `Untitled` / `Untitled chat` / `Unnamed` / `New chat` / `新会话`）⇒ 视为无信息，返回 null；
+  唤醒仍优先，真实宿主标题仍照常显示。
+- 测试 `sidebar-trajectory.test.ts` 加一条（占位标题 → null，真实标题正控）；变异：删过滤 ⇒ 精确红 1。
+- 门禁：见提交记录。
+
+---
+
 ## v1.148.0 — 2026-12-15（**轨迹命名提示改走上下文注入** ＋ **侧边栏编号移到第二行**）
 
 > **一句话**：owner 2026-12-15 两条反馈 —— ① 命名提示不该出现在「系统提示词更新」里，应当是「上下文注入」；
@@ -6723,6 +6736,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.149.0 | 2026-12-15 | **侧边栏第二行过滤宿主占位标题「未命名」**。`secondLineOf` 把 `未命名`/`未命名会话`/`Untitled`/`Untitled chat`/`Unnamed`/`New chat`/`新会话` 视为无信息返回 null；真标题仍显示、唤醒仍优先。测试加占位标题反例＋真标题正控；变异删过滤 ⇒ 红 1 |
 | v1.148.0 | 2026-12-15 | **轨迹命名提示改走上下文注入 ＋ 侧边栏编号放第二行**。① `seams/trajectory-name-hint.ts` 改 `ctx.systemPrompt.context`（name `serenity-trajectory-name`，order 230，动态上下文快照 = UI「上下文注入」），不再注册系统提示词 section；`host/contract.ts` 的 `systemPrompt` callSites 增该缝。② `trajectory-sidebar.ts`：`l1SegmentsOf` 只留 name；新增 `codeOnSecondLine`（name != code 时把编号放第二行，name == code 不重复画）；第二行 = 编号段 + wake/宿主标题段；`.sr-code` 行高改 13px。测试：hint 断言 context 注册且 section 零调用；sidebar 新增 l1 只 name 与 codeOnSecondLine 正反例。变异：context→section ⇒ 红 3；codeOnSecondLine 恒 null ⇒ 红 1。门禁见正文条目 |
 | v1.147.0 | 2026-12-15 | **旧会话标题命名整条删除 ＋ 无 `name.md` 动态命名提示 ＋ 修 CCC 贴图仍进 chat**。① 删除旧会话标题命名整条链（`core.ts` 的 naming 函数、`tools/cognitive-trajectory.ts` 的改名门面与 summary 必填、`rebuild.ts` / `reconstruct.ts` / `wake/scheduler.ts` 的改名、`host/contract.ts` 的 `sessionTitle` 零调用声明、`type-contract.ts` 的 `_SessionTitleRename`）。② 新 `src/seams/trajectory-name-hint.ts`：全局 systemPrompt section `serenity-trajectory-name`（order -44），每次装配重读：有绑定且无 `name.md` ⇒ 注入 NAME 提示让会话写 `AGENT_SESSIONS/<dir>/name.md`；有 `name.md`/无绑定/非 CCC/无 agent ⇒ 空串（宿主丢弃）。③ 修图片仍进 chat：宿主 Lexical `PASTE_COMMAND` 不检查 `defaultPrevented` ⇒ `file-fallback-api.ts` 新增 `claimPasteEvent`（接管时同时 `preventDefault` 与 `stopPropagation`），`FileFallbackDock.tsx` 改用它。删两个旧测试、新增 `trajectory-name-hint.test.ts`（5 条）＋ `claimPasteEvent` 3 条；变异三靶各精确红 1。门禁见正文条目 |
 | v1.146.0 | 2026-12-15 | **轨迹命名 `name.md` ＋ CCC 内图片粘贴方案 A**。① 轨迹目录根 `<轨迹目录>/name.md` 作为显示名（取第一行非空文本，允许 Markdown 标题，剥 `#`），`/serenity/trajectories` 的 `name` 优先读它，回退目录 desc → code；每次读盘，改了即生效。② 侧边栏 `l1SegmentsOf`（name==code 只画一次）＋ `secondLineOf`（与 code 相同的宿主标题视为重复）。③ **name.md 存在时不再改写宿主会话标题**（`renameDshSessionForActive`／`renameAfterRebuild`／`renameCarrierTitle` 三处跳过并出声）；无 name.md 保持旧行为。④ **CCC 会话内图片粘贴主动落盘**：`planPaste`（纯函数）＋ `fetchSessionInCcc`（`/serenity/status?sessionId=` 判归属）＋ `FileFallbackDock` 拦截 → `uploadImage` → `_tmp/images_from_user/` → draft 追加路径提示（不自动发送），与文件共用串行队列；非 CCC 图片交还 DSH；旧 `ImageFallbackDock` 兜底保留。新增测试 21 条；变异：取数域死 ⇒ 红 2+3、不剥 `#` ⇒ 红 1、CCC 闸门短路 ⇒ 红 4。门禁见正文条目 |
