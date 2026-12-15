@@ -53,16 +53,33 @@ import { SettingsSection, SettingsSectionInjected, SerenitySimpleWire } from './
 import { DiagramToolView } from './DiagramToolView.js'
 import { DiagramImageTail, diagramTailInjected } from './DiagramImageTail.js'
 import { startTrajectorySidebar, createTrajectoryPanel, registerTrajectoryMenu } from './trajectory-sidebar.js'
+import { apply as applyWorkspace, inject as workspaceInject } from './workspace/index.ts'
 
 // v1.51.3 加 `uiConversation`：轮尾图行要用宿主的 Chat 快照（`binding().target('chat')`）
 // 与宿主的会话授权图片 URL 缓存（`imageUrl` / `peekImageUrl`）—— 两者都在这个服务上。
-export const inject = ['slots', 'conversation', 'sessions', 'configForms', 'uiConversation']
+// 2026-12-16 fork ui-workspace：同一个插件承担官方 ui-workspace 的 client 半 ⇒ 并入它 require 的服务。
+export const inject = [
+  ...new Set([
+    'slots', 'conversation', 'sessions', 'configForms', 'uiConversation',
+    ...workspaceInject,
+  ]),
+]
 
 /** 设置页命名空间 = profile 条目 id（与 host 侧 `SERENITY_SETTINGS_NS` 同值；单一真相源在 host 侧常量，此处只作字面量引用） */
 const SERENITY_SETTINGS_NS = 'serenity-hooks'
 
+/**
+ * ui-workspace 的 recentViewLimit：v1 不接宿主同步配置（本插件 Config 无该 volatile 字段），
+ * 用官方缺省值 10 —— 只实现 RecentSessionViews 用到的 ObservableSnapshot 两面。
+ */
+const WORKSPACE_CONFIG = {
+  recentViewLimit: { getSnapshot: () => 10, subscribe: () => () => {} },
+}
+
 export function apply(ctx: ClientContext): void {
-  ctx.inject(['slots', 'conversation', 'sessions', 'configForms', 'uiConversation'], (scope: ClientContext) => {
+  ctx.inject(inject, (scope: ClientContext) => {
+    // 左侧会话列表 / 工作区浏览：官方 ui-workspace 的 fork（官方行已在 cordis.patch.yml 里 disabled）
+    applyWorkspace(scope, WORKSPACE_CONFIG as never)
     // v1.22.4 定稿：container_trajectory rebuild 复用旧会话原地清空（turn 结束 surface replace），
     // 无新会话创建 → 无需 client 自动切换（同会话 id、同工作区天然保持）。
 

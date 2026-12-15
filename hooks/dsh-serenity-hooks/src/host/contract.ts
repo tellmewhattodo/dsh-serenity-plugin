@@ -49,6 +49,12 @@ export interface HostServiceContract {
   name: string
   /** injected = cordis inject 保证存在；lazy = 运行期按需取（可能 undefined） */
   access: HostAccess
+  /**
+   * 服务所在的上下文面：缺省 'host'（node 进程 · 探针逐项核）；'client' = 浏览器半
+   * （vendored ui-workspace 用到的 client 服务）——只在 host-call-sites 契约表登记，
+   * node 探针**跳过**（浏览器服务在 node ctx 上本就不存在，探了只会恒报假故障）。
+   */
+  surface?: 'host' | 'client'
   /** 依赖的成员（空 = 只要求服务存在） */
   members: readonly HostMember[]
   /** 缺失时的后果（人读，进 health 报告） */
@@ -418,6 +424,111 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     impact: '轨迹绑定无处可存 → §0L 整体不可用（须退回"写会话日志"备选方案）',
     required: false,
   },
+  // ── 浏览器半依赖的宿主 client 服务（2026-12-16 vendored ui-workspace 入账）──────────
+  // 它们不在 node 宿主 ctx 上 ⇒ surface:'client' ⇒ probeHostContract 跳过。
+  {
+    id: 'remote',
+    name: 'remote',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/index'],
+    members: [{ name: 'directoryPicker', kind: 'value' }, { name: '$host', kind: 'value' }],
+    impact: '左侧工作区/会话浏览与目录选择失效',
+    required: false,
+  },
+  {
+    id: 'slots',
+    name: 'slots',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/index', 'client/workspace/shortcuts', 'client/workspace/toast/register'],
+    members: [
+      { name: 'register', kind: 'function' },
+      { name: 'inject', kind: 'function' },
+      { name: 'provideRoot', kind: 'function' },
+      { name: 'entries', kind: 'function' },
+      { name: 'subscribe', kind: 'function' },
+      { name: 'registerFactory', kind: 'function' },
+    ],
+    impact: '左侧会话列表槽注册失效',
+    required: false,
+  },
+  {
+    id: 'remoteAccess',
+    name: 'remoteAccess',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/index', 'client/workspace/session-actions/context-menus', 'client/workspace/shortcuts'],
+    members: [{ name: 'source', kind: 'function' }],
+    impact: '工作区/会话动作的权限判定失效',
+    required: false,
+  },
+  {
+    id: 'locale',
+    name: 'locale',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/index', 'client/workspace/navigation', 'client/workspace/session-actions/context-menus', 'client/workspace/shortcuts'],
+    members: [{ name: 'register', kind: 'function' }, { name: 'bind', kind: 'function' }],
+    impact: '左侧列表文案字典注册失败',
+    required: false,
+  },
+  {
+    id: 'uiSession',
+    name: 'uiSession',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/index', 'client/workspace/navigation', 'client/workspace/session-actions/context-menus', 'client/workspace/shortcuts'],
+    members: [{ name: 'sessionStatus', kind: 'value' }],
+    impact: '会话已读/运行状态的使用与展示失效',
+    required: false,
+  },
+  {
+    id: 'contextMenus',
+    name: 'contextMenus',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/index', 'client/workspace/session-actions/context-menus'],
+    members: [{ name: 'register', kind: 'function' }, { name: 'opener', kind: 'value' }],
+    impact: '右侧/会话右键菜单项缺失',
+    required: false,
+  },
+  {
+    id: 'shortcuts',
+    name: 'shortcuts',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/index', 'client/workspace/shortcuts'],
+    members: [{ name: 'catalog', kind: 'value' }],
+    impact: '工作区快捷键注册失效',
+    required: false,
+  },
+  {
+    id: 'layout',
+    name: 'layout',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/navigation', 'client/workspace/shortcuts'],
+    members: [{ name: 'beginNavigation', kind: 'function' }],
+    impact: '会话切换导航 guard 失效',
+    required: false,
+  },
+  {
+    id: 'workspaces',
+    name: 'workspaces',
+    access: 'injected',
+    surface: 'client',
+    callSites: ['client/workspace/session-actions/context-menus', 'client/workspace/shortcuts'],
+    members: [
+      { name: 'list', kind: 'function' },
+      { name: 'rename', kind: 'function' },
+      { name: 'delete', kind: 'function' },
+      { name: 'create', kind: 'function' },
+      { name: 'insertBefore', kind: 'function' },
+    ],
+    impact: '工作区重命名/删除/创建/排序失效',
+    required: false,
+  },
 ] as const
 
 interface HostEventContract {
@@ -506,7 +617,9 @@ export const HOST_EVENTS: readonly HostEventContract[] = [
  *   ⇒ 两者**必须同批改**：本文件是唯一真相源，`REQUIRED_HOST_RANGE` 由它派生。
  */
 export const VERIFIED_HOST_BANDS: readonly { floor: string; ceiling: string }[] = [
-  { floor: '0.3.0-rc.1', ceiling: '0.4.0' },
+  // 2026-12-16：vendored 官方 ui-workspace@0.3.0-rc.2 的 client 半依赖 rc.2 的类型面
+  // （如 Events 的 connection/reset 与 api-remotes 的 DirectoryListing）⇒ 底档抬到 rc.2。
+  { floor: '0.3.0-rc.2', ceiling: '0.4.0' },
 ]
 
 /**
@@ -637,6 +750,7 @@ export function probeHostContract(
   const issues: HostContractIssue[] = []
   let checked = 0
   for (const svc of services) {
+    if (svc.surface === 'client') continue
     checked += 1
     let value: unknown
     try {

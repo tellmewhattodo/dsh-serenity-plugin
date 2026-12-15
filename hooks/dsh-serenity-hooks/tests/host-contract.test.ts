@@ -350,3 +350,36 @@ describe('host-contract: 契约表自洽', () => {
     expect(names).not.toContain('get')
   })
 })
+
+describe('host-contract: client 面条目不被 node 探针核（2026-12-16 vendored ui-workspace）', () => {
+  const SYNTH_CLIENT: readonly HostServiceContract[] = [
+    {
+      id: 'synthClient',
+      name: 'slots',
+      access: 'injected',
+      surface: 'client',
+      callSites: [],
+      members: [{ name: 'register', kind: 'function' }],
+      impact: '（合成条目，仅验跳过机制）',
+      required: false,
+    },
+  ]
+
+  it('node 探针跳过 surface:client（空 ctx 上既不核也不报 issue）', () => {
+    const report = probeHostContract({}, IN_RANGE_HOST, SYNTH_CLIENT)
+    expect(report.checked).toBe(0)
+    expect(report.issues.filter((i) => i.id === 'synthClient')).toEqual([])
+  })
+
+  it('HOST_SERVICES 里的 9 个 client 服务都带 surface:client 标记，且不进 node 探针计数', () => {
+    const clientNames = ['remote', 'slots', 'remoteAccess', 'locale', 'uiSession', 'contextMenus', 'shortcuts', 'layout', 'workspaces']
+    for (const n of clientNames) {
+      const e = HOST_SERVICES.find((s) => s.name === n)
+      expect(e?.surface, `${n} 应标 surface:'client'`).toBe('client')
+    }
+    const hostEntries = HOST_SERVICES.filter((s) => s.surface !== 'client')
+    const expected = hostEntries.reduce((n, s) => n + 1 + s.members.length, 0)
+    const report = probeHostContract(completeHost(), IN_RANGE_HOST)
+    expect(report.checked).toBe(expected)
+  })
+})

@@ -1554,6 +1554,21 @@ function cmdTypecheckHost(version?: string): void {
   if (!existsSync(hostRoot)) {
     fail(`未找到 ${hostRoot} —— 先跑: dsp-develop host-fetch ${version}`, 1)
   }
+  // 2026-12-16：解包宿主是扁平的 `@deepseek-ai/<pkg>` 目录，包内 .d.ts 的**传递 import**
+  // （如 api-remotes/client → api-workspace-controller/types → host-directory-picker/types）
+  // 在 v1.151.0 之前没有 paths 条目也能过；vendored ui-workspace 使这棵传递图变大。
+  // 给解包宿主补一条 `node_modules/@deepseek-ai → ../@deepseek-ai` 自解析链接：
+  // 包内裸包名/subpath 经 package.json exports 解析回同一份解包文件（身份不分裂）。
+  try {
+    const nm = join(hostRoot, 'node_modules')
+    const link = join(nm, '@deepseek-ai')
+    if (!existsSync(link)) {
+      mkdirSync(nm, { recursive: true })
+      symlinkSync(join('..', '@deepseek-ai'), link, 'dir')
+    }
+  } catch (error) {
+    console.log(`[dsp-develop] ⚠️ 解包宿主 node_modules 自解析链接创建失败（继续，不阻断）：${String(error)}`)
+  }
   const tscBin = join(REPO_ROOT, 'node_modules', '.bin', 'tsc')
   const marker = `host-${version}/@deepseek-ai/`
   const halves = [

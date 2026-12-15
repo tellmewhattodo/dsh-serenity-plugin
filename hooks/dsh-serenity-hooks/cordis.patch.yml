@@ -26,3 +26,11 @@
 - id: web-fetch-http
   name: '@deepseek-ai/dsh-web-fetch-http'
   disabled: true
+
+# ── v1.151.0：左侧会话列表由本插件 fork 的 ui-workspace 接管（单 dsp 插件）────────────
+# 官方行定义在 @deepseek-ai/dsh-web-app：id ui-workspace / name @deepseek-ai/dsh-client-ui-workspace。
+# 官方包的 client 半与本插件 client 半都会声明同一批 sidebar.workspaces 子槽 ⇒ 不能并存，
+# 先 disabled 官方行；本插件 client 半（同一个 bundle）里 apply 了 vendored 的 ui-workspace。
+- id: ui-workspace
+  name: '@deepseek-ai/dsh-client-ui-workspace'
+  disabled: true

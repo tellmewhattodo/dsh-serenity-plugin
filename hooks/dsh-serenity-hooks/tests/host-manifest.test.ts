@@ -90,7 +90,8 @@ describe('宿主消费面（manifest）：宿主真正读取的字段必须完�
       // 与 `VERIFIED_HOST_BANDS` 的处理方式不一致（那个已派生）。
       // ⇒ dsh-* 与 schemastery 仍用字面量（它们的档表在 `REQUIRED_HOST_RANGE`，
       //    跨文件对账由 `host-contract.test.ts` 钉），**cordis 这一档走常量**。
-      const allowed = ['^0.3.0-rc.1', '^3.18.4', REQUIRED_CORDIS_RANGE]
+      // 2026-12-16 v1.151.0：vendored ui-workspace@0.3.0-rc.2 把宿主底档抬到 rc.2
+      const allowed = ['^0.3.0-rc.2', '^3.18.4', REQUIRED_CORDIS_RANGE]
       expect(
         allowed.includes(value) || /^\^4\.0\.0-rc\.\d+$/.test(value),
         `peer 范围 "${value}" 不在允许集 ${JSON.stringify(allowed)} 内（bare cordis 另走 rc 线）`,

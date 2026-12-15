@@ -14,6 +14,21 @@
 
 ---
 
+## v1.151.0 — 2026-12-16（**左侧会话列表改用本插件 vendored 的官方 ui-workspace（仍只有一个 dsp 插件）**）
+
+> **一句话**：owner 定（2026-12-16）：「参考 morlay 的路子，完整的实现我们自己的，第一版从照抄官方开始」＋「我们仍然只有一个 dsp 插件，我不想做第二个插件」⇒ 把官方 `@deepseek-ai/dsh-client-ui-workspace@0.3.0-rc.2` 的 client 半 vendored 进本插件 `src/client/workspace/`，由本插件同一个 client bundle 的 `apply` 调用；bundle patch 里 `disabled` 官方 `ui-workspace` 行。v1 逐字照抄官方（仅一处 import 路径适配新目录），功能与官方一致；后续在此之上实现左侧会话标题双行。
+
+- **为什么不另发一个包（被否）**：独立包 `@shgroup/dsh-serenity-ui-workspace` 能跑通（同构构建已验：typecheck/build 绿），但 owner 明确不要第二个插件 ⇒ 撤掉独立包与配套 MSM，改为并进现有 `@shgroup/dsh-serenity-hooks`（同包、同 client bundle、同 module id）。
+- **接线**：`cordis.patch.yml` 追加 `- id: ui-workspace / name: '@deepseek-ai/dsh-client-ui-workspace' / disabled: true`（官方行在 `@deepseek-ai/dsh-web-app` 内；两包会声明同一批 `sidebar.workspaces` 子槽，不能共存、也不能用 priority 抢占）；`src/client/index.ts` 的 `apply(scope)` 里调用 vendored `apply(scope, WORKSPACE_CONFIG)`，`inject` 并入官方 ui-workspace 的 12 个服务；`dsh.client.inject` 并入官方 14 个依赖包。
+- **`recentViewLimit`**：官方由 node 半的 volatile Config 同步到浏览器 `apply` 的 `config`；本插件 Config 的 volatile 字段集是设置面板键（`config-volatile.test.ts` 钉住恰等于 `PANEL_KEYS`）⇒ 不加新 volatile 字段，vendored 应用用常量 10（官方缺省）构造 `ObservableSnapshot`。这是与官方的唯一行为差异（宿主不可覆盖该值），对有/无 `recentViewLimit` 配置无感的场景等价。
+- **构建配套（hooks tsdown）**：`PLATFORM_MODULES` 增 `@deepseek-ai/cordis`、`@deepseek-ai/dsh-client-store`、`@deepseek-ai/dsh-client-ui-primitives/client`（官方 bundle 头部逐字）；purity 插件对 5 个官方内联包放行（`dsh-api-workspace-controller` / `dsh-api-session-controller` / `dsh-util-text-search` / `dsh-util-values` / `dsh-util-workspace-path`）；新增 postcss 版 CSS modules 插件（作用域类名 `srws_<hash>_<name>`，按文件 `data-srws-css` marker 注入样式）。
+- **宿主底档抬到 `^0.3.0-rc.2`（仅此一档）**：vendored 代码用 rc.2 的类型面（`Events['connection/reset']`、`dsh-api-remotes/client` 的 `DirectoryListing` 链），`^0.3.0-rc.1` 不再成立 ⇒ peerDependencies 16 项、devDependencies 52 个宿主包、`VERIFIED_HOST_BANDS` floor、`engines.dsh`、两处 description 同批改到 `0.3.0-rc.2`；新增 devDeps 另有 `dsh-host-directory-picker`、`dsh-error` ＋ `clsx` ＋ `postcss`。`client/tsconfig.json` 的 paths 增至 51 条（新增 28 条宿主 specifier，逐条有 devDep）；`dsp-develop typecheck-host` 给解包宿主补 `node_modules/@deepseek-ai → ../@deepseek-ai` 自解析链接，解决 vendored 代码引入的传递 import 链（否则在扁平解包树上静默退化成 any）。
+- **契约登记**：`src/host/contract.ts` 的 `HostServiceContract` 新增 `surface?: 'host' | 'client'`；9 个 client 服务（remote/slots/remoteAccess/locale/uiSession/contextMenus/shortcuts/layout/workspaces）登记为 `surface:'client'`，node 探针跳过它们（浏览器服务在 node ctx 上本就不存在，探了恒报假故障）；`dashboard health` 的 checked 仍为 43。加 2 条测试钉住「跳过」＋「9 项都是 client」；变异：去掉跳过分支 ⇒ 精确定性红 2。
+- **第三方声明**：新增 `THIRD-PARTY-NOTICES.md`（上游 MIT 版权与许可文本＋来源说明），并进 `files`。
+- 门禁：见提交记录；真机 parity 验收见 S142 LOG。
+
+---
+
 ## v1.150.2 — 2026-12-16（**修 `container_fs mkdir` 不认 schema 公布的 `paths`**）
 
 > **一句话**：schema 写 `paths` 是「Batch paths (mkdir/rm)」，而实现里 `mkdir` 只读 `path` —— 传 `paths: [...]` 直接抛 `mkdir requires path`。这次与 `rm` 对齐成批量。
@@ -6778,6 +6793,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.151.0 | 2026-12-16 | **左侧会话列表改用本插件 vendored 的官方 ui-workspace（仍只有一个 dsp 插件）**：owner 定照抄官方起步；官方 `@deepseek-ai/dsh-client-ui-workspace@0.3.0-rc.2` client 半 vendored 进 `src/client/workspace/`，同 bundle `apply` 调用，`cordis.patch.yml` disabled 官方 `ui-workspace` 行，`dsh.client.inject` 并入官方 14 包；`recentViewLimit` 用常量 10（官方缺省，避动 volatile 面板键 pin）；tsdown 增 3 个 external ＋ 5 个内联包白名单 ＋ CSS modules 插件；`host/contract.ts` 增 `surface:'client'`，9 个 client 服务登记且 node 探针跳过（变异：去跳过 ⇒ 红 2）；**宿主底档抬到 `^0.3.0-rc.2`（devDeps 52 个宿主包同批、paths 51 条、typecheck-host 补解包宿主自解析链接）**；新增 `THIRD-PARTY-NOTICES.md`。独立包路线已按 owner 令撤回 |
 | v1.150.2 | 2026-12-16 | **修 `container_fs mkdir` 不认 schema 公布的 `paths`**：`mkdir` 现在合并 `paths`（批量）与 `path`（单条），先全批校验再创建、逐条回执；`rm` 同形已支持。`path` 描述补 `mkdir`；新增批量/合并/坏目标三态测试。门禁见正文条目 |
 | v1.150.1 | 2026-12-15 | **DSH 0.3.0-rc.2 适配已验：代码零改动**。host-probe latest=next=0.3.0-rc.2；typecheck-host 0.3.0-rc.2 node 115 / client 201 零类型错误；运行时 174 文件 diff 行为性仅 dsh-agent-loop 的 `agents?: never→unknown` 与 dsh-llm-deepseek listing-cache 日志，package.json 仅版本 pin；docker 测试台（宿主 rc.2 ＋ tarball 1.150.0）PASS=33/FAIL=12（均为 rc.1 轮同一批已知分类）。peer `^0.3.0-rc.1` 单档不动（semver 覆盖 rc.2，devDeps/锁文件不动）；description 与 CHANGELOG 记 rc.2 已验证。门禁见正文条目 |
 | v1.150.0 | 2026-12-15 | **轨迹命名提示改走 additionalContexts**（owner 令）。`registerTrajectoryNameHint` 从 `systemPrompt.context` 改为 `tools/post-execute`：CCC 内绑定轨迹无 `name.md` 时随工具结果追加结构化 notice（不覆盖 downstream 其它字段、已有 additionalContexts 保留），有 name.md/无绑定/非 CCC/无 agent 不附加；`contract.ts` systemPrompt callSites 去掉该缝、tools/post-execute site 补上；注入点表加 #17（16 行）。测试 7 条重写；变异：删 name.md 检查 ⇒ 红 2；绑定取数域恒空 ⇒ 红 3。门禁见正文条目 |
