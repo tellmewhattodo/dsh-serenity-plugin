@@ -31,6 +31,7 @@ import { registerSessionMdFullRead } from './seams/session-md-full-read.js'
 import { registerSkillMsmNotice } from './seams/msm-skill-notice.js'
 import { registerContext } from './seams/context.js'
 import { registerEntrySkillSectionGlobal } from './seams/system-prompt.js'
+import { registerTrajectoryNameHintSection } from './seams/trajectory-name-hint.js'
 import { registerCompactRetention } from './seams/compact.js'
 import { registerBoundSessionNoCompaction } from './seams/no-compaction.js'
 import { registerStatusApi, resolveWorkspace } from './surface/http.js'
@@ -431,6 +432,8 @@ export function apply(ctx: Context, config: Config): void {
   }
   // 全局注册入口 skill 系统提示词 section（任何会话自动获得 xx-serenity 全文）
   registerEntrySkillSectionGlobal(ctx)
+  // 轨迹命名提示：绑定的轨迹没有 name.md 时，系统提示词里单独一条提醒它起名
+  registerTrajectoryNameHintSection(ctx)
   if (config.compactRetention) {
     registerCompactRetention(ctx, { configPaths: config.serenityConfigPaths, entrySkillMaxChars: config.entrySkillMaxChars })
   }

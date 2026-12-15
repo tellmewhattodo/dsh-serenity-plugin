@@ -13,7 +13,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-conversation'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { useEffect, useRef } from 'react'
-import { planPaste, fileNoteTemplate } from './file-fallback-api.js'
+import { claimPasteEvent, fileNoteTemplate } from './file-fallback-api.js'
 import { imageNoteTemplate } from './image-fallback-api.js'
 import { fetchSessionInCcc } from './ccc-session-api.js'
 
@@ -59,11 +59,8 @@ export function FileFallbackDock(props: FileFallbackDockProps): null {
 
   useEffect(() => {
     const handler = (e: ClipboardEvent): void => {
-      const data = e.clipboardData
-      if (!data) return
-      const plan = planPaste(Array.from(data.items), data.getData('text/plain'), cccRef.current)
-      if (plan.images.length === 0 && plan.files.length === 0) return
-      if (plan.preventDefault) e.preventDefault()
+      const plan = claimPasteEvent(e, cccRef.current)
+      if (plan === null) return
 
       // 串行队列：连续粘贴不会后一次基于旧的 draft 把前一次提示冲掉
       queueRef.current = queueRef.current.then(async () => {

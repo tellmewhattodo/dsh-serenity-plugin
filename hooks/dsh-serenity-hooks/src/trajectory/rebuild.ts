@@ -53,12 +53,8 @@ import {
   getActiveSessionInfo,
   parseSessionContextFromEvents,
   extractSessionMdPathFromText,
-  namingTitleFor,
-  readCurrentTitle,
-  shouldKeepUserTitle,
   parseTrajectoryCode,
   sessionEvents,
-  readTrajectoryName,
 } from './core.js'
 import { DEFAULT_FAKE_INITIAL_MESSAGES } from '../seams/bootstrap.js'
 import { eventToken, HANDOVER_NOTE_HEADING } from './assistant.js'
@@ -222,9 +218,7 @@ export function resolveSessionMdPath(root: string, scope: string, session: Sessi
 interface PendingRebuild {
   /** 锚点消息文本 */
   anchor: string
-  /** 需求②：重建后重命名标题用的内容概括（≤20 字；服务端清洗/截断） */
-  summary: string
-  /** 持久轨迹 SESSION.md（重建后重命名标题的编号/日期来源） */
+  /** 持久轨迹 SESSION.md */
   mdPath: string
   /** v1.29.2（R1）：任务焦点（可选——重建后会话理解当前任务；不含历史） */
   focus?: string
@@ -321,11 +315,11 @@ export function pendingRebuildSnapshot(): ReadonlyMap<string, PendingRebuild> {
  */
 export async function queueRebuild(
   ctx: Context,
-  opts: { root: string; note?: string; summary: string; agentCwd: string; dshSessionId: string },
+  opts: { root: string; note?: string; agentCwd: string; dshSessionId: string },
 ): Promise<RebuildResult> {
   // 🔴 v1.49.0（owner 2026-09-26 裁决）：原「总闸」`rebuild.enabled=false` 的拒绝分支**已砍掉** ——
   // 超限重建恒开、无闸。要调敏感度改阈值（`rebuildThresholdK`），不再有"整体关掉"这个态。
-  const { root, note, summary, dshSessionId } = opts
+  const { root, note, dshSessionId } = opts
 
   // ① 定位 dsh 会话（turn-stopping 时按 agent 匹配；此处先验证存在）
   const session = (ctx.sessions as { get?: (id: SessionId) => Session | undefined } | undefined)
@@ -343,7 +337,7 @@ export async function queueRebuild(
       'Unable to determine the active SESSION.md for this session — checked (in order): ' +
       'in-memory activation (cognitive_trajectory use in this process), [SESSION CONTEXT] events in this conversation, ' +
       'AGENT_SESSIONS/.bindings.json (authoritative binding), rebuild anchor in the surface. ' +
-      'None matched an existing SESSION.md. Run "cognitive_trajectory use <S###> --summary <one-line summary, ≤20 chars>" to bind this ' +
+      'None matched an existing SESSION.md. Run "cognitive_trajectory use <S###>" to bind this ' +
       'conversation to a cognitive trajectory, then retry cognitive_trajectory rebuild. (No global fallback is applied on purpose — ' +
       'guessing could resume a different cognitive trajectory.)',
     )
@@ -386,7 +380,7 @@ export async function queueRebuild(
   //     ⚠️ 失败方向不变：轮转失败**绝不**回滚重建、也**不**让重建失败（重建是救上下文的动作，
   //       归档是次要的）。差异只在**什么时候**做，不在做不做。
   //
-  // ③ 排队（覆盖同会话旧队列）——需求②：存 summary + mdPath（turn-stopping 重建后重命名标题）
+  // ③ 排队（覆盖同会话旧队列）
   //
   // 🔴🔴 **2026-11-17：覆盖旧队列必须留下一条事件**（管家报「droppedCount: 0 是个会骗人的零」）。
   //    旧写法是裸 `set()` —— 被覆盖掉的那次排队**不产生任何读数**，
@@ -400,7 +394,7 @@ export async function queueRebuild(
         + '(its rebuild will never run; with LOG rotation this used to cost one whole generation per replacement)',
     })
   }
-  pendingRebuilds.set(dshSessionId, { anchor, summary, mdPath, focus, queuedAt: Date.now() })
+  pendingRebuilds.set(dshSessionId, { anchor, mdPath, focus, queuedAt: Date.now() })
   writeRebuildDiag(root, { sessionId: dshSessionId, event: 'queued' })
   return { queued: true, anchor, sessionMdPath: mdPath }
 }
@@ -530,50 +524,6 @@ function rotateLogAfterRebuild(mdPath: string): void {
 }
 
 /**
- * 重建后重命名 dsh 会话标题（需求② S142 用户拍板：rebuild 后标题带新阶段概括）。
- * 标题 = S###-YYYY-MM-DD-<summary>——S### 与日期从持久轨迹目录名派生（不信任 LLM），
- * 概括来自 queueRebuild 的 summary 参数（服务端清洗截断）。
- * 失败仅 warn 不阻断重建主流程（标题美观非关键路径）。
- */
-function renameAfterRebuild(ctx: Context, agent: Agent, pending: PendingRebuild): void {
-  try {
-    const mdPath = pending.mdPath
-    const dirName = basename(dirname(mdPath))
-    // owner 2026-12-15：轨迹目录根有 name.md 时，会话标题保留宿主原生形态。
-    const explicit = readTrajectoryName(resolveSerenityRootFor(agent), dirName)
-    if (explicit !== null) {
-      console.log(`[serenity-hooks] rebuild 后跳过会话标题重命名（轨迹有 name.md：${explicit}）`)
-      return
-    }
-    const sessionId = parseTrajectoryCode(dirName) ?? dirName.replace(/^\d{4}-\d{2}-\d{2}--/, '')
-    const info = { sessionId, dirName, mdPath }
-    const title = namingTitleFor(info, pending.summary)
-    const titles = hostService<{
-      rename?: (session: unknown, title: string) => unknown
-      get?: (session: unknown) => { title?: unknown } | undefined
-    }>(ctx, 'sessionTitle')
-    if (!titles || typeof titles.rename !== 'function') {
-      console.warn('[serenity-hooks] rebuild 后重命名跳过: sessionTitle 服务不可用')
-      return
-    }
-    // 🔴 owner 2026-11-25：用户手改的标题优先，不覆盖（判据 = 形状，见 core.ts）。
-    //    这一处正是 owner 亲历的场景：「上下文交接以后我得重命名会被覆盖」。
-    //    读口缺失 ⇒ 按旧行为写（不引入回归）。
-    const prefix = namingTitleFor(info)
-    const read = readCurrentTitle(titles, agent.session)
-    if (read.state === 'ok' && shouldKeepUserTitle(read.title, prefix, read.sourceKind)) {
-      console.log(`[serenity-hooks] rebuild 后保留用户自定义标题，不覆盖: ${read.title ?? ''}`)
-      return
-    }
-    // 方法调用保 this 绑定（v1.23.2 教训：不解构 rename 后裸调用）
-    titles.rename(agent.session, title)
-    console.log(`[serenity-hooks] rebuild 后会话重命名: ${agent.id} → ${title}`)
-  } catch (error) {
-    console.warn(`[serenity-hooks] rebuild 后重命名失败（不阻断）: ${String((error as Error)?.message ?? error)}`)
-  }
-}
-
-/**
  * 注册 turn-stopping 钩子（index.ts apply 调用）：
  * agent 每轮 turn 结束前（serial）检查 pending 队列——有该会话的重建请求 → 执行清空
  * 并 **steer 自动继续**（v1.22.5：next-step 非空 → turn 不 break → 模型自动读取
@@ -613,9 +563,6 @@ export function registerRebuildTurnHook(ctx: Context): void {
         //    ⚠️ 失败方向：轮转失败**不**回滚重建、不**让重建失败**（重建救上下文，归档次要）；
         //       但必须**说出来**（⛔ 不静默）。
         rotateLogAfterRebuild(pending.mdPath)
-        // 需求②：重建后重命名 dsh 会话标题为 S###-日期-概括（重建代表新工作阶段；
-        // 编号日期从持久轨迹目录派生，概括来自 summary 参数——与 use/create 命名一致）
-        renameAfterRebuild(ctx, agent, pending)
         // v1.22.5 自动继续：steer 到 next-step 队列 → turn 循环 nextStep 非空不 break →
         // 模型在同轮内自动消费该指令，读取 SESSION.md 从上次进度继续（无需用户手工输入）
         // 🔴 **DII M2 · 注入点 #9**（2026-11-04）：改走 `deliver()`。

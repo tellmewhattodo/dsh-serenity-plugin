@@ -236,7 +236,7 @@ describe('reconstruct: 排队（与 rebuild 同语义：turn 结束时才执行�
   it('定位不到 dsh 会话 ⇒ 抛（响亮失败，⛔ 不静默排队）', () => {
     const ctx = { sessions: { get: () => undefined } } as never
     expect(() => queueReconstruct(ctx, {
-      root: '/tmp/none', summary: 'x', dshSessionId: 'session-x',
+      root: '/tmp/none', dshSessionId: 'session-x',
     })).toThrow(/Unable to locate dsh session/)
   })
 
@@ -244,7 +244,7 @@ describe('reconstruct: 排队（与 rebuild 同语义：turn 结束时才执行�
     const ctx = { sessions: { get: () => ({ id: 'session-x', surface: { nodes: [] } }) } } as never
     let msg = ''
     try {
-      queueReconstruct(ctx, { root: '/tmp/definitely-not-a-ccc', summary: 'x', dshSessionId: 'session-x' })
+      queueReconstruct(ctx, { root: '/tmp/definitely-not-a-ccc', dshSessionId: 'session-x' })
     } catch (e) {
       msg = String((e as Error).message)
     }

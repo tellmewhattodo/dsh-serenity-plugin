@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { collectNonImageFiles, fileNoteTemplate, planPaste } from '../src/client/file-fallback-api.js'
+import { claimPasteEvent, collectNonImageFiles, fileNoteTemplate, planPaste, type PasteEventLike } from '../src/client/file-fallback-api.js'
 
 /** 构造剪贴板 item 桩（kind/type/getAsFile） */
 function item(kind: string, type: string, file?: File): { kind: string; type: string; getAsFile: () => File | null } {
@@ -94,5 +94,40 @@ describe('file-fallback-api: planPaste（CCC 内图片主动拦截；非 CCC 交
     const plan = planPaste([item('file', '', img)], '', true)
     expect(plan.images).toEqual([img])
     expect(plan.preventDefault).toBe(true)
+  })
+})
+
+describe('file-fallback-api: claimPasteEvent（接管必须同时 stopPropagation）', () => {
+  function ev(items: ReturnType<typeof item>[], text = ''): PasteEventLike & { prevented: number; stopped: number } {
+    const state = {
+      prevented: 0,
+      stopped: 0,
+      clipboardData: { items, getData: () => text },
+      preventDefault: () => { state.prevented += 1 },
+      stopPropagation: () => { state.stopped += 1 },
+    }
+    return state
+  }
+
+  it('🔴 CCC + 图片 ⇒ preventDefault 与 stopPropagation 都发生（宿主 Lexical 不检查 defaultPrevented）', () => {
+    const e = ev([item('file', 'image/png', file('a.png', 'image/png'))])
+    const plan = claimPasteEvent(e, true)
+    expect(plan?.images).toHaveLength(1)
+    expect(e.prevented).toBe(1)
+    expect(e.stopped).toBe(1)
+  })
+
+  it('非 CCC 图片 ⇒ 不接管（不拦、不传播阻断）', () => {
+    const e = ev([item('file', 'image/png', file('a.png', 'image/png'))])
+    expect(claimPasteEvent(e, false)).toBeNull()
+    expect(e.prevented).toBe(0)
+    expect(e.stopped).toBe(0)
+  })
+
+  it('纯文本 / 无文件 ⇒ 不接管', () => {
+    const e = ev([], 'hello')
+    expect(claimPasteEvent(e, true)).toBeNull()
+    expect(e.prevented).toBe(0)
+    expect(e.stopped).toBe(0)
   })
 })

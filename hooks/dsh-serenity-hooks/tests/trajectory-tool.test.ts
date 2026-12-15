@@ -224,9 +224,10 @@ describe('cognitive_trajectory：工具面', () => {
     expect(COGNITIVE_TRAJECTORY_ACTIONS).not.toContain('interrupted')
     expect(COGNITIVE_TRAJECTORY_ACTIONS).not.toContain('continue-all-interrupted')
 
-    for (const k of ['name', 'uid', 'summary', 'target', 'at', 'message', 'note', 'force', 'dryRun']) {
+    for (const k of ['name', 'uid', 'target', 'at', 'message', 'note', 'force', 'dryRun']) {
       expect(tool.parameters[k], `缺参数 ${k}`).toBeDefined()
     }
+    expect(tool.parameters['summary']).toBeUndefined() // 旧会话标题命名已删 ⇒ summary 参数退役
   })
 
   /**
@@ -296,18 +297,18 @@ describe('cognitive_trajectory：list / show', () => {
 })
 
 describe('cognitive_trajectory：create', () => {
-  it('非 dry-run 且非 issue：缺 summary ⇒ 抛（且不建目录）', async () => {
-    await expect(run({ action: 'create', desc: 'x' })).rejects.toThrow('create requires --summary')
-    expect(readdirSync(join(ccc, 'AGENT_SESSIONS'))).toHaveLength(0)
+  it('create 不再需要 summary（旧会话标题命名已删）：无 summary 也直接建目录', async () => {
+    await run({ action: 'create', desc: 'x' })
+    expect(readdirSync(join(ccc, 'AGENT_SESSIONS')).some((d) => d.includes('x'))).toBe(true)
   })
 
-  it('dry-run 豁免 summary（未真实创建 ⇒ 不写绑定）', async () => {
+  it('dry-run 不真实创建（不写绑定）', async () => {
     const out = (await run({ action: 'create', desc: 'preview', dryRun: true })) as string
     expect(out.length).toBeGreaterThan(0)
     expect(hasAnyBindingFile()).toBe(false)
   })
 
-  it('issue 会话豁免 summary（编号固定派生、无概括语义）', async () => {
+  it('issue 会话：编号固定派生、真建目录并自动激活', async () => {
     await run({ action: 'create', issue: 'apaas-1' })
     // 真建了目录 + 写了绑定。🆕 2026-10-16（owner 令）：**无绑定 ⇒ 自动激活**（故 action=activate，不再是 create）
     expect(hasAnyBindingFile()).toBe(true)
@@ -353,9 +354,10 @@ describe('cognitive_trajectory：create', () => {
 })
 
 describe('cognitive_trajectory：use —— 守卫与绑定（agentScope / agentDshSession / currentBoundDirName）', () => {
-  it('缺 summary ⇒ 抛（不动绑定）', async () => {
+  it('use 不再需要 summary（旧会话标题命名已删）', async () => {
     writeSession(A_DIR)
-    await expect(run({ action: 'use', name: 'S900' })).rejects.toThrow('use requires --summary')
+    const out = (await run({ action: 'use', name: 'S900' })) as Record<string, string>
+    expect(out.dir).toBe(A_DIR)
   })
 
   it('目标不存在 ⇒ 抛（文案指向 list）', async () => {
@@ -489,25 +491,22 @@ describe('cognitive_trajectory：use —— 守卫与绑定（agentScope / agent
   })
 })
 
-describe('cognitive_trajectory：use —— 重命名门面（两态）', () => {
-  it('有 sessionTitle 服务 ⇒ rename 收到命名标题（S###-日期-概括）', async () => {
+describe('cognitive_trajectory：use 不再调用 sessionTitle（旧会话标题命名已删）', () => {
+  it('有 sessionTitle 服务也不调用 rename，主流程照常完成', async () => {
     writeSession(A_DIR)
     const rename = vi.fn()
     const t = toolWith(fakeCtx({ titles: { rename } }))
-    await t.execute({ action: 'use', name: 'S900', summary: '概' }, fakeExec())
-    expect(rename).toHaveBeenCalledTimes(1)
-    const title = rename.mock.calls[0]?.[1] as string
-    expect(title).toContain('S900')
-    expect(title).toContain('概')
-    expect(title.startsWith('S900-')).toBe(true)
+    const out = (await t.execute({ action: 'use', name: 'S900' }, fakeExec())) as Record<string, string>
+    expect(out.dir).toBe(A_DIR)
+    expect(rename).not.toHaveBeenCalled()
   })
 
-  it('无 sessionTitle 服务 ⇒ 不抛（主流程完成），仅告警', async () => {
+  it('无 sessionTitle 服务 ⇒ 不抛、无重命名告警', async () => {
     writeSession(A_DIR)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const out = (await run({ action: 'use', name: 'S900', summary: '概' })) as Record<string, string>
+    const out = (await run({ action: 'use', name: 'S900' })) as Record<string, string>
     expect(out.dir).toBe(A_DIR)
-    expect(warn.mock.calls.some((c) => String(c[0]).includes('重命名未执行'))).toBe(true)
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('重命名'))).toBe(false)
     warn.mockRestore()
   })
 })
@@ -623,13 +622,9 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
     await expect(run({ action: 'send-now', target: 'S900' })).rejects.toThrow('send-now requires target')
   })
 
-  it('rebuild 缺 summary ⇒ 先抛（不进入 queueRebuild）', async () => {
-    await expect(run({ action: 'rebuild' }, fakeExec({ id: 'sess' }))).rejects.toThrow('rebuild requires --summary')
-  })
-
-  it('rebuild 有 summary 但拿不到 dsh 会话 id ⇒ 抛（第二道守卫）', async () => {
+  it('rebuild 不再需要 summary；拿不到 dsh 会话 id ⇒ 抛', async () => {
     const noId = { agent: { session: { header: { cwd: ccc }, append: () => {} } } }
-    await expect(run({ action: 'rebuild', summary: '概' }, noId as never)).rejects.toThrow(
+    await expect(run({ action: 'rebuild' }, noId as never)).rejects.toThrow(
       'Unable to determine the current dsh session id',
     )
   })
@@ -675,7 +670,7 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
         cacheReadTokens: 415_448_320,
         cacheWriteTokens: 0,
       })
-      const out = (await toolWith(ctx).execute({ action: 'rebuild', summary: '概' }, exec)) as Record<string, unknown>
+      const out = (await toolWith(ctx).execute({ action: 'rebuild' }, exec)) as Record<string, unknown>
       expect(out.rerouted).toBeUndefined()
       expect(String(out.instruction)).toContain('Queued clear-and-rebuild')
     })
@@ -687,7 +682,7 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
         cacheReadTokens: 1_000_000_000,
         cacheWriteTokens: 0,
       })
-      const out = (await toolWith(ctx).execute({ action: 'rebuild', summary: '概' }, exec)) as Record<string, unknown>
+      const out = (await toolWith(ctx).execute({ action: 'rebuild' }, exec)) as Record<string, unknown>
       expect(out.rerouted).toBe('reconstruct')
       expect(Number(out.cumulativeTokens)).toBeGreaterThanOrEqual(1_000_000_000)
       expect(String(out.instruction)).toContain('NEW dsh session')
@@ -698,7 +693,7 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
 
     it('🔴 读不到 tokenUsage ⇒ **fail-open 到 rebuild**（不因判据缺失卡住会话）', async () => {
       const { ctx, exec } = pair('dsh-1', null)
-      const out = (await toolWith(ctx).execute({ action: 'rebuild', summary: '概' }, exec)) as Record<string, unknown>
+      const out = (await toolWith(ctx).execute({ action: 'rebuild' }, exec)) as Record<string, unknown>
       expect(out.rerouted).toBeUndefined()
       expect(String(out.instruction)).toContain('Queued clear-and-rebuild')
     })

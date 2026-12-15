@@ -156,10 +156,10 @@ function readDiag(root = dir): { lastEvent: string; lastSessionId: string; queue
 }
 
 /** 标准排队（绑定 ⇒ 可解析 SESSION） */
-async function queueFor(session: unknown, o: { summary?: string; dirName?: string } = {}): Promise<void> {
+async function queueFor(session: unknown, o: { dirName?: string } = {}): Promise<void> {
   const md = mkSessionDir(o.dirName ?? '2026-08-28--S200--exec')
   bindSession(session, md)
-  await queueRebuild(qctx(session), { root: dir, summary: o.summary ?? 'exec 重建', agentCwd: dir, dshSessionId: 's1' })
+  await queueRebuild(qctx(session), { root: dir, agentCwd: dir, dshSessionId: 's1' })
 }
 
 // ── queueRebuild 的两道门 ＋ 会话名回落 ─────────────────────────────────────────
@@ -477,56 +477,18 @@ describe('rebuild-executor：surface 与失败的诊断面', () => {
   })
 })
 
-// ── 重建后重命名三态 ─────────────────────────────────────────────────────────
+// ── 重建不再改写会话标题（旧会话命名已删） ─────────────────────────────────────
 
-describe('rebuild-executor：重建后重命名（三态，均不阻断重建）', () => {
-  it('sessionTitle 可用 ⇒ rename 收到 (session, S###-日期-概括)；不可用 ⇒ 跳过；抛错 ⇒ warn 不阻断', async () => {
-    // ① 可用
+describe('rebuild-executor：重建不碰会话标题', () => {
+  it('sessionTitle 可用也不调用 rename；重建与自动继续照常', async () => {
     const s1 = fakeSession([10, 11])
-    await queueFor(s1, { summary: '阶段概括', dirName: '2026-08-28--S200--rename-ok' })
+    await queueFor(s1, { dirName: '2026-08-28--S200--rename-ok' })
     const rename = vi.fn()
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    hookCtx({ sessionTitle: { rename } }).fire({ agent: fakeAgent('s1', s1), turn: 1 })
-    expect(rename).toHaveBeenCalledTimes(1)
-    const [sessArg, title] = rename.mock.calls[0] as [unknown, string]
-    expect(sessArg).toBe(s1) // 传的是真实 session 对象（不是拷贝）
-    expect(title).toContain('S200')
-    expect(title).toContain('阶段概括')
-    expect(log.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('rebuild 后会话重命名')
-    log.mockRestore()
-
-    // ④ 轨迹目录有 name.md ⇒ 跳过会话重命名（宿主标题保留），且出声
-    const s4 = fakeSession([10, 11])
-    await queueFor(s4, { dirName: '2026-08-28--S200--rename-namemd' })
-    writeFileSync(join(dir, 'AGENT_SESSIONS', '2026-08-28--S200--rename-namemd', 'name.md'), '自定义轨迹名\n')
-    const rename4 = vi.fn()
-    const log4 = vi.spyOn(console, 'log').mockImplementation(() => {})
-    hookCtx({ sessionTitle: { rename: rename4 } }).fire({ agent: fakeAgent('s1', s4), turn: 1 })
-    expect(rename4).not.toHaveBeenCalled()
-    expect(log4.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('name.md')
-    log4.mockRestore()
-
-    // ② 服务缺失 ⇒ 跳过（warn）但重建已完成
-    const s2 = fakeSession([10, 11])
-    await queueFor(s2, { dirName: '2026-08-28--S200--rename-skip' })
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const a2 = fakeAgent('s1', s2)
-    hookCtx({ sessionTitle: {} }).fire({ agent: a2, turn: 1 })
-    expect(warn.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('重命名跳过')
-    expect(s2._calls.map((c) => c.type)).toEqual(['user/message'])
-    expect(a2._steers).toHaveLength(1)
-    warn.mockRestore()
-
-    // ③ rename 抛错 ⇒ warn「不阻断」＋ 重建与自动继续都照做
-    const s3 = fakeSession([10, 11])
-    await queueFor(s3, { dirName: '2026-08-28--S200--rename-throw' })
-    const warn3 = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const a3 = fakeAgent('s1', s3)
-    hookCtx({ sessionTitle: { rename: () => { throw new Error('rename boom') } } }).fire({ agent: a3, turn: 1 })
-    expect(warn3.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('重命名失败（不阻断）')
-    expect(s3._calls.map((c) => c.type)).toEqual(['user/message'])
-    expect(a3._steers).toHaveLength(1)
-    warn3.mockRestore()
+    const a1 = fakeAgent('s1', s1)
+    hookCtx({ sessionTitle: { rename } }).fire({ agent: a1, turn: 1 })
+    expect(rename).not.toHaveBeenCalled()
+    expect(s1._calls.map((c) => c.type)).toEqual(['user/message'])
+    expect(a1._steers).toHaveLength(1)
   })
 })
 
@@ -620,36 +582,7 @@ describe('rebuild 第二片：锚点/定位/定价/重命名的残余分支', ()
     expect((prune.data as { shadowedTokenCount: number }).shadowedTokenCount).toBe(0)
   })
 
-  it('rename：无 `--S###--` 的目录名两种形态 —— 剥离日期前缀得 S 号则走 `S###-日期-概括`，否则**整名回退且概括被丢弃**', async () => {
-    // ① 剥离后**不是** S### ⇒ `namingTitleFor` 回退**原始目录名**，summary 不进标题（契约既定：非 S### ⇒ 回退目录名）
-    const s1 = fakeSession([10, 11])
-    await queueFor(s1, { summary: '匿名阶段', dirName: '2026-08-30--no-session-id' })
-    const rename1 = vi.fn()
-    hookCtx({ sessionTitle: { rename: rename1 } }).fire({ agent: fakeAgent('s1', s1), turn: 1 })
-
-    const t1 = String((rename1.mock.calls[0] as [unknown, string])[1])
-    expect(t1).toBe('2026-08-30--no-session-id') // 逐字 = 目录名（日期前缀**没有**被剥掉：那条 replace 只喂 sessionId）
-    expect(t1).not.toContain('匿名阶段') // 🔵 该回退路径**丢弃**概括——「编号派生」与「标题成形」是两段
-
-    // ② 剥离后**是** S###（短目录名 `YYYY-MM-DD--S###`，无尾 `--`，故 `--S###--` 匹配不上）⇒ 走 S###-日期-概括
-    const s2 = fakeSession([10, 11])
-    await queueFor(s2, { summary: '匿名阶段', dirName: '2026-08-30--S123' })
-    const rename2 = vi.fn()
-    hookCtx({ sessionTitle: { rename: rename2 } }).fire({ agent: fakeAgent('s1', s2), turn: 1 })
-
-    expect(String((rename2.mock.calls[0] as [unknown, string])[1])).toBe('S123-2026-08-30-匿名阶段')
-  })
-
-  it('两处 `?? error` 回落：抛**非 Error** 时仍报出内容（rename 与 rebuild 失败各一处）', async () => {
-    // ① rename 抛非 Error（字符串）
-    const s1 = fakeSession([10, 11])
-    await queueFor(s1, { dirName: '2026-08-28--S220--nonerr-rename' })
-    const warn1 = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    hookCtx({ sessionTitle: { rename: () => { throw 'plain-string-err' } } }).fire({ agent: fakeAgent('s1', s1), turn: 1 })
-    expect(warn1.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('plain-string-err')
-    warn1.mockRestore()
-
-    // ② rebuild 失败抛非 Error（对象）⇒ `String(error?.message ?? error)` ⇒ '[object Object]'
+  it('rebuild 失败抛非 Error（对象）⇒ `String(error?.message ?? error)` ⇒ 报出对象内容', async () => {
     const s2 = fakeSession([10, 11])
     ;(s2 as unknown as { append: () => never }).append = () => { throw { code: 'E_FAIL' } }
     await queueFor(s2, { dirName: '2026-08-28--S221--nonerr-failed' })

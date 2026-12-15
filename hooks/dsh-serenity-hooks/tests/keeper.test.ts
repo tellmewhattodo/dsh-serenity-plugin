@@ -107,12 +107,11 @@ describe('交接提醒（HANDOVER）：rebuild ≡ reconstruct 共用一条注�
   it('普通档：一条注入，便签落点 = LOG/LOG.md 的 ## Handover note', () => {
     const text = handoverReminderText()
     expect(text).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
-    // 唯一动作：写便签 → 调 rebuild（`--summary` 保留：标题命名要靠它）
+    // 唯一动作：写便签 → 调 rebuild（旧会话标题命名已删，rebuild 不再要 --summary）
     expect(text).toContain('LOG/LOG.md')
     expect(text).toContain('## Handover note')
     expect(text).toContain('cognitive_trajectory rebuild')
-    expect(text).toContain('--summary')
-    expect(text).toContain('≤20 chars')
+    expect(text).not.toContain('--summary')
     // 🔴 反向钉：⛔ 不得出现选路信息 —— 走哪条路是机械的账，会话不需要知道
     expect(text).not.toContain('reconstruct')
     expect(text).not.toContain('archive')

@@ -237,20 +237,6 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
   //    该知识已在 `host/access.ts` 的 `hostSubagents` 删除注释 ＋ 本文件 `HostMember.anyOf`
   //    的文档里完整保留 ⇒ **代码不留、知识留在原地**（与当初删 `hostSubagents` 同口径）。
   {
-    id: 'sessionTitle',
-    name: 'sessionTitle',
-    access: 'lazy',
-    callSites: [
-      'tools/cognitive-trajectory',
-      'trajectory/rebuild',
-      'trajectory/reconstruct',
-      'wake/scheduler',
-    ],
-    members: [{ name: 'rename', kind: 'function' }],
-    impact: '会话命名 / rebuild 后重命名跳过（仅告警）',
-    required: false,
-  },
-  {
     id: 'tokenMeter',
     name: 'tokenMeter',
     access: 'lazy',

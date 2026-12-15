@@ -82,7 +82,6 @@
     "serenity-skill-second-layer.test.ts",
     "session-md-full-read-hook.test.ts",
     "session-md-full-read.test.ts",
-    "session-title.test.ts",
     "skill-creator.test.ts",
     "skill-layering.test.ts",
     "skill-ontology.test.ts",

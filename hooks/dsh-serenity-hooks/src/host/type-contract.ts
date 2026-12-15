@@ -108,9 +108,6 @@ type _AgentPresetsServiceFor = Expect<Extends<
   (agent: { ctx: Context }, name: 'compaction') => unknown
 >>
 
-/** rebuild 后重命名会话标题（`trajectory/rebuild.ts:renameAfterRebuild`——签名 `(session, title)`） */
-type _SessionTitleRename = Expect<Extends<HostContext['sessionTitle']['rename'], (session: never, title: string) => unknown>>
-
 /** 工作区白名单下拉（`surface/http.ts:334`、`surface/debug.ts:90`——读 `path`/`title`） */
 type _WorkspaceRegistryList = Expect<Extends<Ret<HostContext['workspaceRegistry']['list']>, readonly unknown[]>>
 

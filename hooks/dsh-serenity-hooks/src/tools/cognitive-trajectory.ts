@@ -34,14 +34,13 @@
  *     判据（R↓，为何在此而不新增域）：CRO 程序放在**轨迹自己的目录**里 ⇒ "怎么写它"是
  *     **逐轨迹**的知识，而管轨迹的人正是用本工具的人（设计 §9-5「既有 guide 位置，不新增域」）。
  *
- * 保留 osp 对齐语义的部分：create 的 `--desc`/`--issue` 二选一、use 激活即重命名 dsh 会话标题（F3）。
+ * 保留 osp 对齐语义的部分：create 的 `--desc`/`--issue` 二选一。
  * 活跃会话跟踪：内存 Map（按 dsh 会话 id 隔离）+ 从 events 恢复（S134）。
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from 'cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { hostService } from '../host/access.js'
 import type { JsonValue } from '../kernel/json.js'
 import { join } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
@@ -64,13 +63,7 @@ import {
   COGNITIVE_TRAJECTORY_ACTIONS,
   DEFAULT_SESSION_SCOPE,
   getActiveSessionInfo,
-  namingTitleFor,
-  readCurrentTitle,
-  shouldKeepUserTitle,
-  readTrajectoryName,
   summarize,
-  type ActiveSessionInfo,
-  type CreateSessionResult,
 } from '../trajectory/core.js'
 import { listResident } from '../trajectory/resident.js'
 import { listRunningSessionIds } from '../cro/turns.js'
@@ -354,136 +347,6 @@ function currentBoundDirName(exec: { agent?: { session?: unknown } }, scope: str
   return getActiveSessionInfo(scope)?.dirName ?? null
 }
 
-// ── v1.21 F3：use 后重命名当前 dsh 会话（纯逻辑，可单测）──
-// v1.27.1：**永远开启**（S142 用户拍板"开关下掉，永远开启"）——命名是固定行为，
-// 移除 naming.enabled 简单配置开关；仅剩 sessionTitle 服务可用性守卫。
-
-interface RenameOnUseDeps {
-  /** sessionTitle 服务可用性 */
-  sessionTitleAvailable: boolean
-}
-
-// 🔴 2026-09-25（S142 工程化程序第 ④ 项·第 1 步）：`sanitizeSessionSummary` 与 `namingTitleFor`
-// **已下沉到 L1 的 `trajectory-ops.ts`** —— 解 L1→L3 上行边 ＋ `trajectory/rebuild.ts` ⇄ 本文件的依赖环
-// （证据＝模块图 §3-6）。此处只保留**用**它们的门面（`renameDshSessionOnUse` 等）。
-
-/**
- * use 激活宁静号会话后，把当前 dsh 会话重命名为命名标题（`S###-日期[-概括]`）。
- * v1.27.1：**永远开启**（不再有 naming.enabled 门控）——仅 sessionTitle 服务
- * 存在性守卫；失败不静默——返回结果对象而非 null（v1.22.9），调用方决定可见性。
- *
- * 需求②（S142 用户拍板）：summary 参数（≤20 字概括）→ 标题带概括；编号日期固定派生。
- *
- * v1.23.2 修复（this 绑定）：第三参从**解构的裸 rename 函数**改为**整个
- * sessionTitle 服务对象**——内部以 `titles.rename(session, title)` **方法调用**
- * （this = titles 服务实例）。旧实现调用点 `const rename = titles.rename` 解构
- * 后传入，方法内部读 `this.assertServiceActive` → this=undefined 抛错
- * （日志实证：`Cannot read properties of undefined (reading 'assertServiceActive')`；
- * 与 v1.20.2/1.20.3 图片落盘同款解构丢 this bug）。
- * @returns { title, ok } 或 { ok:false, reason }（未执行/失败均返回对象）
- */
-export function renameDshSessionOnUse(
-  deps: RenameOnUseDeps,
-  session: unknown,
-  titles: {
-    rename: (session: unknown, title: string) => unknown
-    get?: (session: unknown) => { title?: unknown; source?: unknown } | undefined
-  } | undefined,
-  active: ActiveSessionInfo,
-  summary?: string,
-): { ok: true; title: string; kept?: false } | { ok: true; title: string; kept: true } | { ok: false; reason: string } {
-  if (!deps.sessionTitleAvailable) return { ok: false, reason: 'sessionTitle service unavailable' }
-  if (!titles || typeof titles.rename !== 'function') return { ok: false, reason: 'sessionTitle service unavailable' }
-  const title = namingTitleFor(active, summary)
-  // 🔴 owner 2026-11-25：用户手改的标题优先，不覆盖。
-  //    判据 = 形状（见 core.ts 的 shouldKeepUserTitle）—— ⛔ 不看 source.kind，
-  //    因为宿主把**我们自己**的 rename 也标成 user（那样会把自己焊死）。
-  //    🔴 读口缺失（替身/旧形态服务）⇒ 按旧行为直接写，不引入回归。
-  const prefix = namingTitleFor(active)
-  // 传 `get` 时把 source 也读出来（第二维判据：机器生成的标题不算用户改过）
-  const titlesWithGet = titles as {
-    rename: (session: unknown, title: string) => unknown
-    get?: (session: unknown) => { title?: unknown; source?: unknown } | undefined
-  }
-  const read = readCurrentTitle(titlesWithGet, session)
-  if (read.state === 'ok' && shouldKeepUserTitle(read.title, prefix, read.sourceKind)) {
-    return { ok: true, title: read.title ?? '', kept: true }
-  }
-  try {
-    titles.rename(session, title)
-    return { ok: true, title }
-  } catch (error) {
-    return { ok: false, reason: `rename threw: ${String((error as Error)?.message ?? error)}` }
-  }
-}
-
-/**
- * 从 create 结果构造命名用 ActiveSessionInfo（v1.25.11，S142 用户：create 也要命名）：
- * createSession 返回的 result 已含 sessionId（S###/issue）与 dirName——无需等待 use 激活，
- * 直接构造（mdPath = sessionPath/SESSION.md，与 use 时一致）即可驱动 renameDshSessionOnUse。
- */
-export function activeInfoFromCreate(result: CreateSessionResult): ActiveSessionInfo {
-  return {
-    sessionId: result.sessionId,
-    dirName: result.dirName,
-    mdPath: join(result.sessionPath, 'SESSION.md'),
-  }
-}
-
-/**
- * 把当前 dsh 会话重命名为指定 SESSION 的命名标题（use/create 共用；v1.25.11）。
- * 需求②：summary 参数（≤20 字概括）透传——标题带概括（编号日期固定派生）。
- * 门控/失败可见性与 renameDshSessionOnUse 一致（不静默：成功 log / 失败 warn）。
- * 调用点（use 分支原内联逻辑提取，create 分支复用）：
- *   - use：激活后从 activeStore 取 info
- *   - create：createSession 结果经 activeInfoFromCreate 构造 info
- */
-export function renameDshSessionForActive(
-  ctx: Context,
-  exec: { agent?: { session?: unknown } },
-  info: ActiveSessionInfo,
-  summary?: string,
-): void {
-  try {
-    // owner 2026-12-15：轨迹目录根有 name.md（轨迹自己的名字）时，会话标题保留宿主原生形态。
-    const root = cccRootForExec(exec as { agent?: { session?: { header?: { cwd?: string } } } })
-    if (root !== null) {
-      const explicit = readTrajectoryName(root, info.dirName)
-      if (explicit !== null) {
-        const dshSessionId = String((exec.agent?.session as { id?: string } | undefined)?.id ?? '?')
-        console.log(`[serenity-hooks] 轨迹有 name.md（${explicit}），跳过会话标题重命名: ${dshSessionId}`)
-        return
-      }
-    }
-    // v1.23.2：传整个 sessionTitle 服务对象（不解构 rename 函数）——
-    // 旧实现 `titles.rename` 解构后传裸函数，方法内部 this=undefined 抛错
-    const titles = hostService(ctx, 'sessionTitle')
-    const dshSession = exec.agent?.session
-    if (!dshSession) {
-      console.warn(`[serenity-hooks] dsh 会话重命名未执行: 缺少 agent session（info: ${info.sessionId}）`)
-      return
-    }
-    const result = renameDshSessionOnUse(
-      { sessionTitleAvailable: true },
-      dshSession,
-      titles as { rename: (session: unknown, title: string) => unknown } | undefined,
-      info,
-      summary,
-    )
-    if (result.ok && result.kept) {
-      // 出声（D186：守卫可以拒绝，但不许不出声）—— 否则"没改"会表现成"改了没用"
-      console.log(`[serenity-hooks] 保留用户自定义标题，不覆盖: ${result.title}`)
-    } else if (result.ok) {
-      console.log(`[serenity-hooks] dsh 会话已重命名: ${String((dshSession as { id?: string }).id ?? '?')} → ${result.title}`)
-    } else {
-      console.warn(`[serenity-hooks] dsh 会话重命名未执行: ${result.reason}`)
-    }
-  } catch (err) {
-    // 主流程仍完成（create/use 已执行）；仅重命名失败需要可见
-    console.warn(`[serenity-hooks] dsh 会话重命名异常: ${String((err as Error)?.message ?? err)}`)
-  }
-}
-
 function renderText(value: unknown): ContentBlock[] {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
   return [{ type: 'text', text }]
@@ -497,7 +360,7 @@ function renderText(value: unknown): ContentBlock[] {
 
 /**
  * 创建 cognitive trajectory 工具（原 logbook；v1.33 S142 §32 更名 + 动作收敛）。
- * 闭包捕获插件 ctx → use 后可调 ctx.sessionTitle.rename。
+ * 闭包捕获插件 ctx（供 use/create/rebuild 等分支使用）。
  */
 export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof defineTool> {
   return defineTool({
@@ -545,7 +408,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
         'list (inventory + stats) / show (a code, dir name, or fuzzy keyword) /',
         'create (new trajectory; --id sets its code. Activates itself when you have no binding, otherwise leaves your binding untouched and tells you how to activate it) /',
         'use (activate context for THIS conversation; refuses if this session already carries another trajectory — no override) /',
-        'rebuild (clear-and-rebuild current conversation — requires --summary + optional --note) /',
+    'rebuild (clear-and-rebuild current conversation — optional --note sets the task focus for the rebuilt self) /',
         'archive (move a trajectory to the archived area; one-way, refuses to overwrite, content untouched — --dryRun previews).',
         'DELIVERY (sends one message to ANOTHER cognitive trajectory; your binding is unchanged):',
         'send-now (deliver RIGHT NOW; the target needs no prior setup — if it has no live session, one is created and bound automatically) /',
@@ -566,7 +429,6 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
     id: { type: 'string', description: 'create: the trajectory CODE to assign (its stable unique identity — this is what you later pass as name/target). Omit to auto-assign S###. Allowed [A-Za-z0-9._-], starts alphanumeric, ≤64, must NOT contain Chinese or "--" (that is the dir-name separator); must not collide with an active trajectory code.' },
     issue: { type: 'string', description: 'create: ticket number (e.g. apaas-26116; dir named YYYY-MM-DD--<issue>; mutually exclusive with desc)' },
     goal: { type: 'string', description: 'create: one-sentence goal (optional)' },
-    summary: { type: 'string', description: 'content summary ≤20 chars (REQUIRED for use and create — create exempts --dry-run preview and --issue sessions) — appended to the dsh session title as S###-YYYY-MM-DD-<summary>; the S### id and date stay server-derived; sanitized/truncated server-side' },
     force: { type: 'boolean', description: 'use: RETIRED (2026-10-20) — switching is refused unconditionally; the flag still parses so an old call gets an explanation, never an override.' },
     dryRun: { type: 'boolean', description: 'create: preview mode (no actual changes).' },
     target: { type: 'string', description: 'send-later/send-now: target cognitive trajectory (S### or AGENT_SESSIONS directory name)' },
@@ -600,13 +462,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
         return showSession(root, args.name)
       }
       case 'create': {
-        // 需求②：create 也加 summary（用户拍板"create 也带概括"）——必填（编号日期固定派生，概括由调用方显式给）
-        // P3-① review：dry-run 豁免（未真实创建无命名对象）+ issue 会话豁免（issue 无概括语义，标题回退目录名）
         const isDryRun = args.dryRun ?? false
-        const isIssueSession = typeof args.issue === 'string' && args.issue !== ''
-        if (!isDryRun && !isIssueSession && (!args.summary || args.summary.trim() === '')) {
-          throw new Error('create requires --summary <content summary ≤20 chars> (appended to the dsh session title; the S### id and date stay server-derived)')
-        }
         // 对齐 osp：desc/issue 二选一（缺省/互斥均在 createSession 内报错）
         const result = createSession({
           root,
@@ -639,7 +495,6 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
           // 自己拼一遍就是**第二份会漂的实现**（单真相源纪律）。
           const active = useSession(root, result.dirName, scope)
           const info = getActiveSessionInfo(scope)
-          if (info) renameDshSessionForActive(ctx, exec, info, args.summary)
           const dsh = agentDshSession(exec)
           if (dsh && info) {
             appendBound(dsh, 'activate', {
@@ -666,10 +521,6 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
       }
       case 'use': {
         if (!args.name) throw new Error('use requires name (S### or directory name)')
-        // 需求②：use 加 summary 必填（用户拍板"做成必填，但只影响那个概括，编号和日期还是固定的"）
-        if (!args.summary || args.summary.trim() === '') {
-          throw new Error('use requires --summary <content summary ≤20 chars> (appended to the dsh session title as S###-YYYY-MM-DD-<summary>; id and date stay server-derived)')
-        }
         const scope = agentScope(exec)
         // 目标目录名：findSession 定位（精确/编码/模糊——编码无关）
         const targetEntry = findSession(join(root, 'AGENT_SESSIONS'), args.name)
@@ -691,9 +542,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
           )
         }
         const active = useSession(root, args.name, scope)
-        // v1.21 F3：激活后重命名 dsh 会话标题（S###-日期-概括）
         const info = getActiveSessionInfo(scope)
-        if (info) renameDshSessionForActive(ctx, exec, info, args.summary)
         // 持久化归属（D172）：写**轨迹目录里的自我交代**。
         //
         // 生命周期（`trajectory/bind-file.ts` 头注）：走到这里只有两种迁移 ——
@@ -759,7 +608,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
           out.bindingHint =
             `绑定未写入（${bound.code}）：${bound.detail}`
             + ` ⇒ 按契约「绑定声明是唯一真相」，「${info?.dirName ?? targetEntry.dirName}」此刻仍是**未绑定**。`
-            + ' 会话标题变了**不能**当作绑定成功的证据（改名走的是另一条通路）。'
+            + ' 会话标题与绑定无关，**不能**当作绑定成功的证据。'
         }
         // (b)(c) 已退役（D172）：
         //  · "只留一条"不再需要 —— 轨迹的槽位是**一个文件**，写入即覆盖，没有可以退的第二条；
@@ -769,9 +618,6 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
       case 'rebuild': {
         // v1.30：rebuild 并入 logbook（原独立 session_rebuild 工具）——超限重建：
         // 复用旧 dsh 会话原地清空重来（Ship of Theseus），turn-stopping 时执行真正 replace
-        if (!args.summary || args.summary.trim() === '') {
-          throw new Error('rebuild requires --summary <content summary ≤20 chars> (the dsh session title is renamed to S###-YYYY-MM-DD-<summary> after rebuild)')
-        }
         const dshSessionId = (exec as { agent?: { session?: { id?: string } } }).agent?.session?.id ?? ''
         if (!dshSessionId) throw new Error('Unable to determine the current dsh session id')
 
@@ -816,7 +662,6 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
               const rerouted = mod.queueReconstruct(ctx, {
                 root,
                 note: args.note as string | undefined,
-                summary: args.summary as string,
                 dshSessionId,
               })
               return {
@@ -871,7 +716,6 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
         const result = await queueRebuild(ctx, {
           root,
           note: args.note as string | undefined,
-          summary: args.summary as string,
           agentCwd: agentCwdFor(exec),
           dshSessionId,
         })
@@ -918,7 +762,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
           throw new Error(
             'Setting a trajectory UID has been retired (2026-10-19). ' +
             'A trajectory\'s code IS its unique identity now, and you can choose it at creation time: ' +
-            'cognitive_trajectory create --id <code> --desc <desc> --summary <summary>. ' +
+            'cognitive_trajectory create --id <code> --desc <desc>. ' +
             'Existing TRAJECTORY-UID files are still READ (so old handles keep resolving) — they are just never written.',
           )
         }

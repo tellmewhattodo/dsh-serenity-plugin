@@ -34,6 +34,8 @@ export const EVENT_LABEL = {
   guard: 'BOUNDARY GUARD',
   /** SESSION.md 体积超限重写提醒（v1.31.1，S142 用户需求） */
   compaction: 'LOGBOOK COMPACTION',
+  /** 轨迹没有 name.md 的命名提醒（v1.147.0，owner 2026-12-15 令） */
+  name: 'NAME',
 } as const
 
 /** 家族标识（所有动态注入统一前缀） */
@@ -80,6 +82,7 @@ const METAPHOR_PREFIX: Record<keyof typeof EVENT_LABEL, string> = {
   rebuild: 'REBUILD',
   guard: 'BOUNDARY GUARD',
   compaction: 'LOGBOOK COMPACTION',
+  name: 'NAME',
 }
 
 /**
@@ -93,4 +96,3 @@ export function styledToken(event: keyof typeof EVENT_LABEL, style: CognitiveTra
   }
   return eventToken(event)
 }
-

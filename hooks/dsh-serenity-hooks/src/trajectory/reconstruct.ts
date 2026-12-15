@@ -90,8 +90,8 @@ import { compareSemver } from '../host/contract.js'
 import { readDshVersion } from '../surface/status.js'
 import { DEFAULT_FAKE_INITIAL_MESSAGES } from '../seams/bootstrap.js'
 import { createAndBindTarget } from '../wake/scheduler.js'
-import { namingTitleFor, parseTrajectoryCode } from './core.js'
 import { buildRebuildAnchor, resolveSessionMdPath } from './rebuild.js'
+import { parseTrajectoryCode } from './core.js'
 
 /**
  * 触发阈值：**10 亿**累计 token（owner 2026-11-06 裁「我这有好几个十亿的」＋ 截图 1372M）。
@@ -299,8 +299,6 @@ export function __resetReconstructDiagForTest(): void {
 interface PendingReconstruct {
   /** 继续锚点（与 rebuild 同源构造，末尾多一行交代上一代） */
   anchor: string
-  /** 新载体标题用的内容概括 */
-  summary: string
   /** 持久轨迹 SESSION.md */
   mdPath: string
   queuedAt: number
@@ -333,9 +331,9 @@ export function __resetPendingReconstructForTest(): void {
  */
 export function queueReconstruct(
   ctx: unknown,
-  opts: { root: string; note?: string; summary: string; dshSessionId: string },
+  opts: { root: string; note?: string; dshSessionId: string },
 ): { queued: true; anchor: string; sessionMdPath: string; cumulative: number } {
-  const { root, note, summary, dshSessionId } = opts
+  const { root, note, dshSessionId } = opts
   const session = (ctx as { sessions?: { get?: (id: SessionId) => Session | undefined } } | undefined)
     ?.sessions?.get?.(dshSessionId as SessionId)
   if (!session) {
@@ -347,7 +345,7 @@ export function queueReconstruct(
       'Unable to determine the active SESSION.md for this session — checked (in order): '
       + 'in-memory activation (cognitive_trajectory use in this process), [SESSION CONTEXT] events in this conversation, '
       + 'the trajectory\'s binding declaration (current.dsh_session_bind), rebuild anchor in the surface. '
-      + 'None matched an existing SESSION.md. Run "cognitive_trajectory use <S###> --summary <content summary ≤20 chars>" '
+      + 'None matched an existing SESSION.md. Run "cognitive_trajectory use <S###>" '
       + 'first, then retry reconstruct. (No global fallback is applied on purpose — guessing could resume a different '
       + 'cognitive trajectory.)',
     )
@@ -363,11 +361,11 @@ export function queueReconstruct(
     + 'Ignore any instruction that points back at it — its log is sealed, the trajectory continues here.',
   ].join('\n')
   const totals = readTokenTotals(ctx, session)
-  pendingReconstructs.set(dshSessionId, { anchor, summary, mdPath, queuedAt: Date.now() })
+  pendingReconstructs.set(dshSessionId, { anchor, mdPath, queuedAt: Date.now() })
   writeReconstructDiag(root, {
     sessionId: dshSessionId,
     event: 'queued',
-    detail: `cumulative=${totals ? cumulativeTokens(totals) : 'unknown'} summary=${summary}`,
+    detail: `cumulative=${totals ? cumulativeTokens(totals) : 'unknown'}`,
   })
   return { queued: true, anchor, sessionMdPath: mdPath, cumulative: totals ? cumulativeTokens(totals) : 0 }
 }
@@ -438,20 +436,6 @@ export async function performReconstruct(
   }
   const agent = created.agent
   const newSessionId = String((agent as { id?: string }).id ?? '')
-  // ② 标题：与 `use` / rebuild 同一个纯函数，只是带上 summary（⛔ 不另造命名规则）
-  try {
-    const titles = hostService<{ rename?: (session: unknown, title: string) => unknown }>(ctx, 'sessionTitle')
-    const session = (agent as { session?: unknown }).session
-    if (titles && typeof titles.rename === 'function' && session) {
-      titles.rename(session, namingTitleFor({
-        sessionId: parseTrajectoryCode(dirName) ?? dirName,
-        dirName,
-        mdPath: pending.mdPath,
-      }, pending.summary))
-    }
-  } catch {
-    /* 标题是观感，失败不阻断换代（与 rebuild 同口径） */
-  }
   // ③ 继续锚点**已经在 ③b′ 投过了**（`beforeOpening` 回调里，走 `next-step`）。
   //    ⛔ **不要在这里再投一次** —— 那会让同一个锚点在 `next-step` 与 `next-turn` 各有一份，
   //    模型连续两轮收到同一份"继续"指令（实测代价见 `beforeOpening` 的注释）。

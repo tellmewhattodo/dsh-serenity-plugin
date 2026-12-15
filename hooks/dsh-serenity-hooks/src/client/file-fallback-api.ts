@@ -77,6 +77,34 @@ export function planPaste(
   return { preventDefault, images: [], files, text: '' }
 }
 
+/** 一次粘贴事件的最小形状（与 DOM ClipboardEvent 兼容，便于单测）。 */
+export interface PasteEventLike {
+  clipboardData: {
+    items: ArrayLike<{ kind?: string; type?: string; getAsFile?: () => File | null }>
+    getData: (type: string) => string
+  } | null
+  preventDefault(): void
+  stopPropagation(): void
+}
+
+/**
+ * 判一次粘贴事件是否归 ACC 接管；接管时**同时** preventDefault 与 stopPropagation。
+ *
+ * ⚠️ 必须 stopPropagation：宿主编辑器（Lexical PASTE_COMMAND）挂在编辑区，不检查
+ * defaultPrevented ⇒ 只 preventDefault 时图片仍会被宿主收进附件 rail（真机 2026-12-15 实证）。
+ */
+export function claimPasteEvent(e: PasteEventLike, inCcc: boolean): PastePlan | null {
+  const data = e.clipboardData
+  if (data === null) return null
+  const plan = planPaste(Array.from(data.items), data.getData('text/plain'), inCcc)
+  if (plan.images.length === 0 && plan.files.length === 0) return null
+  if (plan.preventDefault) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  return plan
+}
+
 /** 浏览器 File → base64（与 image-fallback-api fileToBase64 等价的最小实现，保持模块独立） */
 function fileToBase64(file: File): Promise<string> {
   return file.arrayBuffer().then((buffer) => {

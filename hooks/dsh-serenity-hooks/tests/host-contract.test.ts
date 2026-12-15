@@ -109,13 +109,13 @@ describe('host-contract: 探针（服务与成员）', () => {
     expect(names).toEqual(expect.arrayContaining(['list', 'get']))
   })
 
-  it('可选项缺失（sessionTitle 无 rename）→ ok:true 但 issue 记录（降级而非中断）', () => {
+  it('可选项缺失（tokenMeter 无 estimateMessage）→ ok:true 但 issue 记录（降级而非中断）', () => {
     const ctx = completeHost()
-    const titles = (ctx.get as (n: string) => unknown)('sessionTitle') as Record<string, unknown>
-    delete titles.rename
+    const meter = (ctx.get as (n: string) => unknown)('tokenMeter') as Record<string, unknown>
+    delete meter.estimateMessage
     const report = probeHostContract(ctx, IN_RANGE_HOST)
     expect(report.ok).toBe(true)
-    expect(report.issues.map((i) => i.id)).toContain('sessionTitle.rename')
+    expect(report.issues.map((i) => i.id)).toContain('tokenMeter.estimateMessage')
     expect(report.issues.every((i) => i.required === false)).toBe(true)
   })
 
