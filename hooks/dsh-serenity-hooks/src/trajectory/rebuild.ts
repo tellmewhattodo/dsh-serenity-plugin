@@ -58,6 +58,7 @@ import {
   shouldKeepUserTitle,
   parseTrajectoryCode,
   sessionEvents,
+  readTrajectoryName,
 } from './core.js'
 import { DEFAULT_FAKE_INITIAL_MESSAGES } from '../seams/bootstrap.js'
 import { eventToken, HANDOVER_NOTE_HEADING } from './assistant.js'
@@ -538,6 +539,12 @@ function renameAfterRebuild(ctx: Context, agent: Agent, pending: PendingRebuild)
   try {
     const mdPath = pending.mdPath
     const dirName = basename(dirname(mdPath))
+    // owner 2026-12-15：轨迹目录根有 name.md 时，会话标题保留宿主原生形态。
+    const explicit = readTrajectoryName(resolveSerenityRootFor(agent), dirName)
+    if (explicit !== null) {
+      console.log(`[serenity-hooks] rebuild 后跳过会话标题重命名（轨迹有 name.md：${explicit}）`)
+      return
+    }
     const sessionId = parseTrajectoryCode(dirName) ?? dirName.replace(/^\d{4}-\d{2}-\d{2}--/, '')
     const info = { sessionId, dirName, mdPath }
     const title = namingTitleFor(info, pending.summary)

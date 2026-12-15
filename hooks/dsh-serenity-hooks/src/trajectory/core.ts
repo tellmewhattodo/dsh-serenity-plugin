@@ -1288,6 +1288,38 @@ export function trajectoryNameOf(dirName: string): string {
   return fallback === '' ? '(未命名轨迹)' : fallback
 }
 
+/** 轨迹命名文件（owner 2026-12-15：轨迹目录根固定文件，纯文本/Markdown，编辑成本低）。 */
+export const TRAJECTORY_NAME_FILENAME = 'name.md'
+
+/**
+ * 读轨迹自己的命名文件（`<轨迹目录>/name.md`）。
+ *
+ * 取第一行非空文本；允许写成 Markdown 标题（剥掉行首 `#`）。不存在、读不到、空白
+ * 一律返回 `null`（调用方回退旧的目录名派生规则），**不抛**。
+ */
+export function readTrajectoryName(root: string, dirName: string): string | null {
+  try {
+    const raw = readFileSync(join(sessionsRoot(root), dirName, TRAJECTORY_NAME_FILENAME), 'utf-8')
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (trimmed === '') continue
+      const name = trimmed.replace(/^#{1,6}\s+/, '').trim()
+      if (name !== '') return name
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 侧边栏/详情要显示的轨迹名：`name.md` 优先，其次目录名 desc 段，最后 code。
+ * 每次调用都读盘（名字可随时改，rebuild 也允许改，不需要重启）。
+ */
+export function trajectoryDisplayName(root: string, dirName: string): string {
+  return readTrajectoryName(root, dirName) ?? trajectoryNameOf(dirName)
+}
+
 export interface ArchiveResult {
   message: string
   dirName: string

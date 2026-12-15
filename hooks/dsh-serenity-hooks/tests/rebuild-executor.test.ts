@@ -495,6 +495,17 @@ describe('rebuild-executor：重建后重命名（三态，均不阻断重建）
     expect(log.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('rebuild 后会话重命名')
     log.mockRestore()
 
+    // ④ 轨迹目录有 name.md ⇒ 跳过会话重命名（宿主标题保留），且出声
+    const s4 = fakeSession([10, 11])
+    await queueFor(s4, { dirName: '2026-08-28--S200--rename-namemd' })
+    writeFileSync(join(dir, 'AGENT_SESSIONS', '2026-08-28--S200--rename-namemd', 'name.md'), '自定义轨迹名\n')
+    const rename4 = vi.fn()
+    const log4 = vi.spyOn(console, 'log').mockImplementation(() => {})
+    hookCtx({ sessionTitle: { rename: rename4 } }).fire({ agent: fakeAgent('s1', s4), turn: 1 })
+    expect(rename4).not.toHaveBeenCalled()
+    expect(log4.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('name.md')
+    log4.mockRestore()
+
     // ② 服务缺失 ⇒ 跳过（warn）但重建已完成
     const s2 = fakeSession([10, 11])
     await queueFor(s2, { dirName: '2026-08-28--S200--rename-skip' })

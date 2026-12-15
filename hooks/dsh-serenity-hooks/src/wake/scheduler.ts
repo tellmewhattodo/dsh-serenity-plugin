@@ -29,7 +29,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { basename, join } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { hostname } from 'node:os'
-import { findSession, namingTitleFor, readCurrentTitle, shouldKeepUserTitle, parseTrajectoryCode, sessionsRoot, trajectoryDescOf } from '../trajectory/core.js'
+import { findSession, namingTitleFor, readCurrentTitle, readTrajectoryName, shouldKeepUserTitle, parseTrajectoryCode, sessionsRoot, trajectoryDescOf } from '../trajectory/core.js'
 import { buildCarrierOpening, deliverCarrierOpening } from '../trajectory/user-carrier.js'
 import { listBoundSessionIds, appendBound, carrierState } from '../trajectory/bound.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
@@ -798,6 +798,9 @@ function renameCarrierTitle(
   dirName: string,
 ): string {
   try {
+    // owner 2026-12-15：轨迹目录根有 name.md 时，会话标题保留宿主原生形态。
+    const explicit = readTrajectoryName(root, dirName)
+    if (explicit !== null) return `, 轨迹有 name.md（${explicit}），会话标题不改`
     // 🔴 传**整个服务对象**、以方法形态调用 `titles.rename(...)`。
     //    ⛔ 绝不 `const { rename } = titles`：解构丢 `this` 是本仓踩过的坑（v1.23.2），
     //    宿主方法内部要 `this.ctx.sessions.get(...)` 校验会话是否 live。

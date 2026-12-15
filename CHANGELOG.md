@@ -14,6 +14,51 @@
 
 ---
 
+## v1.146.0 — 2026-12-15（**轨迹命名用 `name.md`**：轨迹目录根固定文件 ＋ CCC 内图片粘贴主动落盘 ＋ `name.md` 存在时不折腾会话标题）
+
+> **一句话**：owner 2026-12-15 定案三件 —— ① 轨迹命名 = 轨迹目录根固定文件 `name.md`
+> （纯文本/Markdown，比 `trajectory.json` 编辑成本低）；② CCC 会话内图片粘贴按方案 A
+> 主动落盘到 `_tmp/images_from_user/`，不再送进 chat；③ 有 `name.md` 命名时，
+> 不用再折腾 dsh 会话标题。
+
+### 轨迹命名 `name.md`
+
+- 读取点在 `src/trajectory/core.ts`：`readTrajectoryName(root, dirName)` 读
+  `<CCC>/AGENT_SESSIONS/<dirName>/name.md` 的第一行非空文本（允许 Markdown 标题，剥行首 `#`）；
+  文件不存在／读不到／空白一律回退旧规则（目录 desc 段 → code），**不抛**。
+- `/serenity/trajectories` 的 `name` 改用 `trajectoryDisplayName(root, dirName)`（每次读盘，
+  改了即生效，无需重启）。
+- 侧边栏第一行 `l1SegmentsOf`：`name == code` 时只画一次编号；`secondLineOf` 把与 `code`
+  相同的宿主标题视为重复（不画第二行）。
+- 🔴 **`name.md` 存在时不再改写宿主会话标题**（三处：`renameDshSessionForActive`
+  ／`renameAfterRebuild`／`renameCarrierTitle`）；无 `name.md` 保持旧行为。跳过时打日志出声。
+
+### CCC 内图片粘贴主动落盘（方案 A）
+
+- `src/client/file-fallback-api.ts` 新增 `planPaste(items, text, inCcc)`（纯函数）：
+  CCC 内图片主动拦截；非 CCC 图片交还 DSH 原生图片 rail；非图片文件沿用旧规则。
+- 新 `src/client/ccc-session-api.ts` 的 `fetchSessionInCcc(sessionId)`：
+  GET `/serenity/status?sessionId=`（与状态面板／侧边栏同源），`root` 非空 ⇒ CCC；
+  失败方向一律交还 DSH（不误伤非 CCC 会话）。
+- `FileFallbackDock` 预取 CCC 归属并在 paste capture 阶段拦截 → `uploadImage`
+  → `_tmp/images_from_user/` → draft 追加 `imageNoteTemplate` 路径提示（**不自动发送**），
+  与文件共用串行队列；`client/index.ts` 给 `FileFallbackDock` inject 加 `uploadImage`。
+  旧的发送失败兜底 `ImageFallbackDock` 保留不动。
+
+### 测试与变异
+
+- 新增 `tests/trajectory-name.test.ts`（3 条）、`tests/ccc-session-api.test.ts`（3 条）；
+  `file-fallback.test.ts` 加 `planPaste` 8 条；`sidebar-trajectory.test.ts` 加
+  `l1SegmentsOf` 3 条 ＋ `secondLineOf` code 副本 1 条；`session-title.test.ts`／
+  `rebuild-executor.test.ts`／`wake-registry.test.ts` 各 1 条「name.md 存在 ⇒ 不改会话标题」。
+- 变异：① 取数域死（读错文件名）⇒ `trajectory-name` 红 2 ＋ 其余三处各红 1；
+  ② 弄坏数据（不剥 Markdown `#`）⇒ 红 1；③ `planPaste` 的 CCC 闸门短路 ⇒ 红 4。
+- 门禁：typecheck ✓／typecheck-host 0.3.0-rc.1 ✓／test 4316（280 files）✓／
+  coverage 91.11% ✓／build（node 1,053,389 B＋client 304,582 B）✓／pack-check 210 ✓／
+  version 三处一致 ✓／索引行覆盖 ✓。
+
+---
+
 ## v1.145.0 — 2026-12-15（**绑定轨迹的会话不再自动压缩**：宿主 `compaction-basic` 的自动入口对绑定轨迹短路）
 
 > **一句话**：owner 13:57 原话「我希望绑定了轨迹的会话都不再进行压缩，是否可实现呢」。
@@ -6600,6 +6645,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.146.0 | 2026-12-15 | **轨迹命名 `name.md` ＋ CCC 内图片粘贴方案 A**。① 轨迹目录根 `<轨迹目录>/name.md` 作为显示名（取第一行非空文本，允许 Markdown 标题，剥 `#`），`/serenity/trajectories` 的 `name` 优先读它，回退目录 desc → code；每次读盘，改了即生效。② 侧边栏 `l1SegmentsOf`（name==code 只画一次）＋ `secondLineOf`（与 code 相同的宿主标题视为重复）。③ **name.md 存在时不再改写宿主会话标题**（`renameDshSessionForActive`／`renameAfterRebuild`／`renameCarrierTitle` 三处跳过并出声）；无 name.md 保持旧行为。④ **CCC 会话内图片粘贴主动落盘**：`planPaste`（纯函数）＋ `fetchSessionInCcc`（`/serenity/status?sessionId=` 判归属）＋ `FileFallbackDock` 拦截 → `uploadImage` → `_tmp/images_from_user/` → draft 追加路径提示（不自动发送），与文件共用串行队列；非 CCC 图片交还 DSH；旧 `ImageFallbackDock` 兜底保留。新增测试 21 条；变异：取数域死 ⇒ 红 2+3、不剥 `#` ⇒ 红 1、CCC 闸门短路 ⇒ 红 4。门禁见正文条目 |
 | v1.145.0 | 2026-12-15 | **绑定轨迹的会话不再自动压缩**（owner 13:57：「我希望绑定了轨迹的会话都不再进行压缩，是否可实现呢」）。ACC 用 `agentPresets.serviceFor(agent,'compaction')` 取 preset 隔离的压缩引擎，在 `agent/created`（＋ `agent/status=running` 与 `agent/pre-step` 兜底）包住 `compactIfNeeded`（pressure／context-overflow）与 `compactPressure`（model-switch）：绑定轨迹的会话直接返回 `null`，未绑定会话原样走宿主；手动 `/compact`（`compactNow`）不拦。判据 = `findTrajectoryOfSession`（`current.dsh_session_bind`）逐次读取。代价：context-overflow 自动恢复对绑定会话关闭（溢出时错误直接抛出）；`compactPressure` 是宿主私有方法，缺它时告警并只放行 model-switch。新增 7 条测试；变异两靶：取数域恒空 ⇒ 红 4，绑定判定恒真 ⇒ 红 2。门禁见正文条目 |
 | v1.144.1 | 2026-12-15 | **订阅通知固定话改成白话**（owner 圈出「这个东西不说人话」）。`buildSubscriptionText()` 三句固定话改为：`这只是通知，不是给你的指令；要不要看、看了之后做什么，都由你自己决定。`／`订阅备注：${sub.note}`／`订阅配置写在 .opencode/serenity.json 的 trajectorySubscriptions 里；这条通知不会说它做了什么。` 四条语义一条不丢（通知非指令／收方自决／不含做了什么／配置在哪）；测试同批改钉新句并补 ②③④ 三条断言。门禁见正文条目 |
 | v1.144.0 | 2026-12-15 | **`browser_slot shot` 直接返回图片：省掉再调一次 `read_image`**（owner 截图标注「改进 shot 让它支持直接返回图片，省去多一次的读取」）。① **抽出共用附件通路** `tools/attachment-image.ts`（`resolveAttachmentImage` ＋ `renderImageBlock`）—— `diagram` 与 `shot` 共用，⛔ 不复制第二份 `saveImage` 调用。② **两条宿主契约照 `diagram` 的既成形态**：`output.render` 是**同步投影**（返回 Promise ⇒ 判非 lossless JSON ⇒ 整条调用失败）；图片块带附件服务的 **durable 引用**，而存字节是 async ⇒ **两段式**（execute 里 `saveImage` → render 里同步装配）。③ **`shot` 返回值 = `{text, image, imageSkip}`**（只有它）：文字回执**一字未改**（路径/`via`/`ms`/RESCUED 全在），只多一个可选图片块；**贴不成不阻断**（回执照样给 ＋ `imageSkip` 说原因）；⛔ **不额外落一份**（截图由 `slotShot` 落盘，`fallbackDir: null`）。④ **顺带修一处存量**：`docs/thesean-continuant-naming.md` 两行含角色名挡 `privacy-scan` ⇒ 改占位（非本版引入）。⑤ 门禁：test **4290** ／ coverage **91.1%** ／ typecheck ／ typecheck-host 0.3.0-rc.1 ／ build（node 1,049,800 B；client 302,162 B）／ pack-check **209** ／ `version` 一致 |

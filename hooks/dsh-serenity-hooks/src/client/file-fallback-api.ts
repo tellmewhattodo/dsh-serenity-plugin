@@ -36,6 +36,47 @@ export function fileNoteTemplate(paths: string[]): string {
   return `The user provided ${paths.length} files:\n${paths.map((p) => `- ${p}`).join('\n')}`
 }
 
+export interface PastePlan {
+  /** 是否阻止 DSH 原生粘贴处理 */
+  preventDefault: boolean
+  /** 应由 ACC 主动落盘的图片（仅 CCC 内） */
+  images: File[]
+  /** 应由 ACC 落盘的非图片文件（沿用旧行为） */
+  files: File[]
+  /** 被一并拦截时要写入 draft 的纯文本 */
+  text: string
+}
+
+/**
+ * 决定一次粘贴该由谁处理（纯函数，可单测）。
+ *
+ * 规则（owner 2026-12-15 定案）：
+ * - CCC 内：图片主动拦截落盘到 CCC 临时目录（`/serenity/image-upload`），不进 chat；
+ * - 非 CCC：图片交还 DSH 原生图片 rail；
+ * - 非图片文件：沿用既有规则（纯文件粘贴 preventDefault；混合含文本/图片时不拦，DSH 正常处理）。
+ */
+export function planPaste(
+  items: readonly { kind?: string; type?: string; getAsFile?: () => File | null }[],
+  text: string,
+  inCcc: boolean,
+): PastePlan {
+  const images: File[] = []
+  const files: File[] = []
+  for (const item of items) {
+    if (item?.kind !== 'file') continue
+    const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null
+    if (file === null) continue
+    const type = typeof item.type === 'string' && item.type !== '' ? item.type : file.type
+    if (type.startsWith('image/')) images.push(file)
+    else files.push(file)
+  }
+  if (inCcc && images.length > 0) {
+    return { preventDefault: true, images, files, text }
+  }
+  const preventDefault = images.length === 0 && files.length > 0 && text === ''
+  return { preventDefault, images: [], files, text: '' }
+}
+
 /** 浏览器 File → base64（与 image-fallback-api fileToBase64 等价的最小实现，保持模块独立） */
 function fileToBase64(file: File): Promise<string> {
   return file.arrayBuffer().then((buffer) => {

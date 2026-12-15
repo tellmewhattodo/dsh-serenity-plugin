@@ -252,3 +252,26 @@ describe('需求②: 会话命名加 ≤20 字概括（S142 用户拍板：编�
     warn.mockRestore()
   })
 })
+
+describe('F3: name.md 存在时不再折腾会话标题（owner 2026-12-15）', () => {
+  it('renameDshSessionForActive：轨迹有 name.md ⇒ 跳过重命名（宿主标题保留），且出声', () => {
+    const dirName = '2026-08-29--S010--my-work'
+    mkdirSync(join(dir, 'AGENT_SESSIONS', dirName), { recursive: true })
+    writeFileSync(join(dir, 'AGENT_SESSIONS', dirName, 'name.md'), '我的轨迹\n')
+    const renamed: string[] = []
+    const ctx = { get: () => ({ rename: (s: unknown, t: string) => { renamed.push(`${String((s as { id: string }).id)}=${t}`) } }) }
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    renameDshSessionForActive(
+      ctx as never,
+      { agent: { session: { id: 'dsh-1', header: { cwd: dir } } } },
+      { sessionId: 'S010', dirName, mdPath: join(dir, 'AGENT_SESSIONS', dirName, 'SESSION.md') },
+      '会话整理',
+    )
+    expect(renamed).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
+    expect(log.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('name.md')
+    log.mockRestore()
+    warn.mockRestore()
+  })
+})

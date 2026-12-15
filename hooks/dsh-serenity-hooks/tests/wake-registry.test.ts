@@ -636,6 +636,39 @@ describe('sendToCognitiveTrajectory（即时投递：与 wake 共用取用通路
     expect(res.detail).toContain('titled')
   })
 
+  it('🔴 轨迹目录有 name.md ⇒ send-now 建载体不改宿主会话标题（保留原生），回执说明', async () => {
+    writeSessionDir()
+    writeFileSync(join(root, '.serenity'), 'wake-test\n')
+    writeFileSync(join(root, 'AGENT_SESSIONS', DIR_NAME, 'name.md'), '自定义轨迹名\n')
+    const madeAgent = {
+      session: { id: 'sess-created', append: () => {} },
+      followup: () => {},
+    }
+    const renames: Array<{ session: unknown; title: string }> = []
+    const ctx = {
+      agents: { get: () => undefined },
+      get: (name: string) => {
+        if (name === 'sessionController') {
+          return {
+            create: async () => ({ sessionId: 'sess-created' }),
+            resolveAgent: async () => ({ agent: madeAgent }),
+          }
+        }
+        if (name === 'workspaceRegistry') {
+          return { list: () => [{ id: 'ws-ccc', path: root, sessionIds: [], attachSession: async () => {} }] }
+        }
+        if (name === 'sessionTitle') {
+          return { rename: (session: unknown, title: string) => { renames.push({ session, title }) } }
+        }
+        return undefined
+      },
+    }
+    const res = await sendToCognitiveTrajectory(ctx as never, root, DIR_NAME, '正文', 'S142')
+    expect(res.ok).toBe(true)
+    expect(renames).toHaveLength(0)
+    expect(res.detail).toContain('name.md')
+  })
+
   it('sessionTitle 服务缺席 ⇒ 投递照常成功，但回执**响亮**说明标题没写', async () => {
     writeSessionDir()
     writeFileSync(join(root, '.serenity'), 'wake-test\n')

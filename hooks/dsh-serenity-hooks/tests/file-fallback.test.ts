@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { collectNonImageFiles, fileNoteTemplate } from '../src/client/file-fallback-api.js'
+import { collectNonImageFiles, fileNoteTemplate, planPaste } from '../src/client/file-fallback-api.js'
 
 /** 构造剪贴板 item 桩（kind/type/getAsFile） */
 function item(kind: string, type: string, file?: File): { kind: string; type: string; getAsFile: () => File | null } {
@@ -41,5 +41,58 @@ describe('file-fallback-api: fileNoteTemplate（draft 追加模板，随发送�
   it('多文件：每行一条路径', () => {
     const note = fileNoteTemplate(['_tmp/files_from_user/a.pdf', '_tmp/files_from_user/b.zip'])
     expect(note).toBe('The user provided 2 files:\n- _tmp/files_from_user/a.pdf\n- _tmp/files_from_user/b.zip')
+  })
+})
+
+describe('file-fallback-api: planPaste（CCC 内图片主动拦截；非 CCC 交还 DSH）', () => {
+  const img = file('a.png', 'image/png')
+  const pdf = file('b.pdf', 'application/pdf')
+
+  it('CCC + 图片 → 拦截、只落图片、不送 chat', () => {
+    const plan = planPaste([item('file', 'image/png', img)], '', true)
+    expect(plan).toEqual({ preventDefault: true, images: [img], files: [], text: '' })
+  })
+
+  it('CCC + 图片 + 文本 → 拦截并把文本一并写入（preventDefault 会挡掉原生文本插入）', () => {
+    const plan = planPaste([item('file', 'image/png', img)], '看这个', true)
+    expect(plan).toEqual({ preventDefault: true, images: [img], files: [], text: '看这个' })
+  })
+
+  it('CCC + 图片 + 非图片文件 → 两类文件一并落盘、拦截', () => {
+    const plan = planPaste([item('file', 'image/png', img), item('file', 'application/pdf', pdf)], '', true)
+    expect(plan).toEqual({ preventDefault: true, images: [img], files: [pdf], text: '' })
+  })
+
+  it('非 CCC + 图片 → 不拦截、不落图片（交还 DSH 原生 rail）', () => {
+    const plan = planPaste([item('file', 'image/png', img)], '', false)
+    expect(plan).toEqual({ preventDefault: false, images: [], files: [], text: '' })
+    const mixed = planPaste([item('file', 'image/png', img)], 'hi', false)
+    expect(mixed).toEqual({ preventDefault: false, images: [], files: [], text: '' })
+  })
+
+  it('非图片纯文件 → 旧行为：preventDefault（阻止 DSH toast）并落文件', () => {
+    const plan = planPaste([item('file', 'application/pdf', pdf)], '', true)
+    expect(plan).toEqual({ preventDefault: true, images: [], files: [pdf], text: '' })
+  })
+
+  it('非图片文件 + 文本 → 不拦截（旧行为，DSH 正常插入文本）', () => {
+    const plan = planPaste([item('file', 'application/pdf', pdf)], 'hi', true)
+    expect(plan).toEqual({ preventDefault: false, images: [], files: [pdf], text: '' })
+  })
+
+  it('空剪贴板 / 纯文本 / 不可读 item → 无动作', () => {
+    expect(planPaste([], '', true)).toEqual({ preventDefault: false, images: [], files: [], text: '' })
+    expect(planPaste([{ kind: 'string', type: 'text/plain' }], 'hi', true)).toEqual({
+      preventDefault: false, images: [], files: [], text: '',
+    })
+    expect(planPaste([item('file', 'image/png', undefined)], '', true)).toEqual({
+      preventDefault: false, images: [], files: [], text: '',
+    })
+  })
+
+  it('item.type 为空时用 file.type 判图片', () => {
+    const plan = planPaste([item('file', '', img)], '', true)
+    expect(plan.images).toEqual([img])
+    expect(plan.preventDefault).toBe(true)
   })
 })

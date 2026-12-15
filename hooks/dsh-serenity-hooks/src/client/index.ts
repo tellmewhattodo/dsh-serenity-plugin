@@ -105,6 +105,7 @@ export function apply(ctx: ClientContext): void {
             order: 110,
             inject: (): FileFallbackInjected => ({
               uploadFile: (file, sessionId) => uploadFile(file, sessionId),
+              uploadImage: (file, sessionId) => uploadImage(file, sessionId),
             }),
           },
           FileFallbackDock,

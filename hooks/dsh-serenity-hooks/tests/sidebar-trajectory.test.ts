@@ -19,7 +19,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, trajectoryOfSession, relativeWakeOf, secondLineOf } from '../src/client/trajectory-sidebar.js'
+import { carrierStateOf, CARRIER_LABEL, toSidebarTrajectories, refreshTrajectories, setDecoratorSink, trajectoryOfSession, relativeWakeOf, secondLineOf, l1SegmentsOf } from '../src/client/trajectory-sidebar.js'
 import { trajectoryNameOf } from '../src/trajectory/core.js'
 
 describe('secondLineOf —— 第二行该显示什么（"行高是信息的函数"的唯一判据点）', () => {
@@ -62,6 +62,33 @@ describe('secondLineOf —— 第二行该显示什么（"行高是信息的函�
   it('⑥ nextWakeAt 为 null（确定没有唤醒）⇒ 走标题判据', () => {
     expect(secondLineOf({ ...t, nextWakeAt: null }, '别的标题')).toBe('别的标题')
     expect(secondLineOf({ ...t, nextWakeAt: null }, t.dirName)).toBeNull()
+  })
+
+  it('🔴 ⑦ 宿主标题只是 code 的副本 ⇒ 不画第二行（name.md 起名后旧标题停在编号上）', () => {
+    expect(secondLineOf(t, t.code)).toBeNull()
+  })
+})
+
+describe('l1SegmentsOf —— 第一行分段（name==code 时只画一次编号）', () => {
+  const t = {
+    code: 'platform-9231',
+    name: 'platform-9231',
+    dirName: '2026-12-14--platform-9231',
+    carrierSessionId: 'session-a',
+    carrierAlive: true as boolean | null,
+    ageDays: 1,
+    hasSessionMd: true,
+  }
+
+  it('无自定义名字/desc ⇒ name 与 code 相同时只出 name 一段', () => {
+    expect(l1SegmentsOf(t)).toEqual([{ kind: 'name', text: 'platform-9231' }])
+  })
+
+  it('有名字（name.md 或目录 desc）⇒ 名字 + code 两段', () => {
+    expect(l1SegmentsOf({ ...t, name: '平台 9231 需求' })).toEqual([
+      { kind: 'name', text: '平台 9231 需求' },
+      { kind: 'code', text: 'platform-9231' },
+    ])
   })
 })
 

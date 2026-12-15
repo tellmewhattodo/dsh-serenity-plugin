@@ -67,6 +67,7 @@ import {
   namingTitleFor,
   readCurrentTitle,
   shouldKeepUserTitle,
+  readTrajectoryName,
   summarize,
   type ActiveSessionInfo,
   type CreateSessionResult,
@@ -444,6 +445,16 @@ export function renameDshSessionForActive(
   summary?: string,
 ): void {
   try {
+    // owner 2026-12-15：轨迹目录根有 name.md（轨迹自己的名字）时，会话标题保留宿主原生形态。
+    const root = cccRootForExec(exec as { agent?: { session?: { header?: { cwd?: string } } } })
+    if (root !== null) {
+      const explicit = readTrajectoryName(root, info.dirName)
+      if (explicit !== null) {
+        const dshSessionId = String((exec.agent?.session as { id?: string } | undefined)?.id ?? '?')
+        console.log(`[serenity-hooks] 轨迹有 name.md（${explicit}），跳过会话标题重命名: ${dshSessionId}`)
+        return
+      }
+    }
     // v1.23.2：传整个 sessionTitle 服务对象（不解构 rename 函数）——
     // 旧实现 `titles.rename` 解构后传裸函数，方法内部 this=undefined 抛错
     const titles = hostService(ctx, 'sessionTitle')

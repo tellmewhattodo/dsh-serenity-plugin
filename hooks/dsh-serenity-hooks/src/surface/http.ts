@@ -20,7 +20,7 @@ import { hostService, hostSessions } from '../host/access.js'
 import { withRouteDisposal } from '../host/effect.js'
 import { getStatus, setSafeMode } from './status.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
-import { parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryNameOf } from '../trajectory/core.js'
+import { parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryDisplayName } from '../trajectory/core.js'
 import { isCroEnabled } from '../cro/core.js'
 import { hasTrajectoryPrompt } from '../trajectory/prompt.js'
 import { readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
@@ -717,7 +717,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
               return {
                 sessionId: t.carrierSessionId,
                 code: t.sessionId === '' ? t.dirName : t.sessionId,
-                name: trajectoryNameOf(t.dirName),
+                name: trajectoryDisplayName(root, t.dirName),
                 dirName: t.dirName,
                 carrierAlive: t.carrierAlive,
                 ageDays: t.ageDays,

@@ -679,9 +679,17 @@ export function secondLineOf(t: SidebarTrajectory, sessionTitle: string): string
   }
   // ② 宿主标题，但**只在它带来新信息时**
   const title = sessionTitle.trim()
-  if (title !== '' && title !== t.name && title !== t.dirName) return title
+  // 与 code 相同也属重复（name.md 起名后，旧宿主标题往往还停在编号上）
+  if (title !== '' && title !== t.name && title !== t.dirName && title !== t.code) return title
   // ③ 没有第二行信息 ⇒ 不画
   return null
+}
+
+/** 第一行要显示哪些段（唯一判据点）：名字/目录名兜底成了 code 时，⛔ 不再重复画一遍编号。 */
+export function l1SegmentsOf(t: SidebarTrajectory): Array<{ kind: 'name' | 'code'; text: string }> {
+  const out: Array<{ kind: 'name' | 'code'; text: string }> = [{ kind: 'name', text: t.name }]
+  if (t.code !== t.name) out.push({ kind: 'code', text: t.code })
+  return out
 }
 
 /**
@@ -757,8 +765,9 @@ function decorate(row: HTMLElement, t: SidebarTrajectory): boolean {
      * ⇒ 行的左端回归宿主的槽，我们只从**名称**开始写。
      */
     const l1 = el('span', CLS.l1)
-    l1.appendChild(el('span', CLS.name, t.name))
-    l1.appendChild(el('span', CLS.code, t.code))
+    for (const seg of l1SegmentsOf(t)) {
+      l1.appendChild(el('span', seg.kind === 'name' ? CLS.name : CLS.code, seg.text))
+    }
 
     /**
      * 🔴🔴 **l2 的规则（v1.143.0，"行高成为信息的函数"）**：
