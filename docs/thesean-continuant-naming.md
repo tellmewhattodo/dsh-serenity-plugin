@@ -161,7 +161,7 @@ owner 早已定下全部工程裁决（一次全改 / 历史向前兼容 / `traj
 |---|---|---|
 | **P1** | 工具名 → `thesean-continuant`；标识符驼峰全称；文件名/目录名同步 | `typecheck` 双面绿 |
 | **P2** | 配置键 `cognitiveTrajectory.skills` → `theseanContinuant.skills`；双读兼容一个版本 | 单测钉「新旧两键读到同一值」 |
-| **P3** | CRO 4 个脚本（`crypto-research` / `netops` / `logistics patrol` / `guard` 归档）＋ 两条招财 `trajectory.json` 的 `tools` 白名单 | 🔴 **从实际工具面读一次新名字**，⛔ 不能只靠 grep 绿 |
+| **P3** | CRO 4 个脚本（`crypto-research` / `netops` / `logistics patrol` / `guard` 归档）＋ 两条角色 `trajectory.json` 的 `tools` 白名单 | 🔴 **从实际工具面读一次新名字**，⛔ 不能只靠 grep 绿 |
 | **P4** | 宿主会话日志旧事件词：读侧兼容（读旧写新） | 重放旧 `session.v4.jsonl` 不报未知词 |
 | **P5** | `trajectory.json` → `continuant.json` ＋ 兼容层认两个名 | 27 条轨迹仍能读到 `resident.serves` |
 | **P6** | `docs/` 设计档、SKILL.md；CHANGELOG 新增段（历史段不改） | grep 判据 ＋ 六项门禁 |
@@ -171,7 +171,7 @@ owner 早已定下全部工程裁决（一次全改 / 历史向前兼容 / `traj
 
 - **P3**：白名单按**字符串**匹配。改漏一处 ⇒ 那条角色**静默失去工具，零报错**。
   上一轮改名（`container_trajectory` → `cognitive_trajectory`）就踩过：
-  招财 2026-10-19 的日志逐字「**我这份清单停在了改名前**，我没有任何自主投递的可能」。
+  某角色 2026-10-19 的日志逐字「**我这份清单停在了改名前**，我没有任何自主投递的可能」。
 - **P5**：动 27 个目录的落盘件，出错落在**别的轨迹**身上。
 
 ---

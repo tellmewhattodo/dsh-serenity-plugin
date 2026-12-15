@@ -34,8 +34,11 @@
  * ⚠️ 因此 render 里那个 `as unknown as ContentBlock` 是**必要的**（本包不引 `@deepseek-ai/dsh-attachment`，
  * 它不是 peerDep ⇒ 拿不到 `AttachmentId` 的 brand），而它**同时让类型检查对字段名变瞎**（判据 ㉜）⇒
  * 字段名由 `tests/diagram-tool.test.ts` 逐字钉住。
+ *
+ * 🔴 **2026-12-15 起「附件那段」搬进 `tools/attachment-image.ts`**（`browser_slot shot` 要同一条路）：
+ *    本文件保留的只是**本工具特有**的部分（降级落盘的 `_tmp/diagram/` 默认目录、`DiagramOut` 形状、
+ *    回执文案）。⛔ 不要在这里再长出一份 `saveImage` 调用 —— 同一件事只该有一个实现。
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
@@ -44,31 +47,14 @@ import { cccRootForExec } from '../kernel/ccc-roots.js'
 import { parseDsl } from '../diagram/dsl.js'
 import { renderDsl } from '../diagram/dsl-render.js'
 import { rasterizeSvg } from '../diagram/rasterize.js'
+import { renderImageBlock, resolveAttachmentImage, type AttachmentImage } from './attachment-image.js'
 
 /** 输出宽度缺省（矢量无损放大；高度按图自身比例推出） */
 const DEFAULT_WIDTH = 1200
 
-/**
- * 图片元信息 —— **纯 JSON**（要过宿主的 lossless-JSON 快照 ＋ `output.schema` 校验）。
- * 字段集**逐字对应** `ImageAttachmentRef`（本包不引 `dsh-attachment` ⇒ 结构性声明）。
- *
- * ⚠️ 必须是 **type 别名**（不是 interface）：interface 没有隐式索引签名，
- * `DiagramOut` 就**不满足宿主的 `JsonValue`**（`defineTool` 的 `execute` 返回值要求）——
- * 2026-09-29 实测：用 interface 直接 `TS2322`。且**所有字段都得是 JSON 标量**
- * （`name?: string` 那种可选会带出 `undefined` ⇒ 同样不满足 `JsonValue`）⇒ `name` 定死为 `string`。
- */
-type DiagramImage = {
-  attachmentId: string
-  mediaType: string
-  bytes: number
-  width: number
-  height: number
-  name: string
-}
-
 interface DiagramOut {
   /** 索引签名：宿主工具返回值必须是 JsonValue（普通接口不满足） */
-  [key: string]: string | number | string[] | DiagramImage | null
+  [key: string]: string | number | string[] | AttachmentImage | null
   name: string
   lint: string[]
   errors: string[]
@@ -79,28 +65,11 @@ interface DiagramOut {
   pxW: number
   pxH: number
   /** 图块引用（`null` = 没能落成 durable attachment ⇒ 只给文字与路径） */
-  image: DiagramImage | null
+  image: AttachmentImage | null
   /** 未附图的原因（`null` = 图块已附）——**如实说**，不静默 */
   imageSkip: string | null
   /** **降级时**才有的落盘路径（相对 CCC 根；正常路径恒为 `null` —— 见文件头"不落文件"） */
   fallbackRel: string | null
-}
-
-/** 附件服务的**结构性**视图（只有本工具用到的两件：限额 ＋ saveImage） */
-interface AttachmentsLike {
-  imageLimits: { mediaTypes: readonly string[] }
-  saveImage(input: { data: Uint8Array; mediaType: string; name?: string }): Promise<Omit<DiagramImage, 'name'> & { name?: string }>
-}
-
-/** 模型路由解析服务（判"当前路由收不收图"——同 `read_image` 的门） */
-interface LlmLike {
-  resolveModelInfo(provider: string, model: string, signal?: unknown): Promise<{ inputModalities?: readonly string[] }>
-}
-
-/** 调用方 agent 的最小形状（`exec.agent`；同 `read_image` 的取法） */
-interface CallerAgent {
-  session?: { requestHeader?: () => { config?: { provider?: string; model?: string } } | undefined }
-  options?: { provider?: string; model?: string }
 }
 
 /** 时间戳：ISO → `YYYYMMDD-HHMMSS`（仅降级落盘的文件名用） */
@@ -109,86 +78,13 @@ function stamp(): string {
 }
 
 /**
- * 当前模型路由是否**明确声明**收图像输入（正判据 —— 与 `read_image` 同一道门）。
- *
- * 🔴 为什么这道门必须过（而不是"先附上试试"）：图片块进的是**工具结果内容**，
- * 若路由不收图，最坏情形是**整轮请求**被装配层拒掉 —— 比"没图"坏得多。
- * ⚠️ 与 `read_image` 唯一的差别：**这里不抛错**（改走"降级落盘 ＋ 如实说明"）。
+ * 本工具的附件落点：降级时 PNG 落 `<CCC>/_tmp/diagram/`（正常路径不写文件 —— 见文件头）。
  */
-async function routeDeclaresImage(ctx: Context, exec: unknown): Promise<boolean> {
-  const agent = (exec as { agent?: CallerAgent }).agent
-  const routed = agent?.session?.requestHeader?.()?.config
-  const provider = routed?.provider ?? agent?.options?.provider
-  const model = routed?.model ?? agent?.options?.model
-  const llm = (ctx as unknown as { get?: (name: string) => unknown }).get?.('llm') as LlmLike | undefined
-  if (provider === undefined || model === undefined || llm?.resolveModelInfo === undefined) return false
-  const signal = (exec as { signal?: unknown }).signal
-  const info = await llm.resolveModelInfo(provider, model, signal)
-  const modes = info?.inputModalities
-  return Array.isArray(modes) && modes.includes('image')
-}
-
-/** 降级落盘（**只在"贴不进对话"时走**）：PNG 落 `<CCC>/_tmp/diagram/`，返回相对路径或 `null` */
-function saveFallbackPng(exec: unknown, png: Uint8Array, base: string): string | null {
-  const root = cccRootForExec(exec as never)
-  if (root === null) return null
-  try {
-    const rel = join('_tmp', 'diagram')
-    const dir = join(root, rel)
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, `${base}.png`), png)
-    return join(rel, `${base}.png`)
-  } catch {
-    return null
-  }
-}
-
-/**
- * 把 PNG 落成**可进对话的图片块**所需的 durable 引用（async 段 —— 见文件头契约 ①）。
- *
- * 四条降级**都不抛错**（图的价值不允许"附不上图"把整条回执一起带走），且都**如实带回原因**；
- * 降级时顺手把 PNG 落盘一次（见文件头"唯一的例外"）：
- *  ① 附件服务不在（未挂载） ② 部署不收 `image/png` ③ 当前路由未声明图像输入 ④ `saveImage` 自身报错。
- */
-async function resolveImage(
-  ctx: Context,
-  exec: unknown,
-  png: Uint8Array,
-  base: string,
-): Promise<{ image: DiagramImage | null; imageSkip: string | null; fallbackRel: string | null }> {
-  const skip = (reason: string) => ({ image: null, imageSkip: reason, fallbackRel: saveFallbackPng(exec, png, base) })
-  const attachments = (ctx as unknown as { get?: (name: string) => unknown }).get?.('attachments') as AttachmentsLike | undefined
-  if (attachments === undefined || typeof attachments.saveImage !== 'function') {
-    return skip('附件服务未挂载（ctx.attachments 不在）')
-  }
-  if (!attachments.imageLimits.mediaTypes.includes('image/png')) {
-    return skip('本部署不收 image/png')
-  }
-  try {
-    if (!(await routeDeclaresImage(ctx, exec))) {
-      return skip('当前模型路由未声明图像输入（同 read_image 的门）')
-    }
-  } catch (err) {
-    return skip(`模型路由未能解析：${String((err as Error)?.message ?? err)}`)
-  }
-  try {
-    const ref = await attachments.saveImage({ data: png, mediaType: 'image/png', name: `${base}.png` })
-    return {
-      image: {
-        attachmentId: ref.attachmentId,
-        mediaType: ref.mediaType,
-        bytes: ref.bytes,
-        width: ref.width,
-        height: ref.height,
-        // 服务可能把 name 归一化／省略 ⇒ 省略时回落到**我们自己递进去的那个名字**（当时最准的事实）
-        name: ref.name ?? `${base}.png`,
-      },
-      imageSkip: null,
-      fallbackRel: null,
-    }
-  } catch (err) {
-    return skip(`附件服务拒收：${String((err as Error)?.message ?? err)}`)
-  }
+function resolveDiagramImage(ctx: Context, exec: unknown, png: Uint8Array, base: string) {
+  return resolveAttachmentImage(ctx, exec, png, `${base}.png`, {
+    fallbackDir: join('_tmp', 'diagram'),
+    resolveRoot: (e) => cccRootForExec(e as never),
+  })
 }
 
 export function createDiagramTool(ctx: Context) {
@@ -234,12 +130,7 @@ export function createDiagramTool(ctx: Context) {
         }
         if (v.lint.length === 0) lines.push('[lint] 体检干净（0 告警）')
         else for (const w of v.lint) lines.push(`  [lint] ${w}`)
-        const blocks: ContentBlock[] = [{ type: 'text', text: lines.join('\n') }]
-        if (v.image !== null) {
-          // 字段集 = `ImageAttachmentRef`（见文件头说明：这里的 cast 是必要的，名字由测试钉住）
-          blocks.push({ type: 'image', attachment: { ...v.image } } as unknown as ContentBlock)
-        }
-        return blocks
+        return renderImageBlock(lines.join('\n'), v.image)
       },
     },
     async execute(args, exec) {
@@ -255,7 +146,7 @@ export function createDiagramTool(ctx: Context) {
 
       // 正常路径**不写任何文件**（见文件头）；只有贴不进对话时才降级落盘
       const base = `${stamp()}-${name.replace(/[^\w\u4e00-\u9fa5-]/g, '_')}`
-      const { image, imageSkip, fallbackRel } = await resolveImage(ctx, exec, png, base)
+      const { image, imageSkip, fallbackRel } = await resolveDiagramImage(ctx, exec, png, base)
 
       const out: DiagramOut = {
         name: base,

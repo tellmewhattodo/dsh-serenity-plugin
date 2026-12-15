@@ -66,8 +66,32 @@ import { refToBackendId, renderAx } from '../../browser/ax.js'
 import { parseXY, xyFormHint } from '../../browser/coords.js'
 import { renderHit } from '../../browser/hit-test.js'
 import { loadDomainSkill, loadSkillInjection, recordVisit, domainSkillPrompt, readVisits, hasDomainSkill, snippetTail } from '../../browser/domain-skill.js'
+import { resolveAttachmentImage, renderImageBlock, type AttachmentImage } from '../attachment-image.js'
+import { readFileSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
+
+/**
+ * `shot` 的返回值：**文字回执 ＋ 可选图片块**（owner 2026-12-15：「改进 shot 让它支持直接
+ * 返回图片，省去多一次的读取」）。
+ *
+ * 🔴 形状与 `diagram` 的工具返回值同构（`image` 是 durable 附件引用、`imageSkip` 是没贴成的
+ *    原因）—— 因为宿主的两条契约是同一条：`execute` 里 async 存字节 ⇒ **纯 JSON** 返回；
+ *    `output.render` 里**同步**拼成 `{type:'image', attachment}`。见 `tools/attachment-image.ts`。
+ *
+ * ⚠️ 只有 `shot` 走这个形状（其它动作仍是裸字符串）⇒ `render` 里按「是不是带 `text` 的对象」分流。
+ */
+export type ShotToolOut = {
+  text: string
+  image: AttachmentImage | null
+  imageSkip: string | null
+}
+
+function isShotOut(value: unknown): value is ShotToolOut {
+  return typeof value === 'object' && value !== null && typeof (value as { text?: unknown }).text === 'string'
+}
 
 function renderText(value: unknown): ContentBlock[] {
+  if (isShotOut(value)) return renderImageBlock(value.text, value.image)
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
   return [{ type: 'text', text }]
 }
@@ -220,6 +244,37 @@ function domainSkillTail(root: string, url: string, sessionId: string, slot: num
   }
 }
 
+/**
+ * 把刚落盘的截图**再贴进本次工具结果**（owner 2026-12-15：省掉调用方再 `read_image` 那一步）。
+ *
+ * 三条边界（每条都决定"这次有没有贴成"）：
+ *  ① 落盘路径由 `slotShot` 写 → 这里**读回字节**交给附件服务（`saveImage` 是 async ⇒ 只能在
+ *     `execute` 段做；`output.render` 是同步的，不能在那 await —— 见 `tools/attachment-image.ts`）。
+ *  ② 贴不成**不阻断**：文字回执照样给（它已经含路径，调用方还能用 `read_image`）＋ 如实说明原因。
+ *  ③ ⛔ **不额外落一份**：截图的落盘是 `slotShot` 的事（`fallbackDir: null`）——
+ *     再落一份 `_tmp/diagram/` 风格的副本只会多出一份没人认领的文件。
+ */
+async function attachShotImage(
+  ctx: Context,
+  exec: unknown,
+  root: string,
+  rel: string,
+  text: string,
+): Promise<ShotToolOut> {
+  const out: ShotToolOut = { text, image: null, imageSkip: null }
+  let png: Uint8Array
+  try {
+    png = readFileSync(resolve(root, rel))
+  } catch (err) {
+    return { ...out, imageSkip: `截图已落盘但读不回来：${String((err as Error)?.message ?? err)}` }
+  }
+  const { image, imageSkip } = await resolveAttachmentImage(ctx, exec, png, basename(rel), {
+    fallbackDir: null,
+    resolveRoot: () => null,
+  })
+  return { text, image, imageSkip }
+}
+
 /** 动作实现 */
 async function run(
   ctx: Context,
@@ -228,7 +283,8 @@ async function run(
   trajectory: string,
   action: SlotAction,
   args: Record<string, unknown>,
-): Promise<string> {
+  exec: unknown,
+): Promise<string | ShotToolOut> {
   switch (action) {
     case 'acquire': {
       const want = typeof args.slot === 'string' ? normalizeSlotId(args.slot) : 0
@@ -393,20 +449,23 @@ async function run(
       // 🔴 补拍必须**在回执里明说**，⛔ 不许静默替代：
       //    无头实例是另一个浏览器、全新 profile ⇒ 没有登录态/滚动位置/表单状态。
       //    调用方若以为这是原页面截图，会据此对错误的事实下结论。
+      let text: string
       if (r.rescued) {
-        return (
+        text = (
           `[browser_slot] shot → ${r.rel} [via headless-rescue, ${r.ms}ms]\n` +
           `⚠️ RESCUED, NOT THE ORIGINAL PAGE — the headed window could not produce a frame ` +
           `(screen locked / window occluded), so a separate headless browser opened the same URL and shot that. ` +
           `⇒ Same address, but **different session state**: no login, no scroll position, no form input, ` +
           `no in-memory SPA state. Treat anything state-dependent in this image as unverified.`
         )
+      } else {
+        const warn =
+          r.via === 'default'
+            ? ''
+            : ` (⚠️ NON-STANDARD PATH — window was likely locked/occluded; pixels may differ from a normal capture)`
+        text = `[browser_slot] shot → ${r.rel} [via ${r.via}, ${r.ms}ms]${warn}`
       }
-      const warn =
-        r.via === 'default'
-          ? ''
-          : ` (⚠️ NON-STANDARD PATH — window was likely locked/occluded; pixels may differ from a normal capture)`
-      return `[browser_slot] shot → ${r.rel} [via ${r.via}, ${r.ms}ms]${warn}`
+      return await attachShotImage(ctx, exec, root, r.rel, text)
     }
     case 'reload': {
       const n = needSlot(args)
@@ -756,7 +815,7 @@ export function createBrowserSlotTool(ctx: Context) {
       //    ⛔ 也不新造"当前轨迹"环境变量（本仓已有判据：AGENT_SESSIONS/.current 是全局的、不可靠）。
       const trajectory = trajectoryNameFromCwd(root, (exec.agent?.session?.header?.cwd ?? '') as string)
       const action = args.action as SlotAction
-      return await run(ctx, root, sessionId, trajectory, action, args as Record<string, unknown>)
+      return await run(ctx, root, sessionId, trajectory, action, args as Record<string, unknown>, exec)
     },
   })
 }
