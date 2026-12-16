@@ -171,6 +171,28 @@ export function runningCarriersOf(boundSessionIds: readonly string[], nowMs: num
   return boundSessionIds.filter((id) => running.has(id))
 }
 
+/**
+ * 🔴🔴 **2026-12-16（owner 报障「中断续跑在没事时也反复注入」的同一缺陷面）**：
+ * 上表的记录只由 `agent/status=running` 一次性置位、`TURN_TTL_MS` 到期即删 ⇒ **一轮连着跑超过
+ * 30 分钟**之后表里就没有它了（`agent/status` 只在状态跃迁时发，D244）。于是任何「查表判在不在跑」
+ * 的消费者都会把长轮读成「不在跑」。
+ * ⇒ 需要判「这批候选里谁在跑」的地方，一律并上**宿主自己的 `agent.status`**（D243 已认它是唯一权威，
+ * 且不会随时间作废）；⛔ 不要只查表。
+ */
+export function runningSessionIdsWithHostStatus(
+  candidateIds: readonly string[],
+  nowMs: number,
+  agents: { get?: (id: string) => unknown } | undefined,
+  ttlMs: number = TURN_TTL_MS,
+): string[] {
+  const out = new Set<string>(runningCarriersOf(candidateIds, nowMs, ttlMs))
+  for (const id of candidateIds) {
+    const a = (agents?.get?.(id) ?? undefined) as { status?: unknown } | undefined
+    if (a?.status === 'running') out.add(id)
+  }
+  return [...out]
+}
+
 /** 当前表大小（**诊断/测试用**；用于证明"清理真的发生了"） */
 export function croTurnTableSize(): number {
   return runningBySession.size
@@ -283,4 +305,3 @@ export function registerCroTurnTracking(ctx: unknown): void {
     runningBySession.clear()
   })
 }
-

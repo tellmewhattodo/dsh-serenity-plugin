@@ -37,7 +37,7 @@ import { hasSessionLogById, sessionsRootDir } from '../trajectory/cleanup.js'
 import { evaluateCro, listCroCognitiveTrajectories, listLegacyCroCognitiveTrajectories, readCroSnapshotInput, renderCroOutcome, resolveCroHostBinding } from '../cro/core.js'
 import { markNotified, noticeKindFor, shouldNotify } from '../cro/failure-notice.js'
 import type { NoticeKind } from '../cro/failure-notice.js'
-import { listRunningSessionIds, runningCarriersOf } from '../cro/turns.js'
+import { listRunningSessionIds, runningCarriersOf, runningSessionIdsWithHostStatus } from '../cro/turns.js'
 import { appendCroWakeLog } from '../cro/log.js'
 import { createResumeOne, projectDirNameForCwd, scanInterruptedSessions } from '../trajectory/interrupted.js'
 import { hostAgents, hostService, hostSessions } from '../host/access.js'
@@ -1174,7 +1174,10 @@ async function runCroPhase(ctx: unknown, root: string, registry: WakeEntry[], lo
       //    会作为候选载体进 `boundSessionIds`，CRO 的"有载体在跑"判断随之失真。
       const bound = listBoundSessionIds(root, dirName, hostAliveProbe(ctx))
       // 🔴 `running ≠ live`（设计 §3.2）：running 来自 `cro-turns` 的事件夹取 + TTL 兜底
-      const running = runningCarriersOf(bound, nowMs)
+      // 🔴🔴 2026-12-16（同中断兜底缺陷）：`TURN_TTL_MS` 到期 ≠ 不在跑 —— 长轮（>30 分钟）之后
+      //    那张表里就没有它，CRO 于是读到「不在跑」⇒ 可能多排一次唤起。并上宿主自己的
+      //    `agent.status`（不会随时间作废的那一路）。
+      const running = runningSessionIdsWithHostStatus(bound, nowMs, agents as { get?: (id: string) => unknown } | undefined)
       const live = bound.filter((id) => Boolean(agents?.get?.(id)))
       // 本轨迹在办的唤醒条目 —— **只给摘要**（id/at/createdAt/createdBy），
       // **不给 message 正文**（设计 §9-7 的有界空间倾向：一条轨迹不该能读遍全容器）
@@ -1420,6 +1423,21 @@ async function runWakeTick(ctx: unknown): Promise<string[]> {
  *   本兜底只覆盖「**无论谁都没叫**」这一格。两者重复命中时，靠 `live` 排除天然去重。
  * - ⚠️ **本函数任何失败都不得连累既有链路**（设计 §5 铁律）：整体 try/catch 吞掉并留一行日志。
  */
+/**
+ * 兜底注入的**去重窗**（2026-12-16，同族防护）：同一会话的**同一轮号**注入成功后，窗内不再重复注入。
+ *
+ * 为什么在有 live 判定之后还要它：live 判定只能回答「这一刻没在跑」，回答不了「上一次注入被吃下了」。
+ * 若目标始终不起轮次（或被拒绝），每拍（60s）各注入一条 ⇒ 上下文被同一条消息一路堆高。
+ * ⚠️ 窗不是永久封口：过窗仍命中就再试 —— 真正被打断的轮次需要被接走。
+ */
+const SAFETY_NET_DEDUPE_MS = 10 * 60 * 1000
+const safetyNetLastInject = new Map<string, { at: number; turn: number | null }>()
+
+/** 测试：清掉去重窗（进程级状态，用例之间必须复位） */
+export function __resetSafetyNetDedupeForTest(): void {
+  safetyNetLastInject.clear()
+}
+
 async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]): Promise<void> {
   // 🔴 **A106：本拍编号 —— 必须先取，且要分清是哪一种拍**
   //
@@ -1515,7 +1533,16 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
     )
     for (const hit of scan.sessions) {
       try {
+        // 同轮去重：窗内已成功注入过同一轮 ⇒ 不再重复塞一条进上下文（见 SAFETY_NET_DEDUPE_MS）
+        const prev = safetyNetLastInject.get(hit.sessionId)
+        if (prev !== undefined && prev.turn === hit.turn && Date.now() - prev.at < SAFETY_NET_DEDUPE_MS) {
+          log.push(
+            `· ${root}: 中断兜底 ${hit.sessionId}（turn ${hit.turn ?? '?'}）→ 跳过（${SAFETY_NET_DEDUPE_MS / 60000} 分钟内已注入过同一轮）`,
+          )
+          continue
+        }
         const out = await resumeOne(hit)
+        if (out.ok) safetyNetLastInject.set(hit.sessionId, { at: Date.now(), turn: hit.turn })
         log.push(
           `· ${root}: 中断兜底 ${hit.sessionId}（turn ${hit.turn ?? '?'}）→ ` +
             (out.ok ? `已注入（${out.how ?? '?'}）` : `未注入：${out.error ?? '未知'}`),

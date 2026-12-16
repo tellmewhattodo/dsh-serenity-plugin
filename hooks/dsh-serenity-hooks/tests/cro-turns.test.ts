@@ -40,6 +40,7 @@ import {
   markTurnRunning,
   registerCroTurnTracking,
   runningCarriersOf,
+  runningSessionIdsWithHostStatus,
   TURN_TTL_MS,
 } from '../src/cro/turns.js'
 
@@ -207,6 +208,26 @@ describe('CRO turn 追踪: 按轨迹聚合（runningCarriersOf）', () => {
     markTurnRunning(A, NOW - TURN_TTL_MS - 1)
     expect(runningCarriersOf([A], NOW)).toEqual([])
     expect(croTurnTableSize()).toBe(0)
+  })
+})
+
+describe('CRO turn 追踪: 并上宿主 agent.status（2026-12-16 长轮 TTL 缺陷）', () => {
+  it('🔴 表里没有（TTL 过期）但宿主说 running ⇒ 仍算在跑', () => {
+    markTurnRunning(A, NOW - TURN_TTL_MS - 1)
+    expect(listRunningSessionIds(NOW), '前置：过期后表里已没有它').toEqual([])
+    const agents = { get: (id: string) => (id === A ? { status: 'running' } : undefined) }
+    expect(runningSessionIdsWithHostStatus([A, B], NOW, agents)).toEqual([A])
+  })
+
+  it('宿主说 idle ⇒ 不算在跑（表里也已过期）', () => {
+    markTurnRunning(A, NOW - TURN_TTL_MS - 1)
+    const agents = { get: () => ({ status: 'idle' }) }
+    expect(runningSessionIdsWithHostStatus([A], NOW, agents)).toEqual([])
+  })
+
+  it('宿主取不到（未载入）⇒ 表里在跑的仍算（并集，不是替换）', () => {
+    markTurnRunning(A, NOW)
+    expect(runningSessionIdsWithHostStatus([A], NOW, undefined)).toEqual([A])
   })
 })
 

@@ -14,6 +14,19 @@
 
 ---
 
+## v1.158.1 — 2026-12-16（**中断续跑误注入修复：长轮 >30 分钟后被反复注入 continue；CRO 快照的「在跑」判定同批并上宿主 `agent.status`；兜底注入加同轮去重窗；同类静态审计**）
+
+> **一句话**：owner 2026-12-16 20:1x 报「中断续跑在没事时也反复注入」。根因 = 「在跑」内存表只由 `agent/status=running` 一次性置位、`TURN_TTL_MS`（30 分钟）到期即删，而 `agent/status` 只在状态跃迁时发 —— 一轮跑超 30 分钟后表里就没有它，容器级中断兜底把这条**正在跑的轮**读成形态 B「开了没收」，每拍注入一次 continue（steer 进同轮、不重发 `turn/start` ⇒ 下拍仍命中）。owner 随后令「此类的 bug 进行一次全面地静态检查」＋「检查修正完成后发一版正式版」。
+
+- **中断兜底 live 判定并上宿主权威**（`src/wake/scheduler.ts` `runInterruptedSafetyNet`）：`liveIds` 除 `listRunningSessionIds()` 外，对 `hostSessions(ctx).list()` 的已载入会话逐个查 `agents.get(id).status === 'running'` 并入（D243 已认 `agent.status` 是唯一权威，且不会随时间作废）。
+- **CRO 快照的 running 判定同批修复**（`src/cro/turns.ts` 新 `runningSessionIdsWithHostStatus`；`wake/scheduler.ts` `runCroPhase` 改调它）：同一张表的同一个过期问题 —— 长轮后 `binding.runningSessionIds` 变空会让 CRO 判「没人干活」而可能多排唤起。
+- **兜底注入去重窗**（`src/wake/scheduler.ts` `SAFETY_NET_DEDUPE_MS` 10 分钟 ＋ `safetyNetLastInject`）：同一 `(会话, 轮号)` 注入成功后窗内不再重复注入（live 只答「这一刻没在跑」，答不了「上一次注入被吃下了」）；失败不记，允许下拍重试。
+- **同类静态审计**：`docs/interrupted-injection-class-audit.md` —— A 类（一次性置位＋TTL 过期翻转）与 B 类（周期注入缺幂等）两张清单，含判据、逐条判定与留的已知边界（`rebuild`/`reconstruct` 的 10 分钟 TTL 保留）。
+- **测试**：`tests/wake-registry.test.ts` ＋2（宿主 running 即使不在表里也不注入；同轮去重窗）；`tests/cro-turns.test.ts` ＋3（`runningSessionIdsWithHostStatus` 三态）；全量 **284 files / 4437 tests** 绿；变异三靶各精确红 1（`liveIds.add(id)`→`void id` 红 1；去重条件加 `false` 红 1；`out.add(id)`→`void id` 红 1）。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.158.0 — 2026-12-16（**原生命令模型：ACC 能力全部是 `serenity_bash` 的原生命令；工具面只剩 4 个（常驻 2 ＋ 条件 2），旧 10 个工具不再注册；`help <command>` 带能力文档；轨迹白名单 legacy 映射**）
 
 > **一句话**：owner 2026-12-16 19:28 令 ——「我们正式的切换到 serenity_bash，里面的工具不应当是代理而是原生，`serenity_bash` 是宁静号自身最重要的 tool，别的 tool 不是隐藏被代理 而是属于 `serenity_bash`。这是新的思路，按照这个更好的思路 调整代码，修订文档。然后发一版正式版」。本版把 v1.155.0 的「旧工具注册面保留、模型侧恒隐、由 `serenity_bash` 代理调用」整层换掉：10 个旧工具**不再注册**（连工具对象都没有），9 项能力做成 `serenity_bash` 的原生命令（直调能力 `run`，不经工具对象）；插件注册面 = 4 个工具；`help <command>` 携带能力完整说明（原工具 description ＋ 参数表）；轨迹 `tools` 白名单里的旧工具名映射到 `serenity_bash`（存量轨迹不失能）。
@@ -6920,6 +6933,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.158.1 | 2026-12-16 | **中断续跑误注入修复＋同类静态审计**：中断兜底 `liveIds` 并上宿主 `agent.status=running`（修「在跑」表 30 分钟 TTL 到期后长轮被反复注入 continue）；`runningSessionIdsWithHostStatus` 同修 CRO 快照；兜底注入 10 分钟同轮去重窗；`docs/interrupted-injection-class-audit.md`；test **4437**。门禁见正文条目 |
 | v1.158.0 | 2026-12-16 | **原生命令模型＋工具面 4 个**：ACC 能力全部是 `serenity_bash` 原生命令（`native.ts` 直调能力 `run`，`planSerenityCommand`）；旧 10 个工具不再注册（删 `defineTool` 壳、删 `containerFsReplaced`/`absorbed` 源与 `ABSORBED_TOOL_NAMES`）；`help <command>` 带能力文档＋参数表；`tools` 旧名 → `serenity_bash` legacy 映射；README §4.1 四个工具＋新 §1.2 开发轨迹实例；test **4432**。门禁见正文条目 |
 | v1.157.0 | 2026-12-16 | **侧边栏轨迹主体视图＋轨迹中心动作菜单**：新 `GET /serenity/trajectory-catalog`（CCC 工作区只列活跃轨迹载体行＋空白新会话行，展开文案「其余 N 条轨迹」）；轨迹行右键菜单改轨迹生命周期动作（查看详情/置顶轨迹/重命名轨迹/复制轨迹标识/归档轨迹，新 context-menu target 族 `trajectory`，不渲染会话 hover 槽、禁双击会话改名）；新 `POST /serenity/trajectory-action`＋`AGENT_SESSIONS/.trajectory-pins.json` 轨迹级置顶＋`writeTrajectoryName`(name.md 首行)＋单向归档并清置顶；`serenity-trajectory-changed` 即时刷新；`dsp-develop` 删 `sys` 补 9 个子命令；README §3.3；test **4446**。门禁见正文条目 |
 | v1.156.0 | 2026-12-16 | **注入面瘦身＋serenity_bash 使用摩擦**：`buildContinueText` 缩短（保留五条承重句，pending 时 ~1,130→600 字符）；`serenity_bash <command>` 前缀剥掉；`ls [-l] [path]...` 多操作数＋文件可列；`git status --short`；参考件名后缀分隔符 `" / "`→`","`；CCC 文档 EAP 压缩（home-serenity/home-session SKILL.md＋S142 PROMPT）；ACC 静态提示词块不动；test 4416。门禁见正文条目 |

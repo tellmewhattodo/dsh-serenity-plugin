@@ -30,7 +30,7 @@ import {
   WAKE_CATCH_UP_MS,
   type WakeEntry,
 } from '../src/wake/registry.js'
-import { buildWakeText, deliverWake, registerWakeScheduler, resolveWakeTarget, sendToCognitiveTrajectory, wakeSchedulerState, __resetWakeSchedulerStateForTest } from '../src/wake/scheduler.js'
+import { buildWakeText, deliverWake, registerWakeScheduler, resolveWakeTarget, sendToCognitiveTrajectory, wakeSchedulerState, __resetWakeSchedulerStateForTest, __resetSafetyNetDedupeForTest } from '../src/wake/scheduler.js'
 import { listBoundSessionIds } from '../src/trajectory/bound.js'
 import { CRO_FILENAME, CRO_HOST_FILENAME } from '../src/cro/core.js'
 import { CRO_RULE_FILENAME } from '../src/cro/runner.js'
@@ -1835,6 +1835,35 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).length > 0, 20_000)
     expect(sent, '宿主说自己正在跑轮次 ⇒ 不得注入 continue').toHaveLength(0)
   }, 30_000)
+
+  /**
+   * 🔴🔴 **2026-12-16 反向钉：同一 (会话, 轮) 注入成功后，去重窗内不得再注入。**
+   *
+   * 为什么在 live 判定之外还要这一层：live 只回答「这一刻没在跑」，回答不了「上一次注入被吃下了」。
+   * 若目标始终不起轮次，每拍（60s）各注入一条 ⇒ 上下文被同一条消息一路堆高。
+   * 两次 tick 用「重置调度器状态再注册」模拟（两次都走启动首拍）。
+   */
+  it('🔴 2026-12-16 反向钉：同一会话同一轮注入成功后，去重窗内不再重复注入', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(safetyCtx(sent) as never)
+    await waitFor(() => sent.length > 0, 20_000)
+    expect(sent, '第 1 拍应注入 1 条').toHaveLength(1)
+    __resetWakeSchedulerStateForTest() // 同轮再跑一拍
+    registerWakeScheduler(safetyCtx(sent) as never)
+    await waitFor(
+      () => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('跳过') && l.includes('已注入过同一轮')),
+      20_000,
+    )
+    expect(sent, '窗内重复注入 ⇒ 同一条消息一路堆进上下文').toHaveLength(1)
+  }, 40_000)
 
   /**
    * 🔴🔴 **2026-10-24 改钉（D184：必须说出原前提被谁取代）**
