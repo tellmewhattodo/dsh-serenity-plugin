@@ -132,7 +132,7 @@ describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
       { label: 'container_fs', make: () => ccFsTool, args: { action: 'root' } },
       { label: 'container_git', make: () => gitTool, args: { action: 'status' } },
       { label: 'localstore', make: () => localstoreTool, args: { action: 'list' } },
-      { label: 'serenity_bash', make: () => serenityBashTool, args: { description: 'List files', command: 'ls' } },
+      { label: 'serenity_bash', make: () => serenityBashTool, args: { command: 'ls' } },
     ]
 
     it('政策①：container_fs ／ container_git ／ localstore ／ serenity_bash ⇒ **抛** NO_CCC_FROM_AGENT_CWD', async () => {
@@ -214,7 +214,7 @@ describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
 
     it('serenity_bash `ls` ⇒ 走真 CCC 根，outcome 形状 {stdout,stderr,exitCode} 且列出根条目', async () => {
       const res = await execOf(serenityBashTool, 'serenity_bash').execute(
-        { description: 'List files in the CCC root', command: 'ls' },
+        { command: 'ls' },
         execIn(ccc),
       ) as { stdout: string; stderr: string; exitCode: number }
       expect(res.exitCode).toBe(0)

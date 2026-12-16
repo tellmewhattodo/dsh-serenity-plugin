@@ -66,6 +66,5 @@ export function serenityBashToolDescription(): string {
     + 'globbing, assignments, control flow, or multiple commands — anything outside the set is rejected. '
     + 'Relative paths resolve against the CCC root (the only cwd); escaping the root is blocked. '
     + 'Returns stdout/stderr text like the bash tool; a non-zero exit is reported as `[exit code: N]`. '
-    + 'Provide `description` before `command` in the arguments. '
     + `Commands: ${SERENITY_BASH_COMMANDS.map((c) => c.name).join(', ')} (run \`help <command>\` for usage).`
 }
