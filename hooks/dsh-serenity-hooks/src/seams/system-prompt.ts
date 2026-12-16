@@ -154,8 +154,8 @@ export function identityBlock(root: string): string {
     "and planks may be replaced, but the ship and the trajectory's body (SESSION.md) endure.",
     '',
     'CCC-internal file operations use paths relative to the CCC root. Root and absolute',
-    'SESSION.md paths are identifiers, not tool arguments. Registered MSMs: `serenity_bash msm`',
-    'lists them, `serenity_bash msm <name> [args...]` runs one.',
+    'SESSION.md paths are identifiers, not tool arguments. Registered MSMs: `msm`',
+    'lists them, `msm <name> [args...]` runs one.',
     '',
   ].join('\n')
 }
@@ -549,7 +549,7 @@ export function localstoreBlock(root: string): string {
           '=== Serenity Localstore ===',
           'localstore.json is a local private file (gitTrack=deny — not committed to git,',
           '.gitignore enforced). Credentials/config live only on this machine: do not write',
-          'them into conversation or logs; do not attempt to commit this file (serenity_bash git commit will refuse).',
+          'them into conversation or logs; do not attempt to commit this file (`git commit` will refuse).',
           '',
         ]
   return lines.join('\n')

@@ -839,7 +839,7 @@ describe('guards: 轨迹约束 工具白名单——真实形态（S142 微信 m
       expect(d.kind, `直接调 ${msmName} 应 deny`).toBe('deny')
       // 明确说这是 MSM + 给调用法（可行动规避指引），不说泛化的"not allowed in this 轨迹约束 trajectory"
       expect(d.deny, `deny 消息应含 ${msmName} 与 msm() 指引`).toContain(msmName)
-      expect(d.deny).toContain('serenity_bash msm')
+      expect(d.deny).toContain('serenity_bash: msm')
       expect(d.deny).toContain('not a direct tool')
       expect(d.deny).not.toContain('not allowed in this 轨迹约束 trajectory')
     }

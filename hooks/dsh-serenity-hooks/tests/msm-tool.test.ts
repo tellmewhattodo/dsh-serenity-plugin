@@ -147,7 +147,7 @@ describe('msm：CCC 根解析失败', () => {
 
 describe('msm：无 name ⇒ 精简目录（buildMsmIndex）', () => {
   it('空注册表 ⇒ 提示去 admin msm register 注册（不抛）', async () => {
-    expect(await exec({})).toBe('(no MSM registered — run `serenity_bash admin msm register` to add one)')
+    expect(await exec({})).toBe('(no MSM registered — run `admin msm register` to add one)')
     expect(mockRunMsmAsync).not.toHaveBeenCalled()
   })
 
@@ -160,13 +160,13 @@ describe('msm：无 name ⇒ 精简目录（buildMsmIndex）', () => {
     // 降序：2 条的分组排在 1 条之前
     expect(text.indexOf('home-a: 2')).toBeLessThan(text.indexOf('home-b: 1'))
     for (const line of [
-      'Execute: serenity_bash msm <name> [args...]',
-      'Inspect: serenity_bash msm --help <name>',
+      'Execute: msm <name> [args...]',
+      'Inspect: msm --help <name>',
       'Partial name returns matching candidates.',
       // 🔴 D237（2026-10-24）：原文案 "Full listing: use container_admin" 会把人引去
       //    `msm("container_admin", …)`（它是**工具**不是 MSM，实测撞过一次未命中）。
       //    ⇒ 改成指名 domain/action，钉的是「能照做」而不是「长得像」。
-      'Registry maintenance: serenity_bash admin msm register|deregister|check.',
+      'Registry maintenance: admin msm register|deregister|check.',
     ]) {
       expect(text).toContain(line)
     }
@@ -283,7 +283,7 @@ describe('msm：未精确命中 ⇒ 模糊候选（suggestMsm）', () => {
     //       ② 给出一个**可照做的下一步**（缩短片段 / 无参看目录）。
     expect(text).toContain('No MSM matches "zzz-nothing" (3 registered across 2 skills).')
     expect(text).toContain('Try a shorter fragment')
-    expect(text).toContain('serenity_bash msm for counts by skill')
+    expect(text).toContain('msm for counts by skill')
     // 反向钉：**不得**再出现全量目录的分组行（那正是被砍掉的噪音）
     expect(text).not.toContain('home-a: 2 MSM')
   })

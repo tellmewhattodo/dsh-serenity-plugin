@@ -406,7 +406,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
     // 🔴 2026-12-06 删：原先这里有一句 `Required and optional parameters are stated on each parameter
     //    below; read those rather than this description.` —— 它是**纯指针**（109 chars 只为说"别读这里"），
     //    而 schema 本身就把参数列在下面；说完这句反而多占一段。
-    'Two rules of conduct, not operations. create and send-now both cost real work and must serve a human intent, so call create only when the user asked for a new line of work or confirmed one — never to tidy up and never to pre-provision what nobody requested; when in doubt, ask. That is etiquette with a cost rather than a mechanical gate. And to describe yourself rather than operate: your own charter in PROMPT.md, a resident declaration through resident.serves in trajectory.json, and self-restriction by tool and model whitelists all live in serenity_bash admin config docs trajectory-self — read that chapter before changing any file in your own directory.',
+    'Two rules of conduct, not operations. create and send-now both cost real work and must serve a human intent, so call create only when the user asked for a new line of work or confirmed one — never to tidy up and never to pre-provision what nobody requested; when in doubt, ask. That is etiquette with a cost rather than a mechanical gate. And to describe yourself rather than operate: your own charter in PROMPT.md, a resident declaration through resident.serves in trajectory.json, and self-restriction by tool and model whitelists all live in admin config docs trajectory-self (in serenity_bash) — read that chapter before changing any file in your own directory.',
   ].join('\n\n'),
   parameters: {
     action: {
@@ -525,7 +525,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         return [
           message,
           `⚠ This trajectory was NOT activated — currently bound to ${priorBound}; the existing binding wins (we do not take over the one you are using).`,
-          `  To activate it (and open a session under its name): run serenity_bash trajectory send-now ${result.dirName} <message> —`,
+          `  To activate it (and open a session under its name): run trajectory send-now ${result.dirName} <message> —`,
           `  if the target has no live dsh session, one is created and bound, with the usage prompt and your message injected together.`,
         ].join('\n')
       }
@@ -772,7 +772,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
           throw new Error(
             'Setting a trajectory UID has been retired (2026-10-19). ' +
             'A trajectory\'s code IS its unique identity now, and you can choose it at creation time: ' +
-            'serenity_bash trajectory create --id <code> --desc <desc>. ' +
+            'trajectory create --id <code> --desc <desc>. ' +
             'Existing TRAJECTORY-UID files are still READ (so old handles keep resolving) — they are just never written.',
           )
         }

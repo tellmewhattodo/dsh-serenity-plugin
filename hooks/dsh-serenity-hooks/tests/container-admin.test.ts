@@ -144,7 +144,7 @@ describe('container_admin：domain 路由（v1.30 机务舱）', () => {
   it('msm 域不接受 exec（执行走 msm 工具）', async () => {
     await expect(
       containerAdminTool.execute({ domain: 'msm', action: 'exec', name: 'x' }, execWith()),
-    ).rejects.toThrow(/execution: serenity_bash msm/)
+    ).rejects.toThrow(/execution: msm/)
   })
 
   /**
@@ -292,8 +292,8 @@ describe('config docs：两层说明菜单（P3）', () => {
     // 🔴 目录不得再教旧域名（`role` 已并入 `config`）
     expect(res.docs).not.toContain('container_admin role')
     // 各详细入口指引（目录指向各功能，不复制全文）
-    expect(res.docs).toContain('serenity_bash admin')
-    expect(res.docs).toContain('serenity_bash trajectory')
+    expect(res.docs).toContain('admin config')
+    expect(res.docs).toContain('trajectory（list/show/create/use')
     expect(res.docs).toContain('weixin-doctor')
     // 🔴 2026-10-28：cheap-worker 下线后目录里不得再出现它
     expect(res.docs).not.toContain('cheap-worker')
@@ -307,7 +307,7 @@ describe('config docs：两层说明菜单（P3）', () => {
    */
   it('🔴 config guide 只指路、不回正文（正文唯一入口 = docs trajectory-constraint）', async () => {
     const guide = (await exec({ domain: 'config', action: 'guide' })) as { guide: string }
-    expect(guide.guide).toContain('serenity_bash admin config docs trajectory-constraint')
+    expect(guide.guide).toContain('admin config docs trajectory-constraint')
     // 反向钉：教程正文不再从这里出去（钉正文里一个逐字存在的串，不是标题——标题会随改版变）
     expect(guide.guide).not.toContain('A 轨迹约束 IS a cognitive trajectory')
   })

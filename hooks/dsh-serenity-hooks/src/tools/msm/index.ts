@@ -70,7 +70,7 @@ function withSkillNotice(result: JsonValue, notice: string): JsonValue {
 /** 精简目录（无参调用返回；替代全量 list 的巨输出）——按 skill 分组统计 + 顶部指引 */
 function buildMsmIndex(root: string): string {
   const entries = loadMsmEntries(root)
-  if (entries.length === 0) return '(no MSM registered — run `serenity_bash admin msm register` to add one)'
+  if (entries.length === 0) return '(no MSM registered — run `admin msm register` to add one)'
   const bySkill = new Map<string, number>()
   for (const e of entries) {
     const k = e.skill ?? 'uncategorized'
@@ -82,10 +82,10 @@ function buildMsmIndex(root: string): string {
     .join('\n')
   return (
     `${entries.length} MSMs registered (by skill):\n${groups}\n\n` +
-    `Execute: serenity_bash msm <name> [args...] — e.g. serenity_bash msm ssh-connect status\n` +
-    `Inspect: serenity_bash msm --help <name> — view usage/flags\n` +
+    `Execute: msm <name> [args...] — e.g. msm ssh-connect status\n` +
+    `Inspect: msm --help <name> — view usage/flags\n` +
     `Partial name returns matching candidates.\n` +
-    `Registry maintenance: serenity_bash admin msm register|deregister|check.`
+    `Registry maintenance: admin msm register|deregister|check.`
   )
 }
 
@@ -102,7 +102,7 @@ function suggestMsm(root: string, query: string, limit = 5): string {
     const skills = new Set(entries.map((e) => e.skill ?? 'uncategorized'))
     return (
       `No MSM matches "${query}" (${entries.length} registered across ${skills.size} skills).\n` +
-      `Try a shorter fragment, e.g. serenity_bash msm ${query.slice(0, 3)}, or serenity_bash msm for counts by skill.`
+      `Try a shorter fragment, e.g. msm ${query.slice(0, 3)}, or msm for counts by skill.`
     )
   }
   const lines = hits.map((e) => {
@@ -162,7 +162,7 @@ export const MSM_CAPABILITY: SerenityCapability = {
       // 🔴 2026-12-05：这句原先只写在系统提示词的 `Serenity MSM` 块里，而那块已被删除
       //    （owner：tool description 已经交代了用法）⇒ **它必须搬到这里**，否则
       //    「注册表由 ACC 管、别手改」这条约束会随那块一起消失（零信号）。
-      'The registry itself is managed by `serenity_bash admin msm register|deregister|check` — never edit mech-registry.json directly.',
+      'The registry itself is managed by `admin msm register|deregister|check` — never edit mech-registry.json directly.',
     parameters: {
       name: {
         type: 'string',
@@ -215,7 +215,7 @@ export const MSM_CAPABILITY: SerenityCapability = {
         return (
           `MSMs allowed for this trajectory (declared \`msms\` whitelist, ${allowed.length} entr${allowed.length === 1 ? 'y' : 'ies'}):\n`
           + allowed.join('\n')
-          + '\n  ⇒ This is a NARROWED view, not the full registry. Run `serenity_bash msm` without a whitelist declared to see everything.'
+          + '\n  ⇒ This is a NARROWED view, not the full registry. Run `msm` without a whitelist declared to see everything.'
         )
       }
       return buildMsmIndex(root)

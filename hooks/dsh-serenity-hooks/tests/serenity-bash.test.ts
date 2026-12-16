@@ -263,9 +263,16 @@ describe('serenity-bash 执行', () => {
     expect(lines.some((l) => l.endsWith(' a.md'))).toBe(true)
   })
 
-  it('命令串带 `serenity_bash ` 前缀 ⇒ 剥掉前缀照常执行（提示词里就那样写）', () => {
-    expect(run('serenity_bash pwd').stdout).toBe(`${root}\n`)
-    expect(run('serenity_bash ls docs').stdout).toBe('a.md\nsub\n')
+  it('命令串带 `serenity_bash ` 前缀 ⇒ 拒绝并提示写命令本身（exit 127 / UNSUPPORTED_COMMAND）', () => {
+    const pwd = run('serenity_bash pwd')
+    expect(pwd.exitCode).toBe(127)
+    expect(pwd.stdout).toBe('')
+    expect(pwd.stderr).toContain('UNSUPPORTED_COMMAND')
+    expect(pwd.stderr).toContain('serenity_bash')
+    expect(pwd.stderr).toContain('do not prefix')
+    const ls = run('serenity_bash ls docs')
+    expect(ls.exitCode).toBe(127)
+    expect(ls.stderr).toContain('UNSUPPORTED_COMMAND')
   })
 
   it('test -e → 存在 0 / 不存在 1（无输出，同 bash）', () => {

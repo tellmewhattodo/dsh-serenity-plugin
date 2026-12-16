@@ -343,9 +343,9 @@ export function queueReconstruct(
   if (!mdPath) {
     throw new Error(
       'Unable to determine the active SESSION.md for this session — checked (in order): '
-      + 'in-memory activation (serenity_bash trajectory use in this process), [SESSION CONTEXT] events in this conversation, '
+      + 'in-memory activation (trajectory use in this process), [SESSION CONTEXT] events in this conversation, '
       + 'the trajectory\'s binding declaration (current.dsh_session_bind), rebuild anchor in the surface. '
-      + 'None matched an existing SESSION.md. Run "serenity_bash trajectory use <S###>" '
+      + 'None matched an existing SESSION.md. Run "trajectory use <S###>" '
       + 'first, then retry reconstruct. (No global fallback is applied on purpose — guessing could resume a different '
       + 'cognitive trajectory.)',
     )

@@ -51,7 +51,7 @@ export function renderDocsIndex(chapters: readonly DocsChapter[]): string {
     '',
     '说明类内容已超过单次返回的合适篇幅 ⇒ 先读目录，再按章取详情。',
     '',
-    '用法：serenity_bash admin config docs <章节>',
+    '用法：admin config docs <章节>',
     '',
   ]
   for (const ch of chapters) {
@@ -95,11 +95,11 @@ export function docsPointer(chapter: string, what: string): string {
   return [
     `═══ ${what} — 正文已统一 ═══`,
     '',
-    `正文在：serenity_bash admin config docs ${chapter}`,
+    `正文在：admin config docs ${chapter}`,
     '',
     '为什么改（v1.75.0，owner 裁「指针」）：这个内容此前有**两个**正文入口，',
     '而它们返回同一份常量 ⇒ 两个真相源。现在「一个内容一个正文入口」，本入口只指路。',
     '',
-    '索引（不知道还有哪些章）：serenity_bash admin config docs',
+    '索引（不知道还有哪些章）：admin config docs',
   ].join('\n')
 }

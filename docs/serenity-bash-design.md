@@ -91,13 +91,13 @@
 - `SerenityCapability = { doc: { details, parameters? }, run(args, env) }`；`SerenityCapabilityEnv = { root, exec, ctx }`。
 - 9 个能力模块不再 `defineTool`，各导出 `XXX_CAPABILITY`；参数文档随能力走（旧工具 schema 的参数说明由 `help <command>` 打印），但**不是校验器**——校验在 `plan.ts` 规划器与各能力内部。
 - `native.ts` 三件事：`SERENITY_CAPABILITIES`（9 命令 → 能力）、`runCapability()`（直调能力 `run`，不经工具对象）、`renderCapabilityValue()`（能力值→文本唯一渲染点）、`capabilityHelpText()`（`help <command>` 正文：`details` ＋ `Parameters:` 表）。
-- `help <command>` 输出形态：registry 的 usage 行 ＋ 写属性行（`write subcommands: …` / `read-only command`）＋ `capabilityHelpText`（`details` ＋ `Parameters:` 表）。例：`serenity_bash help trajectory` 打 usage ＋「write subcommands: use, create, archive, rebuild, send-now, send-later」＋ 原 `cognitive_trajectory` 的 EAP 长描述 ＋ `Parameters:` 表。
+- `help <command>` 输出形态：registry 的 usage 行 ＋ 写属性行（`write subcommands: …` / `read-only command`）＋ `capabilityHelpText`（`details` ＋ `Parameters:` 表）。例：`help trajectory` 打 usage ＋「write subcommands: use, create, archive, rebuild, send-now, send-later」＋ 原 `cognitive_trajectory` 的 EAP 长描述 ＋ `Parameters:` 表。
 - 执行链：`translateCall` 产出 `{ op: 'command', command, args }` → `runSerenityBashAsync`（异步入口，原 `runSerenityBashWithDelegates`）调 `planSerenityCommand`（失败 ⇒ `INVALID_ARGS` exit 2）→ 写动作按 action=`<命令> <子命令>` 对 `guardPaths` 逐条过同一个 `checkPath` → 注入的执行器调 `runCapability`，输出经 `renderCapabilityValue` 投影成文本 → stdout。
 - 同步 `runSerenityBash` 只跑内建文件命令；遇 `op: 'command'` 返回 exit 1 并指明需异步入口。
 - `registry.ts`：`kind: 'fs' | 'native'`；`SERENITY_BASH_NATIVE_COMMAND_NAMES`（原 `SERENITY_BASH_DELEGATE_COMMAND_NAMES`）与 `SERENITY_CAPABILITIES` 键一一对应。
 - 工具面：`src/index.ts` 只注册 4 个工具（`serenity_bash`、`browser_slot`，条件 `im-bridge`、`diagram`）；`kernel/invariant.ts` `REGISTERED_TOOLS = ['serenity_bash','browser_slot','im-bridge','diagram']`、`CONDITIONAL_TOOL_COUNT = 2`。
 - 守卫清理：`src/seams/guards.ts` 删 `containerFsReplaced` / `absorbed` 两恒隐源与 `ABSORBED_TOOL_NAMES`；`WRITE_TOOLS` 不再含 `container_fs`（旧 10 工具已不存在，无需恒隐）；`isWriteTool('serenity_bash', action)` 查 registry 的写动作表 `SERENITY_BASH_WRITE_ACTIONS`（内建写命令名 ＋ native 的 `<命令> <子命令>`）。
-- 存量轨迹白名单兼容：`src/trajectory/policy/rules.ts` 的 `LEGACY_TOOL_NAMES_ABSORBED_BY_SERENITY_BASH`（旧工具名，含 `safe_bash` → `serenity_bash` 映射）；`msms` 非空自动加 `serenity_bash`（MSM 唯一入口是 `serenity_bash msm`）。代价如实登记：映射把旧白名单放宽到整个 serenity_bash 命令面，命令粒度由 `commands` 字段承载。
+- 存量轨迹白名单兼容：`src/trajectory/policy/rules.ts` 的 `LEGACY_TOOL_NAMES_ABSORBED_BY_SERENITY_BASH`（旧工具名，含 `safe_bash` → `serenity_bash` 映射）；`msms` 非空自动加 `serenity_bash`（MSM 唯一入口是 `msm` 命令）。代价如实登记：映射把旧白名单放宽到整个 serenity_bash 命令面，命令粒度由 `commands` 字段承载。
 
 ## 4. 工具参数与输出（与宿主 bash tool 对齐）
 
@@ -195,4 +195,4 @@ owner 令（2026-12-16 19:28）：「serenity_bash 是宁静号自身最重要�
 ### 13.2 被否掉的旧形态（为什么不保留）
 
 - **隐藏 + 代理**：注册旧工具再在模型面恒隐、由 `serenity_bash` 调它们的 `execute` —— 留下第二份工具对象与第二套 schema/渲染，身份上说这些能力仍「属于别的工具」；owner 令明确否定。现行是能力模块只导出 `{ doc, run }`，连工具壳都没有。
-- **保留独立 `msm` 共存**：v1.155.0 曾留共存（owner Q5），v1.158.0 起 `msm` 不再注册，入口只有 `serenity_bash msm`。
+- **保留独立 `msm` 共存**：v1.155.0 曾留共存（owner Q5），v1.158.0 起 `msm` 工具不再注册，入口只有 `msm` 命令。

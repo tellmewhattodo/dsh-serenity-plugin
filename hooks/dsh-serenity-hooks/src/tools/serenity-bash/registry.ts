@@ -107,11 +107,12 @@ export function serenityBashHelpFor(name: string): string | null {
  * 其余命令（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin）都是它自己的原生命令。
  */
 export function serenityBashToolDescription(): string {
-  return 'Run one command in a limited, sandboxed bash-like shell confined to the CCC root — the single entry point for ACC operations. '
+  return 'Run one command in a limited, sandboxed bash-like shell confined to the CCC root — the single ACC entry point. '
     + 'Only the declared command set is supported: no pipes, redirections, substitution, variables, '
     + 'globbing, assignments, control flow, or multiple commands. '
     + 'Relative paths resolve against the CCC root (the only cwd); escaping the root is blocked. '
-    + 'File commands and the ACC capability commands are all native to serenity_bash — no other ACC tool exists. '
+    + 'All commands are native to serenity_bash; no other ACC tool exists. '
     + 'Returns stdout/stderr text like bash; a non-zero exit is reported as `[exit code: N]`. '
+    + 'Write the command itself — do not prefix it with `serenity_bash`. '
     + `Commands: ${SERENITY_BASH_COMMANDS.map((c) => c.name).join(', ')} (run \`help <command>\` for usage).`
 }

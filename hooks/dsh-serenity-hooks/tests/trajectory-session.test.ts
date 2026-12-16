@@ -258,7 +258,7 @@ describe('trajectory-session: 工作台（= 轨迹自己的 SESSION.md，零创�
     expect(line).not.toContain('write/edit')
     expect(line).toContain('write channel')
     expect(line).toContain('never assume')
-    expect(line).toContain('serenity_bash trajectory rebuild')
+    expect(line).toContain('trajectory rebuild')
   })
 
   it('ensureWorkspacePromptSection：挂 serenity-轨迹约束-workspace 段（order -55），text 指向当前 SESSION.md', () => {
@@ -431,7 +431,7 @@ describe('trajectory-session: createTrajectoryAgent（preset 挂载 + 约束面�
     expect(injected).toContain('Cognitive trajectory: nomanifest')
     expect(injected, '不得枚举工具清单（真相源 = 本轮 tool schema）').not.toContain('grep')
     expect(injected, '不得枚举 MSM 清单（真相源 = msm() 目录）').not.toContain('m1')
-    expect(injected).toContain('serenity_bash msm')
+    expect(injected).toContain('`msm`')
     unregisterTrajectorySession(ref.sessionId)
   })
 

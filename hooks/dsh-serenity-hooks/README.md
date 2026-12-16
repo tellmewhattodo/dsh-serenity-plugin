@@ -77,7 +77,7 @@
   理由与代价都写在决策记录里，后来的任一任载体都能据此重建结论。
 - **改代码并过门禁**：类型检查、宿主类型对账、全量测试、覆盖率、打包、打包清单核对。
 - **开发版**：改完 bump `x.y.z-dev.N` → 在本机 profile 上部署 → 重启 `dsh web` →
-  用真读数验收（`serenity_bash dashboard health` 的 `accVersion`、装机产物内容核对、真发一条命令看回执）——
+  用真读数验收（`dashboard health` 的 `accVersion`、装机产物内容核对、真发一条命令看回执）——
   「测试全绿」不等于「正在跑的进程是新的」。
 - **正式版**：主题闭环之后才走全链——定稿版本号、写变更记录、全门禁、docker 干净环境安装验证、
   提交、annotated tag、双远端推送、`npm publish`、`npm install` 验公开安装路径、重启、真机验收。
@@ -101,7 +101,7 @@ dsh web
 # 3 验证：进到一个带 .serenity 标记的目录里开一个会话
 #   · 会话开头自带容器身份与技能目录
 #   · 标题旁出现状态胶囊（绿点 + SAFE 滑块）
-#   · 让它跑 serenity_bash dashboard health：三项自检全通过
+#   · 让它跑 dashboard health：三项自检全通过
 ```
 
 卸载：`dsh plugin --profile web remove @shgroup/dsh-serenity-hooks`
@@ -119,7 +119,7 @@ dsh plugin --profile web add link:$(pwd)/hooks/dsh-serenity-hooks
 安装后第一次可以直接这样开始：
 
 1. 在容器目录里开一个会话，让它读 `SESSION.md`（没有就建一条新的轨迹）；
-2. 让它跑 `serenity_bash dashboard health`，确认三项自检通过；
+2. 让它跑 `dashboard health`，确认三项自检通过；
 3. 直接对它说出你要长期做的事——它会先把目标、边界、待决问题写进轨迹，再开始动手。
 4. 你可以在左侧栏右键这条轨迹，给它起名字、置顶、或查看详情。
 
@@ -172,7 +172,7 @@ my-container/
 
 ACC 的能力**全部是 `serenity_bash` 的原生命令**——文件操作、仪表、git、MSM、凭据、技能、轨迹、容器管理
 都经同一个命令入口调用（§4.3）。没有「被隐藏的旧工具」这回事：不存在另外注册、模型侧藏起来、
-再由 `serenity_bash` 代理调用的一层；每条命令的完整说明就是 `serenity_bash help <command>` 打出来的那份。
+再由 `serenity_bash` 代理调用的一层；每条命令的完整说明就是 `help <command>` 打出来的那份。
 
 ### 4.2 `serenity_bash` 是什么
 
@@ -186,7 +186,7 @@ ACC 的能力**全部是 `serenity_bash` 的原生命令**——文件操作、�
   `_tmp/serenity-bash-out/`，用提示里的路径即可读回被截掉的前半段
 - 无论安全模式**开**还是**关**，`serenity_bash` 都始终可见可用；安全模式只决定原生 `bash` 是否被隐藏
 
-两层 help：`serenity_bash help` 列全表，`serenity_bash help <command>` 给单条命令的用法、读写属性与完整说明。
+两层 help：`help` 列全表，`help <command>` 给单条命令的用法、读写属性与完整说明。
 
 ### 4.3 命令表
 
@@ -230,11 +230,11 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 `trajectory.json` 里可以给一条轨迹收窄权限：`tools`（工具白名单）与**命令级** `commands`
 （`serenity_bash` 的命令白名单，三态同 `tools`：缺省不收窄／`[]` 除 `help` 外全拒／非空只列出）；
 越权调用 ⇒ `COMMAND_DENIED`（退出码 126），`help` 恒可用。
-`serenity_bash admin config validate` 会查未知命令名，`serenity_bash admin config list` 摘要含 `commands` 列。
+`admin config validate` 会查未知命令名，`admin config list` 摘要含 `commands` 列。
 
 ### 4.6 运行态诊断
 
-`serenity_bash dashboard diag`（常开可见，无需任何声明）：live 会话／唤醒时钟／CRO 已启用轨迹／唤醒注册表（未来与已过期分列）。
+`dashboard diag`（常开可见，无需任何声明）：live 会话／唤醒时钟／CRO 已启用轨迹／唤醒注册表（未来与已过期分列）。
 
 ## 5 你会在界面上看到什么
 
@@ -342,7 +342,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 ## 9 常见问题
 
 **装完没反应？**
-先确认你进的是带 `.serenity` 的目录——不是容器，插件完全不介入。进去后让它跑 `serenity_bash dashboard health` 看三项自检。
+先确认你进的是带 `.serenity` 的目录——不是容器，插件完全不介入。进去后让它跑 `dashboard health` 看三项自检。
 
 **`bash` 怎么不见了？**
 安全模式开着。这是设计，不是故障：关掉胶囊里的 SAFE 滑块，原生 `bash` 回来；`serenity_bash` 无论开关都在。
@@ -356,7 +356,7 @@ ACC 的每项能力都是 `serenity_bash` 的原生命令（§4.3）——不是
 连续失败 5 次锁 15 分钟起（指数退避）。等锁过期，或检查账号的验证码绑定状态。
 
 **上下文快满了怎么办？**
-先让 AI 把进度写回 `SESSION.md`，再按提示做原地重建（`serenity_bash trajectory rebuild`）——载体换掉，轨迹不动，不用手动开新会话。
+先让 AI 把进度写回 `SESSION.md`，再按提示做原地重建（`trajectory rebuild`）——载体换掉，轨迹不动，不用手动开新会话。
 
 **怎么从手机或别的编辑器接进来？**
 走宿主官方 ACP：`dsh --profile acp` 起服务，用任一 ACP 客户端连。认证与暴露范围由你那一侧的隧道／反代／Access 决定，插件不发放 key。
@@ -375,8 +375,8 @@ ACC 的每项能力都是 `serenity_bash` 的原生命令（§4.3）——不是
 
 **轨迹声明、定时唤醒、CRO 怎么配？**
 各归其位：声明面（`trajectory.json` 能写什么、缺省是什么）在标准 §3.0.1；工具自带手册是
-`serenity_bash admin config docs trajectory-self` 与 `serenity_bash admin config docs trajectory-constraint`；
-CRO 编写指南是 `serenity_bash trajectory cro-guide`。
+`admin config docs trajectory-self` 与 `admin config docs trajectory-constraint`；
+CRO 编写指南是 `trajectory cro-guide`。
 
 ## 10 延伸阅读与面向开发者
 

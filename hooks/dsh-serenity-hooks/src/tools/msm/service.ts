@@ -138,26 +138,26 @@ export const MSM_ACTIONS: readonly MsmAction[] = ['list', 'exec', 'register', 'd
 export const ACC_CATALOG = `═══ ACC Usage Catalog ═══
 Directory of ACC capabilities — each area lists where to go for details (guides live with their feature; this catalog only points).
 
-  ① 轨迹本体          → serenity_bash trajectory（list/show/create/use + rebuild 超限重建 + send-now 即时投递 + send-later 未来一次性唤醒
+  ① 轨迹本体          → trajectory（list/show/create/use + rebuild 超限重建 + send-now 即时投递 + send-later 未来一次性唤醒
                           + cro-guide CRO 编写指南）
-                         原 logbook 已并入（v1.33 用户裁决：废除 logbook 词）；close/archive 删（归档走 serenity_bash mv），
-                         health/qa/summary 分别并入 use / list，hook-develop-guide 并进 serenity_bash admin msm guide
-  ② 认知质量框架      → serenity_bash praxis（eap/neat/cce/ontology 四合一——可实践理论注入，section 渐进披露，无参即目录）
-                          serenity_bash ontology（v1.52 D121：本体工程**引擎**——init/check/explain/verify/review/compliance；
+                         原 logbook 已并入（v1.33 用户裁决：废除 logbook 词）；close/archive 删（归档走 mv），
+                         health/qa/summary 分别并入 use / list，hook-develop-guide 并进 admin msm guide
+  ② 认知质量框架      → praxis（eap/neat/cce/ontology 四合一——可实践理论注入，section 渐进披露，无参即目录）
+                          ontology（v1.52 D121：本体工程**引擎**——init/check/explain/verify/review/compliance；
                           与 praxis ontology 的分工 = 那个是**方法文本**、这个是**能跑的那个**）
-  ③ 工具与执行        → serenity_bash 内建文件命令（pwd/ls/tree/info/find/mkdir/rm/mv/cp/touch/...）
-                         ／ serenity_bash git（git）／ serenity_bash dashboard（health 含注册表检查/time/diag）
-                         acc_msm 已并入 msm（执行+发现）与 admin（管理）——serenity_bash msm <name> <args>；serenity_bash msm --help <name> 查用法
+  ③ 工具与执行        → 内建文件命令（pwd/ls/tree/info/find/mkdir/rm/mv/cp/touch/...）
+                         ／ git（git）／ dashboard（health 含注册表检查/time/diag）
+                         acc_msm 已并入 msm（执行+发现）与 admin（管理）——msm <name> <args>；msm --help <name> 查用法
                          （v1.106.0 已删 exclusiveTools 机制：原专属工具 acc-diag **已并入 dashboard diag**）
-  ④ 轨迹约束与对外面  → serenity_bash admin config（轨迹约束四动作 guide/validate/apply/list——**原 role 域已并入 config**；说明类配置走**两层菜单** admin config docs 目录 ／ admin config docs <章节> 详情）
+  ④ 轨迹约束与对外面  → admin config（轨迹约束四动作 guide/validate/apply/list——**原 role 域已并入 config**；说明类配置走**两层菜单** admin config docs 目录 ／ admin config docs <章节> 详情）
                           （2026-11-15 owner 令：**ACP 面已整条下架** —— 代码 / 端口 / 配置校验 / 会话前缀全部清除。
                            本插件**不提供**任何 ACP 接入面；外部程序化接入口径由宿主侧自行决定，与本插件无关。）
-  ⑤ 自主与接入        → serenity_bash trajectory send-now（跨轨迹的**即时**递送，**不排队**：live 目标在跑就当场注入当前轮、空闲则立即起轮；非 live 冷载入——等效于直接 wake；**有同步回执**）
-                         serenity_bash trajectory send-later（跨轨迹的"未来时刻 + 一条 message"；fire-and-forget，无回执无回收）
-                         weixin 微信桥（配置/扫码/路由/消息 hook——CCC 侧 weixin-doctor MSM：serenity_bash msm weixin-doctor guide）
-  ⑥ CCC 配置总览      → serenity_bash admin config docs config（按章详情——8 段全表）
-                           或 serenity_bash admin msm ccc-config（同一份正文的旧入口，保留）
-  ⑦ 注册表与安全      → mech-registry.json 由 serenity_bash admin msm register/deregister 管理（写保护——不可直接编辑）
+  ⑤ 自主与接入        → trajectory send-now（跨轨迹的**即时**递送，**不排队**：live 目标在跑就当场注入当前轮、空闲则立即起轮；非 live 冷载入——等效于直接 wake；**有同步回执**）
+                         trajectory send-later（跨轨迹的"未来时刻 + 一条 message"；fire-and-forget，无回执无回收）
+                         weixin 微信桥（配置/扫码/路由/消息 hook——CCC 侧 weixin-doctor MSM：msm weixin-doctor guide）
+  ⑥ CCC 配置总览      → admin config docs config（按章详情——8 段全表）
+                           或 admin msm ccc-config（同一份正文的旧入口，保留）
+  ⑦ 注册表与安全      → mech-registry.json 由 admin msm register/deregister 管理（写保护——不可直接编辑）
                          dashboard health 输出 registry 完整性检查；损坏恢复指引见 health registry.issues
                          CCC 级开关：safeMode.blacklist（写路径黑名单）
                          / safeMode.hiddenTools（**已退役**，v1.123.0：安全模式只藏 bash；「CCC 内一律关」那批由 ACC 的 ALWAYS_DENY_TOOLS 恒隐，不再随开关变化）
@@ -174,9 +174,9 @@ export const MSM_GUIDE = `MSM Development Manual (Mech & Semi-Mech framework)
 MSM = the executable-unit layer. Mech is pure TS with zero LLM reasoning; Semi-Mech is a TS framework + LLM decision points.
 MSM is ACC's deterministic executable-unit layer — all shell/exec operations go through MSM and cannot be bypassed.
 
-## Registering a new MSM (serenity_bash admin msm register)
+## Registering a new MSM (admin msm register)
 1. Write the script under <skill>/scripts/ (runnable via tsx; must include a main() CLI guard with an import.meta.url check)
-2. serenity_bash admin msm register <name> --skill <s> --path <script path relative to root> --category <mech|semi-mech> --description <desc>
+2. admin msm register <name> --skill <s> --path <script path relative to root> --category <mech|semi-mech> --description <desc>
 3. Auto-writes mech-registry.json (preserving the original format) + git commit (commits only the registry file)
 4. Validation: path must be inside root, script must exist, name must be globally unique
 
@@ -187,7 +187,7 @@ flags is a new-style object array for parameter validation and path-escape guard
    {"name":"force","type":"boolean","description":"force mode","default":false}]
 - {name, type} format — new style, type:"path" enables the path-escape guard
 - {flag, description} format — old style, CLI flag description string
-- On registration, flags are passed via serenity_bash admin msm register <name> --flags '<json>'
+- On registration, flags are passed via admin msm register <name> --flags '<json>'
 
 ## Script conventions
 - Top-of-file documentation: purpose / usage / exit codes
@@ -212,14 +212,14 @@ flags is a new-style object array for parameter validation and path-escape guard
 - Anti-example (forbidden): readline waiting for user input, process.stdin.on('data') blocking waits
   (MSMs have no stdin interaction channel — they hang until the 600s timeout)
 
-## Quality checks (serenity_bash admin msm check, DC-M1~M4)
+## Quality checks (admin msm check, DC-M1~M4)
 DC-M1 has .test.ts/.spec.ts; DC-M2 has a main() guard (function main( / isMain / require.main === / import.meta.url);
 DC-M3 bidirectional: scripts unregistered + registry references missing scripts; DC-M4 path-type flags marked type:"path"
 
 ## Self-description (protocol flags, first argument only)
-serenity_bash msm <name> --list           — list all MSMs
-serenity_bash msm <name> --schema <n>     — view a specific MSM's parameter schema
-serenity_bash msm <name> --format=json    — JSON output mode (remaining args passed through losslessly)
+msm <name> --list           — list all MSMs
+msm <name> --schema <n>     — view a specific MSM's parameter schema
+msm <name> --format=json    — JSON output mode (remaining args passed through losslessly)
 `
 
 /**
@@ -255,7 +255,7 @@ cognitive-trajectory-assistant（COGNITIVE-TRAJECTORY-ASSISTANT · CHECKPOINT）
 
 ── 2. localstore.gitTrack ──
 localstore.json 的 git 策略：allow 可提交 / deny 禁提交（默认 deny）。
-deny 时写入自动确保 .gitignore 含该文件（物理保证），serenity_bash git commit 会检查拒绝。
+deny 时写入自动确保 .gitignore 含该文件（物理保证），git commit 会检查拒绝。
 
   Config:
     { "localstore": { "gitTrack": "allow" } }
@@ -290,7 +290,7 @@ safe-mode 由 WebUI 开关控制（写 .serenity-safe-on 标记）；黑名单�
 （MSM 白名单 msms[] 与非 MSM 工具白名单 tools[]，白名单外全隐藏；skill 加载恒可用）。
 cognitive trajectory 纪律子集（session/keeper/rebuild 参与项）默认全关 = 完全独立。
 systemPrompt 内联 或 systemPromptFile（.md 引用，推荐）——角色会话的完整人格/边界提示词。
-validate 校验 / apply 生效 / list 查看：serenity_bash admin config <guide|validate|apply|list>。
+validate 校验 / apply 生效 / list 查看：admin config <guide|validate|apply|list>。
 
   Config:
     { "轨迹约束": { "roles": {
@@ -308,7 +308,7 @@ CCC 的一条 cognitive trajectory = 持久身体（SESSION.md）+ 时间轴（A
 域/面板区块一并删除）。自主巡航改由 CCC 自己驱动（home-serenity 侧 msm autopilot-round 每轮自排下一轮，
 真相源 = S151 SESSION.md §1/§1b/§1c）。**本轮的 cognitiveTrajectory.autopilot 配置段保留**（见下表）——
 它现由 **CCC 侧脚本**读取，ACC 不再消费该段。
-唤醒注册表（serenity_bash trajectory send-later）：唤醒 = 未来时刻 + 一条 message，可唤醒自己或别的 cognitive trajectory；
+唤醒注册表（trajectory send-later）：唤醒 = 未来时刻 + 一条 message，可唤醒自己或别的 cognitive trajectory；
 落点 AGENT_SESSIONS/wake-registry.json，中心调度器到点投递（fire-and-forget；无回执、无回收）。
 运行态诊断（ACC 负责人专用）：acc-diag（① live 运行态 / ①b 唤醒时钟 / ③ 唤醒注册表）。
 
@@ -320,7 +320,7 @@ CCC 的一条 cognitive trajectory = 持久身体（SESSION.md）+ 时间轴（A
   ＋ 轨迹自己 SESSION.md 顶部 frontmatter 的 skills:（这条轨迹额外的，**追加**；同名去重）。
   ✅ **含 轨迹约束角色会话**（旁路的是 ACC 身份与纪律；skill 是"工作资料"，照给）。
   守卫：名字先过安全校验才用于拼路径（防穿越）｜**合并后**统一 32 KB 上限截断｜找不到响亮写 [缺失]。
-  ⚠️ 与 create **无关**（create 刻意不夺绑定，U6）⇒ 注入的门是"**存在绑定**"（serenity_bash trajectory use）。
+  ⚠️ 与 create **无关**（create 刻意不夺绑定，U6）⇒ 注入的门是"**存在绑定**"（trajectory use）。
   失败语义：未配置 / 字段缺失 / 配置损坏 ⇒ **空数组**（= 无 CCC 级供给；轨迹级声明照旧生效）。
   归属（D23）：**机制在 ACC**（读取 + 合并 + 注入 + 守卫），**声明在 CCC**（本键）。
 

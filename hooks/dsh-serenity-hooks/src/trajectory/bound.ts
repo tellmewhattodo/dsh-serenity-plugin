@@ -352,7 +352,7 @@ export function appendBound(
       + `不能作为轨迹「${rec.dirName}」的载体 ⇒ current.dsh_session_bind **未被改写**。\n`
       + '  原因：子会话的消息投递权归宿主 subagent routing，ACC 唤醒/投递会被宿主'
       + '以 `session/agent-busy`（is owned by subagent routing）拒绝 ⇒ 该轨迹**每一条**到点唤醒都送不出去。\n'
-      + '  正确做法：在**根会话**（不是子会话）里执行 serenity_bash trajectory use。'
+      + '  正确做法：在**根会话**（不是子会话）里执行 trajectory use。'
     console.warn(`[serenity-hooks] ✗ 绑定未写入（SESSION_IS_SUBAGENT）：${detail}`)
     return { ok: false, code: 'SESSION_IS_SUBAGENT', detail }
   }

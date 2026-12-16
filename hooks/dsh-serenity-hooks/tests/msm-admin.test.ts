@@ -292,7 +292,7 @@ describe('msm-ops · list / ccc-config / 未知 action', () => {
   it('ccc-config ⇒ 只指路（指针指向唯一正文入口，本身不含正文）', () => {
     const out = runMsm(dir, { action: 'ccc-config' }) as string
     // 正钉：必须指到唯一正文入口
-    expect(out).toContain('serenity_bash admin config docs config')
+    expect(out).toContain('admin config docs config')
     // 反向钉：正文不得在此处复现（复现即为第二真相源）
     // 🔴 2026-10-28：原钉 `cheap-worker.models` —— 该配置段已随 cheap-worker 下线删除 ⇒
     //    这条断言会**恒真**（D253：永久为空的读数是伪证据）。改钉正文里**仍然存在**的键。
@@ -512,7 +512,7 @@ describe('msm-ops · compactRegistryQuality（D237 返回面压缩）', () => {
 describe('msm-ops · runMsmAsync', () => {
   it('非 exec 动作 ⇒ 委托同步实现（不 spawn）', async () => {
     expect(await runMsmAsync(dir, { action: 'list' })).toContain('(no MSM registered)')
-    expect(await runMsmAsync(dir, { action: 'ccc-config' })).toContain('serenity_bash admin config docs config')
+    expect(await runMsmAsync(dir, { action: 'ccc-config' })).toContain('admin config docs config')
   })
 
   it('exec --list 协议 ⇒ 返回条目数组（脚本未被 spawn）', async () => {

@@ -115,10 +115,10 @@ skill 不是"一个文件 ＋ 一堆参考件"，而是一棵**按抽象层排�
 ## 优化回路（改完之后再走一遍）
 
 \`\`\`
-serenity_bash skill index <skill>    ← 先看模型到底会看到什么（露没露、顺序对不对）
-serenity_bash skill check <skill>    ← A3 分层（顶层非桩 ／ 不自述导航 ／ 点名各子树）＋ A1 结构 ＋ A2 链上
+skill index <skill>    ← 先看模型到底会看到什么（露没露、顺序对不对）
+skill check <skill>    ← A3 分层（顶层非桩 ／ 不自述导航 ／ 点名各子树）＋ A1 结构 ＋ A2 链上
                                           （机械，必须全绿）
-serenity_bash skill review <skill>   ← C 档：文字与 ttl 逐条的合规问题清单（要人在环答）
+skill review <skill>   ← C 档：文字与 ttl 逐条的合规问题清单（要人在环答）
 （改 SKILL.md / skill.ttl / references）
    ↑__________________________ 回到第一步
 \`\`\`
@@ -341,7 +341,7 @@ export const SKILL_CAPABILITY: SerenityCapability = {
           '',
           `🔗 skill.ttl 已链上基础链（相对路径由本工具算）：\`${baseChainImport(root, dir)}\``,
           '👉 下一步：填 SKILL.md 的用途/触发条件 → 跑 `check` 让它全绿 → 需要时 `index` 看模型会看到什么。',
-          '   （方法论：`serenity_bash skill guide`；本体工程方法群：`serenity_bash praxis ontology`。）',
+          '   （方法论：`skill guide`；本体工程方法群：`praxis ontology`。）',
         ].join('\n')
       }
 

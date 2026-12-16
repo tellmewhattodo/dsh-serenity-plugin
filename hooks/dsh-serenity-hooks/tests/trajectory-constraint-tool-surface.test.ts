@@ -88,7 +88,7 @@ describe('轨迹约束提示词：不抄清单（清单的真相源在模型手�
   it('但必须给出两条发现路径（否则"不枚举"退化成"不说"）', () => {
     const p = buildTrajectoryBasePrompt(CODE)
     expect(p).toMatch(/tool schemas/i) // 工具面 → 看自己的 schema
-    expect(p).toContain('serenity_bash msm') // MSM 面 → 无参目录
+    expect(p).toContain('`msm`') // MSM 面 → 无参目录
   })
 
   it('🔴 明说清单会随配置变化且无需重启（对照旧行为：模型照旧记忆办事）', () => {

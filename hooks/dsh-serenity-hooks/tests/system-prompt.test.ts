@@ -102,8 +102,8 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     // 🔴 v1.135.0（2026-11-15）：MSM 指引措辞随身份块重写而变，
     //    钉的是「**发现入口必须写在身份块里**」这条判据，⛔ 不是某个冻结措辞。
     //    旧钉 `msm() lists them` 已随本次改写失效（同族：判据不变、措辞可变）。
-    expect(block).toContain('`serenity_bash msm`')
-    expect(block).toContain('`serenity_bash msm <name> [args...]`')
+    expect(block).toContain('`msm`')
+    expect(block).toContain('`msm <name> [args...]`')
   })
 
   /**

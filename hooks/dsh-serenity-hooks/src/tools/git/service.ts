@@ -109,7 +109,7 @@ function git(root: string, args: string[], timeoutMs: number = localTimeout()): 
 
 function getCurrentBranch(root: string): string {
   const r = git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])
-  if (!r.ok || !r.stdout) throw new Error('serenity_bash git: cannot determine current branch')
+  if (!r.ok || !r.stdout) throw new Error('git: cannot determine current branch')
   return r.stdout
 }
 
@@ -127,7 +127,7 @@ function verifyHint(branch: string): string {
 }
 
 const REJECTED_TEXT = (branch: string): string =>
-  `[REJECTED] Push to origin/${branch} was rejected (non-fast-forward).\n\nRemote has new commits and your local branch is behind. Suggested actions:\n  1. Use bash: git fetch origin ${branch}\n  2. Inspect remote changes: git log HEAD..origin/${branch}\n  3. Merge or rebase: git merge origin/${branch} or git rebase origin/${branch}\n  4. Resolve conflicts manually if any: git add ... && git commit\n  5. Push again: serenity_bash git push`
+  `[REJECTED] Push to origin/${branch} was rejected (non-fast-forward).\n\nRemote has new commits and your local branch is behind. Suggested actions:\n  1. Use bash: git fetch origin ${branch}\n  2. Inspect remote changes: git log HEAD..origin/${branch}\n  3. Merge or rebase: git merge origin/${branch} or git rebase origin/${branch}\n  4. Resolve conflicts manually if any: git add ... && git commit\n  5. Push again: git push`
 
 /**
  * 推送并把结果**如实**翻成文本（`hard` = 作为独立动作时应抛错）。
@@ -228,7 +228,7 @@ export function runGit(root: string, args: GitArgs): JsonValue {
       const ls = checkLocalstoreGitCompliance(root)
       if (!ls.ok) throw new Error(ls.reason)
       if (!args.message || args.message.trim() === '') {
-        throw new Error('serenity_bash git commit: missing required arg "message"')
+        throw new Error('git commit: missing required arg "message"')
       }
       const paths = (args.paths ?? []).map((p) => p.trim()).filter((p) => p !== '')
       const scoped = paths.length > 0
@@ -255,19 +255,19 @@ export function runGit(root: string, args: GitArgs): JsonValue {
       //   ⚠️ **风险边界**：`-A` 只作用于**给定的 pathspec**，不会扩大成整仓
       //   （那正是 `add -A`（无 pathspec）才有的行为，本函数未传 paths 时仍走那条老路）。
       const addR = git(root, scoped ? ['add', '-A', '--', ...paths] : ['add', '-A'])
-      if (addR.timedOut) throw new Error(`serenity_bash git commit: git add timed out (${localTimeout() / 1000}s)`)
-      if (!addR.ok) throw new Error(`serenity_bash git commit: git add failed\n${addR.stderr || addR.stdout}`)
+      if (addR.timedOut) throw new Error(`git commit: git add timed out (${localTimeout() / 1000}s)`)
+      if (!addR.ok) throw new Error(`git commit: git add failed\n${addR.stderr || addR.stdout}`)
 
       // 2) 提交（同样按 paths 限定）
       const commitR = git(
         root,
         scoped ? ['commit', '-m', args.message, '--', ...paths] : ['commit', '-m', args.message],
       )
-      if (commitR.timedOut) throw new Error(`serenity_bash git commit: git commit timed out (${localTimeout() / 1000}s)`)
+      if (commitR.timedOut) throw new Error(`git commit: git commit timed out (${localTimeout() / 1000}s)`)
       const combined = `${commitR.stdout}\n${commitR.stderr}`
       if (combined.includes('nothing to commit')) return '(nothing to commit — working tree clean)'
       if (!commitR.ok) {
-        throw new Error(`serenity_bash git commit: git commit failed\n${commitR.stderr || commitR.stdout}`)
+        throw new Error(`git commit: git commit failed\n${commitR.stderr || commitR.stdout}`)
       }
 
       const lines: string[] = [(commitR.stdout || commitR.stderr || 'committed').trimEnd()]
@@ -278,7 +278,7 @@ export function runGit(root: string, args: GitArgs): JsonValue {
       }
       // 3) 🆕 默认随后推送（`noPush` 可关）—— 提交与持久化不再分家
       if (args.noPush) {
-        lines.push('⚠️ 按 `noPush` 只提交到**本地** —— 尚未推送到 origin。推送：serenity_bash git push')
+        lines.push('⚠️ 按 `noPush` 只提交到**本地** —— 尚未推送到 origin。推送：git push')
         return lines.join('\n')
       }
       const p = pushCore(root)
@@ -293,7 +293,7 @@ export function runGit(root: string, args: GitArgs): JsonValue {
     case 'pull': {
       if (!hasRemote(root)) {
         throw new Error(
-          'serenity_bash git pull: no remote configured. Add one with:\n  git remote add origin <url>',
+          'git pull: no remote configured. Add one with:\n  git remote add origin <url>',
         )
       }
       const branch = getCurrentBranch(root)
@@ -320,9 +320,9 @@ export function runGit(root: string, args: GitArgs): JsonValue {
         mErr.includes('rejected') ||
         mErr.includes('could not be applied')
       ) {
-        return `[REJECTED] Pull from origin/${branch} was rejected (non-fast-forward).\n\nRemote has new commits and your local history diverged from remote (non-fast-forward). Suggested actions:\n  1. Inspect differences: serenity_bash git log HEAD..origin/${branch}\n  2. Merge manually with bash: git merge origin/${branch}\n  3. Or rebase: git rebase origin/${branch}\n  4. Resolve conflicts manually if any: git add <file> && git commit\n  5. Push: serenity_bash git push`
+        return `[REJECTED] Pull from origin/${branch} was rejected (non-fast-forward).\n\nRemote has new commits and your local history diverged from remote (non-fast-forward). Suggested actions:\n  1. Inspect differences: git log HEAD..origin/${branch}\n  2. Merge manually with bash: git merge origin/${branch}\n  3. Or rebase: git rebase origin/${branch}\n  4. Resolve conflicts manually if any: git add <file> && git commit\n  5. Push: git push`
       }
-      throw new Error(`serenity_bash git pull failed:\n${mergeResult.stderr || mergeResult.stdout}`)
+      throw new Error(`git pull failed:\n${mergeResult.stderr || mergeResult.stdout}`)
     }
     case 'log': {
       // 对齐 osp：-n 默认 10，max 100（运行时兜底 + schema minimum/maximum 双保险）

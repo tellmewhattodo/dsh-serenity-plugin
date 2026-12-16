@@ -128,7 +128,7 @@ export const MANUALS: readonly ManualEntry[] = [
     audience: '要写一个新 MSM（Mech / Semi-Mech）或维护既有 MSM 的人',
     when: '要新增一个 MSM 脚本、或某个 MSM 的行为／参数／退出码该怎么定的时候',
     summary: 'Mech 与 Semi-Mech 的分层 ／ 注册与写保护 ／ 参数与退出码约定 ／ 什么时候不该做成 MSM',
-    carrier: { kind: 'native', entry: 'serenity_bash admin msm guide' },
+    carrier: { kind: 'native', entry: 'admin msm guide' },
   },
   {
     id: 'cro',
@@ -136,7 +136,7 @@ export const MANUALS: readonly ManualEntry[] = [
     audience: '要给自己写 CRO 程序（决定什么时候该被唤醒）的轨迹',
     when: '要让某条轨迹定时自查、或要改已存在的 `cro-rule.ts`（或把旧形态改写成它）时',
     summary: '判据的结构（纯函数）／ 快照里给了什么 ／ 什么算"该唤起" ／ 写好怎么验',
-    carrier: { kind: 'native', entry: 'serenity_bash trajectory cro-guide' },
+    carrier: { kind: 'native', entry: 'trajectory cro-guide' },
   },
   {
     id: 'skill-authoring',
@@ -144,7 +144,7 @@ export const MANUALS: readonly ManualEntry[] = [
     audience: '要新建或重构一个 skill 的 agent',
     when: '要写 skill、或某个 skill「看着乱／模型老不用它」要重构时',
     summary: 'skill 目录结构 ／ ontology 建模 ／ 分层与质量门 ／ 优化回路',
-    carrier: { kind: 'native', entry: 'serenity_bash skill guide' },
+    carrier: { kind: 'native', entry: 'skill guide' },
   },
 ]
 
@@ -169,7 +169,7 @@ export function renderManual(m: ManualEntry): string {
     '',
     `摘要：${m.summary}`,
     '',
-    '还想知道容器里有哪些别的说明：serenity_bash admin config docs',
+    '还想知道容器里有哪些别的说明：admin config docs',
   ].join('\n')
 }
 
@@ -190,7 +190,7 @@ export function renderManualsIndex(entries: readonly ManualEntry[] = MANUALS): s
     '',
     '说明类内容已超过单次返回的合适篇幅 ⇒ 先读目录，再按章取详情。',
     '',
-    '用法：serenity_bash admin config docs <章节id>',
+    '用法：admin config docs <章节id>',
     '',
   ]
   for (const m of entries) {

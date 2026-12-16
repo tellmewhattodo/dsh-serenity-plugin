@@ -155,7 +155,7 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
     // ⚠️ `msms` 现在可能是 `undefined`（D181：字段缺省 = 不收窄）⇒ 必须先兜空
     if ((profile.msms ?? []).includes(toolName)) {
       return {
-        deny: `"${toolName}" is a registered MSM, not a direct tool in this trajectory — run it through serenity_bash: serenity_bash msm ${toolName} <args> (or serenity_bash msm --help ${toolName} for usage)`,
+        deny: `"${toolName}" is a registered MSM, not a direct tool in this trajectory — run it through serenity_bash: msm ${toolName} <args> (or msm --help ${toolName} for usage)`,
         kind: 'deny',
       }
     }
@@ -232,8 +232,8 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
         const isFile = rel.endsWith('/mech-registry.json')
         return {
           deny: isFile
-            ? `mech-registry.json is ACC-managed (${rel}) — use serenity_bash admin msm register/deregister instead of writing it directly`
-            : `"${rel}" is an ancestor of the ACC-managed mech-registry.json — removing/moving it would destroy the registry; the registry is managed by serenity_bash admin msm register/deregister`,
+            ? `mech-registry.json is ACC-managed (${rel}) — use admin msm register/deregister in serenity_bash instead of writing it directly`
+            : `"${rel}" is an ancestor of the ACC-managed mech-registry.json — removing/moving it would destroy the registry; the registry is managed by admin msm register/deregister in serenity_bash`,
           kind: 'deny',
         }
       }

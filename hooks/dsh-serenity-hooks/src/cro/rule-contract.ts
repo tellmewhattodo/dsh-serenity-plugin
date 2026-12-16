@@ -73,7 +73,7 @@ export function checkRuleExport(mod: { default?: unknown }): Checked<Rule> {
     return {
       ok: false,
       error:
-        '判据文件必须 `export default` 一个函数 —— 详见 `serenity_bash trajectory cro-guide`' +
+        '判据文件必须 `export default` 一个函数 —— 详见 `trajectory cro-guide`' +
         '（⚠️ 旧形态 continuous-re-occurrence.ts 已不再执行，⛔ 别改回那个名字：改了也不会生效）',
     }
   }

@@ -91,7 +91,7 @@ function viewConfigSummary(root: string): JsonValue {
     cccRoot: root,
     sections: Object.keys(cfg),
     values: toJson(cfg),
-    note: 'This is a **current-value summary** (only keys with values are shown; long values truncated). How to fill each section, and what a wrong value does ⇒ serenity_bash admin config docs config',
+    note: 'This is a **current-value summary** (only keys with values are shown; long values truncated). How to fill each section, and what a wrong value does ⇒ admin config docs config',
   }
 }
 
@@ -161,7 +161,7 @@ export const ADMIN_CAPABILITY: SerenityCapability = {
       //    ⇒ 两端都要有指针；只从一端发，从另一端进来的人照样看不到。
       'IM BRIDGE: how to send / configure routes / look up the other party\'s channel user id — ' +
       'send / send-file / users / status / contacts + the three-step route recipe ⇒ config docs im-bridge. ' +
-      'Execution of registered MSMs belongs to `serenity_bash msm <name> [args...]`; this command manages the container.',
+      'Execution of registered MSMs belongs to `msm <name> [args...]`; this command manages the container.',
     parameters: {
       domain: {
         type: 'string',
@@ -239,7 +239,7 @@ export const ADMIN_CAPABILITY: SerenityCapability = {
           case '': {
             return {
               config: viewConfigSummary(root),
-              docs: 'Full configuration reference (how to fill each section, what a wrong value does) → serenity_bash admin config docs config',
+              docs: 'Full configuration reference (how to fill each section, what a wrong value does) → admin config docs config',
             }
           }
           // ── 原 role 域四动作（并入本域） ──
@@ -257,7 +257,7 @@ export const ADMIN_CAPABILITY: SerenityCapability = {
       if (domain === 'msm') {
         const mgmtActions: string[] = ['register', 'deregister', 'check', 'guide', 'catalog', 'ccc-config']
         if (!mgmtActions.includes(action)) {
-          throw new Error(`admin msm requires action: ${mgmtActions.join(' | ')} (execution: serenity_bash msm <name> [args...])`)
+          throw new Error(`admin msm requires action: ${mgmtActions.join(' | ')} (execution: msm <name> [args...])`)
         }
         // 同步执行（register/deregister 走 git 精提交；check/guide/catalog/ccc-config 纯读）
         const out = runMsm(root, {

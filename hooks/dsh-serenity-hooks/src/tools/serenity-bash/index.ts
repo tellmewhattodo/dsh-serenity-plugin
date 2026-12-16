@@ -39,7 +39,7 @@ export function createSerenityBashTool(ctx: Context) {
       command: {
         type: 'string',
         required: true,
-        description: 'The serenity_bash command to execute (one simple command; run `help` to list the supported commands).',
+        description: 'The command line to execute — write the command itself, without prefixing the tool name `serenity_bash` (one simple command; run `help` to list the supported commands).',
       },
     },
     output: {

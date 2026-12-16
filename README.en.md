@@ -110,7 +110,7 @@ An ordinary working day looks like this:
 - **Change code and pass the gates**: typecheck, host type reconciliation, full test suite, coverage,
   build, packed-file audit.
 - **Dev track**: bump `x.y.z-dev.N` → deploy to the local profile → restart `dsh web` → verify with
-  real readings (`accVersion` from `serenity_bash dashboard health`, content check of the installed
+  real readings (`accVersion` from `dashboard health`, content check of the installed
   copy, one real command and its receipt) — "tests are green" is not the same as "the running process
   is new".
 - **Release track**: only after a topic closes — finalize the version, write the changelog, run every
@@ -139,7 +139,7 @@ dsh web
 # 3 verify: open a session inside a directory that has a .serenity marker
 #   · the session starts with the container identity and the skill catalog
 #   · a status capsule appears next to the session title (green dot + SAFE slider)
-#   · have it run serenity_bash dashboard health: all three self-checks pass
+#   · have it run dashboard health: all three self-checks pass
 ```
 
 Uninstall: `dsh plugin --profile web remove @shgroup/dsh-serenity-hooks`
@@ -159,7 +159,7 @@ After installing, a first session can go like this:
 
 1. Open a session inside the container directory and tell it to read `SESSION.md` (or create a new
    trajectory);
-2. Have it run `serenity_bash dashboard health` and confirm all three self-checks pass;
+2. Have it run `dashboard health` and confirm all three self-checks pass;
 3. Tell it directly what you want to work on over the long term — it will first write the goal,
    boundaries and open questions into the trajectory, then start;
 4. You can right-click the trajectory row in the left sidebar to name it, pin it, or view details.
@@ -227,7 +227,7 @@ Every ACC capability is a **native command of `serenity_bash`** — file operati
 MSMs, credentials, skills, trajectories and container administration all go through one command entry
 (§4.3). There is no layer of "hidden old tools": nothing else is registered, hidden from the model and
 then proxied by `serenity_bash`. Each command's full documentation is exactly what
-`serenity_bash help <command>` prints.
+`help <command>` prints.
 
 ### 4.2 What `serenity_bash` is
 
@@ -247,7 +247,7 @@ then proxied by `serenity_bash`. Each command's full documentation is exactly wh
 - Whether safe mode is **on** or **off**, `serenity_bash` stays visible and usable; safe mode only
   decides whether native `bash` is hidden
 
-Two-layer help: `serenity_bash help` lists the full table, `serenity_bash help <command>` gives one
+Two-layer help: `help` lists the full table, `help <command>` gives one
 command's usage, read/write status and full documentation.
 
 ### 4.3 Command table
@@ -296,12 +296,12 @@ and they cost no context).
 **command-level** `commands` (the `serenity_bash` command allow-list; same three states as `tools`:
 absent = no narrowing / `[]` = refuse everything except `help` / non-empty = only those listed).
 Out-of-bounds calls ⇒ `COMMAND_DENIED` (exit code 126); `help` is always available.
-`serenity_bash admin config validate` checks unknown command names, and
-`serenity_bash admin config list` includes a `commands` column in its summary.
+`admin config validate` checks unknown command names, and
+`admin config list` includes a `commands` column in its summary.
 
 ### 4.6 Runtime diagnosis
 
-`serenity_bash dashboard diag` (always visible, no declaration needed): live sessions / wake
+`dashboard diag` (always visible, no declaration needed): live sessions / wake
 scheduler clock / CRO-enabled trajectories / wake registry (future vs overdue).
 
 ## 5 What you will see in the interface
@@ -433,7 +433,7 @@ of working is not locked to one version.
 
 **Nothing happens after install?**
 Check that you are inside a directory with `.serenity` — outside a container the plugin does nothing
-at all. Then have it run `serenity_bash dashboard health` for the three self-checks.
+at all. Then have it run `dashboard health` for the three self-checks.
 
 **Why did `bash` disappear?**
 Safe mode is on. That is by design, not a fault: turn the SAFE slider off and native `bash` returns;
@@ -451,7 +451,7 @@ account's TOTP binding.
 
 **Context is nearly full — what now?**
 Have the agent write progress back into `SESSION.md`, then do an in-place rebuild
-(`serenity_bash trajectory rebuild`) — the carrier is replaced, the trajectory is untouched, and you
+(`trajectory rebuild`) — the carrier is replaced, the trajectory is untouched, and you
 never open a new session by hand.
 
 **How do I connect from a phone or another editor?**
@@ -479,8 +479,8 @@ it back by hand).
 **How do I configure trajectory declarations, scheduled wakes, and CRO?**
 Each lives where it belongs: the declaration surface (what `trajectory.json` accepts and what the
 defaults are) is §3.0.1 of the standard; the tool's own manual is
-`serenity_bash admin config docs trajectory-self` and `serenity_bash admin config docs
-trajectory-constraint`; the CRO authoring guide is `serenity_bash trajectory cro-guide`.
+`admin config docs trajectory-self` and `admin config docs
+trajectory-constraint`; the CRO authoring guide is `trajectory cro-guide`.
 
 ## 10 Further reading and for developers
 

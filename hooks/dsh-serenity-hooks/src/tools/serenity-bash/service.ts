@@ -15,7 +15,7 @@ import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../
 import { trajectoryConstraintForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
 import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, type CcFsArgs } from '../fs/service.js'
-import { parseSerenityBash, type SerenityBashCall } from './parse.js'
+import { parseSerenityBash } from './parse.js'
 import { pathOperandsOf, translateCall, type SerenityBashIr } from './translate.js'
 import { planSerenityCommand, type SerenityCommandPlan } from './plan.js'
 import { isUncappedCommand, serenityBashHelpFor, serenityBashHelpText } from './registry.js'
@@ -165,15 +165,6 @@ function textOutcome(text: string, root: string): SerenityBashOutcome {
   }
 }
 
-/**
- * Prompt text spells commands as `serenity_bash msm …`; a model sometimes fills that whole
- * string into `command`. Strip the tool name itself so both spellings work.
- */
-function unwrapSelfPrefix(call: SerenityBashCall): SerenityBashCall {
-  if (call.name !== 'serenity_bash' || call.args.length === 0) return call
-  return { name: call.args[0]!, args: call.args.slice(1) }
-}
-
 function normaliseOutput(ir: SerenityBashIr, value: unknown, root: string): SerenityBashOutcome {
   switch (ir.op) {
     case 'exists': {
@@ -234,7 +225,15 @@ function preflight(
   if (!parsed.ok) {
     return { refused: fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2) }
   }
-  const call = unwrapSelfPrefix(parsed.call)
+  const call = parsed.call
+  if (call.name === 'serenity_bash') {
+    return {
+      refused: fail(
+        'UNSUPPORTED_COMMAND: do not prefix the command with the tool name "serenity_bash" — write the command itself, e.g. `msm <name>`',
+        127,
+      ),
+    }
+  }
   const translated = translateCall(call)
   if (!translated.ok) {
     const code = translated.failure.code === 'UNSUPPORTED_COMMAND' ? 127 : 2
