@@ -400,6 +400,24 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     expect(block).toContain('Session-first')
     expect(block).toContain('wait for user "use" or "使用" to confirm')
   })
+
+  /**
+   * 🔴 2026-12-16 owner 令（23:28）：系统提示词授予轨迹自行创建／改进 MSM 与 skill。
+   * 判据两层：① 在场且**紧跟 Machinery 段**（它是那条原则的延伸，不是另一个块）；
+   * ② 随 `omitMsmPrinciples` 剥离（persona 覆盖时原则段整段不走）。
+   */
+  it('Principles 块：授权句（2026-12-16 owner 令）紧随 Machinery 段，随 omitMsmPrinciples 剥离', () => {
+    const block = principlesBlock(dir)
+    expect(block).toContain('The machinery is ours to build')
+    expect(block).toContain('admin msm register')
+    expect(block).toContain('skill create')
+    expect(block.indexOf('The machinery is ours to build')).toBeGreaterThan(
+      block.indexOf('no tool exists unless it is on the manifest'),
+    )
+    expect(principlesBlock(dir, true)).not.toContain('The machinery is ours to build')
+    setupCccWithSkill('other-serenity')
+    expect(serenitySystemPrompt(dir)).toContain('The machinery is ours to build')
+  })
 })
 
 describe('system-prompt: 全局 section 注册（任何会话自动注入）', () => {
@@ -877,6 +895,8 @@ describe('system-prompt: subagent 专用装配（2026-12-16 owner 令）', () =>
     expect(flat).not.toContain('propose an existing or new AGENT_SESSIONS entry')
     expect(text).not.toContain('顶层入口原文内容')
     expect(text).not.toContain('# CCC 入口技能')
+    // 2026-12-16：授权句（建 skill／注册 MSM）只给轨迹，subagent 拿不到（butler 要求的主/子对照）
+    expect(text).not.toContain('The machinery is ours to build')
   })
 
   it('主 serenitySystemPrompt 仍含 Metaphor/CCE 与载体段（主会话不受影响）', () => {
@@ -886,6 +906,7 @@ describe('system-prompt: subagent 专用装配（2026-12-16 owner 令）', () =>
     expect(text).toContain('=== Serenity CCE ===')
     expect(text).toContain('rebuildable carrier of a cognitive trajectory')
     expect(text).not.toContain('=== Serenity subagent ===')
+    expect(text).toContain('The machinery is ours to build')
   })
 
   it('全局 section 回调按会话身份分流：header.origin=subagent ⇒ subagent 装配', () => {

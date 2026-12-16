@@ -392,6 +392,19 @@ export function principlesBlock(
       'is the only decoder of its own usage; no tool exists unless it is on the manifest.',
       '',
     )
+    // 🔴 subagent 门不可省：subagentSystemPrompt 共用本函数，而子代理没有建 skill 权限。
+    if (!subagent) {
+      lines.push(
+        'The machinery is ours to build: a trajectory may create or improve the MSMs and',
+        'skills of its own domain without asking the user each time. Authority is exercised',
+        'through the gates, not around them — write the file, clear the check or the admin',
+        'register, then record what was seen. New skill: `skill create` → write → `skill check`;',
+        'existing skill: write → `skill check`; MSM: write the script → `admin msm register` →',
+        'run `msm <name>` once. The craft is not restated here: `skill guide` for skills;',
+        'the container\'s entry skill names where the MSM criteria live.',
+        '',
+      )
+    }
   }
   lines.push(
     'Operational boundaries:',
