@@ -433,3 +433,49 @@ test('verify-installed：成功路径也必须印"不验真机跑得对"的边�
   expect(r.stdout).toContain('不验「它在真机上跑得对」')
   rmSync(home, { recursive: true, force: true })
 })
+
+/**
+ * v1.157.0（owner 令 2026-12-16）：「dsp-develop 的 `sys` 不应当存在」。
+ * 反向钉：`sys` 不再被识别（必须响亮失败，而不是悄悄保留一条白名单透传）。
+ */
+test('sys 已移除：调用为未知子命令（exit 1）', () => {
+  requireBun()
+  const r = runDshDevelop('sys', 'git', 'status')
+  expect(r.status).toBe(1)
+  expect(r.stdout).toContain('未知子命令')
+})
+
+/**
+ * 正向钉：接管 `sys` 真实需求的一等命令必须在 list 里（否则删了 sys 却没补通道）。
+ */
+test('list 含接管 sys 能力的一等子命令', () => {
+  requireBun()
+  const r = runDshDevelop('list')
+  expect(r.status).toBe(0)
+  // 按 ` | ` 分槽后取命令名，⛔ 不能用子串匹配（`tag` 曾匹配到 `tagX` 的假绿）
+  const tokens = new Set(r.stdout.split('|').map((s) => s.trim().split(/\s+/)[0]))
+  expect(tokens.has('log')).toBe(true)
+  for (const cmd of ['tag', 'push-tag', 'ls-remote', 'log', 'show', 'amend', 'host-diff', 'http-get', 'ports']) {
+    expect(tokens.has(cmd), `list 缺少子命令: ${cmd}`).toBe(true)
+  }
+})
+
+test('一等子命令的参数校验：缺参/坏参都响亮失败（exit 1~2）', () => {
+  requireBun()
+  expect(runDshDevelop('tag').status).not.toBe(0)
+  expect(runDshDevelop('tag', '1.2').stdout).toContain('版本号须为 x.y.z')
+  expect(runDshDevelop('show').stdout).toContain('show 需要 revision')
+  expect(runDshDevelop('amend').stdout).toContain('amend 需要消息')
+  expect(runDshDevelop('http-get').stdout).toContain('http-get 需要 http(s) URL')
+  expect(runDshDevelop('ls-remote', 'upstream').stdout).toContain('remote 只能是')
+  expect(runDshDevelop('host-diff', '0.0.1').stdout).toContain('host-diff 需要两个宿主版本')
+  expect(runDshDevelop('log', '0').stdout).toContain('1~200')
+})
+
+test('log 1 能读到本仓提交（读数器真的读到了东西）', () => {
+  requireBun()
+  const r = runDshDevelop('log', '1')
+  expect(r.status).toBe(0)
+  expect(r.stdout.trim().split('\n').length).toBe(1)
+  expect(r.stdout).toMatch(/[0-9a-f]{7,}/)
+})

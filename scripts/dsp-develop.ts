@@ -68,23 +68,6 @@ const LANDING_JOB_INTERVAL_MS = 60_000
  */
 const RESTART_PROBE_BUDGET_MS = 15_000
 
-/**
- * `sys` 子命令的可执行白名单（safe-mode 下 agent 唯一的宿主侧执行面）。
- *
- * 分两档，判据不同：
- *   · **只读诊断**（ps/ss/curl/lsof/pgrep/date/ls/git…）= 拿读数，不该有副作用；
- *   · **宿主维护**（systemctl/systemd-run）= 会改动运行态，故在 `sys` 分支里另加一条
- *     「必须带 `--user`」的守卫（容器只该管自己的用户级单元）。
- * 🔴 2026-12-13（owner 令「你接白名单吧」）把后一档接进来的理由：host-daemon 的 timer
- * 曾在四天里**没有下一次触发**（`list-timers` 的 NEXT/LEFT 均为 `-`），而当时容器内
- * 没有任何通道能修它 ⇒ 只能等 owner 手工敲命令。看门狗的意义是"无人值守"，
- * 修它的手也必须能在无人值守时伸得出去。
- */
-const SYS_ALLOWED = [
-  ...['ps', 'ss', 'curl', 'lsof', 'pgrep', 'pkill', 'kill', 'sleep', 'date', 'ls', 'xdg-open', 'zstd', 'git'],
-  ...['systemctl', 'systemd-run'],
-]
-
 const GIT_SSH = process.env.GIT_SSH_COMMAND
   ?? `ssh -F /dev/null -i ${process.env.SERENITY_GITLAB_KEY ?? join(HOME_DIR, '.ssh', 'id_ed25519_gitlab')} -o IdentitiesOnly=yes`
 // GitHub 走 SSH-over-443（ssh.github.com:443）：家庭网络常封 22 端口
@@ -1182,6 +1165,161 @@ function cmdGithubLs(remote?: string): void {
   console.log(`[dsp-develop] ✓ ${target} 可达，heads:\n${r.stdout.trim() || '(空，新仓库)'}`)
 }
 
+// ── 一等 git／诊断子命令（1.157.0：替代被移除的 `sys` 通配透传） ──
+// 判据：每个命令只做一件具名的事，参数按位置/白名单取值，⛔ 不接受任意可执行文件。
+// 常见误用都通过 fail() 响亮报错，而不是静默跑成另一件事。
+
+const KNOWN_GIT_REMOTES = ['github', OMD_SH_REMOTE] as const
+
+function requireReleaseVersion(raw: string | undefined, cmd: string): string {
+  if (!raw) fail(`${cmd} 需要版本号: dsp-develop ${cmd} <x.y.z>`)
+  if (!/^\d+\.\d+\.\d+$/.test(raw)) fail(`${cmd} 版本号须为 x.y.z（收到 ${raw}）`)
+  return raw
+}
+
+function resolveKnownRemote(raw: string | undefined, cmd: string): string {
+  const target = raw ?? 'github'
+  if (!(KNOWN_GIT_REMOTES as readonly string[]).includes(target)) {
+    fail(`${cmd} 的 remote 只能是 ${KNOWN_GIT_REMOTES.join(' | ')}（收到 ${target}）`)
+  }
+  if (target === OMD_SH_REMOTE) ensureRemote(OMD_SH_REMOTE, OMD_SH_URL)
+  return target
+}
+
+function cmdTag(version?: string, message?: string): void {
+  const v = requireReleaseVersion(version, 'tag')
+  const name = `v${v}`
+  const existing = run('git', ['rev-parse', '-q', '--verify', `refs/tags/${name}`], { cwd: REPO_ROOT, quiet: true })
+  if (existing.status === 0) fail(`tag ${name} 已存在；不覆盖已打标签（先确认是否真的需要删了重打）`, 2)
+  const msg = message && message.trim() !== '' ? message : name
+  const r = run('git', ['tag', '-a', name, '-m', msg], { cwd: REPO_ROOT, quiet: true })
+  if (r.status !== 0) fail(`git tag ${name} 失败: ${r.stderr}`, 2)
+  const obj = run('git', ['rev-parse', name], { cwd: REPO_ROOT, quiet: true }).stdout.trim()
+  const peel = run('git', ['rev-parse', `${name}^{}`], { cwd: REPO_ROOT, quiet: true }).stdout.trim()
+  console.log(`[dsp-develop] ✓ annotated tag ${name}（object ${obj}，peel ${peel}）`)
+}
+
+function cmdPushTag(version?: string, remote?: string): void {
+  const v = requireReleaseVersion(version, 'push-tag')
+  const name = `v${v}`
+  const local = run('git', ['rev-parse', `refs/tags/${name}`], { cwd: REPO_ROOT, quiet: true })
+  if (local.status !== 0) fail(`本地没有 tag ${name}（先 dsp-develop tag ${v}）`, 2)
+  const tagObj = local.stdout.trim()
+  const targets = remote ? [resolveKnownRemote(remote, 'push-tag')] : ['github', OMD_SH_REMOTE]
+  let bad = 0
+  for (const target of targets) {
+    if (target === OMD_SH_REMOTE) ensureRemote(OMD_SH_REMOTE, OMD_SH_URL)
+    const push = run('git', ['push', target, `refs/tags/${name}`], {
+      cwd: REPO_ROOT, quiet: true, env: { GIT_SSH_COMMAND: GIT_SSH_GITHUB },
+    })
+    const ls = run('git', ['ls-remote', '--tags', target, `refs/tags/${name}`], {
+      cwd: REPO_ROOT, quiet: true, env: { GIT_SSH_COMMAND: GIT_SSH_GITHUB },
+    })
+    const remoteObj = ls.stdout.trim().split('\n')
+      .map((line) => line.split('\t')[0]?.trim() ?? '')
+      .find((s) => s !== '') ?? ''
+    if (ls.status === 0 && remoteObj === tagObj) {
+      console.log(`[dsp-develop] ✓ ${target} refs/tags/${name} = ${tagObj}`)
+      continue
+    }
+    bad++
+    console.error(`[dsp-develop] 🔴 ${target} 未对上：本地 ${tagObj} ／ 远端 ${remoteObj || '(无)'} ／ push exit ${push.status}`)
+    if (push.stderr.trim()) console.error(push.stderr.trim().split('\n').slice(0, 3).join('\n'))
+  }
+  if (bad > 0) fail(`push-tag 有 ${bad} 个远端未验证通过`, 2)
+}
+
+function cmdLsRemote(remote?: string, ref?: string): void {
+  const target = resolveKnownRemote(remote, 'ls-remote')
+  const args = ['ls-remote', target]
+  if (ref !== undefined) {
+    if (ref.startsWith('-')) fail(`ls-remote 的 ref 不能以 - 开头（收到 ${ref}）`)
+    args.push(ref)
+  }
+  const r = run('git', args, { cwd: REPO_ROOT, quiet: true, env: { GIT_SSH_COMMAND: GIT_SSH_GITHUB } })
+  if (r.status !== 0) {
+    if (r.stderr.trim()) console.error(r.stderr.trim())
+    fail(`ls-remote ${target} 失败 (exit ${r.status})`, 2)
+  }
+  console.log(r.stdout.trim() || `[dsp-develop] ${target} 无匹配 ref`)
+}
+
+function cmdLog(count?: string): void {
+  const n = count === undefined ? 10 : parseInt(count, 10)
+  if (!Number.isInteger(n) || n < 1 || n > 200) fail('log 的条数须为 1~200 的整数')
+  const r = run('git', ['log', '--oneline', '-n', String(n)], { cwd: REPO_ROOT, quiet: true })
+  if (r.status !== 0) fail(`git log 失败: ${r.stderr}`, 2)
+  console.log(r.stdout.trim())
+}
+
+function cmdShow(rev?: string): void {
+  if (!rev) fail('show 需要 revision（如 HEAD / v1.44.0 / v1.44.0:<path>）')
+  if (rev.startsWith('-')) fail(`show 的 revision 不能以 - 开头（收到 ${rev}）`)
+  const r = run('git', ['show', rev], { cwd: REPO_ROOT, quiet: true })
+  if (r.status !== 0) {
+    if (r.stderr.trim()) console.error(r.stderr.trim())
+    fail(`git show ${rev} 失败 (exit ${r.status})`, 2)
+  }
+  console.log(r.stdout.trimEnd())
+}
+
+function cmdAmend(message?: string): void {
+  if (!message) fail('amend 需要消息: dsp-develop amend <message>')
+  const r = run('git', ['commit', '--amend', '-m', message], { cwd: REPO_ROOT, quiet: true })
+  if (r.status !== 0) {
+    if (r.stdout.trim()) console.error(r.stdout.trim())
+    if (r.stderr.trim()) console.error(r.stderr.trim())
+    fail(`git commit --amend 失败 (exit ${r.status})`, 2)
+  }
+  console.log(`[dsp-develop] ✓ amended HEAD: ${message}`)
+}
+
+function cmdHostDiff(verA?: string, verB?: string, out?: string): void {
+  const verRe = /^[0-9A-Za-z.@_-]+$/
+  if (!verA || !verB) fail('host-diff 需要两个宿主版本: dsp-develop host-diff <verA> <verB> [outFile]')
+  if (!verRe.test(verA) || !verRe.test(verB)) fail(`宿主版本含非法字符: ${verA} / ${verB}`)
+  const dirA = join(REPO_ROOT, '_tmp', `host-${verA}`)
+  const dirB = join(REPO_ROOT, '_tmp', `host-${verB}`)
+  for (const [dir, ver] of [[dirA, verA], [dirB, verB]] as const) {
+    if (!existsSync(dir)) fail(`宿主快照不存在: _tmp/host-${ver}（先 dsp-develop host-fetch ${ver}）`, 2)
+  }
+  const outPath = out ?? join(REPO_ROOT, '_tmp', `host-diff-${verA}-vs-${verB}.txt`)
+  // git diff --no-index 有差异即 exit 1；--output 落盘所以 stdout 不会被吞。
+  const r = run('git', ['diff', '--no-index', '--stat', `--output=${outPath}`, dirA, dirB], { cwd: REPO_ROOT, quiet: true })
+  if (r.status > 1) fail(`git diff --no-index 失败 (exit ${r.status}): ${r.stderr}`, 2)
+  const size = existsSync(outPath) ? statSync(outPath).size : 0
+  console.log(`[dsp-develop] ✓ 差异统计已写入 ${outPath}（${size} 字节；exit ${r.status}）`)
+}
+
+function cmdHttpGet(argv: string[]): void {
+  let url = ''
+  let maxTime = '8'
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!
+    if (a === '--max-time') { maxTime = argv[++i] ?? ''; continue }
+    if (a.startsWith('-')) fail(`http-get 不认这个参数: ${a}`)
+    if (url !== '') fail('http-get 只接受一个 URL')
+    url = a
+  }
+  if (!/^https?:\/\//.test(url)) fail('http-get 需要 http(s) URL: dsp-develop http-get <url> [--max-time <s>]')
+  if (!/^\d+$/.test(maxTime) || Number(maxTime) < 1) fail(`--max-time 须为正整数秒（收到 ${maxTime}）`)
+  // `--max-time` 与 run('curl') 同一行：curl-timeout.test.ts 按行扫这个形态。
+  const r = run('curl', ['-sS', '-L', '--max-time', maxTime, '-w', '\n[dsp-develop] HTTP %{http_code}\n', url], { cwd: REPO_ROOT, quiet: true })
+  if (r.stdout.trim()) console.log(r.stdout.trimEnd())
+  if (r.status !== 0) {
+    if (r.stderr.trim()) console.error(r.stderr.trim())
+    fail(`http-get 失败 (curl exit ${r.status})`, 2)
+  }
+}
+
+function cmdPorts(pattern?: string): void {
+  const r = run('ss', ['-ltnp'], { cwd: REPO_ROOT, quiet: true })
+  if (r.status !== 0) fail(`ss -ltnp 失败 (exit ${r.status}): ${r.stderr}`, 2)
+  const lines = r.stdout.split('\n').filter((line) => line.trim() !== '')
+  const kept = pattern ? lines.filter((line) => line.includes(pattern)) : lines
+  console.log(kept.join('\n') || `[dsp-develop] 无匹配${pattern ? `: ${pattern}` : ''}`)
+}
+
 function cmdInspectDsh(pattern?: string): void {
   // 诊断工具：在 staging DSH 源码中检索 src/（排除 lib/types 噪音；独立进程不受工具守卫约束）
   if (!pattern) fail('inspect-dsh 需要 pattern')
@@ -1940,7 +2078,7 @@ function changelogIndexCoversLatest(): { kind: 'ok' | 'missing' | 'no-index-sect
  *
  * ## 为什么这个子命令必须存在（2026-10-24，guard 报障引出）
  *
- * 容器里**没有给轨迹的本地执行通道**：无 bash ／ 无通用 exec MSM ／ `sys` 白名单**无 `bun`**。
+ * 容器里**没有给轨迹的本地执行通道**：无 bash ／ 无通用 exec MSM ／ 旧 `sys` 白名单无 `bun`（sys 已于 v1.157.0 移除）。
  * 而 guard 的 CRO 程序是 **bun .ts**，它的 23 例自测**只能**由别人代跑
  * ⇒ 那是**单点依赖**：他改一行措辞都要等我的轮次（他自己在 SESSION 里记为「唯一还欠的一次绿」）。
  *
@@ -2581,8 +2719,8 @@ function cmdNpmInstall(profile = 'web', version?: string, registry?: string): vo
  *
  * 为什么需要（R↓）：本机运行态 = `node ~/.npm-global/lib/node_modules/@deepseek-ai/dsh/lib/bin.js web`
  * （全局 npm 安装，见 {@link cmdRestartWeb} 的注释）。宿主要从 0.1.5-rc.1 抬到 0.1.5-rc.2 时，
- * ACC 侧**没有可用的执行通道**——safe-mode 下 agent 无 bash，`sys` 白名单（ps/ss/curl/lsof/…）
- * 不含 npm。用户裁决（2026-09-11，通道 b）：由本 MSM 内部 spawn npm 执行。
+ * ACC 侧**没有可用的执行通道**——safe-mode 下 agent 无 bash，也没有通用执行面（`sys` 已于 v1.157.0 移除）。
+ * 用户裁决（2026-09-11，通道 b）：由本 MSM 内部 spawn npm 执行。
  *
  * 边界收紧（防"万能执行器"，这是本子命令的安全前提）：
  *   · 包名**硬编码** `@deepseek-ai/dsh`——不接受任意包名 ⇒ 不构成通用安装面
@@ -2607,7 +2745,7 @@ function cmdNpmInstall(profile = 'web', version?: string, registry?: string): vo
 // ⚠️ 它**不判断"要不要升级"**（那是人判）；它只负责把"有没有新版 / 能不能下载"变成读数。
 
 /**
- * 读 dist-tags（走 `curl`；本仓 `sys` 白名单与运行 `run()` 都可调 curl）。
+ * 读 dist-tags（走 `curl`；本仓 `run()` 可调 curl）。
  * @returns 标签 → 版本映射；失败返回 null（**不静默伪装成空**）
  */
 function readDshDistTags(registry: string): Record<string, string> | null {
@@ -4229,28 +4367,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       case 'readme-sync': syncPackageReadme(); break
       case 'github-push-repo': cmdGithubPushRepo(rest[0]); break
       case 'github-ls': cmdGithubLs(rest[0]); break
+      case 'tag': cmdTag(rest[0], rest[1]); break
+      case 'push-tag': cmdPushTag(rest[0], rest[1]); break
+      case 'ls-remote': cmdLsRemote(rest[0], rest[1]); break
+      case 'log': cmdLog(rest[0]); break
+      case 'show': cmdShow(rest[0]); break
+      case 'amend': cmdAmend(rest[0]); break
+      case 'host-diff': cmdHostDiff(rest[0], rest[1], rest[2]); break
+      case 'http-get': cmdHttpGet(rest); break
+      case 'ports': cmdPorts(rest[0]); break
       case 'version': cmdVersion(); break
       case 'run-trajectory-test': cmdRunTrajectoryTest(rest); break
-      case 'sys': {
-        const [cmd, ...args] = rest
-        if (!SYS_ALLOWED.includes(cmd ?? '')) {
-          fail(`sys 仅允许白名单命令: ${cmd}（允许：${SYS_ALLOWED.join('/')}）`)
-        }
-        // 🔴 宿主维护只许用户域：systemctl/systemd-run 一律带 --user。
-        // 为什么钉这一条（2026-12-13，owner 令「你接白名单吧」）：容器只该管自己的 user 单元；
-        // 不带 --user 时 systemctl 会去碰系统级单元，那条边界一旦开口就再收不回来。
-        if ((cmd === 'systemctl' || cmd === 'systemd-run') && !args.includes('--user')) {
-          fail(`sys ${cmd} 必须带 --user —— 只允许用户级单元，⛔ 不碰系统级服务`)
-        }
-        // curl 强制 --max-time（防无超时请求维持死锁；postmortem 2026-08-08）
-        const curlArgs = cmd === 'curl' && !args.some((a) => a === '--max-time' || a === '-m')
-          ? [...args, '--max-time', '5']
-          : args
-        const r = run(cmd, curlArgs, { cwd: process.cwd(), quiet: true })
-        if (r.status !== 0 && cmd !== 'pkill') { console.error(r.stderr); process.exit(r.status) }
-        console.log(r.stdout)
-        break
-      }
       case 'bump': cmdBump(rest[0]); break
       case 'deploy': cmdDeploy({ listCopySet: rest.includes('--list-copy-set') }); break
       case 'npm-install': cmdNpmInstall(rest[0] ?? 'web', rest[1], rest[2]); break
@@ -4272,7 +4399,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       case 'dump-config': cmdDumpConfig(rest[0]); break
       case '--list':
       case 'list':
-        console.log('typecheck | typecheck-scripts | typecheck-cli（🔴 已退役） | typecheck-host <ver> | test [--filter] | coverage | build | status | commit <msg> | push | version | bump <ver> | deploy [--list-copy-set] | npm-install [<profile>] [<version>] [<registry>] | verify-installed [<profile>] [--must <lit>] [--must-not <lit>] | restart-web | job [<id>|--prune] | host-probe [--registry <url>] | host-upgrade <ver|tag> [--registry <url>] [--dry-run] | session-doctor [--root <dir>] [--session <id>] [--json] [--deep] [--limit <n>] | session-repair [--root <dir>] [--session <id,...>] [--apply] [--backup-dir <dir>] [--min-age-min <n>] [--force] [--probe] [--json] | diag（🔴 已退役） | squash-history [<msg>] | github-push [--force] | pack-check | readme-sync | publish | inspect-dsh <pattern> | host-fetch <ver> [pkg[@ver]] [--list]')
+        console.log('typecheck | typecheck-scripts | typecheck-cli（🔴 已退役） | typecheck-host <ver> | test [--filter] | coverage | build | status | commit <msg> | amend <msg> | push | version | bump <ver> | deploy [--list-copy-set] | npm-install [<profile>] [<version>] [<registry>] | verify-installed [<profile>] [--must <lit>] [--must-not <lit>] | restart-web | job [<id>|--prune] | host-probe [--registry <url>] | host-upgrade <ver|tag> [--registry <url>] [--dry-run] | session-doctor [--root <dir>] [--session <id>] [--json] [--deep] [--limit <n>] | session-repair [--root <dir>] [--session <id,...>] [--apply] [--backup-dir <dir>] [--min-age-min <n>] [--force] [--probe] [--json] | diag（🔴 已退役） | squash-history [<msg>] | github-push [--force] | tag <x.y.z> [<msg>] | push-tag <x.y.z> [<remote>] | ls-remote [<remote>] [<ref>] | log [<n>] | show <rev> | host-diff <verA> <verB> [out] | http-get <url> [--max-time <s>] | ports [<pattern>] | pack-check | readme-sync | publish | inspect-dsh <pattern> | host-fetch <ver> [pkg[@ver]] [--list]')
         break
       case '--schema': {
         const target = rest[0] ?? 'dsp-develop'
@@ -4291,7 +4418,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       case '-h':
       case undefined:
         console.log(`dsp-develop — dsh-serenity-plugin 开发操作 MSM（safe-mode 白名单通道）
-用法: dsp-develop <typecheck|typecheck-scripts|typecheck-host <ver>|typecheck-cli（🔴 已退役）|test|coverage|build|status|commit|push|version|bump|deploy|npm-install|lockfile|restart-web|job|pack-check|readme-sync|publish|github-push|squash-history> [args]
+用法: dsp-develop <typecheck|typecheck-scripts|typecheck-host <ver>|typecheck-cli（🔴 已退役）|test|coverage|build|status|commit|amend|push|version|bump|deploy|npm-install|lockfile|restart-web|job|pack-check|readme-sync|publish|github-push|squash-history|tag|push-tag|ls-remote|log|show|host-diff|http-get|ports> [args]
   typecheck             tsc --noEmit（hooks 的 node + client 两面）。🔴 **不接受参数**（2026-12-11：曾静默忽略 --host 并照印"通过"）
   typecheck-scripts [--no-strict]  tsc --noEmit 覆盖 scripts/*.ts（开发工具面；默认 strict。A26-c）
   typecheck-host <ver>  用**仓库内解包的宿主**（先跑 host-fetch <ver>）对类型面做对账；两份派生 tsconfig，产物不进仓
@@ -4327,6 +4454,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
                         🔴 尾部**自动推远端**（github ＋ omdsh）；推送失败**不阻断**、不判发布失败（npm 已成功）
                         🔴 落地核对**不再同步轮询 90s**：未成立就起后台 job，回执给 job id
   github-push [--force] push 到 GitHub 公开仓库（tellmewhattodo）
+  tag <x.y.z> [<msg>]    打 annotated tag v<x.y.z>（已存在则拒绝，不覆盖旧标签）
+  push-tag <x.y.z> [<remote>] 推 tag 到 github ／ omdsh（缺省双推），并 ls-remote 逐远端核对 object 一致
+  ls-remote [<remote>] [<ref>]  git ls-remote（remote 只认 github ／ omdsh，缺省 github）
+  log [<n>]             git log --oneline（缺省 10 条，1~200）
+  show <rev>            git show（如 v1.44.0 / v1.44.0:hooks/dsh-serenity-hooks/dsh.plugin.json）
+  amend <msg>           git commit --amend -m（只改 HEAD 提交信息）
+  host-diff <verA> <verB> [out]  两份 _tmp/host-<ver> 快照的 git diff --no-index --stat，落盘后给字节数
+  http-get <url> [--max-time <s>]  curl GET（缺省 8s 超时），印正文与 HTTP 状态码；网络失败 exit 2
+  ports [<pattern>]     ss -ltnp（可按子串过滤）
   run-trajectory-test <轨迹目录名> [测试文件名]  跑某条轨迹自己的 *.dev.test.ts（只读；bun 缺省 ~/.bun/bin/bun，可用 SERENITY_BUN 覆盖）`)
         break
       default:
