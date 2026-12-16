@@ -52,6 +52,8 @@ const SUBSCRIPTIONS_PATH = '/serenity/subscriptions'
  * ⇒ 服务端逐条解析、浏览器只渲染（与 `/serenity/status`、`/serenity/subscriptions` 同规格）。
  */
 const TRAJECTORIES_PATH = '/serenity/trajectories'
+/** `/serenity/trajectory-catalog` —— CCC 工作区的活跃轨迹清单（侧边栏轨迹主体视图的数据源）。 */
+const TRAJECTORY_CATALOG_PATH = '/serenity/trajectory-catalog'
 /** 图片落盘目录（CCC 根相对；S142 图片自动识别基础设施——粘贴图片落盘供 agent 经 CCC vlm MSM 自主处理） */
 export const IMAGE_UPLOAD_DIR = '_tmp/images_from_user'
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -327,6 +329,76 @@ export function resolveWorkspace(
   return resolveWorkspaceCore(sessionCwd, params.workspace, listCwds, process.cwd())
 }
 
+/**
+ * 该 CCC 根下全部活跃轨迹的描述行。
+ *
+ * 单一构造点：`/serenity/trajectories`（按会话取值）与 `/serenity/trajectory-catalog`（按工作区取全量）
+ * 共用同一份信号逻辑，避免两边各自演化。字段口径与原 `/serenity/trajectories` 逐条一致。
+ */
+export interface TrajectoryCatalogEntry {
+  dirName: string
+  code: string
+  name: string
+  carrierSessionId: string | null
+  carrierAlive: boolean | null
+  ageDays: number
+  hasSessionMd: boolean
+  nextWakeAt?: string | null
+  pendingWakes?: number
+  cro: boolean
+  hasPrompt: boolean
+  resident: boolean
+  model?: string
+}
+
+export function describeActiveTrajectories(root: string, ctx: Context): TrajectoryCatalogEntry[] {
+  const alive = hostAliveProbe(ctx)
+  const wakesByDir = new Map<string, string[]>()
+  let wakeOk = true
+  try {
+    const { entries } = listWakes(root, { pendingOnly: true })
+    for (const e of entries) {
+      const dir = resolveWakeTarget(root, e.target)?.dirName
+      if (dir === undefined) continue
+      const list = wakesByDir.get(dir) ?? []
+      list.push(e.at)
+      wakesByDir.set(dir, list)
+    }
+  } catch {
+    /* 读不到注册表 ⇒ 该维作废（omit 字段），⛔ 不冒充成"没有唤醒" */
+    wakeOk = false
+  }
+  return listActiveTrajectories(root, alive).map((t) => {
+    const at = wakesByDir.get(t.dirName)
+    const nextWakeAt = at === undefined || at.length === 0
+      ? null
+      : [...at].sort((a, b) => Date.parse(a) - Date.parse(b))[0]!
+    let resident = false
+    let model: string | undefined
+    try {
+      const prof = readTrajectoryConstraintAt(join(root, 'AGENT_SESSIONS', t.dirName), root)
+      resident = prof?.resident?.serves !== undefined
+      if (prof?.model !== undefined) model = prof.model
+    } catch {
+      /* 约束文件读不到 ⇒ 两项按"没有"报 */
+    }
+    return {
+      dirName: t.dirName,
+      code: t.sessionId === '' ? t.dirName : t.sessionId,
+      name: trajectoryDisplayName(root, t.dirName),
+      carrierSessionId: t.carrierSessionId,
+      carrierAlive: t.carrierAlive,
+      ageDays: t.ageDays,
+      hasSessionMd: t.hasSessionMd,
+      cro: isCroEnabled(root, t.dirName),
+      hasPrompt: hasTrajectoryPrompt(root, t.dirName),
+      resident,
+      ...(model !== undefined ? { model } : {}),
+      ...(wakeOk ? { nextWakeAt, pendingWakes: at?.length ?? 0 } : {}),
+    }
+  })
+}
+
 export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}): void {
   const configPaths = opts.configPaths ?? DEFAULT_SERENITY_CONFIG_PATHS
 
@@ -582,7 +654,6 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           sendJson(res, 200, { root: null, sessions: [] })
           return
         }
-        const alive = hostAliveProbe(ctx)
         /**
          * 🔴🔴 **v1.142.9 修：归属判定改从「持久化会话头」取 cwd，⛔ 不再只查进程内对象。**
          *
@@ -682,88 +753,23 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         const groups: Array<{ root: string; sessions: unknown[] }> = []
         for (const [root, ids] of byRoot) {
           const owned = new Set(ids)
-          /**
-           * 🔴🔴 **v1.143.0：待唤醒（B 级信号）与这一响应同一份返回。**
-           *
-           * `docs/trajectory-sidebar-signal-design.md` §五-2 明令：唤醒信息在服务端，
-           * **⛔ 不新开端点、⛔ 不让客户端解析 `wake-registry.json`**。
-           * 「这条轨迹会自己动」是轨迹与普通会话最本质的差别，而它是宿主**没有**的信息
-           * ⇒ 属我方该补的那一格（与代号／存续同档）。
-           *
-           * 映射用现成的 `resolveWakeTarget(root, e.target)?.dirName` —— 与调度器
-           * 消费唤醒条目时**同一个函数**（`wake/scheduler.ts` 的 CRO 段），⛔ 不另写一套匹配。
-           */
-          const wakesByDir = new Map<string, string[]>()
-          try {
-            const { entries } = listWakes(root, { pendingOnly: true })
-            for (const e of entries) {
-              const dir = resolveWakeTarget(root, e.target)?.dirName
-              if (dir === undefined) continue
-              const list = wakesByDir.get(dir) ?? []
-              list.push(e.at)
-              wakesByDir.set(dir, list)
-            }
-          } catch {
-            /* 读不到注册表 ⇒ 该维作废（不是"没有唤醒"）—— 下面用 null 区分 */
-          }
-          const sessions = listActiveTrajectories(root, alive)
+          const sessions = describeActiveTrajectories(root, ctx)
             .filter((t) => t.carrierSessionId !== null && owned.has(t.carrierSessionId))
-            .map((t) => {
-              const at = wakesByDir.get(t.dirName)
-              // 升序 ⇒ 第一条就是「下一次唤醒」
-              const nextWakeAt = at === undefined || at.length === 0
-                ? null
-                : [...at].sort((a, b) => Date.parse(a) - Date.parse(b))[0]!
-              return {
-                sessionId: t.carrierSessionId,
-                code: t.sessionId === '' ? t.dirName : t.sessionId,
-                name: trajectoryDisplayName(root, t.dirName),
-                dirName: t.dirName,
-                carrierAlive: t.carrierAlive,
-                ageDays: t.ageDays,
-                hasSessionMd: t.hasSessionMd,
-                /** 🔴 B 级信号：下一次唤醒的时刻（ISO）；`null` = 确定没有在办唤醒 */
-                nextWakeAt,
-                /**
-                 * 🔴 **CRO 是否装配**（owner 2026-12-13 21:0x：「对于装配了 cro 的轨迹，要显示已经有 cro」）。
-                 *
-                 * 判据 = `cro-rule.ts` **在不在**，用现成的 `isCroEnabled`（⛔ 不自己 stat 一遍：
-                 * 它是这个问题的唯一判据，且带路径逃逸校验）。
-                 *
-                 * 🔴 **为什么这是界面该显示的一格**：CRO 决定「这条轨迹会不会自己动」——
-                 * 它与待唤醒是**两个不同的机制**（一个主动定期重判、一个到点叫醒一次），
-                 * 而宿主和列表都答不出这件事。同屏既有装配的也有没装配的 ⇒ 它会取不同的值，
-                 * 不是恒真装饰（对照 owner 删掉的那个恒亮 `▸`）。
-                 */
-                cro: isCroEnabled(root, t.dirName),
-                /**
-                 * 🔴 **轨迹自身的三项设定**（owner 2026-12-13 21:0x：
-                 * 「对于轨迹本身的设定，例如有自定提示词，也要显示」＋「让用户容易理解观察轨迹的状态」）。
-                 *
-                 * 三项各自回答一个"这条轨迹与外一条何不同"的问题，且**都读现成判据**：
-                 *  · `hasPrompt`  ← `hasTrajectoryPrompt`（`PROMPT.md` 存在性，唯一判据）；
-                 *  · `resident`   ← `trajectory.json` 的 `resident.serves`（**被找到**的依据，不是"不被销毁"）；
-                 *  · `model`      ← 约束里的 `model`（换了执行的模型 = 行为不同）。
-                 *
-                 * ⚠️ 取不到约束文件 ⇒ 三项都按"没有"报（`readTrajectoryConstraintAt` 自己吞坏 JSON）；
-                 *    这里**不抛**，因为一项设定读不到不该让整屏失去装饰。
-                 */
-                hasPrompt: hasTrajectoryPrompt(root, t.dirName),
-                ...(() => {
-                  try {
-                    const prof = readTrajectoryConstraintAt(join(root, 'AGENT_SESSIONS', t.dirName), root)
-                    return {
-                      resident: prof?.resident?.serves !== undefined,
-                      ...(prof?.model !== undefined ? { model: prof.model } : {}),
-                    }
-                  } catch {
-                    return { resident: false }
-                  }
-                })(),
-                /** 在办唤醒条数（0 ⇒ 确实是"没有"） */
-                pendingWakes: at?.length ?? 0,
-              }
-            })
+            .map((t) => ({
+              sessionId: t.carrierSessionId,
+              code: t.code,
+              name: t.name,
+              dirName: t.dirName,
+              carrierAlive: t.carrierAlive,
+              ageDays: t.ageDays,
+              hasSessionMd: t.hasSessionMd,
+              ...(t.nextWakeAt === undefined ? {} : { nextWakeAt: t.nextWakeAt }),
+              ...(t.pendingWakes === undefined ? {} : { pendingWakes: t.pendingWakes }),
+              cro: t.cro,
+              hasPrompt: t.hasPrompt,
+              resident: t.resident,
+              ...(t.model === undefined ? {} : { model: t.model }),
+            }))
           groups.push({ root, sessions })
         }
         // `root` / `sessions` 两格保留给**旧客户端**（它们只认平铺形状）；
@@ -775,6 +781,37 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           groups,
           ...(unresolved.length > 0 ? { unresolved, outside } : {}),
         })
+      } catch (err: any) {
+        sendJson(res, 400, { error: err.message ?? String(err) })
+      }
+    },
+  })
+
+  // /serenity/trajectory-catalog?workspace=<path>|workspaceId=<id>：
+  // 侧边栏「轨迹主体」视图的只读数据源 —— 按工作区路径解析 CCC 根，返回该 CCC 全部活跃轨迹
+  // （含尚无载体的轨迹）。归属判定在服务端，客户端只渲染；非 CCC 工作区 ⇒ `{root:null, trajectories:[]}`。
+  webServer.register({
+    kind: 'exact',
+    path: TRAJECTORY_CATALOG_PATH,
+    handler: async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'method not allowed' })
+          return
+        }
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+        const workspaceId = url.searchParams.get('workspaceId') ?? undefined
+        const workspacePath = workspaceId !== undefined && workspaceId !== ''
+          ? pathOfWorkspaceId(ctx, workspaceId)
+          : url.searchParams.get('workspace') ?? undefined
+        const root = workspacePath === undefined || workspacePath === ''
+          ? null
+          : cccRootForCwd(workspacePath)
+        if (root === null) {
+          sendJson(res, 200, { root: null, trajectories: [] })
+          return
+        }
+        sendJson(res, 200, { root, trajectories: describeActiveTrajectories(root, ctx) })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })
       }

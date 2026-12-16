@@ -228,6 +228,8 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
           '/serenity/session-cleanup',
           // 2026-12-13：侧边栏双层行 / 右键轨迹详情的只读数据源
           '/serenity/trajectories',
+          // 2026-12-16：侧边栏「轨迹主体」视图的活跃轨迹清单
+          '/serenity/trajectory-catalog',
         ]
         for (const p of expected) expect(api.routes, `未注册：${p}`).toContain(p)
         // 🔴 否定面：退场端点不得残留（否则前端会拿到一个"永远空表"的假读数）
@@ -381,6 +383,61 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
     const api = await bootApi()
     try {
       const r = await raw({ port: api.port, method: 'POST', path: `/serenity/trajectories?workspace=${encodeURIComponent(ccc)}` })
+      expect(r.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+  })
+
+  /**
+   * 🔴 `/serenity/trajectory-catalog`（2026-12-16 侧边栏轨迹主体视图）：
+   * 工作区路径 → 该 CCC 的全部活跃轨迹。非 CCC 必须回 root:null（保持宿主会话列表原样）。
+   */
+  it('🔴 /serenity/trajectory-catalog：非 CCC 工作区 ⇒ root:null 且 trajectories 空（负控）', async () => {
+    const api = await bootApi()
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(plain)}` })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as { root: string | null; trajectories: unknown[] }
+      expect(body.root).toBeNull()
+      expect(body.trajectories).toEqual([])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 /serenity/trajectory-catalog：CCC 工作区 ⇒ 返回全部活跃轨迹（含 name.md 名称与载体 id）', async () => {
+    const dir = join(ccc, 'AGENT_SESSIONS', '2026-10-23--butler--家庭容器治理管家')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'SESSION.md'), '# SESSION: butler\n', 'utf-8')
+    writeFileSync(join(dir, 'name.md'), '容器管家\n', 'utf-8')
+    writeFileSync(join(dir, 'current.dsh_session_bind'), JSON.stringify({ sessionId: 's1', at: Date.now(), action: 'activate' }), 'utf-8')
+    const api = await bootApi()
+    try {
+      const r = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
+      expect(r.status).toBe(200)
+      const body = JSON.parse(r.body) as {
+        root: string | null
+        trajectories: Array<{ dirName: string; code: string; name: string; carrierSessionId: string | null; hasSessionMd: boolean }>
+      }
+      expect(body.root).toBe(ccc)
+      expect(body.trajectories).toHaveLength(1)
+      expect(body.trajectories[0]).toMatchObject({
+        dirName: '2026-10-23--butler--家庭容器治理管家',
+        code: 'butler',
+        name: '容器管家',
+        carrierSessionId: 's1',
+        hasSessionMd: true,
+      })
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('/serenity/trajectory-catalog 非 GET ⇒ 405（只读面）', async () => {
+    const api = await bootApi()
+    try {
+      const r = await raw({ port: api.port, method: 'POST', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
       expect(r.status).toBe(405)
     } finally {
       await api.close()

@@ -41,6 +41,7 @@ import {
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
+import { useTrajectoryCarrierSets } from '../trajectory-catalog.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
 
@@ -288,6 +289,8 @@ type SessionTreeProps = Pick<
   setSessionOrder: (accountKey: string, order: readonly string[]) => void
   /** Registry-global pin and archive sets plus the archived-visibility choice. */
   rowState: SessionRowState
+  /** 工作区 → 活跃轨迹载体会话集合（只有 CCC 工作区有键；缺键 = 保持宿主原样）。 */
+  trajectoryCarriers: ReadonlyMap<string, ReadonlySet<SessionId>>
   /** Switch the archived filter back to the default hide-archived view. */
   onLeaveArchivedOnly: () => void
   /** Open the rename dialog from a row title double-click. */
@@ -356,7 +359,7 @@ function SessionTree({
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
-  nestWorkspaces, groupExpansion, setGroupExpanded,
+  nestWorkspaces, groupExpansion, setGroupExpanded, trajectoryCarriers,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, shortcuts,
 }: SessionTreeProps) {
@@ -412,8 +415,8 @@ function SessionTree({
     () => deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
       ungroupedOrder: ungroupedSessionIds,
-    }),
-    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],
+    }, trajectoryCarriers),
+    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, trajectoryCarriers],
   )
   useEffect(() => {
     for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
@@ -673,7 +676,9 @@ function SessionTree({
           >
             {sessionsExpanded
               ? t('sessions.collapse')
-              : t('sessions.expand', { n: visible.hiddenCount })}
+              : trajectoryCarriers.has(group.key)
+                ? t('trajectories.expand', { n: visible.hiddenCount })
+                : t('sessions.expand', { n: visible.hiddenCount })}
           </button>
         )}
       </div>
@@ -1021,6 +1026,21 @@ export function WorkspaceBrowser({
     [orderState, archivedFilter],
   )
   const flatMemberIds = useMemo(() => sessionMemberIds(list), [list])
+  const trajectoryCarriers = useTrajectoryCarrierSets(workspaces)
+  const visibleFlatMemberIds = useMemo(() => {
+    if (trajectoryCarriers.size === 0) return flatMemberIds
+    const hidden = new Set<SessionId>()
+    for (const workspace of workspaces) {
+      const carriers = trajectoryCarriers.get(workspace.workspaceId)
+      if (carriers === undefined) continue
+      for (const id of workspace.sessionIds) {
+        const row = list.byId[id]
+        if (row === undefined || row.blank) continue
+        if (!carriers.has(id)) hidden.add(id)
+      }
+    }
+    return hidden.size === 0 ? flatMemberIds : flatMemberIds.filter(id => !hidden.has(id))
+  }, [flatMemberIds, list.byId, trajectoryCarriers, workspaces])
   const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
     const memberIds = workspace.sessionIds
     const baseOrder = orderBy === 'updated'
@@ -1045,13 +1065,13 @@ export function WorkspaceBrowser({
   }, [currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, ungroupedMemberIds])
   const orderedFlatSessionIds = useMemo(() => {
     const baseOrder = orderBy === 'updated'
-      ? orderByRecency(flatMemberIds, list.byId)
-      : reconcileManualOrder(flatMemberIds, sessionOrderByAccount[FLAT_SESSION_ORDER_KEY], list.byId, orderState)
+      ? orderByRecency(visibleFlatMemberIds, list.byId)
+      : reconcileManualOrder(visibleFlatMemberIds, sessionOrderByAccount[FLAT_SESSION_ORDER_KEY], list.byId, orderState)
     return pinCurrentBlank(
       baseOrder,
-      currentBlank !== undefined && flatMemberIds.includes(currentBlank) ? currentBlank : undefined,
+      currentBlank !== undefined && visibleFlatMemberIds.includes(currentBlank) ? currentBlank : undefined,
     )
-  }, [currentBlank, flatMemberIds, list.byId, orderBy, orderState, sessionOrderByAccount])
+  }, [currentBlank, visibleFlatMemberIds, list.byId, orderBy, orderState, sessionOrderByAccount])
   const activeSessionOrders = useMemo<Readonly<Record<string, readonly SessionId[]>>>(() => Object.fromEntries([
     ...orderedWorkspaces.map(workspace => [workspace.workspaceId, workspace.sessionIds] as const),
     [UNGROUPED_KEY, orderedUngroupedSessionIds] as const,
@@ -1460,6 +1480,7 @@ export function WorkspaceBrowser({
                 setGroupExpanded={actions.setGroupExpanded}
                 setSessionOrder={saveSessionOrder}
                 rowState={rowState}
+                trajectoryCarriers={trajectoryCarriers}
                 onLeaveArchivedOnly={leaveArchivedOnly}
                 startSession={startSession}
                 open={guardedOpen}

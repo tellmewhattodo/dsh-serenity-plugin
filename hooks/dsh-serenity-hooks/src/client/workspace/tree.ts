@@ -348,17 +348,21 @@ function groupByWorkspace(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
+  trajectoryCarriers?: ReadonlyMap<string, ReadonlySet<SessionId>>,
 ): Group[] {
   const current = currentRowSessionId(list)
   const groups: Group[] = []
   const accounted = new Set<SessionId>()
   for (const workspace of workspaces) {
     const members: SessionSummary[] = []
+    const carriers = trajectoryCarriers?.get(workspace.workspaceId as string)
     for (const id of workspace.sessionIds) {
       const summary = list.byId[id]
       if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
       accounted.add(id)
       if (!sessionVisible(summary, current, archived, archivedFilter)) continue
+      // CCC 工作区 = 轨迹主体视图：只保留活跃轨迹的载体行与空白新会话行（非轨迹会话不占位）
+      if (carriers !== undefined && !carriers.has(id) && !summary.blank) continue
       members.push(summary)
     }
     // The archived-only view lists archives, not the Workspace inventory, so
@@ -454,6 +458,7 @@ export function deriveGroups(
   rowState: SessionRowState,
   statuses: SessionStatuses,
   view: TreeView,
+  trajectoryCarriers?: ReadonlyMap<string, ReadonlySet<SessionId>>,
 ): GroupNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
@@ -463,7 +468,7 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, trajectoryCarriers)) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
