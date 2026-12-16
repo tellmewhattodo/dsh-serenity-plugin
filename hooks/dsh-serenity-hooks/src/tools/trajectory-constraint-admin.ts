@@ -20,6 +20,7 @@ import { listTrajectoryConstraints, TRAJECTORY_CONSTRAINT_FILENAME } from '../tr
 import { TRAJECTORY_FILENAME, TRAJECTORY_LEGACY_FILENAMES } from '../trajectory/policy/files.js'
 import { hasTrajectoryPrompt, TRAJECTORY_PROMPT_FILENAME } from '../trajectory/prompt.js'
 import { loadMsmEntries } from './msm/service.js'
+import { SERENITY_BASH_COMMAND_NAMES } from './serenity-bash/registry.js'
 
 /**
  * 轨迹约束 定义教程：**只讲「限制面」**（约束面 / 双白名单 / 纪律参与项 / 路由）。
@@ -53,6 +54,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
     "tools": ["read","grep","msm",...], // optional; **不写 = 不收窄**。显式 [] = 全隐藏（除 skill）
     "msms":  ["msm-a","msm-b"],         // optional; **不写 = 不收窄**。显式 [] 或非空 = register/deregister 拒
     "writes": ["AGENT_SESSIONS/<我的目录>/"], // optional; **不写 = 不收窄**。显式 [] = 一个写都落不下
+    "commands": ["ls","tree","info"],   // optional; serenity_bash 命令级白名单（v1.154.0）。不写 = 不收窄；显式 [] = 除 help 外全拒
     "cognitiveTrajectory": { "session": true, "keeper": true, "rebuild": true },  // 缺省 TRUE（见下）
     "resident": { "serves": "..." },    // optional; 对外用途自述（见 trajectory-self 章）
     "cro": { "host": "<machine name>" },// optional: which machine may run this trajectory's CRO program
@@ -121,6 +123,14 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   ⇒ 典型用法（两条 IM 轨迹）：给 \`write\`/\`edit\` 写自己的身体，同时把写面收窄到自己那一格：
      \`"tools": ["read","write","edit",...], "writes": ["AGENT_SESSIONS/<code 目录>/"]\`
 
+── \`commands\`: the FOURTH whitelist — the COMMAND dimension（v1.154.0，owner Q2）──
+  \`serenity_bash\` 合入更多能力后，\`tools\` 只剩"给不给这把壳"的粒度 ⇒ 能力粒度由 \`commands\` 承载。
+  - **不写** ⇒ 不收窄（全部命令可用）
+  - \`"commands": []\` ⇒ 除恒可用的 \`help\` 外全拒
+  - \`"commands": ["ls","tree",...]\` ⇒ 只允许列出的 \`serenity_bash\` 命令；越权 ⇒ stderr \`COMMAND_DENIED\`（退出码 126）
+  - 只在给了 \`serenity_bash\` 工具的前提下有意义（没给工具本来就看不见它）
+  - 合法命令名以 \`serenity_bash help\` 的同一张表为准（本处不抄第二份清单）
+
 ── cognitiveTrajectory: why the defaults are TRUE ──
   The workspace of a 轨迹约束 is its own SESSION.md. Setting these to false would cut it off from
   its own body, so \`session\`/\`keeper\`/\`rebuild\` all default to true. Set false explicitly only
@@ -185,6 +195,12 @@ export function validateTrajectoryConstraint(root: string): JsonValue {
         )
       }
     }
+    // 命令级白名单（v1.154.0）：命令名拼错 ⇒ 那条配置永远匹配不上 ⇒ 点名（静默不生效比报错更坏）
+    for (const c of p.commands ?? []) {
+      if (!SERENITY_BASH_COMMAND_NAMES.includes(c)) {
+        issues.push(`trajectory "${p.code}": commands "${c}" is not a serenity_bash command (see \`serenity_bash help\`)`)
+      }
+    }
     // 🔴 2026-10-28（cheap-worker 下线）：此处原有「`p.model` 必须在 `cheap-worker.models` 白名单内」
     //   一条校验 —— 白名单随工具一起删除 ⇒ **它失去了判据来源**。
     //   而模型合法性有更权威的判据（`trajectory/model-runtime.ts`：宿主报非法模型 ⇒ 不切＋响亮告警）
@@ -219,6 +235,8 @@ export function listTrajectoryConstraintSummary(root: string): JsonValue {
       tools: wl(p.tools, '(unrestricted)'),
       // 写路径白名单（owner 2026-10-20 令）：三态同上 —— 没写 = 不收窄、写了 [] = 一个都写不了
       writes: wl(p.writes, '(unrestricted)'),
+      // 命令级白名单（v1.154.0，owner Q2）：三态同上
+      commands: wl(p.commands, '(unrestricted)'),
       // 常驻自述（D173）：没写就不出现 —— 它是"我欢迎被找到"的声明，不是状态位
       ...(p.resident !== undefined ? { resident: p.resident.serves !== undefined ? p.resident.serves : '(no serves)' } : {}),
       cognitiveTrajectory: constraintCognitiveTrajectory(p) satisfies Record<string, boolean>,

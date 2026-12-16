@@ -124,6 +124,17 @@ describe('轨迹约束-profile: 缺省值与容错', () => {
     expect(readTrajectoryConstraintAt(filled.dir, root)!.writes).toEqual(['AGENT_SESSIONS/x/', '_tmp/'])
   })
 
+  it('🔴 commands（v1.154.0）：三态同 writes —— 缺省 undefined / 显式 [] / 非空去空白', () => {
+    const unset = mkTraj('commands-unset', { tools: ['read'] })
+    expect(readTrajectoryConstraintAt(unset.dir, root)!.commands).toBeUndefined()
+
+    const empty = mkTraj('commands-empty', { commands: [] })
+    expect(readTrajectoryConstraintAt(empty.dir, root)!.commands).toEqual([])
+
+    const filled = mkTraj('commands-filled', { commands: [' ls ', 'tree'] })
+    expect(readTrajectoryConstraintAt(filled.dir, root)!.commands).toEqual(['ls', 'tree'])
+  })
+
   it('🔴 坏 JSON ⇒ null ＋ 响亮告警（不带着半份权限面运行）', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { dir } = mkTraj('broken')

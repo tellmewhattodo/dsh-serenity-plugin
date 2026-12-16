@@ -14,6 +14,19 @@
 
 ---
 
+## v1.154.0 — 2026-12-16（**Phase 0：命令级白名单 `commands` ＋ 命令元数据表（`pathArgs` / write 派生）＋ 两层 help**）
+
+> **一句话**：owner 2026-12-16 回 Q2「同意」：合并其它工具进 bash 语法面前先把三件机制补上——① 轨迹 `trajectory.json` 命令级白名单 `commands`（三态同 `tools`，缺省不收窄 / `[]` = 除 `help` 外全拒 / 非空 = 只列出）；越权 ⇒ `COMMAND_DENIED` 退出码 126，`help` 恒可用。② `serenity-bash` 命令元数据表加 `pathArgs`，写判定从 `write` 元数据派生（`isSerenityBashWriteCommand`，守卫不再持第二份名单）；`runSerenityBash` 的路径守卫收敛成**单一咽喉**（`pathOperandsOf(ir)` 逐条 `checkPath`，action = 命令名）。③ 两层 help：description 只列命令名，用法进 `help <command>`；实测 description **907 → 666 chars**（−27%，16 行 → 1 行），测试钉 ≤700。
+>
+> 校验面：`container_admin config validate` 查 `commands` 未知命令名（拼错不静默）；`list` 摘要加 `commands` 列（三态同 `writes`）。
+
+- **源码**：`src/tools/serenity-bash/registry.ts`（`pathArgs` + `SERENITY_BASH_WRITE_COMMAND_NAMES` + `isSerenityBashWriteCommand` + `serenityBashHelpFor` + description 只列名字）；`translate.ts`（`help <command>` IR + `pathOperandsOf`）；`service.ts`（commands 门 + 单一咽喉）；`seams/guards.ts`（`isWriteTool('serenity_bash', …)` 走元数据派生）；`trajectory/policy/profile.ts`（`commands?: string[]`，`strListMaybe`）；`tools/trajectory-constraint-admin.ts`（guide + validate + summary）。
+- **测试**：`tests/serenity-bash.test.ts`（+12 条：命令级白名单三态、两层 help、元数据对读、写集合派生）；`tests/trajectory-constraint-profile.test.ts`（commands 三态）；`tests/trajectory-constraint-admin.test.ts`（guide 含 `"commands"`＋三态读数＋未知命令校验）；`tests/helpers/trajectory-constraint-fixture.ts` 加 `commands`。
+- **变异检验（三靶，逐条红）**：① commands 门短路 ⇒ 红 2；② `isSerenityBashWriteCommand` 恒 false ⇒ 红 5；③ 路径咽喉跳过（`pathOperandsOf(ir)` → 空）⇒ 红 18。
+- 门禁读数见 S142 LOG。
+
+---
+
 ## v1.153.0 — 2026-12-16（**safe_bash 更名 serenity_bash（硬切，无别名）**）
 
 > **一句话**：owner 2026-12-16 令：这个工具的实质是「Serenity 的 bash 语法入口」，`safe_` 前缀把今天「安全模式开才可见」的策略写成了永久身份 ⇒ 改名为 `serenity_bash`；硬切无别名，全仓引用同批替换。
@@ -6830,6 +6843,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.154.0 | 2026-12-16 | **Phase 0：命令级白名单＋元数据表＋两层 help**。① `trajectory.json` `commands` 白名单（三态同 `tools`；越权 `COMMAND_DENIED` 126，`help` 恒可用；`container_admin validate` 查未知命令名、`list` 加 `commands` 列）；② `serenity-bash` 命令元数据加 `pathArgs`，写判定改由 `write` 派生（`guards.ts` 不再持第二份名单），service 路径守卫收敛单一咽喉（`pathOperandsOf`）；③ 两层 help：description 只列命令名（907→666 chars，−27%），用法进 `help <command>`。变异三靶红 2 / 5 / 18；test 4388。门禁见正文条目 |
 | v1.153.0 | 2026-12-16 | **safe_bash 更名 serenity_bash（硬切，无别名）**：owner 2026-12-16 令——实质是「Serenity 的 bash 语法入口」，`safe_` 把「仅安全模式可见」的策略写成了永久身份。目录 `src/tools/safe-bash/`→`serenity-bash/`；`safeBashTool`/`SAFE_BASH_*`/`runSafeBash`/`parseSafeBash`/`renderSafeBashOutcome`/`SafeBash*`→`serenity*`；错误前缀 `safe_bash:`→`serenity_bash:`；`guards.ts` 源 id `safeBash`→`serenityBash`（安全模式关 deny `serenity_bash`）、`WRITE_TOOLS`/`isWriteTool`；`REGISTERED_TOOLS`/`contributes.tools`/两份 description/两份 README；测试 `serenity-bash.test.ts`＋`tools-execute-face`＋`guards`；设计稿 `docs/serenity-bash-design.md`。语义不变（description 首句仍 limited / sandboxed / not real bash）。门禁见正文条目 |
 | v1.152.0 | 2026-12-16 | **safe_bash 接线：代替 container_fs**（14 个工具，常驻 12）：注册 `safeBashTool` + `REGISTERED_TOOLS`/`contributes.tools`/两份 description/README；`guards.ts` 新源 `containerFsReplaced`（`container_fs` 恒隐）与 `safeBash`（安全模式关时隐 `safe_bash`，开时 bash 被 hide ⇒ 开=safe_bash/关=原生 bash）；CCC 会话调 `agent.ctx.systemPrompt.suppressRuntimeContext()`（幂等，agent scope）撤掉 runtime-context 的可选条目（required 的 `working-directory:current` 保留）；`host/contract.ts` systemPrompt callSites + `seams/context`。门禁见正文条目 |
 | v1.151.1 | 2026-12-16 | **修 v1.151.0 的 web boot 死锁（插件 inject 循环）**：client 顶层 `inject` 去掉 `conversation` / `uiConversation`（它们所在的 ui-conversation 在等 `uiWorkspace`，而 `uiWorkspace` 由本插件 `applyWorkspace` 提供）；`apply` 先 `applyWorkspace(ctx, …)` 提供 `uiWorkspace`，再用嵌套 `ctx.inject(['slots','conversation','sessions','configForms','uiConversation'], …)` 等它们就绪后注册依赖 UI 面。bench `v8b-browser-check` 新增 **P5**「web boot 全部 required 入口激活（无 Failed to load plugins / did not activate）」；`verify.sh` V8b 标签同步；**docker 安装验证（bench-docker）纳入发布前门禁**。门禁见正文条目 |

@@ -21,7 +21,28 @@ export type SerenityBashIr =
   | { op: 'reveal'; target: string }
   | { op: 'info'; target: string }
   | { op: 'find'; target?: string; pattern: string; maxDepth?: number; absolute: boolean }
-  | { op: 'help' }
+  | { op: 'help'; target?: string }
+
+/** 该 IR 携带的路径操作数（顺序 = 元数据 `pathArgs` 声明顺序；service 用这一个咽喉逐条过守卫） */
+export function pathOperandsOf(ir: SerenityBashIr): string[] {
+  switch (ir.op) {
+    case 'root':
+    case 'help':
+      return []
+    case 'list':
+    case 'tree':
+    case 'find':
+      return ir.target === undefined ? [] : [ir.target]
+    case 'mkdir':
+    case 'rm':
+      return [...ir.targets]
+    case 'mv':
+    case 'cp':
+      return [ir.src, ir.dst]
+    default:
+      return [ir.target]
+  }
+}
 
 export type TranslateOutcome =
   | { ok: true; ir: SerenityBashIr }
@@ -229,8 +250,13 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
       }
     }
     case 'help': {
-      if (args.length !== 0) return badArgs('help: takes no arguments')
-      return { ok: true, ir: { op: 'help' } }
+      if (args.length > 1) return badArgs('help: usage: help [command]')
+      if (args.length === 0) return { ok: true, ir: { op: 'help' } }
+      const target = args[0]!
+      if (!SERENITY_BASH_COMMAND_NAMES.includes(target)) {
+        return badArgs(`help: unknown command: ${target}. Supported: ${SERENITY_BASH_COMMAND_NAMES.join(', ')}`)
+      }
+      return { ok: true, ir: { op: 'help', target } }
     }
     default:
       return { ok: false, failure: { code: 'UNSUPPORTED_COMMAND', message: `unknown command: ${name}` } }

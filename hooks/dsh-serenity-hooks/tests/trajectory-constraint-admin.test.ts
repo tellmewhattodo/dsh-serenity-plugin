@@ -91,6 +91,9 @@ describe('轨迹约束角色逻辑（trajectory-constraint-admin.ts——v1.30 �
     //     "逃出 CCC"与黑名单，拦不住它去写别人的轨迹。教程必须把这一维讲出来，否则没人会写它。
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"writes"')
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('the PATH dimension')
+    // ⑤c v1.154.0：第四个白名单 = 命令维度（serenity_bash commands）
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"commands"')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('the COMMAND dimension')
     // 反向钉：它**只管写** —— 不得被读成"读也受限"（那会让人以为读不了自己的日志与档案）
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('读不受影响')
 
@@ -289,6 +292,21 @@ describe('轨迹约束角色逻辑（v1.30 起归 container_admin role 域）: l
     expect(r.roles.find((x) => x.name === 'w-unset')!.writes).toBe('(unrestricted)')
     expect(r.roles.find((x) => x.name === 'w-some')!.writes).toEqual(['AGENT_SESSIONS/2026-10-19--w-some--t/'])
     expect(r.roles.find((x) => x.name === 'w-none')!.writes).toEqual([])
+  })
+
+  it('🔴 commands 三态读数（v1.154.0）＋ 未知命令名校验', () => {
+    makeTrajectory(dir, 'c-unset', 轨迹约束Json({ tools: ['serenity_bash'] }))
+    makeTrajectory(dir, 'c-some', 轨迹约束Json({ tools: ['serenity_bash'], commands: ['ls', 'info'] }))
+    makeTrajectory(dir, 'c-none', 轨迹约束Json({ tools: ['serenity_bash'], commands: [] }))
+    makeTrajectory(dir, 'c-bad', 轨迹约束Json({ tools: ['serenity_bash'], commands: ['ls', 'no_such_cmd'] }))
+    const r = listTrajectoryConstraintSummary(dir) as { roles: Array<Record<string, unknown>> }
+    expect(r.roles.find((x) => x.name === 'c-unset')!.commands).toBe('(unrestricted)')
+    expect(r.roles.find((x) => x.name === 'c-some')!.commands).toEqual(['ls', 'info'])
+    expect(r.roles.find((x) => x.name === 'c-none')!.commands).toEqual([])
+
+    const v = validateTrajectoryConstraint(dir) as { ok: boolean; issues: string[] }
+    expect(v.ok).toBe(false)
+    expect(v.issues.join('\n')).toContain('commands "no_such_cmd" is not a serenity_bash command')
   })
 
   it('有轨迹（systemPromptFile）→ promptSource=file + 文件路径展示（v1.25.10）', () => {

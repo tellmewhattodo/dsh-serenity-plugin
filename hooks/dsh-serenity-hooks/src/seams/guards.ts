@@ -25,6 +25,7 @@ import { trajectoryConstraintForSession, trajectoryCodeForSession, type Trajecto
 import { profileToolWhitelist, profileWriteWhitelist } from '../trajectory/policy/rules.js'
 import { isImWiredTrajectory } from '../im/channels.js'
 import { REGISTERED_TOOLS, CONDITIONAL_TOOL_COUNT } from '../kernel/invariant.js'
+import { isSerenityBashWriteCommand } from '../tools/serenity-bash/registry.js'
 import { isoLocal } from '../kernel/time.js'
 import {
   applyVisibilityDecision,
@@ -124,7 +125,8 @@ function isProtectedRegistryRel(root: string, rel: string): boolean {
 function isWriteTool(toolName: string, action?: string): boolean {
   if (!WRITE_TOOLS.has(toolName)) return false
   if (toolName === 'container_fs') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
-  if (toolName === 'serenity_bash') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
+  // 写类命令由 serenity-bash 元数据表的 `write` 派生（v1.154.0 起单真相源；action = 命令名）
+  if (toolName === 'serenity_bash') return action !== undefined && isSerenityBashWriteCommand(action)
   return true
 }
 

@@ -9,11 +9,14 @@ import { join, resolve } from 'node:path'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import { runSerenityBash, renderSerenityBashOutcome, type SerenityBashOutcome, type SerenityBashRunOptions } from '../src/tools/serenity-bash/service.js'
 import { parseSerenityBash } from '../src/tools/serenity-bash/parse.js'
-import { translateCall } from '../src/tools/serenity-bash/translate.js'
+import { translateCall, pathOperandsOf } from '../src/tools/serenity-bash/translate.js'
 import {
   SERENITY_BASH_COMMANDS,
   SERENITY_BASH_COMMAND_NAMES,
+  SERENITY_BASH_WRITE_COMMAND_NAMES,
+  isSerenityBashWriteCommand,
   serenityBashHelpText,
+  serenityBashHelpFor,
   serenityBashToolDescription,
 } from '../src/tools/serenity-bash/registry.js'
 import { translateCall as tr } from '../src/tools/serenity-bash/translate.js'
@@ -157,6 +160,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'find', args: ['.', '-name', '*.md', '--maxdepth', '2', '--absolute'] },
       { op: 'find', target: '.', pattern: '*.md', maxDepth: 2, absolute: true }],
     [{ name: 'help', args: [] }, { op: 'help' }],
+    [{ name: 'help', args: ['ls'] }, { op: 'help', target: 'ls' }],
   ])('翻译 %j', (call, ir) => {
     const r = tr(call)
     expect(r).toEqual({ ok: true, ir })
@@ -177,7 +181,8 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'find', args: [] }, /-name/i],
     [{ name: 'find', args: ['-name', 'x', '--maxdepth', '999'] }, /--maxdepth/i],
     [{ name: 'ls', args: ['--color=auto'] }, /unsupported option/i],
-    [{ name: 'help', args: ['x'] }, /takes no arguments/],
+    [{ name: 'help', args: ['nope'] }, /unknown command/i],
+    [{ name: 'help', args: ['ls', 'x'] }, /usage/i],
   ])('参数非法 %j', (call, re) => {
     const r = tr(call)
     expect(r.ok).toBe(false)
@@ -398,5 +403,124 @@ describe('serenity-bash 自描述', () => {
       expect(help, `help 缺 ${name}`).toContain(name)
     }
     for (const c of SERENITY_BASH_COMMANDS) expect(help).toContain(c.usage)
+  })
+})
+
+// ── 7. v1.154.0（Phase 0）：命令级白名单 / 两层 help / 元数据表 ────────────────
+
+describe('serenity-bash 命令级白名单（v1.154.0，owner Q2）', () => {
+  const profileWith = (commands: string[] | undefined): SerenityBashRunOptions['trajectoryConstraint'] =>
+    ({
+      tools: ['serenity_bash'],
+      ...(commands === undefined ? {} : { commands }),
+    }) as unknown as SerenityBashRunOptions['trajectoryConstraint']
+
+  it('commands 缺省 ⇒ 不收窄（pwd/ls 都放行）', () => {
+    const tc = profileWith(undefined)
+    expect(run('pwd', { trajectoryConstraint: tc }).exitCode).toBe(0)
+    expect(run('ls docs', { trajectoryConstraint: tc }).exitCode).toBe(0)
+  })
+
+  it('commands 显式 [] ⇒ 除 help 外全拒（COMMAND_DENIED，退出码 126）', () => {
+    const tc = profileWith([])
+    const denied = run('ls docs', { trajectoryConstraint: tc })
+    expect(denied.exitCode).toBe(126)
+    expect(denied.stderr).toContain('COMMAND_DENIED')
+    expect(run('touch x.txt', { trajectoryConstraint: tc }).exitCode).toBe(126)
+    expect(run('help', { trajectoryConstraint: tc }).exitCode).toBe(0)
+    expect(run('help ls', { trajectoryConstraint: tc }).exitCode).toBe(0)
+  })
+
+  it('commands 非空 ⇒ 只允许列出的命令', () => {
+    const tc = profileWith(['ls', 'info'])
+    expect(run('ls docs', { trajectoryConstraint: tc }).exitCode).toBe(0)
+    expect(run('info docs/a.md', { trajectoryConstraint: tc }).exitCode).toBe(0)
+    const denied = run('pwd', { trajectoryConstraint: tc })
+    expect(denied.exitCode).toBe(126)
+    expect(denied.stderr).toContain('COMMAND_DENIED')
+  })
+})
+
+describe('serenity-bash 两层 help（v1.154.0）', () => {
+  it('help <command> 给出该命令的用法与读写属性', () => {
+    const o = run('help ls')
+    expect(o.exitCode).toBe(0)
+    expect(o.stdout).toContain('ls [path]')
+    expect(o.stdout).toContain('read-only')
+    expect(run('help rm').stdout).toContain('write command')
+    expect(serenityBashHelpFor('ls')).toContain('read-only')
+    expect(serenityBashHelpFor('nope')).toBeNull()
+  })
+
+  it('help 未知命令 ⇒ INVALID_ARGS（退出码 2）', () => {
+    const o = run('help nope')
+    expect(o.exitCode).toBe(2)
+    expect(o.stderr).toMatch(/unknown command/i)
+  })
+
+  it('description 只列命令名（用法交给 help <command>）且长度有上界', () => {
+    const desc = serenityBashToolDescription()
+    // 2026-12-16 实测：v1.152/1.153 的 description = 907 chars（15 条用法平铺）；两层 help 后 ≤ 700
+    expect(desc.length).toBeLessThanOrEqual(700)
+    expect(desc).toContain('help <command>')
+    for (const c of SERENITY_BASH_COMMANDS) expect(desc).toContain(c.name)
+  })
+})
+
+describe('serenity-bash 元数据表（v1.154.0）', () => {
+  const SAMPLES: Record<string, string[]> = {
+    pwd: [],
+    realpath: ['docs'],
+    test: ['-e', 'docs'],
+    ls: ['docs'],
+    tree: ['docs'],
+    relpath: ['docs'],
+    mkdir: ['x', 'y'],
+    rm: ['x', 'y'],
+    mv: ['a', 'b'],
+    cp: ['a', 'b'],
+    touch: ['t'],
+    reveal: ['docs'],
+    info: ['docs'],
+    find: ['docs', '-name', '*.md'],
+    help: ['ls'],
+  }
+
+  function operandCountFromSpec(spec: (typeof SERENITY_BASH_COMMANDS)[number], args: string[]): number {
+    let n = 0
+    for (const p of spec.pathArgs) {
+      if (p.kind === 'flag') {
+        if (args.includes(p.flag)) n += 1
+        continue
+      }
+      if (p.index === 'all') {
+        n += args.filter((a) => !a.startsWith('-')).length
+        continue
+      }
+      if (args.length > p.index) n += 1
+    }
+    return n
+  }
+
+  it('每条命令：translator 产出的路径操作数与元数据 pathArgs 声明一致', () => {
+    for (const spec of SERENITY_BASH_COMMANDS) {
+      const args = SAMPLES[spec.name]
+      expect(args, `SAMPLES 缺 ${spec.name}`).toBeDefined()
+      const r = tr({ name: spec.name, args: args! })
+      expect(r.ok, `${spec.name} 应可翻译`).toBe(true)
+      if (!r.ok) continue
+      expect(pathOperandsOf(r.ir).length, `pathArgs 与 translator 不一致: ${spec.name}`)
+        .toBe(operandCountFromSpec(spec, args!))
+    }
+  })
+
+  it('写类集合由 write 元数据派生（守卫不另持一份名单）', () => {
+    expect([...SERENITY_BASH_WRITE_COMMAND_NAMES].sort()).toEqual(
+      SERENITY_BASH_COMMANDS.filter((c) => c.write).map((c) => c.name).sort(),
+    )
+    expect(isSerenityBashWriteCommand('touch')).toBe(true)
+    expect(isSerenityBashWriteCommand('mkdir')).toBe(true)
+    expect(isSerenityBashWriteCommand('ls')).toBe(false)
+    expect(isSerenityBashWriteCommand('help')).toBe(false)
   })
 })

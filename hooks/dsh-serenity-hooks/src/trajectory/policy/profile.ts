@@ -83,6 +83,14 @@ export interface TrajectoryConstraint {
   /** MSM 白名单；缺省/空数组语义同 `tools`（D181） */
   msms?: string[]
   /**
+   * 命令级白名单（v1.154.0，owner Q2）：`serenity_bash` 的命令名。
+   *
+   * 合并其它工具进 bash 语法面之后，工具名白名单只剩"给不给这把壳"的粒度 ⇒ 能力粒度由命令承载。
+   * 三态语义同 `tools`（判据是字段在不在，不是数组空不空）：
+   * 缺省 = 不收窄；`[]` = 除恒可用的 `help` 外全拒；非空 = 只允许列出的命令。
+   */
+  commands?: string[]
+  /**
    * **写路径白名单**（owner 2026-10-20 令：「ACC 如果支持轨迹设定自己的写白名单就好了」）。
    *
    * `tools` 只管**工具名**，管不了"这个工具能写哪儿"——一旦给了 `write`，路径守卫只拦
@@ -235,6 +243,7 @@ export function readTrajectoryConstraintAt(trajectoryDir: string, root: string):
   const tools = strListMaybe(obj.tools)
   const msms = strListMaybe(obj.msms)
   const writes = strListMaybe(obj.writes)
+  const commands = strListMaybe(obj.commands)
   /**
    * 提示词注入模式（owner 2026-10-20）：只搬运，不判决。
    *
@@ -262,6 +271,7 @@ export function readTrajectoryConstraintAt(trajectoryDir: string, root: string):
     ...(tools !== undefined ? { tools } : {}),
     ...(msms !== undefined ? { msms } : {}),
     ...(writes !== undefined ? { writes } : {}),
+    ...(commands !== undefined ? { commands } : {}),
     ...(resident !== undefined ? { resident } : {}),
     ...(prompt !== undefined ? { prompt } : {}),
     cognitiveTrajectory: {

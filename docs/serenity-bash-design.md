@@ -1,4 +1,4 @@
-# serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名）
+# serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名；v1.154.0 Phase 0）
 
 > 状态（2026-12-16 01:2x）：v1 代码与测试已落盘并通过门禁；v1.151.1 真机验收过后**已接线注册**：`src/index.ts` 注册 `serenityBashTool`、`kernel/invariant.ts` `REGISTERED_TOOLS`、`dsh.plugin.json` `contributes.tools`、两份 README 与描述面（14 个工具，常驻 12）。
 > 🔴 更名（v1.153.0，owner 2026-12-16 令）：`safe_bash` → `serenity_bash`，硬切无别名；目录 `src/tools/serenity-bash/`，本稿随同改名。
@@ -40,7 +40,7 @@
 | `reveal <path>` | reveal | OS 文件管理器（win `explorer /select,` 既有行为） | 否 |
 | `info <path>` | info | 元数据文本 | 否 |
 | `find [path] -name <pattern> [--maxdepth <n>] [--absolute]` | find | 匹配器即 container_fs 的 glob/fuzzy；输出每行一个匹配 | 否 |
-| `help` | — | 列出支持命令（注册表生成） | 否 |
+| `help [command]` | — | 列出支持命令（注册表生成）；带命令名时给该命令的用法与读写属性（两层 help，v1.154.0） | 否 |
 
 `ls` 只输出名字（同默认 `ls`）；`tree` 输出缩进树；`find` 输出命中路径每行一条；`mkdir/mv/cp/touch/reveal/info` 沿用 container_fs 的结果文本作 stdout。
 
@@ -55,8 +55,9 @@
 
 - 相对路径以 **CCC 根** 为 cwd（固定，无 workdir 参数）；绝对路径必须 canonical 后仍在根内；`..` 规范化后再判 containment。
 - 路径参数含 `* ? [` → 直接拒（无 glob 语义）。
-- 每个路径操作数：先 `decideGuard({ toolName:'serenity_bash', action: <写动作名或读> , pathArg: abs })`（越界、凭据硬名单 `localstore.json`、治理文件、mech-registry 聚合档及 `references/` 目录、`safeMode.blacklist`、轨迹 `writes` 白名单全部复用）；再 `realpath` 检查（已存在路径或最近已存在祖先）必须仍在 `realpath(root)` 内 —— 防 symlink 逃逸。
-- `guards.ts`：`WRITE_TOOLS` 加 `serenity_bash`；`isWriteTool('serenity_bash', action)` 对 `mkdir/rm/mv/cp/touch` 为写、其余为读。
+- 每个路径操作数：先 `decideGuard({ toolName:'serenity_bash', action: <命令名> , pathArg: abs })`（越界、凭据硬名单 `localstore.json`、治理文件、mech-registry 聚合档及 `references/` 目录、`safeMode.blacklist`、轨迹 `writes` 白名单全部复用）；再 `realpath` 检查（已存在路径或最近已存在祖先）必须仍在 `realpath(root)` 内 —— 防 symlink 逃逸。
+- **单一咽喉（v1.154.0）**：`pathOperandsOf(ir)` 列出该命令的所有路径操作数，`runSerenityBash` 在进入执行前逐条过 `checkPath`（action = 命令名）；IR 的 switch 只从 checked 里取归一后的相对路径，不再各自调 `checkPath`。
+- `guards.ts`：`WRITE_TOOLS` 加 `serenity_bash`；`isWriteTool('serenity_bash', action)` 的写判定**从元数据表 `write` 派生**（`isSerenityBashWriteCommand`，v1.154.0 起不再持第二份名单）。
 
 ## 6. 执行层
 
@@ -68,13 +69,13 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 
 ## 8. 实现清单
 
-- `src/tools/serenity-bash/registry.ts` — 命令表（单一真相源）+ `serenityBashHelpText()` + `serenityBashToolDescription()`
+- `src/tools/serenity-bash/registry.ts` — 命令元数据表（单一真相源，v1.154.0 起含 `pathArgs` + 派生的 `SERENITY_BASH_WRITE_COMMAND_NAMES` / `isSerenityBashWriteCommand`）+ `serenityBashHelpText()` + `serenityBashHelpFor(name)` + `serenityBashToolDescription()`
 - `src/tools/serenity-bash/parse.ts` — unbash → 简单命令 + 字面量判定（`literalWordValue`）
-- `src/tools/serenity-bash/translate.ts` — 命令调用 → IR（`parseArgs` 公共选项解析）
+- `src/tools/serenity-bash/translate.ts` — 命令调用 → IR（`parseArgs` 公共选项解析）+ `pathOperandsOf(ir)`（路径操作数的同一份声明）
 - `src/tools/serenity-bash/service.ts` — `runSerenityBash` / `renderSerenityBashOutcome` / 路径守卫 / 输出归一
 - `src/tools/serenity-bash/index.ts` — `serenityBashTool = defineTool({ name:'serenity_bash', … })`（v1.152.0 起在 `src/index.ts` 注册；v1.153.0 更名）
 - `src/seams/guards.ts` — `WRITE_TOOLS` + `isWriteTool` 接纳 `serenity_bash`
-- `tests/serenity-bash.test.ts` — 88 条（语法拒收 22 组、翻译表、执行与盘上结果、路径守卫、渲染、自描述）
+- `tests/serenity-bash.test.ts` — 语法拒收 22 组、翻译表、执行与盘上结果、路径守卫、渲染、自描述、命令级白名单（三态）、两层 help、元数据表对读（v1.154.0 新增 12 条）
 - `hooks/dsh-serenity-hooks/package.json` — devDep `unbash@6.0.6`；`tsdown.config.ts` `noExternal` 加 `unbash`（接线后内联进 `lib/index.js`）
 
 ## 9. 测试与证伪（已跑）
@@ -97,3 +98,17 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 - symlink 校验对"执行瞬间并发改动"非原子（TOCTOU），单 agent CCC 场景可接受。
 - `pwd` 的语义是我们自己的：固定返回 CCC 根（不随命令变）。
 - 命令表/描述在工具接线前不会被模型看到；接线时 description 随 `helpers` 自动列出全部命令。
+
+## 12. Phase 0（v1.154.0）：命令级白名单 / 元数据表 / 两层 help
+
+三件机制（合并其它工具前必须先有；owner 2026-12-16 回 Q2「同意」）：
+
+1. **命令级白名单**（`trajectory.json` 的 `commands`，owner Q2）：
+   - 三态同 `tools`（判据是字段在不在，D181）：缺省 = 不收窄；`[]` = 除恒可用的 `help` 外全拒；非空 = 只允许列出的命令。
+   - 执行：`runSerenityBash` 在 help 早退之后、路径守卫之前判：`trajectoryConstraint.commands` 不含该命令 ⇒ `COMMAND_DENIED`、退出码 **126**。
+   - 校验（`container_admin config validate`）：命令名不在元数据表 ⇒ issue（拼错永远匹配不上 ⇒ 不静默）；摘要（`list`）加 `commands` 列，三态读数同 `writes`。
+2. **元数据表**：`SerenityBashCommandSpec` = `{ name, usage, summary, write, pathArgs }`；写判定由 `write` 派生（`guards.ts` 消费 `isSerenityBashWriteCommand`，⛔ 不再持 `CC_FS_WRITE_ACTIONS` 的第二份 serenity 名单）；`pathArgs` 与 translator 产出的路径操作数由测试对读（每条命令都要在两张表上同时登记）。
+3. **两层 help + token 成本实测**：
+   - description 只列命令名（`Commands: pwd, realpath, … (run \`help <command>\` for usage).`），用法进 `help` / `help <command>`。
+   - 实测（2026-12-16 11:16）：description **907 chars / 16 行 → 666 chars / 1 行**（−241 chars，约 −27%）；`help` 总表 910 → 941 chars（+31，来自 `help [command]` 用法）。测试断言 description ≤ 700 chars。
+   - 后续（P1）每新增一条命令只占约 10 个字符（名字），不再平铺用法。

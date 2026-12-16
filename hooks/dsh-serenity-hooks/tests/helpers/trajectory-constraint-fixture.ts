@@ -57,6 +57,8 @@ export function 轨迹约束Json(opts: {
   msms?: string[]
   /** 写路径白名单（owner 2026-10-20 令）：`[]` 与不写是两种意思，故用 `undefined` 区分 */
   writes?: string[]
+  /** 命令级白名单（v1.154.0，owner Q2）：三态同 writes */
+  commands?: string[]
   model?: string
   systemPrompt?: string
   systemPromptFile?: string
@@ -67,6 +69,7 @@ export function 轨迹约束Json(opts: {
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.msms !== undefined ? { msms: opts.msms } : {}),
     ...(opts.writes !== undefined ? { writes: opts.writes } : {}),
+    ...(opts.commands !== undefined ? { commands: opts.commands } : {}),
     ...(opts.systemPrompt !== undefined ? { systemPrompt: opts.systemPrompt } : {}),
     ...(opts.systemPromptFile !== undefined ? { systemPromptFile: opts.systemPromptFile } : {}),
     ...(opts.cognitiveTrajectory !== undefined ? { cognitiveTrajectory: opts.cognitiveTrajectory } : {}),
