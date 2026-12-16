@@ -52,7 +52,7 @@ export function verifyToolConsistency(manifestPath: string, registeredTools: rea
  *  - v1.52.0 加 `ontology`：`package.json` 的 description 仍写「12 个工具」、`dsh.plugin.json`
  *    的收尾用**位置指代**（"后三个按条件出现"）而被追加项**当场改指**、`README.md` 缺行；
  *  - **v1.54.0 加 `serenity-skill-creator`**：`package.json` 的 description 仍写「13 个工具」
- *    （且清单里没有它）、**两份 `README.md` 的 §3.1 标题**仍写「十二个工具」。
+ *    （且清单里没有它）、**两份 `README.md` 的工具数标题**仍写「十二个工具」。
  * v1.52.1 当时写下的判据是「后三处只能靠纪律」—— **本版起改为机械钉**：纪律已被三次证伪。
  *
  * 被判的三处（都是**装包的人最先看到的**，也都没有别的钉子）：
@@ -108,7 +108,7 @@ export function assertManifestProse(
     }
   }
 
-  // ② 两份 README 的 §3.1 标题（防"表体更新了、标题里的数字没更新"）
+  // ② 两份 README 的 §4.1 标题（防"表体更新了、标题里的数字没更新"；2026-12-16 README 整份重写后由 §3.1 迁到 §4.1）
   const countCn = cnNumberOf(n)
   // 🔴 条件数也用同一套中文数字（此前 README 标题里的"两个"是**写死**的 ⇒ 条件数一变就漏）。
   //    ⚠️ 必须经函数调用而不是就地三元 —— `CONDITIONAL_TOOL_COUNT` 是**字面量类型**（`3`），
@@ -120,24 +120,24 @@ export function assertManifestProse(
       continue
     }
     const text = readFileSync(p, 'utf-8')
-    const m = text.match(/^###\s*3\.1\s*(\S+?)个工具(?:（其中(\S+?)个按条件出现）)?/m)
+    const m = text.match(/^###\s*4\.1\s*(\S+?)个工具(?:（其中(\S+?)个按条件出现）)?/m)
     if (!m) {
-      issues.push(`${p} 里找不到 §3.1 的「…个工具」标题（形态已变 ⇒ 钉子也要跟着改）`)
+      issues.push(`${p} 里找不到 §4.1 的「…个工具」标题（形态已变 ⇒ 钉子也要跟着改）`)
       continue
     }
     if (m[1] !== countCn) {
-      issues.push(`${p} 的 §3.1 标题写「${m[1]}个工具」，应为「${countCn}个工具」（工具数已 ${n}）`)
+      issues.push(`${p} 的 §4.1 标题写「${m[1]}个工具」，应为「${countCn}个工具」（工具数已 ${n}）`)
     }
     // 🔴 「其中 N 个按条件出现」也要判：那个数字一变，标题照样在撒谎，而旧钉子只看总数。
     if (m[2] !== undefined && m[2] !== condCn) {
-      issues.push(`${p} 的 §3.1 标题写「其中${m[2]}个按条件出现」，应为「其中${condCn}个按条件出现」（条件工具数已 ${CONDITIONAL_TOOL_COUNT}）`)
+      issues.push(`${p} 的 §4.1 标题写「其中${m[2]}个按条件出现」，应为「其中${condCn}个按条件出现」（条件工具数已 ${CONDITIONAL_TOOL_COUNT}）`)
     }
   }
   return issues
 }
 
 /**
- * 阿拉伯数字 → 中文数字（README §3.1 标题用；只覆盖到 29，够 README 用）。
+ * 阿拉伯数字 → 中文数字（README §4.1 标题用；只覆盖到 29，够 README 用）。
  *
  * 🔴 抽成函数是**必须**的，不是洁癖：`CONDITIONAL_TOOL_COUNT` 是**字面量类型**，
  * 就地写三元时 TS 会在第一个分支之后把类型缩窄成 `never` ⇒ `=== 20` 处报

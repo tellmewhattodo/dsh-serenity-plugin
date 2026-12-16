@@ -7,7 +7,8 @@
  *  - 文件命令走同步 `runSerenityBash`；delegate 命令（v1.155.0 P1 吸收）必须走异步 `runSerenityBashWithDelegates`。
  */
 
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../../kernel/ccc.js'
 import { trajectoryConstraintForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
@@ -21,6 +22,8 @@ import { serenityBashHelpFor, serenityBashHelpText } from './registry.js'
 export const SERENITY_BASH_MAX_SCRIPT_BYTES = 8192
 /** 单个流的字符上限（超出截尾并附 bash tool 同形截断提示） */
 export const SERENITY_BASH_MAX_STREAM_CHARS = 32_000
+/** 截断后完整输出的落点（相对 CCC 根；_tmp/ 按约定不进 git） */
+export const SERENITY_BASH_OUTPUT_DIR = '_tmp/serenity-bash-out'
 
 export interface SerenityBashOutcome {
   stdout: string
@@ -106,16 +109,50 @@ function formatLongListEntry(e: ListEntryLite): string {
   return `${typeChar} ${size} ${mtime} ${e.name}`
 }
 
-function capStream(text: string): string {
+function outputStamp(): string {
+  const d = new Date()
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+}
+
+/**
+ * 把完整流写到 CCC 内的临时文件，返回相对路径；写失败返回 null。
+ * 落盘失败只让提示回落 `(unavailable)`，绝不让它盖住命令本身的结果。
+ */
+function spillFullOutput(root: string, text: string, stream: 'stdout' | 'stderr'): string | null {
+  const relDir = SERENITY_BASH_OUTPUT_DIR
+  try {
+    mkdirSync(resolve(root, relDir), { recursive: true })
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const rel = `${relDir}/${outputStamp()}-${randomBytes(3).toString('hex')}-${stream}.txt`
+      try {
+        writeFileSync(resolve(root, rel), text, { encoding: 'utf-8', flag: 'wx' })
+        return rel
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue
+        return null
+      }
+    }
+  } catch {
+    /* 目录建不出来（磁盘/权限）→ 调用方回落 (unavailable) */
+  }
+  return null
+}
+
+/** 超 32 000 字符：保留尾部（不劈代理对），全文落盘并在提示里给出路径（与宿主 bash tool 同形） */
+export function capStream(text: string, root: string, stream: 'stdout' | 'stderr' = 'stdout'): string {
   if (text.length <= SERENITY_BASH_MAX_STREAM_CHARS) return text
-  const tail = text.slice(text.length - SERENITY_BASH_MAX_STREAM_CHARS)
-  const notice = '[output truncated; full output: (unavailable)]'
+  const spill = spillFullOutput(root, text, stream)
+  let tail = text.slice(text.length - SERENITY_BASH_MAX_STREAM_CHARS)
+  const first = tail.charCodeAt(0)
+  if (first >= 0xdc00 && first <= 0xdfff) tail = tail.slice(1)
+  const notice = `[output truncated; full output: ${spill ?? '(unavailable)'}]`
   return tail.length === 0 ? notice : `${tail}${tail.endsWith('\n') ? '' : '\n'}${notice}`
 }
 
-function textOutcome(text: string): SerenityBashOutcome {
+function textOutcome(text: string, root: string): SerenityBashOutcome {
   return {
-    stdout: capStream(text.length === 0 ? '' : text.endsWith('\n') ? text : `${text}\n`),
+    stdout: capStream(text.length === 0 ? '' : text.endsWith('\n') ? text : `${text}\n`, root),
     stderr: '',
     exitCode: 0,
   }
@@ -130,7 +167,7 @@ function unwrapSelfPrefix(call: SerenityBashCall): SerenityBashCall {
   return { name: call.args[0]!, args: call.args.slice(1) }
 }
 
-function normaliseOutput(ir: SerenityBashIr, value: unknown): SerenityBashOutcome {
+function normaliseOutput(ir: SerenityBashIr, value: unknown, root: string): SerenityBashOutcome {
   switch (ir.op) {
     case 'exists': {
       const exists = value === 'true'
@@ -138,24 +175,24 @@ function normaliseOutput(ir: SerenityBashIr, value: unknown): SerenityBashOutcom
     }
     case 'tree': {
       const entries = (value as { entries?: TreeEntryLite[] }).entries ?? []
-      return textOutcome(['.', ...renderTreeEntries(entries)].join('\n'))
+      return textOutcome(['.', ...renderTreeEntries(entries)].join('\n'), root)
     }
     case 'find': {
       const matches = (value as { matches?: string[] }).matches ?? []
-      return textOutcome(matches.join('\n'))
+      return textOutcome(matches.join('\n'), root)
     }
     case 'rm': {
       const lines = String(value).split('\n')
       const errors = lines.filter((l) => l.startsWith('[SKIP]'))
       const okLines = lines.filter((l) => !l.startsWith('[SKIP]'))
       return {
-        stdout: capStream(okLines.length > 0 ? `${okLines.join('\n')}\n` : ''),
-        stderr: capStream(errors.length > 0 ? `${errors.join('\n')}\n` : ''),
+        stdout: capStream(okLines.length > 0 ? `${okLines.join('\n')}\n` : '', root, 'stdout'),
+        stderr: capStream(errors.length > 0 ? `${errors.join('\n')}\n` : '', root, 'stderr'),
         exitCode: errors.length > 0 ? 1 : 0,
       }
     }
     default:
-      return textOutcome(typeof value === 'string' ? value : JSON.stringify(value))
+      return textOutcome(typeof value === 'string' ? value : JSON.stringify(value), root)
   }
 }
 
@@ -321,7 +358,7 @@ function executeFs(run: PreparedRun): SerenityBashOutcome {
   } catch (error) {
     return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
   }
-  return normaliseOutput(ir, value)
+  return normaliseOutput(ir, value, root)
 }
 
 function listEntries(root: string, relPath: string): ListEntryLite[] {
@@ -362,7 +399,7 @@ function executeList(run: PreparedRun, rel: (value: string) => string): Serenity
       return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
     }
   }
-  return textOutcome(blocks.join('\n'))
+  return textOutcome(blocks.join('\n'), root)
 }
 
 /** 同步入口（内建文件命令；delegate 命令需走 `runSerenityBashWithDelegates`） */
@@ -403,7 +440,7 @@ export async function runSerenityBashWithDelegates(
     return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
   }
   return {
-    stdout: capStream(text.length === 0 || text.endsWith('\n') ? text : `${text}\n`),
+    stdout: capStream(text.length === 0 || text.endsWith('\n') ? text : `${text}\n`, run.root, 'stdout'),
     stderr: '',
     exitCode: 0,
   }

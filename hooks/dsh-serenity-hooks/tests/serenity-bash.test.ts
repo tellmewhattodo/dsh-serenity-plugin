@@ -7,7 +7,16 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
-import { runSerenityBash, renderSerenityBashOutcome, type SerenityBashOutcome, type SerenityBashRunOptions } from '../src/tools/serenity-bash/service.js'
+import {
+  runSerenityBash,
+  runSerenityBashWithDelegates,
+  renderSerenityBashOutcome,
+  capStream,
+  SERENITY_BASH_MAX_STREAM_CHARS,
+  SERENITY_BASH_OUTPUT_DIR,
+  type SerenityBashOutcome,
+  type SerenityBashRunOptions,
+} from '../src/tools/serenity-bash/service.js'
 import { parseSerenityBash } from '../src/tools/serenity-bash/parse.js'
 import { translateCall, pathOperandsOf } from '../src/tools/serenity-bash/translate.js'
 import {
@@ -434,6 +443,39 @@ describe('serenity-bash 输出渲染（bash tool 同形）', () => {
     [{ stdout: 'out\n', stderr: '', exitCode: 2 }, 'out\n[exit code: 2]'],
   ])('渲染 %j', (outcome, expected) => {
     expect(renderSerenityBashOutcome(outcome as SerenityBashOutcome)).toBe(expected)
+  })
+
+  it('超 32 000 字符：截尾保留尾部，全文落盘到 CCC _tmp 且提示给出相对路径', async () => {
+    const full = `HEAD-MARK\n${'x'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 500)}\nTAIL-MARK\n`
+    const o = await runSerenityBashWithDelegates(
+      'praxis eap',
+      { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
+      async () => full,
+    )
+    expect(o.exitCode).toBe(0)
+    const m = new RegExp(`\\[output truncated; full output: (${SERENITY_BASH_OUTPUT_DIR}/[^\\]]+-stdout\\.txt)\\]`).exec(o.stdout)
+    expect(m, o.stdout.slice(-300)).not.toBeNull()
+    const rel = m![1]!
+    expect(o.stdout).toContain('TAIL-MARK')
+    expect(o.stdout).not.toContain('HEAD-MARK')
+    expect(existsSync(join(root, rel))).toBe(true)
+    expect(readFileSync(join(root, rel), 'utf-8')).toBe(full)
+  })
+
+  it('落盘失败（_tmp 是文件）⇒ 提示回落 (unavailable)，尾部仍保留', () => {
+    writeFileSync(join(root, '_tmp'), 'not a dir')
+    const full = `${'a'.repeat(SERENITY_BASH_MAX_STREAM_CHARS)}${'TAIL-END'}`
+    const out = capStream(full, root)
+    expect(out).toContain('TAIL-END')
+    expect(out).toContain('[output truncated; full output: (unavailable)]')
+  })
+
+  it('截断不劈代理对', () => {
+    const full = `aaaaa\u{1F600}${'b'.repeat(SERENITY_BASH_MAX_STREAM_CHARS - 1)}`
+    const out = capStream(full, root)
+    const first = out.charCodeAt(0)
+    expect(first >= 0xdc00 && first <= 0xdfff).toBe(false)
+    expect(out.startsWith('b')).toBe(true)
   })
 })
 

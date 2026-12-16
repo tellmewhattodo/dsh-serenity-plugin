@@ -107,7 +107,7 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
     // 标题里的中文数随工具数走（2026-10-28：cheap-worker 下线后 14→13，写死即假绿）
     const cn = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
     const countCn = n <= 10 ? cn[n] : n < 20 ? `十${cn[n - 10]}` : `二十${n === 20 ? '' : cn[n - 20]}`
-    const heading = `### 3.1 ${countCn}个工具（其中${condCn}个按条件出现）\n\n| 工具 |\n|---|\n`
+    const heading = `### 4.1 ${countCn}个工具（其中${condCn}个按条件出现）\n\n| 工具 |\n|---|\n`
     writeFileSync(readmeA, `## 3\n\n${heading}`)
     writeFileSync(readmeB, `## 3\n\n${heading}`)
     return { dir, manifest, readmeA, readmeB }
@@ -163,7 +163,7 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
     rmSync(f.dir, { recursive: true, force: true })
   })
 
-  it('负控 ③「标题没跟上」：README §3.1 的中文数少一个 ⇒ 必须报（错值按当前工具数推）', () => {
+  it('负控 ③「标题没跟上」：README §4.1 的中文数少一个 ⇒ 必须报（错值按当前工具数推）', () => {
     const f = makeCorrectSurfaces(REGISTERED_TOOLS)
     // 正确的标题由 makeCorrectSurfaces 生成；这里用**另一个**中文数（少一个）覆盖它
     const cn = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
@@ -171,7 +171,7 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
     const toCn = (k: number): string => (k <= 10 ? cn[k]! : k < 20 ? `十${cn[k - 10]!}` : `二十${cn[k - 20] ?? ''}`)
     const wrongHeading = toCn(n - 1)
     expect(wrongHeading).not.toBe(toCn(n)) // 正控：确实是"错值"，否则本用例没测到东西
-    writeFileSync(f.readmeB, `## 3\n\n### 3.1 ${wrongHeading}个工具（其中两个按条件出现）\n`)
+    writeFileSync(f.readmeB, `## 4\n\n### 4.1 ${wrongHeading}个工具（其中两个按条件出现）\n`)
     const issues = assertManifestProse(f.manifest, [f.readmeA, f.readmeB])
     expect(issues.some((i) => i.includes(wrongHeading))).toBe(true)
     rmSync(f.dir, { recursive: true, force: true })

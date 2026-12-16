@@ -82,12 +82,14 @@ only.
 
 ## 4 The tool surface: `serenity_bash` is the only entry point for ACC operations
 
+### 4.1 Fourteen tools (two of them conditional)
+
 > **14 tools** are registered; the model **sees only 4** on its tool surface — `serenity_bash`,
 > `browser_slot`, and the conditional `im-bridge` / `diagram`. The other **10 legacy tools are
 > permanently hidden from the model** (still registered; `serenity_bash` calls them in-process):
 > the model faces one bash-style command vocabulary.
 
-### 4.1 What `serenity_bash` is
+### 4.2 What `serenity_bash` is
 
 **A limited entry that borrows bash syntax — not real bash**:
 
@@ -99,12 +101,14 @@ only.
   trajectory write allow-list / symlink realpath escape — every one checked in a **single throat**
 - Exit codes: `0` success / `1` command failed / `2` syntax·usage·limit / `126` path refused /
   command refused / `127` unknown command
+- A stream over 32,000 chars keeps its tail and appends `[output truncated; full output: <path>]` — the
+  full output lands under `<CCC>/_tmp/serenity-bash-out/`; read that path to recover the dropped head
 - Safe mode **on** ⇒ visible; safe mode **off** ⇒ hidden, native `bash` comes back
 
 Two-layer help: `serenity_bash help` lists the full table, `serenity_bash help <command>` gives the
 usage of one command.
 
-### 4.2 Command table
+### 4.3 Command table
 
 **File commands** (equivalent to the former `container_fs`):
 
@@ -130,7 +134,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 **Read-only note**: things like `sort`/`grep`/`awk` do not exist — use `find`, `ls -l`, `info`, or the
 file-read tool when you need them.
 
-### 4.3 The 10 absorbed legacy tools (permanently hidden from the model)
+### 4.4 The 10 absorbed legacy tools (permanently hidden from the model)
 
 | Legacy tool | How to call it now | Why it is hidden |
 |---|---|---|
@@ -155,7 +159,7 @@ file-read tool when you need them.
 ● = **conditional**: when the condition is unmet the tool is **not registered at all** (the agent
 cannot see it, and it costs no context).
 
-### 4.4 Trajectory-level constraint actions
+### 4.5 Trajectory-level constraint actions
 
 `trajectory.json` can narrow a trajectory's permissions: `tools` (tool allow-list) and the
 **command-level** `commands` (the `serenity_bash` command allow-list; same three states as `tools`:
@@ -164,7 +168,7 @@ Out-of-bounds calls ⇒ `COMMAND_DENIED` (exit code 126); `help` is always avail
 `serenity_bash admin config validate` checks unknown command names, and
 `serenity_bash admin config list` includes a `commands` column in its summary.
 
-### 4.5 Things worth knowing
+### 4.6 Things worth knowing
 
 > **Runtime diagnosis**: `serenity_bash dashboard diag` (always visible, no declaration needed) —
 > live sessions / wake scheduler clock / CRO-enabled trajectories / wake registry (future vs overdue).
@@ -248,7 +252,7 @@ while `serenity_bash` steps aside.
 **Why does the agent's tool list contain only `serenity_bash`?**
 Since v1.155.0 the ACC tool surface converges onto it: 10 legacy tools (`container_fs` / `dashboard` /
 `container_git` / `msm` / `cognitive_trajectory` …) stay registered but are permanently hidden from
-the model, which uses `serenity_bash` commands instead (§4.2); `browser_slot` and the two conditional
+the model, which uses `serenity_bash` commands instead (§4.3); `browser_slot` and the two conditional
 tools (`im-bridge` / `diagram`) stay standalone.
 
 **3081 login is locked out?**
@@ -273,7 +277,7 @@ exists, it creates one. Turn it off with `opencodeProvider.autoConfigure`.
 The **agent sends it itself** (`im-bridge`) — that is now the **only** path. The bridge does two
 things: turn an inbound message into a turn, and **nudge the agent when it should have sent something
 but did not** (at most twice). It never speaks for the agent, and there is no fallback switch (both
-old switches are retired; see §4.5).
+old switches are retired; see §4.6).
 
 **Are proactive messages recorded?**
 Yes, through the same recording channel as replies, with `source` distinguishing them.

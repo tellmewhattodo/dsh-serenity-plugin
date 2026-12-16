@@ -27,7 +27,7 @@
 | **会话**（session） | 轨迹的**可重建载体**。模型会换、上下文会满、进程会重启 —— 换掉载体，轨迹不动 | 宿主侧的会话日志 |
 
 > 一句话读法：**身份属于轨迹，不属于任何一次会话。** 这条区分了整个插件的行为：
-> 左侧会话栏以**轨迹**为主体列出（§6），历史在 `SESSION.md` 里，工具入口收敛到 `serenity_bash`（§4）。
+> 左侧会话栏以**轨迹**为主体列出（§5），历史在 `SESSION.md` 里，工具入口收敛到 `serenity_bash`（§4）。
 
 ## 2 快速开始（2 分钟）
 
@@ -76,11 +76,13 @@ my-container/
 
 ## 4 工具面：`serenity_bash` 是 ACC 操作的唯一入口
 
+### 4.1 十四个工具（其中两个按条件出现）
+
 > 注册面共有 **14 个工具**；模型在工具面上**只看得见 4 个** —— `serenity_bash`、`browser_slot`、
 > 以及按条件出现的 `im-bridge` / `diagram`。其余 **10 个旧工具在模型侧恒隐**（注册面保留，
 > 由 `serenity_bash` 在本进程内直接调用它们）：模型只面对一套 bash 式命令语汇。
 
-### 4.1 `serenity_bash` 是什么
+### 4.2 `serenity_bash` 是什么
 
 **借用 bash 语法的有限集入口，不是真正的 bash**：
 
@@ -89,11 +91,12 @@ my-container/
 - 路径守卫与 `container_fs` 同一套：越界（RR5）／黑名单／治理文件（`.serenity` 等写保护）／
   凭据硬名单（`localstore.json` 一律拒绝）／轨迹写白名单／symlink realpath 逃逸 —— 全在**单一咽喉**里逐条判
 - 退出码：`0` 成功 ／ `1` 命令失败 ／ `2` 语法·用法·上限 ／ `126` 路径被拒 / 命令被拒 ／ `127` 未知命令
+- 单个流超过 32,000 字符时保留尾部并附 `[output truncated; full output: <路径>]` —— 全文落在 CCC 内 `_tmp/serenity-bash-out/`，用路径去读即可拿回被截掉的前半段
 - 安全模式**开** ⇒ 可见；安全模式**关** ⇒ 隐藏、换回原生 `bash`
 
 两层 help：`serenity_bash help` 列全表，`serenity_bash help <command>` 给单条用法。
 
-### 4.2 命令表
+### 4.3 命令表
 
 **文件命令**（等价于原 `container_fs`）：
 
@@ -118,7 +121,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 
 **只读清单**：`sort`/`grep`/`awk` 一类不存在 —— 需要时用 `find`、`ls -l`、`info` 或读文件工具。
 
-### 4.3 被吸收的 10 个旧工具（模型侧恒隐）
+### 4.4 被吸收的 10 个旧工具（模型侧恒隐）
 
 | 旧工具 | 现在怎么调 | 为什么恒隐 |
 |---|---|---|
@@ -142,14 +145,14 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 
 ● = **按条件出现**：条件不满足时**根本注册都不给它**（AI 连看都看不到，也不占上下文）。
 
-### 4.4 轨迹级约束动作
+### 4.5 轨迹级约束动作
 
 `trajectory.json` 里可以给一条轨迹收窄权限：`tools`（工具白名单）与**命令级** `commands`
 （`serenity_bash` 的命令白名单，三态同 `tools`：缺省不收窄 ／ `[]` 除 `help` 外全拒 ／ 非空只列出）；
 越权调用 ⇒ `COMMAND_DENIED`（退出码 126），`help` 恒可用。
 `serenity_bash admin config validate` 会查未知命令名，`serenity_bash admin config list` 摘要含 `commands` 列。
 
-### 4.5 几件值得知道的事
+### 4.6 几件值得知道的事
 
 > **运行态诊断**：`serenity_bash dashboard diag`（常开可见，无需任何声明）—— live 会话 ／
 > 唤醒时钟 ／ CRO 已启用轨迹 ／ 唤醒注册表（未来与已过期分列）。
@@ -222,7 +225,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 安全模式开着。这是设计，不是故障：关掉胶囊里的 SAFE 滑块，原生 `bash` 回来，`serenity_bash` 换下去。
 
 **AI 的工具清单里为什么只有 `serenity_bash`？**
-v1.155.0 起 ACC 工具面收敛到它：`container_fs` / `dashboard` / `container_git` / `msm` / `trajectory` 等 10 个工具仍注册，但在模型侧恒隐，模型改用 `serenity_bash` 的命令（§4.2）；`browser_slot` 与两个按条件出现的工具（`im-bridge` / `diagram`）保持独立。
+v1.155.0 起 ACC 工具面收敛到它：`container_fs` / `dashboard` / `container_git` / `msm` / `trajectory` 等 10 个工具仍注册，但在模型侧恒隐，模型改用 `serenity_bash` 的命令（§4.3）；`browser_slot` 与两个按条件出现的工具（`im-bridge` / `diagram`）保持独立。
 
 **3081 登录被锁了？**
 连续失败 5 次锁 15 分钟起（指数退避）。等锁过期，或检查账号的验证码绑定状态。
@@ -237,7 +240,7 @@ v1.155.0 起 ACC 工具面收敛到它：`container_fs` / `dashboard` / `contain
 不用。插件只补 `x-opencode-session` 这一族**缺的**头，**你写过的值一律不动**；环境里有 `OPENCODE_API_KEY` 而一个 opencode 路由都没有时会自动建一条。不需要就关 `opencodeProvider.autoConfigure`。
 
 **微信里 AI 的回复是怎么发出去的？**
-由 **AI 自己发**（`im-bridge`）—— 这是现在**唯一**路径。桥只在两个方向上做事：把入站消息变成一轮对话，以及**当 AI 该发却没发时打回提醒**（最多 2 次）。它不替 AI 说话，也没有兜底转发开关（两个旧开关已退役，见 §4.5）。
+由 **AI 自己发**（`im-bridge`）—— 这是现在**唯一**路径。桥只在两个方向上做事：把入站消息变成一轮对话，以及**当 AI 该发却没发时打回提醒**（最多 2 次）。它不替 AI 说话，也没有兜底转发开关（两个旧开关已退役，见 §4.6）。
 
 **主动发的消息会被记录吗？**
 会，跟回复走同一条记录通道，事件里用 `source` 区分。

@@ -70,7 +70,7 @@
 ## 4. 工具参数与输出（与宿主 bash tool 对齐）
 
 - **参数**：只留 `command`（required，一条简单命令）。🔴 `description` 参数已于 2026-12-16 owner 令删除（「删掉 description 支持吧，节省一些注意力」）；cwd 固定为 CCC 根（v1.152.0 owner 令：不暴露 `workdir` 参数）。空 `command` 抛 `ToolArgsError`。
-- **输出 outcome**：`{ stdout: string; stderr: string; exitCode: number }`，渲染函数 `renderSerenityBashOutcome` 与 dsh-tool-bash `renderResult` 同形：stdout → `[stderr]\n…` → 标记行；空 body → `(no output)`；非零退出码最后加 `[exit code: N]`。流超 32 000 字符截尾并附 `[output truncated; full output: (unavailable)]`。
+- **输出 outcome**：`{ stdout: string; stderr: string; exitCode: number }`，渲染函数 `renderSerenityBashOutcome` 与 dsh-tool-bash `renderResult` 同形：stdout → `[stderr]\n…` → 标记行；空 body → `(no output)`；非零退出码最后加 `[exit code: N]`。流超 32 000 字符保留尾部（不劈代理对），全文落盘到 CCC 内 `_tmp/serenity-bash-out/<YYYYMMDDTHHMMSS>-<6hex>-<stdout|stderr>.txt`，并附 `[output truncated; full output: <相对 CCC 根的路径>]`；落盘失败才回落 `(unavailable)`。
 - **退出码语义**（bash 习惯）：0 成功；1 命令失败（不存在/`[SKIP]` 等）；2 语法/用法/上限错误；126 路径被拒（越界/symlink/黑名单/治理文件/凭据硬名单/写白名单）；127 未知命令。**非零退出码是结果，不是工具错误**（同 bash tool）。
 - 仅基础设施失败抛错：无 CCC 根（`NO_CCC_FROM_AGENT_CWD`）、参数校验（`ToolArgsError`）。
 
@@ -88,7 +88,7 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 
 ## 7. 资源上限
 
-`command` ≤ 8 KiB；`tree -L` 1..10；`find --maxdepth` 0..50；单流输出 32 000 字符截尾并明示。
+`command` ≤ 8 KiB；`tree -L` 1..10；`find --maxdepth` 0..50；单流输出 32 000 字符截尾并明示（完整输出落 `_tmp/serenity-bash-out/`，提示含路径）。
 
 ## 8. 实现清单
 
@@ -96,7 +96,7 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 - `src/tools/serenity-bash/parse.ts` — unbash → 简单命令 + 字面量判定（`literalWordValue`）
 - `src/tools/serenity-bash/translate.ts` — 命令调用 → IR（`parseArgs` 公共选项解析）+ `pathOperandsOf(ir)`（路径操作数的同一份声明）
 - `src/tools/serenity-bash/delegate.ts` — delegate 命令的规划器（shell 字面量 → `{ tool, args, writeAction, guardPaths }`，纯函数）
-- `src/tools/serenity-bash/service.ts` — `preflight` / `executeFs` / `runSerenityBash`（同步）／ `runSerenityBashWithDelegates`（异步） / `renderSerenityBashOutcome` / 路径守卫 / 输出归一（含 `ls -l` 长格式）
+- `src/tools/serenity-bash/service.ts` — `preflight` / `executeFs` / `runSerenityBash`（同步）／ `runSerenityBashWithDelegates`（异步） / `renderSerenityBashOutcome` / 路径守卫 / 输出归一（含 `ls -l` 长格式） / `capStream` 全文落盘（`_tmp/serenity-bash-out/`）
 - `src/tools/serenity-bash/index.ts` — `createSerenityBashTool(ctx)` 工厂（v1.155.0 起需 ctx 构造被委派工具；v1.152.0 起在 `src/index.ts` 注册）
 - `src/seams/guards.ts` — `WRITE_TOOLS` + `isWriteTool` 接纳 `serenity_bash`
 - `tests/serenity-bash.test.ts` — 语法拒收 22 组、翻译表、执行与盘上结果、路径守卫、渲染、自描述、命令级白名单（三态）、两层 help、元数据表对读（v1.154.0 新增 12 条）
