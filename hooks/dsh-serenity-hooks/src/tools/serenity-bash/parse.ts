@@ -1,24 +1,24 @@
 /**
- * safe-bash 解析层：bash 源 → 唯一一条简单命令（命令名 + 字面量参数）。
+ * serenity-bash 解析层：bash 源 → 唯一一条简单命令（命令名 + 字面量参数）。
  * 词法/语法交给 unbash（0 依赖、同步、带位置 AST）；这里只做**形状白名单**与**字面量判定**，
  * 任何展开/替换/管道/重定向/控制流节点一律整条拒绝 —— 不执行半条。
  */
 
 import { parse, type Word, type Command, type PipelineNode, type AndOr } from 'unbash'
 
-export interface SafeBashCall {
+export interface SerenityBashCall {
   name: string
   args: string[]
 }
 
-export interface SafeBashFailure {
+export interface SerenityBashFailure {
   code: 'PARSE_ERROR' | 'UNSUPPORTED_SYNTAX' | 'UNSUPPORTED_COMMAND' | 'INVALID_ARGS' | 'PATH_DENIED' | 'COMMAND_FAILED' | 'LIMIT_EXCEEDED'
   message: string
 }
 
 export type ParseOutcome =
-  | { ok: true; call: SafeBashCall }
-  | { ok: false; failure: SafeBashFailure }
+  | { ok: true; call: SerenityBashCall }
+  | { ok: false; failure: SerenityBashFailure }
 
 function describeUnsupported(node: PipelineNode | AndOr): string {
   switch (node.type) {
@@ -73,7 +73,7 @@ export function literalWordValue(word: Word): string | null {
   return out
 }
 
-export function parseSafeBash(script: string): ParseOutcome {
+export function parseSerenityBash(script: string): ParseOutcome {
   const parsed = parse(script)
   const errors = parsed.errors ?? []
   if (errors.length > 0) {

@@ -14,6 +14,19 @@
 
 ---
 
+## v1.153.0 — 2026-12-16（**safe_bash 更名 serenity_bash（硬切，无别名）**）
+
+> **一句话**：owner 2026-12-16 令：这个工具的实质是「Serenity 的 bash 语法入口」，`safe_` 前缀把今天「安全模式开才可见」的策略写成了永久身份 ⇒ 改名为 `serenity_bash`；硬切无别名，全仓引用同批替换。
+
+- **源码**：`src/tools/safe-bash/` → `src/tools/serenity-bash/`；`safeBashTool`→`serenityBashTool`、`SAFE_BASH_*`→`SERENITY_BASH_*`、`runSafeBash`→`runSerenityBash`、`renderSafeBashOutcome`→`renderSerenityBashOutcome`、`parseSafeBash`→`parseSerenityBash`、`SafeBash*` 类型→`SerenityBash*`；错误前缀 `safe_bash:` → `serenity_bash:`。
+- **声明面**：`src/index.ts` 注册、`kernel/invariant.ts` `REGISTERED_TOOLS`、`dsh.plugin.json` `contributes.tools`、`package.json` / `dsh.plugin.json` 两份 description、两份 `README.md` 工具表行。
+- **可见性（`seams/guards.ts`）**：`WRITE_TOOLS`、`isWriteTool`、源 id `safeBash`→`serenityBash`、安全模式关时 `deny:['serenity_bash']`。
+- **测试/文档**：`tests/serenity-bash.test.ts`（原 `safe-bash.test.ts`）、`tools-execute-face.test.ts`、`guards.test.ts`；`docs/serenity-bash-design.md`（原 `docs/safe-bash-design.md`）。
+- **语义不变**：description 首句仍明确 limited / sandboxed bash-like shell（不是真正的 bash）；命令集、路径守卫与安全模式互换同 v1.152.0。
+- 门禁读数见 S142 LOG。
+
+---
+
 ## v1.152.0 — 2026-12-16（**safe_bash 接线：代替 container_fs；安全模式开 → safe_bash、关 → 原生 bash；CCC 撤销宿主 runtime-context 可选条目**）
 
 > **一句话**：owner 2026-12-16 定：「safe_bash 代替 container_fs；实现了 container_fs 所有的限制；安全模式开启是 safe_bash，否则是原生 bash」。本版把 v1 已提交实现（`0b594ed`，当时未注册）接进工具面，并按「对于宁静号的 CCC，这种注入是无意义的」撤掉 CCC 会话的宿主 runtime-context 可选条目（required 的 `working-directory:current` 保留）。
@@ -6817,6 +6830,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.153.0 | 2026-12-16 | **safe_bash 更名 serenity_bash（硬切，无别名）**：owner 2026-12-16 令——实质是「Serenity 的 bash 语法入口」，`safe_` 把「仅安全模式可见」的策略写成了永久身份。目录 `src/tools/safe-bash/`→`serenity-bash/`；`safeBashTool`/`SAFE_BASH_*`/`runSafeBash`/`parseSafeBash`/`renderSafeBashOutcome`/`SafeBash*`→`serenity*`；错误前缀 `safe_bash:`→`serenity_bash:`；`guards.ts` 源 id `safeBash`→`serenityBash`（安全模式关 deny `serenity_bash`）、`WRITE_TOOLS`/`isWriteTool`；`REGISTERED_TOOLS`/`contributes.tools`/两份 description/两份 README；测试 `serenity-bash.test.ts`＋`tools-execute-face`＋`guards`；设计稿 `docs/serenity-bash-design.md`。语义不变（description 首句仍 limited / sandboxed / not real bash）。门禁见正文条目 |
 | v1.152.0 | 2026-12-16 | **safe_bash 接线：代替 container_fs**（14 个工具，常驻 12）：注册 `safeBashTool` + `REGISTERED_TOOLS`/`contributes.tools`/两份 description/README；`guards.ts` 新源 `containerFsReplaced`（`container_fs` 恒隐）与 `safeBash`（安全模式关时隐 `safe_bash`，开时 bash 被 hide ⇒ 开=safe_bash/关=原生 bash）；CCC 会话调 `agent.ctx.systemPrompt.suppressRuntimeContext()`（幂等，agent scope）撤掉 runtime-context 的可选条目（required 的 `working-directory:current` 保留）；`host/contract.ts` systemPrompt callSites + `seams/context`。门禁见正文条目 |
 | v1.151.1 | 2026-12-16 | **修 v1.151.0 的 web boot 死锁（插件 inject 循环）**：client 顶层 `inject` 去掉 `conversation` / `uiConversation`（它们所在的 ui-conversation 在等 `uiWorkspace`，而 `uiWorkspace` 由本插件 `applyWorkspace` 提供）；`apply` 先 `applyWorkspace(ctx, …)` 提供 `uiWorkspace`，再用嵌套 `ctx.inject(['slots','conversation','sessions','configForms','uiConversation'], …)` 等它们就绪后注册依赖 UI 面。bench `v8b-browser-check` 新增 **P5**「web boot 全部 required 入口激活（无 Failed to load plugins / did not activate）」；`verify.sh` V8b 标签同步；**docker 安装验证（bench-docker）纳入发布前门禁**。门禁见正文条目 |
 | v1.151.0 | 2026-12-16 | **左侧会话列表改用本插件 vendored 的官方 ui-workspace（仍只有一个 dsp 插件）**：owner 定照抄官方起步；官方 `@deepseek-ai/dsh-client-ui-workspace@0.3.0-rc.2` client 半 vendored 进 `src/client/workspace/`，同 bundle `apply` 调用，`cordis.patch.yml` disabled 官方 `ui-workspace` 行，`dsh.client.inject` 并入官方 14 包；`recentViewLimit` 用常量 10（官方缺省，避动 volatile 面板键 pin）；tsdown 增 3 个 external ＋ 5 个内联包白名单 ＋ CSS modules 插件；`host/contract.ts` 增 `surface:'client'`，9 个 client 服务登记且 node 探针跳过（变异：去跳过 ⇒ 红 2）；**宿主底档抬到 `^0.3.0-rc.2`（devDeps 52 个宿主包同批、paths 51 条、typecheck-host 补解包宿主自解析链接）**；新增 `THIRD-PARTY-NOTICES.md`。独立包路线已按 owner 令撤回 |

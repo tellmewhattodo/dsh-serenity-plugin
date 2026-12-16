@@ -1,22 +1,22 @@
 /**
- * safe-bash.test.ts — safe_bash v1（有限 bash 替身）的解析/翻译/执行/守卫/渲染。
- * 判据来源：docs/safe-bash-design.md ＋ 2026-12-16 owner 令「出入尽量和原本 bash tool 一致」。
+ * serenity-bash.test.ts — serenity_bash v1（有限 bash 替身）的解析/翻译/执行/守卫/渲染。
+ * 判据来源：docs/serenity-bash-design.md ＋ 2026-12-16 owner 令「出入尽量和原本 bash tool 一致」。
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
-import { runSafeBash, renderSafeBashOutcome, type SafeBashOutcome, type SafeBashRunOptions } from '../src/tools/safe-bash/service.js'
-import { parseSafeBash } from '../src/tools/safe-bash/parse.js'
-import { translateCall } from '../src/tools/safe-bash/translate.js'
+import { runSerenityBash, renderSerenityBashOutcome, type SerenityBashOutcome, type SerenityBashRunOptions } from '../src/tools/serenity-bash/service.js'
+import { parseSerenityBash } from '../src/tools/serenity-bash/parse.js'
+import { translateCall } from '../src/tools/serenity-bash/translate.js'
 import {
-  SAFE_BASH_COMMANDS,
-  SAFE_BASH_COMMAND_NAMES,
-  safeBashHelpText,
-  safeBashToolDescription,
-} from '../src/tools/safe-bash/registry.js'
-import { translateCall as tr } from '../src/tools/safe-bash/translate.js'
+  SERENITY_BASH_COMMANDS,
+  SERENITY_BASH_COMMAND_NAMES,
+  serenityBashHelpText,
+  serenityBashToolDescription,
+} from '../src/tools/serenity-bash/registry.js'
+import { translateCall as tr } from '../src/tools/serenity-bash/translate.js'
 
 let t: TempDir
 let root: string
@@ -37,8 +37,8 @@ afterEach(() => {
   outside = null
 })
 
-function run(script: string, overrides: Partial<SafeBashRunOptions> = {}): SafeBashOutcome {
-  return runSafeBash(script, { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null, ...overrides })
+function run(script: string, overrides: Partial<SerenityBashRunOptions> = {}): SerenityBashOutcome {
+  return runSerenityBash(script, { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null, ...overrides })
 }
 
 function expectRejected(script: string, re: RegExp): void {
@@ -49,7 +49,7 @@ function expectRejected(script: string, re: RegExp): void {
 
 // ── 1. 受限语法：只接受一条简单命令 + 字面量参数 ─────────────────────────────
 
-describe('safe-bash 受限语法（fail-closed：整条拒、不执行半条）', () => {
+describe('serenity-bash 受限语法（fail-closed：整条拒、不执行半条）', () => {
   it.each([
     ['ls | cat', /pipeline/i],
     ['ls > out.txt', /redirection/i],
@@ -85,9 +85,9 @@ describe('safe-bash 受限语法（fail-closed：整条拒、不执行半条）'
   })
 
   it('引号与反斜杠转义的字面量可用', () => {
-    const parsed = parseSafeBash('ls "docs"')
+    const parsed = parseSerenityBash('ls "docs"')
     expect(parsed).toEqual({ ok: true, call: { name: 'ls', args: ['docs'] } })
-    const single = parseSafeBash("ls 'a b'")
+    const single = parseSerenityBash("ls 'a b'")
     expect(single).toEqual({ ok: true, call: { name: 'ls', args: ['a b'] } })
     // 入参含通配字符的路径即使被引号包住也拒绝（design §5：无 glob 语义，直接拒）
     const glob = run('ls "*.md"')
@@ -110,7 +110,7 @@ describe('safe-bash 受限语法（fail-closed：整条拒、不执行半条）'
 
 // ── 2. 翻译表：字面量调用 → 标准 IR ──────────────────────────────────────────
 
-describe('safe-bash 翻译表（命令 → IR）', () => {
+describe('serenity-bash 翻译表（命令 → IR）', () => {
   it('每条命令都有翻译器（注册表与实现同集合）', () => {
     const VALID: Record<string, string[]> = {
       pwd: [],
@@ -129,7 +129,7 @@ describe('safe-bash 翻译表（命令 → IR）', () => {
       find: ['-name', '*.md'],
       help: [],
     }
-    expect(Object.keys(VALID).sort()).toEqual([...SAFE_BASH_COMMAND_NAMES].sort())
+    expect(Object.keys(VALID).sort()).toEqual([...SERENITY_BASH_COMMAND_NAMES].sort())
     for (const [name, args] of Object.entries(VALID)) {
       expect(translateCall({ name, args }).ok, `${name} 应有翻译器`).toBe(true)
     }
@@ -190,7 +190,7 @@ describe('safe-bash 翻译表（命令 → IR）', () => {
 
 // ── 3. 执行（与 container_fs 同语义；输出按 bash tool 形态） ─────────────────
 
-describe('safe-bash 执行', () => {
+describe('serenity-bash 执行', () => {
   it('pwd → CCC 根', () => {
     const o = run('pwd')
     expect(o.exitCode).toBe(0)
@@ -204,7 +204,7 @@ describe('safe-bash 执行', () => {
     const o = run('ls empty')
     expect(o.exitCode).toBe(0)
     expect(o.stdout).toBe('')
-    expect(renderSafeBashOutcome(o)).toBe('(no output)')
+    expect(renderSerenityBashOutcome(o)).toBe('(no output)')
     void empty
   })
 
@@ -292,7 +292,7 @@ describe('safe-bash 执行', () => {
   it('help 列出全部支持命令（注册表生成）', () => {
     const o = run('help')
     expect(o.exitCode).toBe(0)
-    for (const c of SAFE_BASH_COMMANDS) expect(o.stdout).toContain(c.usage)
+    for (const c of SERENITY_BASH_COMMANDS) expect(o.stdout).toContain(c.usage)
   })
 
   it('cwd 固定为 CCC 根（v1.152.0 owner 令）：pwd/相对路径一律相对根', () => {
@@ -303,7 +303,7 @@ describe('safe-bash 执行', () => {
 
 // ── 4. 路径守卫（与 container_fs / guards 同一套规则） ───────────────────────
 
-describe('safe-bash 路径守卫', () => {
+describe('serenity-bash 路径守卫', () => {
   it('根外绝对路径与 .. 逃逸 → PATH_DENIED（exit 126）', () => {
     const abs = run('ls /etc')
     expect(abs.exitCode).toBe(126)
@@ -343,7 +343,7 @@ describe('safe-bash 路径守卫', () => {
     expect(w.stderr).toMatch(/blacklist blocked/i)
   })
 
-  it('安全模式下 safe_bash 自身不被 shell 屏蔽表误伤', () => {
+  it('安全模式下 serenity_bash 自身不被 shell 屏蔽表误伤', () => {
     const o = run('pwd', { safeModeOn: true })
     expect(o.exitCode).toBe(0)
   })
@@ -362,9 +362,9 @@ describe('safe-bash 路径守卫', () => {
 
   it('轨迹写白名单：写越出 declared writes → 拒；写内 → 放行', () => {
     const tc = {
-      tools: ['safe_bash'],
+      tools: ['serenity_bash'],
       writes: ['docs'],
-    } as unknown as SafeBashRunOptions['trajectoryConstraint']
+    } as unknown as SerenityBashRunOptions['trajectoryConstraint']
     const inside = run('touch docs/ok.txt', { trajectoryConstraint: tc })
     expect(inside.exitCode).toBe(0)
     const outsideW = run('touch notes.txt', { trajectoryConstraint: tc })
@@ -375,7 +375,7 @@ describe('safe-bash 路径守卫', () => {
 
 // ── 5. 渲染（与 dsh-tool-bash 的 renderResult 同形） ─────────────────────────
 
-describe('safe-bash 输出渲染（bash tool 同形）', () => {
+describe('serenity-bash 输出渲染（bash tool 同形）', () => {
   it.each([
     [{ stdout: '', stderr: '', exitCode: 0 }, '(no output)'],
     [{ stdout: 'hi\n', stderr: '', exitCode: 0 }, 'hi\n'],
@@ -383,20 +383,20 @@ describe('safe-bash 输出渲染（bash tool 同形）', () => {
     [{ stdout: '', stderr: 'oops', exitCode: 127 }, '[stderr]\noops\n[exit code: 127]'],
     [{ stdout: 'out\n', stderr: '', exitCode: 2 }, 'out\n[exit code: 2]'],
   ])('渲染 %j', (outcome, expected) => {
-    expect(renderSafeBashOutcome(outcome as SafeBashOutcome)).toBe(expected)
+    expect(renderSerenityBashOutcome(outcome as SerenityBashOutcome)).toBe(expected)
   })
 })
 
 // ── 6. 自描述（单一真相源） ──────────────────────────────────────────────────
 
-describe('safe-bash 自描述', () => {
+describe('serenity-bash 自描述', () => {
   it('description 与 help 都从注册表生成，覆盖每条命令', () => {
-    const desc = safeBashToolDescription()
-    const help = safeBashHelpText()
-    for (const name of SAFE_BASH_COMMAND_NAMES) {
+    const desc = serenityBashToolDescription()
+    const help = serenityBashHelpText()
+    for (const name of SERENITY_BASH_COMMAND_NAMES) {
       expect(desc, `description 缺 ${name}`).toContain(name)
       expect(help, `help 缺 ${name}`).toContain(name)
     }
-    for (const c of SAFE_BASH_COMMANDS) expect(help).toContain(c.usage)
+    for (const c of SERENITY_BASH_COMMANDS) expect(help).toContain(c.usage)
   })
 })

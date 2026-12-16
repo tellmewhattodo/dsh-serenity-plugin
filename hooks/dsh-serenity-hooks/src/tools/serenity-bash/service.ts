@@ -1,5 +1,5 @@
 /**
- * safe-bash 执行层：校验 → 路径守卫 → IR 落到 container_fs 的同一套实现 → bash-tool 形态输出。
+ * serenity-bash 执行层：校验 → 路径守卫 → IR 落到 container_fs 的同一套实现 → bash-tool 形态输出。
  *
  * 与 bash tool 的「出入」对齐（2026-12-16 owner 令）：
  *  - 输出 = stdout ／ `[stderr]` 段 ／ `[exit code: N]` 标记；空输出 → `(no output)`；非零退出码是结果不是异常。
@@ -12,21 +12,21 @@ import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../
 import { trajectoryConstraintForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
 import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, type CcFsArgs } from '../fs/service.js'
-import { parseSafeBash } from './parse.js'
-import { translateCall, type SafeBashIr } from './translate.js'
-import { safeBashHelpText } from './registry.js'
+import { parseSerenityBash } from './parse.js'
+import { translateCall, type SerenityBashIr } from './translate.js'
+import { serenityBashHelpText } from './registry.js'
 
-export const SAFE_BASH_MAX_SCRIPT_BYTES = 8192
+export const SERENITY_BASH_MAX_SCRIPT_BYTES = 8192
 /** 单个流的字符上限（超出截尾并附 bash tool 同形截断提示） */
-export const SAFE_BASH_MAX_STREAM_CHARS = 32_000
+export const SERENITY_BASH_MAX_STREAM_CHARS = 32_000
 
-export interface SafeBashOutcome {
+export interface SerenityBashOutcome {
   stdout: string
   stderr: string
   exitCode: number
 }
 
-export interface SafeBashRunOptions {
+export interface SerenityBashRunOptions {
   root: string
   safeModeOn?: boolean
   blacklist?: BlacklistRule[]
@@ -35,7 +35,7 @@ export interface SafeBashRunOptions {
 }
 
 /** 输出渲染：与 dsh-tool-bash 的 renderResult 同形（stdout → [stderr] 段 → 标记行） */
-export function renderSafeBashOutcome(outcome: SafeBashOutcome): string {
+export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string {
   let body = outcome.stdout
   if (outcome.stderr.length > 0) {
     if (body.length > 0 && !body.endsWith('\n')) body += '\n'
@@ -47,8 +47,8 @@ export function renderSafeBashOutcome(outcome: SafeBashOutcome): string {
   return `${body}[exit code: ${outcome.exitCode}]`
 }
 
-function fail(message: string, exitCode = 2): SafeBashOutcome {
-  return { stdout: '', stderr: `safe_bash: ${message}`, exitCode }
+function fail(message: string, exitCode = 2): SerenityBashOutcome {
+  return { stdout: '', stderr: `serenity_bash: ${message}`, exitCode }
 }
 
 interface PathOperand {
@@ -91,14 +91,14 @@ function renderTreeEntries(entries: readonly TreeEntryLite[], indent = ''): stri
 }
 
 function capStream(text: string): string {
-  if (text.length <= SAFE_BASH_MAX_STREAM_CHARS) return text
-  const tail = text.slice(text.length - SAFE_BASH_MAX_STREAM_CHARS)
+  if (text.length <= SERENITY_BASH_MAX_STREAM_CHARS) return text
+  const tail = text.slice(text.length - SERENITY_BASH_MAX_STREAM_CHARS)
   const notice = '[output truncated; full output: (unavailable)]'
   return tail.length === 0 ? notice : `${tail}${tail.endsWith('\n') ? '' : '\n'}${notice}`
 }
 
-function normaliseOutput(ir: SafeBashIr, value: unknown): SafeBashOutcome {
-  const textOut = (text: string): SafeBashOutcome => ({
+function normaliseOutput(ir: SerenityBashIr, value: unknown): SerenityBashOutcome {
+  const textOut = (text: string): SerenityBashOutcome => ({
     stdout: capStream(text.length === 0 ? '' : text.endsWith('\n') ? text : `${text}\n`),
     stderr: '',
     exitCode: 0,
@@ -136,12 +136,12 @@ function normaliseOutput(ir: SafeBashIr, value: unknown): SafeBashOutcome {
   }
 }
 
-export function runSafeBash(script: string, options: SafeBashRunOptions): SafeBashOutcome {
+export function runSerenityBash(script: string, options: SerenityBashRunOptions): SerenityBashOutcome {
   const root = resolve(options.root)
-  if (Buffer.byteLength(script, 'utf8') > SAFE_BASH_MAX_SCRIPT_BYTES) {
-    return fail(`LIMIT_EXCEEDED: script exceeds ${SAFE_BASH_MAX_SCRIPT_BYTES} bytes`, 2)
+  if (Buffer.byteLength(script, 'utf8') > SERENITY_BASH_MAX_SCRIPT_BYTES) {
+    return fail(`LIMIT_EXCEEDED: script exceeds ${SERENITY_BASH_MAX_SCRIPT_BYTES} bytes`, 2)
   }
-  const parsed = parseSafeBash(script)
+  const parsed = parseSerenityBash(script)
   if (!parsed.ok) {
     return fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2)
   }
@@ -151,7 +151,7 @@ export function runSafeBash(script: string, options: SafeBashRunOptions): SafeBa
     return fail(`${translated.failure.code}: ${translated.failure.message}`, code)
   }
   const ir = translated.ir
-  if (ir.op === 'help') return { stdout: `${safeBashHelpText()}\n`, stderr: '', exitCode: 0 }
+  if (ir.op === 'help') return { stdout: `${serenityBashHelpText()}\n`, stderr: '', exitCode: 0 }
 
   // v1.152.0（owner 2026-12-16 令）：cwd 固定为 CCC 根（不接 workdir 参数）
   const base = root
@@ -165,14 +165,14 @@ export function runSafeBash(script: string, options: SafeBashRunOptions): SafeBa
   if (ir.op === 'root') return { stdout: `${base}\n`, stderr: '', exitCode: 0 }
   const baseRel = relative(root, base) || '.'
 
-  const checkPath = (operand: PathOperand): SafeBashOutcome | string => {
+  const checkPath = (operand: PathOperand): SerenityBashOutcome | string => {
     if (/[*?[\]]/.test(operand.value)) {
       return fail(`UNSUPPORTED_SYNTAX: globbing is not supported in path: ${operand.value}`, 2)
     }
     const abs = isAbsolute(operand.value) ? resolve(operand.value) : resolve(base, operand.value)
     const decision = decideGuard({
       root,
-      toolName: 'safe_bash',
+      toolName: 'serenity_bash',
       safeModeOn,
       blacklist,
       pathArg: abs,

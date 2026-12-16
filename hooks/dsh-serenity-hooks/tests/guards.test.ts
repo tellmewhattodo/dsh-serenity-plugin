@@ -965,17 +965,17 @@ describe('guards: CCC 内屏蔽宿主自带定时器工具（源 = computeVisibi
   })
 })
 
-describe('guards: v1.152.0 safe_bash 代替 container_fs（owner 2026-12-16 令）', () => {
+describe('guards: v1.152.0 safe_bash 代替 container_fs / v1.153.0 更名 serenity_bash（owner 2026-12-16 令）', () => {
   it('container_fs 恒隐：安全模式开/关都在 deny 里（CCC 内）', () => {
     expect(denyOf('containerFsReplaced', dir)).toEqual(['container_fs'])
     expect(denyOf('containerFsReplaced', dir)).toContain('container_fs')
   })
 
-  it('安全模式开 ⇒ safe_bash 可见（safeBash 源空）；关 ⇒ safe_bash 被 deny', () => {
+  it('安全模式开 ⇒ serenity_bash 可见（serenityBash 源空）；关 ⇒ serenity_bash 被 deny', () => {
     writeFileSync(join(dir, '.serenity-safe-on'), 'on')
-    expect(denyOf('safeBash', dir)).toEqual([])
+    expect(denyOf('serenityBash', dir)).toEqual([])
     rmSync(join(dir, '.serenity-safe-on'))
-    expect(denyOf('safeBash', dir)).toEqual(['safe_bash'])
+    expect(denyOf('serenityBash', dir)).toEqual(['serenity_bash'])
   })
 
   it('安全模式开/关都不影响 container_fs 的恒隐（与 safeMode 源解耦）', () => {

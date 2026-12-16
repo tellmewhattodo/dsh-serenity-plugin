@@ -66,7 +66,7 @@ import { weixinChannel } from './im/weixin-channel.js'
 import { feishuChannel } from './im/feishu-channel.js'
 import { createImBridgeTool } from './tools/im-bridge.js'
 import { createDiagramTool } from './tools/diagram.js'
-import { safeBashTool } from './tools/safe-bash/index.js'
+import { serenityBashTool } from './tools/serenity-bash/index.js'
 // v1.128.0（owner 2026-11-09 令）：ACC 级浏览器槽位管理器。**放在 ACC 而不是某个 skill 里**，
 // 因为"浏览器进程属于谁 / 哪个会话忘了关"是跨 CCC 的问题 —— 而忘了关浏览器的代价
 // （整机功耗异常、风扇长转）是**容器级**的，不是某条轨迹的。
@@ -396,8 +396,8 @@ export function apply(ctx: Context, config: Config): void {
   })()
   if (config.tools) {
     ctx.tools.register(ccFsTool) // container_fs
-    // v1.152.0（owner 2026-12-16 令）：safe_bash —— 安全模式下的有限 bash 替身（v1 覆盖 container_fs 动作）
-    ctx.tools.register(safeBashTool)
+    // v1.153.0（owner 2026-12-16 令）：serenity_bash —— 限定的 bash 语法入口（原 safe_bash，硬切更名）
+    ctx.tools.register(serenityBashTool)
     // v1.33（S142 §32）：`logbook` 更名并收敛为 `trajectory`（原 autopilot 工具的动作 v1.33 归
     // container_admin 的 autopilot 域——该域 2026-09-15 随之退场；投递动作并入本工具）
     ctx.tools.register(createCognitiveTrajectoryTool(ctx)) // cognitive_trajectory（含 rebuild + send-now / send-later）

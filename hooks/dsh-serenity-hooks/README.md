@@ -88,7 +88,7 @@ my-container/
 | `localstore` | 凭据与本地偏好：容器根的 `localstore.json`，默认拒绝入库 |
 | `container_admin` | 机务舱：`config`（说明目录 / 轨迹约束 / 当前配置）＋ `msm`（注册表管理） |
 | `browser_slot` | **浏览器槽位管理器**（最多 20 个独立 Chrome）：`acquire` / `list` / `release` ＋ 19 个页面动作（`ax` / `click` / `fill` / `wait` / `upload` / `dialog` …）。槽位有归属、有状态；忘了归还时**看守会反过来提醒占用它的会话** |
-| `safe_bash` | **安全模式下的有限 bash 替身**：一次一条简单命令（`ls` / `tree` / `mkdir` / `rm` / `mv` / `cp` / `touch` / `find` / `info` …，`help` 列全表），不调用 shell、不拼命令串；路径守卫与 `container_fs` 同一套（越界/黑名单/治理文件/凭据硬名单/写白名单）；不接受管道/重定向/变量/通配/多命令 |
+| `serenity_bash` | **限定的 bash 语法入口**（借用 bash 语法，不是真正的 bash）：一次一条简单命令（`ls` / `tree` / `mkdir` / `rm` / `mv` / `cp` / `touch` / `find` / `info` …，`help` 列全表），不调用 shell、不拼命令串；路径守卫与 `container_fs` 同一套（越界/黑名单/治理文件/凭据硬名单/写白名单）；不接受管道/重定向/变量/通配/多命令；安全模式开时可见（关时是原生 bash） |
 | `im-bridge` ● | 给联系人发消息（微信 / 飞书）：文本、文件、联系人、通道状态 |
 | `diagram` ● | 标签源码 → 图，**进程内**光栅化并贴进对话（不起浏览器、不落文件） |
 

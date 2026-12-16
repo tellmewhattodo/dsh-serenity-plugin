@@ -1,9 +1,9 @@
 /**
- * safe-bash 命令表 —— 单一真相源。
+ * serenity-bash 命令表 —— 单一真相源。
  * 工具 description ／ `help` 输出 ／ 错误消息里的可支持命令列表都从这张表生成，别处不再手写第二份。
  */
 
-export interface SafeBashCommandSpec {
+export interface SerenityBashCommandSpec {
   readonly name: string
   readonly usage: string
   readonly summary: string
@@ -11,7 +11,7 @@ export interface SafeBashCommandSpec {
   readonly write: boolean
 }
 
-export const SAFE_BASH_COMMANDS: readonly SafeBashCommandSpec[] = [
+export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'pwd', usage: 'pwd', summary: 'print the working directory (the CCC root)', write: false },
   { name: 'realpath', usage: 'realpath <path>', summary: 'resolve a path inside the CCC root', write: false },
   { name: 'test', usage: 'test -e <path>', summary: 'exit 0 if the path exists, 1 otherwise', write: false },
@@ -29,16 +29,16 @@ export const SAFE_BASH_COMMANDS: readonly SafeBashCommandSpec[] = [
   { name: 'help', usage: 'help', summary: 'list the supported commands', write: false },
 ]
 
-export const SAFE_BASH_COMMAND_NAMES: readonly string[] = SAFE_BASH_COMMANDS.map((c) => c.name)
+export const SERENITY_BASH_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMMANDS.map((c) => c.name)
 
 /** `help` 输出 = 一行一条「用法 — 说明」 */
-export function safeBashHelpText(): string {
-  return SAFE_BASH_COMMANDS.map((c) => `${c.usage} — ${c.summary}`).join('\n')
+export function serenityBashHelpText(): string {
+  return SERENITY_BASH_COMMANDS.map((c) => `${c.usage} — ${c.summary}`).join('\n')
 }
 
 /** 工具 description：声明支持的命令范围（生成，不手写） */
-export function safeBashToolDescription(): string {
-  const list = SAFE_BASH_COMMANDS.map((c) => `- ${c.usage}`).join('\n')
+export function serenityBashToolDescription(): string {
+  const list = SERENITY_BASH_COMMANDS.map((c) => `- ${c.usage}`).join('\n')
   return 'Run one command in a limited, sandboxed bash-like shell confined to the CCC root. '
     + 'Only the declared command set is supported: no pipes, redirections, command/process substitution, variables, '
     + 'globbing, assignments, control flow, or multiple commands — anything outside the set is rejected. '

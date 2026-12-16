@@ -1,12 +1,12 @@
 /**
- * safe-bash 翻译层：字面量命令 → 与平台无关的标准指令集（IR）。
+ * serenity-bash 翻译层：字面量命令 → 与平台无关的标准指令集（IR）。
  * 每条命令只接受声明过的参数形态；未知选项/参数个数不对 ⇒ 整条拒绝（INVALID_ARGS）。
  */
 
-import { SAFE_BASH_COMMAND_NAMES } from './registry.js'
-import type { SafeBashCall, SafeBashFailure } from './parse.js'
+import { SERENITY_BASH_COMMAND_NAMES } from './registry.js'
+import type { SerenityBashCall, SerenityBashFailure } from './parse.js'
 
-export type SafeBashIr =
+export type SerenityBashIr =
   | { op: 'root' }
   | { op: 'resolve'; target: string }
   | { op: 'exists'; target: string }
@@ -24,8 +24,8 @@ export type SafeBashIr =
   | { op: 'help' }
 
 export type TranslateOutcome =
-  | { ok: true; ir: SafeBashIr }
-  | { ok: false; failure: SafeBashFailure }
+  | { ok: true; ir: SerenityBashIr }
+  | { ok: false; failure: SerenityBashFailure }
 
 interface ParsedArgs {
   flags: Map<string, string | true>
@@ -100,14 +100,14 @@ function singlePath(args: string[], command: string): string | TranslateOutcome 
   return parsed.positional[0]!
 }
 
-export function translateCall(call: SafeBashCall): TranslateOutcome {
+export function translateCall(call: SerenityBashCall): TranslateOutcome {
   const { name, args } = call
-  if (!SAFE_BASH_COMMAND_NAMES.includes(name)) {
+  if (!SERENITY_BASH_COMMAND_NAMES.includes(name)) {
     return {
       ok: false,
       failure: {
         code: 'UNSUPPORTED_COMMAND',
-        message: `unknown command: ${name}. Supported: ${SAFE_BASH_COMMAND_NAMES.join(', ')}`,
+        message: `unknown command: ${name}. Supported: ${SERENITY_BASH_COMMAND_NAMES.join(', ')}`,
       },
     }
   }

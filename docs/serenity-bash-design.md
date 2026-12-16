@@ -1,6 +1,7 @@
-# safe_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0）
+# serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名）
 
-> 状态（2026-12-16 01:2x）：v1 代码与测试已落盘并通过门禁；v1.151.1 真机验收过后**已接线注册**：`src/index.ts` 注册 `safeBashTool`、`kernel/invariant.ts` `REGISTERED_TOOLS`、`dsh.plugin.json` `contributes.tools`、两份 README 与描述面（14 个工具，常驻 12）。
+> 状态（2026-12-16 01:2x）：v1 代码与测试已落盘并通过门禁；v1.151.1 真机验收过后**已接线注册**：`src/index.ts` 注册 `serenityBashTool`、`kernel/invariant.ts` `REGISTERED_TOOLS`、`dsh.plugin.json` `contributes.tools`、两份 README 与描述面（14 个工具，常驻 12）。
+> 🔴 更名（v1.153.0，owner 2026-12-16 令）：`safe_bash` → `serenity_bash`，硬切无别名；目录 `src/tools/serenity-bash/`，本稿随同改名。
 > 一句话：**输入像 bash，语义是我们自己的有限集**（owner：「我们只是像，但不是」）。
 > 与宿主 bash tool 的出入对齐（owner 2026-12-16：「你做的出入尽量和原本的 bash tool 一致，效率更高些」）。
 > v1 范围：替代 `container_fs` 的 14 个动作；安全模式下替代被隐藏的 `bash`。
@@ -46,7 +47,7 @@
 ## 4. 工具参数与输出（与宿主 bash tool 对齐）
 
 - **参数**：`description`（required，5–10 词，提示先于 command 给出）、`command`（required，一条简单命令）。cwd 固定为 CCC 根（v1.152.0 owner 令：不暴露 `workdir` 参数）。空 `command`/`description` 抛 `ToolArgsError`，文案逐字同 bash tool。
-- **输出 outcome**：`{ stdout: string; stderr: string; exitCode: number }`，渲染函数 `renderSafeBashOutcome` 与 dsh-tool-bash `renderResult` 同形：stdout → `[stderr]\n…` → 标记行；空 body → `(no output)`；非零退出码最后加 `[exit code: N]`。流超 32 000 字符截尾并附 `[output truncated; full output: (unavailable)]`。
+- **输出 outcome**：`{ stdout: string; stderr: string; exitCode: number }`，渲染函数 `renderSerenityBashOutcome` 与 dsh-tool-bash `renderResult` 同形：stdout → `[stderr]\n…` → 标记行；空 body → `(no output)`；非零退出码最后加 `[exit code: N]`。流超 32 000 字符截尾并附 `[output truncated; full output: (unavailable)]`。
 - **退出码语义**（bash 习惯）：0 成功；1 命令失败（不存在/`[SKIP]` 等）；2 语法/用法/上限错误；126 路径被拒（越界/symlink/黑名单/治理文件/凭据硬名单/写白名单）；127 未知命令。**非零退出码是结果，不是工具错误**（同 bash tool）。
 - 仅基础设施失败抛错：无 CCC 根（`NO_CCC_FROM_AGENT_CWD`）、参数校验（`ToolArgsError`）。
 
@@ -54,8 +55,8 @@
 
 - 相对路径以 **CCC 根** 为 cwd（固定，无 workdir 参数）；绝对路径必须 canonical 后仍在根内；`..` 规范化后再判 containment。
 - 路径参数含 `* ? [` → 直接拒（无 glob 语义）。
-- 每个路径操作数：先 `decideGuard({ toolName:'safe_bash', action: <写动作名或读> , pathArg: abs })`（越界、凭据硬名单 `localstore.json`、治理文件、mech-registry 聚合档及 `references/` 目录、`safeMode.blacklist`、轨迹 `writes` 白名单全部复用）；再 `realpath` 检查（已存在路径或最近已存在祖先）必须仍在 `realpath(root)` 内 —— 防 symlink 逃逸。
-- `guards.ts`：`WRITE_TOOLS` 加 `safe_bash`；`isWriteTool('safe_bash', action)` 对 `mkdir/rm/mv/cp/touch` 为写、其余为读。
+- 每个路径操作数：先 `decideGuard({ toolName:'serenity_bash', action: <写动作名或读> , pathArg: abs })`（越界、凭据硬名单 `localstore.json`、治理文件、mech-registry 聚合档及 `references/` 目录、`safeMode.blacklist`、轨迹 `writes` 白名单全部复用）；再 `realpath` 检查（已存在路径或最近已存在祖先）必须仍在 `realpath(root)` 内 —— 防 symlink 逃逸。
+- `guards.ts`：`WRITE_TOOLS` 加 `serenity_bash`；`isWriteTool('serenity_bash', action)` 对 `mkdir/rm/mv/cp/touch` 为写、其余为读。
 
 ## 6. 执行层
 
@@ -67,13 +68,13 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 
 ## 8. 实现清单
 
-- `src/tools/safe-bash/registry.ts` — 命令表（单一真相源）+ `safeBashHelpText()` + `safeBashToolDescription()`
-- `src/tools/safe-bash/parse.ts` — unbash → 简单命令 + 字面量判定（`literalWordValue`）
-- `src/tools/safe-bash/translate.ts` — 命令调用 → IR（`parseArgs` 公共选项解析）
-- `src/tools/safe-bash/service.ts` — `runSafeBash` / `renderSafeBashOutcome` / 路径守卫 / 输出归一
-- `src/tools/safe-bash/index.ts` — `safeBashTool = defineTool({ name:'safe_bash', … })`（v1.152.0 起在 `src/index.ts` 注册）
-- `src/seams/guards.ts` — `WRITE_TOOLS` + `isWriteTool` 接纳 `safe_bash`
-- `tests/safe-bash.test.ts` — 88 条（语法拒收 22 组、翻译表、执行与盘上结果、路径守卫、渲染、自描述）
+- `src/tools/serenity-bash/registry.ts` — 命令表（单一真相源）+ `serenityBashHelpText()` + `serenityBashToolDescription()`
+- `src/tools/serenity-bash/parse.ts` — unbash → 简单命令 + 字面量判定（`literalWordValue`）
+- `src/tools/serenity-bash/translate.ts` — 命令调用 → IR（`parseArgs` 公共选项解析）
+- `src/tools/serenity-bash/service.ts` — `runSerenityBash` / `renderSerenityBashOutcome` / 路径守卫 / 输出归一
+- `src/tools/serenity-bash/index.ts` — `serenityBashTool = defineTool({ name:'serenity_bash', … })`（v1.152.0 起在 `src/index.ts` 注册；v1.153.0 更名）
+- `src/seams/guards.ts` — `WRITE_TOOLS` + `isWriteTool` 接纳 `serenity_bash`
+- `tests/serenity-bash.test.ts` — 88 条（语法拒收 22 组、翻译表、执行与盘上结果、路径守卫、渲染、自描述）
 - `hooks/dsh-serenity-hooks/package.json` — devDep `unbash@6.0.6`；`tsdown.config.ts` `noExternal` 加 `unbash`（接线后内联进 `lib/index.js`）
 
 ## 9. 测试与证伪（已跑）
@@ -81,13 +82,13 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 - 全量 `test`：280 files / 4369 tests ✓；`typecheck` ✓；`build` ✓。
 - 变异检验（三靶，逐条精确红）：
   1. `realTargetInsideRoot` 短路 → symlink 逃逸用例红 1；
-  2. `isWriteTool('safe_bash', …)` 恒 false → 写侧守卫 4 条红（治理文件/注册表祖先/黑名单写/写白名单）；
+  2. `isWriteTool('serenity_bash', …)` 恒 false → 写侧守卫 4 条红（治理文件/注册表祖先/黑名单写/写白名单）；
   3. `literalWordValue` 直接返回 `word.value` → 展开类拒收红 4（`ls $(pwd)` / 反引号 / `$HOME` / `${HOME}`）。
 
 ## 10. 与安全模式 / 现有工具的关系（已接线）
 
-- 安全模式隐藏表仍为 `['bash','pwsh']`（`guards.ts` `SAFE_MODE_SHELL_TOOL_NAMES`）—— `safe_bash` 不撞名，安全模式下令模型可见（安全模式下 shell 被藏、safe_bash 可用）。
-- **接线已完成（v1.152.0）**：`src/index.ts` 注册 `safeBashTool`；`kernel/invariant.ts` 的 `REGISTERED_TOOLS`、`dsh.plugin.json` 的 `contributes.tools`、工具数文案（13→14，常驻 11→12）；对应测试与 `verify-installed` 字面量；`container_fs` 是否隐藏另行拍板（v1 并存，不隐藏）。
+- 安全模式隐藏表仍为 `['bash','pwsh']`（`guards.ts` `SAFE_MODE_SHELL_TOOL_NAMES`）—— `serenity_bash` 不撞名，安全模式下令模型可见（安全模式下 shell 被藏、serenity_bash 可用）。可见性源为 `serenityBash`（安全模式关时 deny `serenity_bash`）。
+- **接线已完成（v1.152.0）**：`src/index.ts` 注册 `serenityBashTool`；`kernel/invariant.ts` 的 `REGISTERED_TOOLS`、`dsh.plugin.json` 的 `contributes.tools`、工具数文案（13→14，常驻 11→12）；对应测试与 `verify-installed` 字面量；`container_fs` 由 `containerFsReplaced` 源恒隐。
 - v1 与 `container_fs` 并存。
 
 ## 11. 已知边界

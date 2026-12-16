@@ -38,7 +38,7 @@ import { gitTool } from '../src/tools/git/index.js'
 import { localstoreTool } from '../src/tools/localstore/index.js'
 import { createKitTool } from '../src/tools/kit/index.js'
 import { createImBridgeTool } from '../src/tools/im-bridge.js'
-import { safeBashTool } from '../src/tools/safe-bash/index.js'
+import { serenityBashTool } from '../src/tools/serenity-bash/index.js'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 
 /** 工厂形工具的 ctx 形参类型（不额外 import `cordis` 的类型） */
@@ -98,14 +98,14 @@ afterEach(() => {
   tg.cleanup()
 })
 
-/** 6 个靶（含 2 个工厂形 —— 见文件头；v1.152.0 加 safe_bash） */
+/** 6 个靶（含 2 个工厂形 —— 见文件头；v1.152.0 加 safe_bash，v1.153.0 更名 serenity_bash） */
 const ALL: Array<{ label: string; make: () => unknown }> = [
   { label: 'container_fs', make: () => ccFsTool },
   { label: 'container_git', make: () => gitTool },
   { label: 'localstore', make: () => localstoreTool },
   { label: 'dashboard', make: () => createKitTool(ctx) },
   { label: 'im-bridge', make: () => createImBridgeTool() },
-  { label: 'safe_bash', make: () => safeBashTool },
+  { label: 'serenity_bash', make: () => serenityBashTool },
 ]
 
 describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
@@ -132,10 +132,10 @@ describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
       { label: 'container_fs', make: () => ccFsTool, args: { action: 'root' } },
       { label: 'container_git', make: () => gitTool, args: { action: 'status' } },
       { label: 'localstore', make: () => localstoreTool, args: { action: 'list' } },
-      { label: 'safe_bash', make: () => safeBashTool, args: { description: 'List files', command: 'ls' } },
+      { label: 'serenity_bash', make: () => serenityBashTool, args: { description: 'List files', command: 'ls' } },
     ]
 
-    it('政策①：container_fs ／ container_git ／ localstore ／ safe_bash ⇒ **抛** NO_CCC_FROM_AGENT_CWD', async () => {
+    it('政策①：container_fs ／ container_git ／ localstore ／ serenity_bash ⇒ **抛** NO_CCC_FROM_AGENT_CWD', async () => {
       expect(THROWING).toHaveLength(4)
       for (const { label, make, args } of THROWING) {
         // 🔴 期望值取自**真常量**（不硬编码文案）—— 文案改了对齐点仍成立
@@ -212,8 +212,8 @@ describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
       expect(res).toEqual({ scope: 'credential', keys: [] })
     })
 
-    it('safe_bash `ls` ⇒ 走真 CCC 根，outcome 形状 {stdout,stderr,exitCode} 且列出根条目', async () => {
-      const res = await execOf(safeBashTool, 'safe_bash').execute(
+    it('serenity_bash `ls` ⇒ 走真 CCC 根，outcome 形状 {stdout,stderr,exitCode} 且列出根条目', async () => {
+      const res = await execOf(serenityBashTool, 'serenity_bash').execute(
         { description: 'List files in the CCC root', command: 'ls' },
         execIn(ccc),
       ) as { stdout: string; stderr: string; exitCode: number }

@@ -55,12 +55,12 @@ export interface GuardInput {
 }
 
 /** 写类工具名（黑名单/治理文件只拦这些；读工具只做路径越界检查——对齐 osp） */
-const WRITE_TOOLS = new Set(['write', 'edit', 'str_replace_editor', 'container_fs', 'bash', 'touch', 'safe_bash'])
+const WRITE_TOOLS = new Set(['write', 'edit', 'str_replace_editor', 'container_fs', 'bash', 'touch', 'serenity_bash'])
 
 /** container_fs 的写类子命令（mkdir/rm/mv/cp/touch）；其余 9 子命令（root/resolve/exists/
  *  list/tree/relative/reveal/info/find）为只读——只读子命令不查黑名单（同 read 语义）
  *  🔴 `append` 已于 v1.101.0 退役（owner 2026-10-26），故不在此集合。
- *  safe_bash 的 IR 写动作沿用同名（mkdir/rm/mv/cp/touch），由 service 逐路径传 action。 */
+ *  serenity_bash 的 IR 写动作沿用同名（mkdir/rm/mv/cp/touch），由 service 逐路径传 action。 */
 const CC_FS_WRITE_ACTIONS = new Set(['mkdir', 'rm', 'mv', 'cp', 'touch'])
 
 /**
@@ -120,11 +120,11 @@ function isProtectedRegistryRel(root: string, rel: string): boolean {
   return false
 }
 
-/** 判定工具是否为写类：普通工具按名；container_fs ／ safe_bash 复合工具按子命令 action */
+/** 判定工具是否为写类：普通工具按名；container_fs ／ serenity_bash 复合工具按子命令 action */
 function isWriteTool(toolName: string, action?: string): boolean {
   if (!WRITE_TOOLS.has(toolName)) return false
   if (toolName === 'container_fs') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
-  if (toolName === 'safe_bash') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
+  if (toolName === 'serenity_bash') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
   return true
 }
 
@@ -396,16 +396,17 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
   //    放在这里是为了让"常驻项"与"条件项"在源码上仍读得出来是两回事。
   out.push(sourceOf('alwaysDeny', () => ({ deny: [...ALWAYS_DENY_TOOLS] })))
 
-  // ⑧ v1.152.0（owner 2026-12-16 令「safe_bash 代替 container_fs」）：container_fs 模型侧恒隐。
-  //    注册面保留（代码与测试不拆），模型看到的是 safe_bash；两者跑的是同一套 runCcFs。
+  // ⑧ v1.152.0（owner 2026-12-16 令「bash 语法工具代替 container_fs」）：container_fs 模型侧恒隐。
+  //    注册面保留（代码与测试不拆），模型看到的是 serenity_bash；两者跑的是同一套 runCcFs。
   out.push(sourceOf('containerFsReplaced', () => ({ deny: ['container_fs'] })))
 
-  // ⑨ v1.152.0（owner 2026-12-16 令「安全模式开启是 safe_bash，否则是原生 bash」）：
-  //    安全模式开 ⇒ safe_bash 可见（bash 由 ② 隐藏）；安全模式关 ⇒ safe_bash 隐藏（原生 bash 可见）。
+  // ⑨ v1.152.0（owner 2026-12-16 令「安全模式开启是 bash 语法工具，否则是原生 bash」）：
+  //    安全模式开 ⇒ serenity_bash 可见（bash 由 ② 隐藏）；安全模式关 ⇒ serenity_bash 隐藏（原生 bash 可见）。
+  //    v1.153.0：源 id 与工具名随 safe_bash → serenity_bash 更名（硬切）。
   out.push(
-    sourceOf('safeBash', () => {
+    sourceOf('serenityBash', () => {
       if (isSafeModeOn(root)) return { deny: [] }
-      return { deny: ['safe_bash'] }
+      return { deny: ['serenity_bash'] }
     }),
   )
 
