@@ -34,7 +34,7 @@
  */
 import type { ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
-import { DIAGRAM_TOOL_NAME, diagramResultModel } from './diagram-result.js'
+import { DIAGRAM_TOOL_NAME, SERENITY_BASH_TOOL_NAME, diagramResultModel } from './diagram-result.js'
 import type { DiagramImageRef } from './diagram-result.js'
 
 /** 本轮里一个**已结算且带可显示图**的 `diagram` 结果。 */
@@ -77,10 +77,14 @@ function isSettled(block: ToolCallBlock): block is ToolResultNode {
 function collect(block: ToolCallBlock, out: DiagramTailImage[], depth: number): void {
   // 快照/日志可被截断或改写 ⇒ 逐层做**结构性**兜底（声明不是运行期保证）
   if (depth > MAX_DEPTH || block === null || typeof block !== 'object') return
-  if (isSettled(block) && block.call?.name === DIAGRAM_TOOL_NAME) {
-    // 复用工具卡那条**同一条**派生规则（同一个模型 ⇒ 工具卡与轮尾两处显示不会打架）
-    const image = diagramResultModel(block).image
-    if (image !== null) out.push({ callId: block.callId, seq: block.seq, image })
+  if (isSettled(block)) {
+    const name = block.call?.name
+    // 旧会话里的独立 `diagram` tool 与新的 serenity_bash diagram 命令都认；别的工具带图也不抢
+    if (name === DIAGRAM_TOOL_NAME || name === SERENITY_BASH_TOOL_NAME) {
+      // 复用工具卡那条**同一条**派生规则（同一个模型 ⇒ 工具卡与轮尾两处显示不会打架）
+      const image = diagramResultModel(block).image
+      if (image !== null) out.push({ callId: block.callId, seq: block.seq, image })
+    }
   }
   const children: readonly ToolCallBlock[] = Array.isArray(block.subCalls) ? block.subCalls : []
   for (const child of children) collect(child, out, depth + 1)

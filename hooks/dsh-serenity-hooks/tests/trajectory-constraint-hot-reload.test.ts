@@ -124,10 +124,9 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
     // 白名单内的不得出现在 deny 里
     expect(deny).not.toContain('read')
     expect(deny).not.toContain('grep')
-    // 白名单外的必须出现（抽两个恒在册、且不被其它可见性源恒隐的常驻工具；
-    // v1.155.0 吸收后 dashboard/cognitive_trajectory/container_admin/msm 均由 absorbed 恒隐，故用 browser_slot/diagram）
+    // 白名单外的必须出现（抽两个在册的常驻工具；v1.158.0 后注册面只剩 serenity_bash / browser_slot / im-bridge）
     expect(deny).toContain('browser_slot')
-    expect(deny).toContain('diagram')
+    expect(deny).toContain('serenity_bash')
   })
 
   it('🔴 改配置 ⇒ deny 清单当场跟着变（热加载的核心判据，不重启不重建）', () => {
@@ -142,7 +141,7 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
     expect(calls.length, '配置变了却没有重新发 restrict —— 这就是"不热加载"').toBe(2)
     expect(calls[1], '新授权的工具仍被 deny').not.toContain('browser_slot')
     // 且本来就没授权的仍在 deny 里（不是"全清空"）
-    expect(calls[1]).toContain('diagram')
+    expect(calls[1]).toContain('serenity_bash')
   })
 
   it('幂等：配置没变 ⇒ 不重复发 restrict（deny 相同就跳过）', () => {

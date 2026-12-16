@@ -33,10 +33,12 @@ import { createRequire } from 'node:module'
 const PLUGIN_DIR = '/root/.dsh/profiles/web/node_modules/@shgroup/dsh-serenity-hooks'
 /**
  * v1.158.0（owner 2026-12-16 19:28 令）：ACC 能力全部是 `serenity_bash` 的原生命令 ⇒
- * 旧 10 个工具**不再注册**。探针判据从「新名在册 ∧ 旧名不在册」改成同一形状的硬钉：
- * 保留的 4 个工具**都在册**，旧 10 个工具**都不在册**（改名/删工具只做一半时当场红）。
+ * 旧 10 个工具**不再注册**；v1.159.0：`diagram` 也并进 `serenity_bash`（常驻原生命令）⇒
+ * 保留的工具只剩 3 个（serenity_bash / browser_slot / im-bridge）。
+ * 判据形状 = 硬钉：保留的 3 个**都在册**，旧 10 个（外加已并走的 diagram）**都不在册**。
  */
-const RETAINED_TOOL_NAMES = ['serenity_bash', 'browser_slot', 'im-bridge', 'diagram']
+const RETAINED_TOOL_NAMES = ['serenity_bash', 'browser_slot', 'im-bridge']
+const ABSORBED_TOOL_NAMES = ['diagram']
 const RETIRED_TOOL_NAMES = [
   'container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm',
   'praxis', 'ontology', 'serenity-skill-creator', 'localstore', 'container_admin',
@@ -134,19 +136,19 @@ if (registered === null) {
   }
 }
 
-// ── V24c：🔴 硬钉 —— 保留的 4 个工具都在册 ∧ 旧 10 个工具都不在册（v1.158.0）──
+// ── V24c：🔴 硬钉 —— 保留的 3 个工具都在册 ∧ 旧 10 个 ＋ 已并走的 diagram 都不在册（v1.159.0）──
 const reg = registered ?? declared
 const missingRetained = RETAINED_TOOL_NAMES.filter((t) => !reg.includes(t))
-const revivedRetired = RETIRED_TOOL_NAMES.filter((t) => reg.includes(t))
+const revivedRetired = [...RETIRED_TOOL_NAMES, ...ABSORBED_TOOL_NAMES].filter((t) => reg.includes(t))
 if (missingRetained.length === 0 && revivedRetired.length === 0) {
-  pass('V24c', `注册面符合 v1.158.0（在册: ${RETAINED_TOOL_NAMES.join('/')}；旧 10 个工具均不在册）`)
+  pass('V24c', `注册面符合 v1.159.0（在册: ${RETAINED_TOOL_NAMES.join('/')}；旧 10 个工具与 diagram 均不在册）`)
 } else {
-  fail('V24c', '注册面与 v1.158.0 不符', `缺保留[${missingRetained.join(',')}] 仍注册旧工具[${revivedRetired.join(',')}]`)
+  fail('V24c', '注册面与 v1.159.0 不符', `缺保留[${missingRetained.join(',')}] 仍注册旧工具[${revivedRetired.join(',')}]`)
 }
 
 // ── V24d：声明面同一组判据（两份清单可能各自漂移）──
 const dMissingRetained = RETAINED_TOOL_NAMES.filter((t) => !declared.includes(t))
-const dRevivedRetired = RETIRED_TOOL_NAMES.filter((t) => declared.includes(t))
+const dRevivedRetired = [...RETIRED_TOOL_NAMES, ...ABSORBED_TOOL_NAMES].filter((t) => declared.includes(t))
 if (dMissingRetained.length === 0 && dRevivedRetired.length === 0) {
   pass('V24d', `声明面一致（contributes.tools = ${RETAINED_TOOL_NAMES.join('/')}，无旧工具）`)
 } else {

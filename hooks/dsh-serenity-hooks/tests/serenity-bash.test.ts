@@ -149,6 +149,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       skill: ['status'],
       trajectory: ['list'],
       admin: ['config', 'view'],
+      diagram: ['<diagram/>'],
     }
     expect(Object.keys(VALID).sort()).toEqual([...SERENITY_BASH_COMMAND_NAMES].sort())
     for (const [name, args] of Object.entries(VALID)) {
@@ -448,7 +449,7 @@ describe('serenity-bash 输出渲染（bash tool 同形）', () => {
   it('超 32 000 字符：截尾保留尾部，全文落盘到 CCC _tmp 且提示给出相对路径', async () => {
     const full = `HEAD-MARK\n${'x'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 500)}\nTAIL-MARK\n`
     const o = await runSerenityBashAsync(
-      'praxis eap',
+      'git status',
       { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
       async () => full,
     )
@@ -460,6 +461,19 @@ describe('serenity-bash 输出渲染（bash tool 同形）', () => {
     expect(o.stdout).not.toContain('HEAD-MARK')
     expect(existsSync(join(root, rel))).toBe(true)
     expect(readFileSync(join(root, rel), 'utf-8')).toBe(full)
+  })
+
+  it('🟢 内部方法（`praxis`）不截断：超 32 000 字符也原样返回全文（owner 2026-12-16 令）', async () => {
+    const full = `HEAD-MARK\n${'x'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 500)}\nTAIL-MARK\n`
+    const o = await runSerenityBashAsync(
+      'praxis eap',
+      { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
+      async () => full,
+    )
+    expect(o.exitCode).toBe(0)
+    expect(o.stdout).toBe(full)
+    expect(o.stdout).not.toContain('output truncated')
+    expect(o.stdout).toContain('HEAD-MARK')
   })
 
   it('落盘失败（_tmp 是文件）⇒ 提示回落 (unavailable)，尾部仍保留', () => {
@@ -581,6 +595,7 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     skill: ['status'],
     trajectory: ['list'],
     admin: ['config', 'view'],
+    diagram: ['<diagram/>'],
   }
 
   function operandCountFromSpec(spec: (typeof SERENITY_BASH_COMMANDS)[number], args: string[]): number {

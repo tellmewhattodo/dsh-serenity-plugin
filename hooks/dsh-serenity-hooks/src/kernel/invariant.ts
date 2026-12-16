@@ -196,10 +196,10 @@ function cnNumberOf(n: number): string {
  * ——`container_fs` / `cognitive_trajectory` / `dashboard` / `container_git` / `msm` / `praxis` /
  * `ontology` / `serenity-skill-creator` / `localstore` / `container_admin` 这 10 个旧工具**不再注册**
  * （也不是「隐藏」——它们不存在了：没有工具对象、没有注册行）。工具面 = 4：
- * 常驻 `serenity_bash` ／ `browser_slot`，条件 `im-bridge` ／ `diagram`。
+ * 常驻 `serenity_bash` ／ `browser_slot`，条件 `im-bridge`（diagram 于 2026-12-16 并入 serenity_bash 原生命令）。
  */
 export const REGISTERED_TOOLS = [
-  // ⚠️ **顺序有意义**：**常驻在前、条件在后**（条件者 = `im-bridge` / `diagram`）。
+  // ⚠️ **顺序有意义**：**常驻在前、条件在后**（条件者 = `im-bridge`）。
   //   它被 `assertManifestProse`（本文件）用来把"后几个按条件出现"这类句子**钉成可判**——
   //   所以**别按字母序重排**，加工具时**加在对应段的末尾**（常驻加在 `browser_slot` 之后、
   //   条件加在末位），否则那条钉子会对**正确的文字**报假错。
@@ -207,10 +207,11 @@ export const REGISTERED_TOOLS = [
   // 常驻两个：`serenity_bash`（宁静号自身最重要的工具 —— 唯一 ACC 操作入口）、
   // `browser_slot`（v1.128.0：它的价值在"忘了关浏览器时有人兜底"，而那个场景恰恰是使用者没想到的时候）。
   'serenity_bash', 'browser_slot',
-  // ↓ 条件出现的两个（按注册期的条件钩子判可见性，见各自 `src/tools/*.ts`）
-  //   ⚠️ v1.106.0 原第三个 `acc-diag` 并入 `dashboard diag`；v1.137.12 删 `reconstruct`；v1.158.0 删 10 个旧工具。
-  'im-bridge', 'diagram',
+  // ↓ 条件出现的一个（按注册期的条件钩子判可见性，见各自 `src/tools/*.ts`）
+  //   ⚠️ v1.106.0 原第三个 `acc-diag` 并入 `dashboard diag`；v1.137.12 删 `reconstruct`；v1.158.0 删 10 个旧工具；
+  //   2026-12-16 `diagram` 并入 serenity_bash 原生命令（不再独立注册，也没有开关）。
+  'im-bridge',
 ] as const
 
 /** 条件出现的工具数（`REGISTERED_TOOLS` 的**末段**；`assertManifestProse` 用） */
-export const CONDITIONAL_TOOL_COUNT = 2
+export const CONDITIONAL_TOOL_COUNT = 1

@@ -62,7 +62,6 @@ const PANEL_KEYS = [
   'gatewayEnabled',
   'rebuildThresholdK',
   'croEnabled',
-  'diagramEnabled',
 ] as const
 
 /** 部署层（嵌套段）——**不是**用户可改字段，与面板层是同一份数据的两种拼写
@@ -71,7 +70,7 @@ const PANEL_KEYS = [
  *  🔴 2026-10-15：旧面 E 退役 ⇒ `acp` 嵌套段删除。
  *  🔴 2026-10-19：新面 E 也整面删除 ⇒ `acpFace` 嵌套段随之删除（该面已无任何配置入口）。
  *  🔴 2026-10-19（同日后半）：轨迹约束调试面退役 ⇒ `轨迹约束` 嵌套段删除（同理，无配置入口）。 */
-const DEPLOY_KEYS = ['gateway', 'rebuild', 'diagram'] as const
+const DEPLOY_KEYS = ['gateway', 'rebuild'] as const
 
 /** 取 schema 字典里的一个字段（`z.object` 的 dict；读不到 ⇒ undefined） */
 function field(key: string) {

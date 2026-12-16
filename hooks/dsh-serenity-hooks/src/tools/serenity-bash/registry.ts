@@ -22,6 +22,8 @@ export interface SerenityBashCommandSpec {
   readonly kind?: SerenityBashCommandKind
   /** native 命令里哪些子命令是写类（写守卫的 action = `<命令> <子命令>`） */
   readonly writeSubcommands?: readonly string[]
+  /** 输出不走 32k 截断（内部方法文档要读全；owner 2026-12-16「对于我们内部的方法不要 truncated」） */
+  readonly uncapped?: boolean
 }
 
 export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
@@ -41,7 +43,7 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'find', usage: 'find [path] -name <pattern> [--maxdepth <n>] [--absolute]', summary: 'search entries by name (glob or substring)', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
   // ── v1.158.0：ACC 能力的原生命令（`native.ts` 直接调各能力的 `run`；写判定看 writeSubcommands） ──
   { name: 'dashboard', usage: 'dashboard [health|time|diag]', summary: 'container instruments (health / time / diag; default health)', write: false, pathArgs: [], kind: 'native' },
-  { name: 'praxis', usage: 'praxis [eap|neat|cce|ontology]', summary: 'load a cognitive framework (omitted = the index)', write: false, pathArgs: [], kind: 'native' },
+  { name: 'praxis', usage: 'praxis [eap|neat|cce|ontology]', summary: 'load a cognitive framework (omitted = the index)', write: false, pathArgs: [], kind: 'native', uncapped: true },
   { name: 'ontology', usage: 'ontology <init|check|explain|verify|review|compliance|viz> <file> [--level L] [--template T] [--skills dir] [--format F] [--png]', summary: 'ontology engine (Turtle judgement sets)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['init'] },
   { name: 'git', usage: 'git <status [--short]|log [n]|diff [path] [--staged] [--ref R]|commit -m msg [paths...] [--no-push]|push|pull>', summary: 'CCC git operations', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['commit', 'push', 'pull'] },
   { name: 'msm', usage: 'msm [--help <name>] [name] [args...]', summary: 'run a registered CCC MSM (no name = index; --help = usage)', write: false, pathArgs: [], kind: 'native' },
@@ -49,6 +51,7 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'skill', usage: 'skill <guide|create|check|review|index|status> [name]', summary: 'serenity-skill creator', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['create'] },
   { name: 'trajectory', usage: 'trajectory <list|show|create|use|rebuild|archive|uid|send-now|send-later|cro-guide|resident> [...]', summary: 'cognitive trajectory lifecycle and delivery', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['create', 'use', 'archive', 'rebuild', 'send-now', 'send-later'] },
   { name: 'admin', usage: 'admin <config|msm> <action> [args...] [--chapter C] [--name N] [--path P] [--category C] [--description D] [--skill S] [--flags JSON] [--usage U]', summary: 'CCC administration: config (docs/view/guide/validate/apply/list) / msm registry (register/deregister/check/guide/catalog/ccc-config)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['msm register', 'msm deregister'] },
+  { name: 'diagram', usage: "diagram '<source>' [--width N] [--name X]", summary: 'draw a diagram (tag-format source) and show it in the conversation', write: false, pathArgs: [], kind: 'native' },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]
 
@@ -58,6 +61,11 @@ export const SERENITY_BASH_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMM
 export const SERENITY_BASH_NATIVE_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMMANDS
   .filter((c) => c.kind === 'native')
   .map((c) => c.name)
+
+/** 输出不走 32k 截断的命令（由元数据 `uncapped` 派生；⛔ 别在 service 里再写一份名单） */
+export function isUncappedCommand(name: string): boolean {
+  return SERENITY_BASH_COMMANDS.some((c) => c.name === name && c.uncapped === true)
+}
 
 /** 写类内建命令名（由元数据 `write` 派生） */
 export const SERENITY_BASH_WRITE_COMMAND_NAMES: ReadonlySet<string> = new Set(

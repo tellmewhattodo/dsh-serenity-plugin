@@ -33,12 +33,13 @@ describe('invariant: 清单与注册工具一致性', () => {
     //      条件段（末 CONDITIONAL 项）必须恰好是那三个。加工具时**不需要改本用例**。
     const cond = (REGISTERED_TOOLS as readonly string[]).slice(-CONDITIONAL_TOOL_COUNT)
     const pinned = (REGISTERED_TOOLS as readonly string[]).slice(0, REGISTERED_TOOLS.length - CONDITIONAL_TOOL_COUNT)
-    expect(CONDITIONAL_TOOL_COUNT).toBe(2)
+    expect(CONDITIONAL_TOOL_COUNT).toBe(1)
     // 条件段 ⊆ 已知的条件工具集合；且常驻段与条件段不相交（顺序错了会在这里红）
-    // 🔴 v1.137.12：`reconstruct` 工具面已删除 ⇒ 条件段只剩两个（im-bridge ／ diagram）
-    const CONDITIONAL = ['im-bridge', 'diagram']
+    // 🔴 2026-12-16：diagram 并入 serenity_bash 原生命令 ⇒ 条件段只剩 im-bridge
+    const CONDITIONAL = ['im-bridge']
     for (const n of cond) expect(CONDITIONAL).toContain(n)
     for (const n of pinned) expect(CONDITIONAL).not.toContain(n)
+    expect(REGISTERED_TOOLS as readonly string[]).not.toContain('diagram')
     // 🔴 v1.158.0（owner 2026-12-16 19:28 令）：ACC 的能力全是 serenity_bash 的原生命令 ⇒
     //    旧 10 个工具（container_fs / cognitive_trajectory / dashboard / container_git / msm /
     //    praxis / ontology / serenity-skill-creator / localstore / container_admin）不再注册。
@@ -182,10 +183,10 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
 
   it('负控 ④ 清单与 REGISTERED_TOOLS 不同长 ⇒ 必须报', () => {
     const f = makeCorrectSurfaces(REGISTERED_TOOLS)
-    const short = REGISTERED_TOOLS.slice(0, 3)
+    const short = REGISTERED_TOOLS.slice(0, 2)
     writeFileSync(
       f.manifest,
-      JSON.stringify({ id: 'x', description: `3 个工具（${short.join('/')}）`, contributes: { tools: [...short] } }),
+      JSON.stringify({ id: 'x', description: `2 个工具（${short.join('/')}）`, contributes: { tools: [...short] } }),
     )
     const issues = assertManifestProse(f.manifest, [f.readmeA, f.readmeB])
     expect(issues.some((i) => i.includes('同长'))).toBe(true)

@@ -414,6 +414,24 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       if (rest.length > 0) return invalid(`admin msm ${action}: takes no positional arguments`)
       return { ok: true, plan: { command: 'admin', args: a, guardPaths: [], subcommand: `msm ${action}` } }
     }
+    // ── diagram ──────────────────────────────────────────────────────────────
+    case 'diagram': {
+      const p = parseArgs(args, { value: ['--width', '--name'] })
+      if (typeof p === 'string') return invalid(`diagram: ${p}`)
+      if (p.positional.length === 0) return invalid("diagram: missing <source> (pass the tag-format source as one quoted argument)")
+      if (p.positional.length > 1) return invalid('diagram: usage: diagram \'<source>\' [--width N] [--name X]')
+      const source = p.positional[0]!
+      const a: Record<string, unknown> = { source }
+      const rawWidth = strFlag(p.flags, '--width')
+      if (rawWidth !== undefined) {
+        const width = parseIntStrict(rawWidth)
+        if (width === null || width <= 0) return invalid(`diagram: --width must be a positive integer (got: ${rawWidth})`)
+        a.width = width
+      }
+      const name = strFlag(p.flags, '--name')
+      if (name !== undefined) a.name = name
+      return { ok: true, plan: { command: 'diagram', args: a, guardPaths: [], subcommand: '(draw)' } }
+    }
     default:
       return invalid(`unknown native command: ${command}`)
   }

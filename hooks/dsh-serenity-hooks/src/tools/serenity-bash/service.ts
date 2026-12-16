@@ -18,8 +18,9 @@ import { runCcFs, type CcFsArgs } from '../fs/service.js'
 import { parseSerenityBash, type SerenityBashCall } from './parse.js'
 import { pathOperandsOf, translateCall, type SerenityBashIr } from './translate.js'
 import { planSerenityCommand, type SerenityCommandPlan } from './plan.js'
-import { serenityBashHelpFor, serenityBashHelpText } from './registry.js'
+import { isUncappedCommand, serenityBashHelpFor, serenityBashHelpText } from './registry.js'
 import { capabilityHelpText } from './native.js'
+import type { AttachmentImage } from '../attachment-image.js'
 
 export const SERENITY_BASH_MAX_SCRIPT_BYTES = 8192
 /** 单个流的字符上限（超出截尾并附 bash tool 同形截断提示） */
@@ -31,6 +32,8 @@ export interface SerenityBashOutcome {
   stdout: string
   stderr: string
   exitCode: number
+  /** 带图的命令（当前是 diagram）附上的可取图片引用；无图省略该字段 */
+  image?: AttachmentImage | null
 }
 
 export interface SerenityBashRunOptions {
@@ -41,8 +44,10 @@ export interface SerenityBashRunOptions {
   sessionId?: string
 }
 
-/** 原生命令执行器：把一条已规划好的命令交给能力执行，返回给模型看的文本（index.ts 注入） */
-export type SerenityBashCommandRunner = (plan: SerenityCommandPlan) => Promise<string>
+/** 原生命令执行器：把一条已规划好的命令交给能力执行，返回给模型看的文本与可选图片（index.ts 注入） */
+export type SerenityBashCommandRunner = (
+  plan: SerenityCommandPlan,
+) => Promise<string | { text: string; image?: AttachmentImage | null }>
 
 /** 输出渲染：与 dsh-tool-bash 的 renderResult 同形（stdout → [stderr] 段 → 标记行） */
 export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string {
@@ -436,15 +441,20 @@ export async function runSerenityBashAsync(
       if (typeof relOrFail !== 'string') return relOrFail
     }
   }
-  let text: string
+  let result: string | { text: string; image?: AttachmentImage | null }
   try {
-    text = await runCommand(plan)
+    result = await runCommand(plan)
   } catch (error) {
     return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
   }
+  const text = typeof result === 'string' ? result : result.text
+  const image = typeof result === 'string' ? null : (result.image ?? null)
+  const body = text.length === 0 || text.endsWith('\n') ? text : `${text}\n`
   return {
-    stdout: capStream(text.length === 0 || text.endsWith('\n') ? text : `${text}\n`, run.root, 'stdout'),
+    // 内部方法文档（praxis）不截断：截了就只能读尾部，EAP 这类整篇方法要读全（owner 2026-12-16）
+    stdout: isUncappedCommand(run.ir.command) ? body : capStream(body, run.root, 'stdout'),
     stderr: '',
     exitCode: 0,
+    ...(image === null ? {} : { image }),
   }
 }

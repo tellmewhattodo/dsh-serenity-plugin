@@ -14,6 +14,7 @@ import { describe, it, expect } from 'vitest'
 
 import { renderCapabilityValue } from '../src/tools/serenity-bash/native.js'
 import { createSerenityBashTool } from '../src/tools/serenity-bash/index.js'
+import { makeTempCcc } from './helpers/temp-dir.js'
 
 /** 单个内容块的**结构性**视图（本件只关心 `type` 与 `text`，不引宿主类型） */
 type Block = { type: string; text?: string }
@@ -55,11 +56,58 @@ describe('render 面（v1.158.0：单通道）', () => {
     expect(renderCapabilityValue('{"a":1}')).toBe('{"a":1}')
     expect(renderCapabilityValue({ a: 1 })).toBe('{\n  "a": 1\n}')
     expect(renderCapabilityValue({ 'zh': '值' })).toBe('{\n  "zh": "值"\n}')
+    // 媒体结果（diagram）：给模型看的文本 = 它自己的 text（不是 JSON.stringify 整个对象，不泄露图引用）
+    expect(renderCapabilityValue({ __media: 'image', text: '图已生成', image: null })).toBe('图已生成')
   })
 
   it('serenity_bash 的 output.render：outcome ⇒ 单块 bash 形态文本；字符串值按 JSON 归一', () => {
     const render = renderOf(createSerenityBashTool({} as never), 'serenity_bash')
     expect(textOf(render({}, { stdout: 'hi\n', stderr: '', exitCode: 0 }))).toBe('hi\n')
     expect(textOf(render({}, { stdout: '', stderr: 'oops', exitCode: 1 }))).toBe('[stderr]\noops\n[exit code: 1]')
+  })
+
+  it('serenity_bash outcome 带 image 时 render 出 text + image 两个块（diagram 原生命令真实走通）', async () => {
+    const tc = makeTempCcc('render-face-diagram-', 'home-serenity\n')
+    try {
+      const att = {
+        imageLimits: { mediaTypes: ['image/png'] },
+        saveImage: async (input: { data: Uint8Array; mediaType: string; name?: string }) => ({
+          attachmentId: 'att-render-1',
+          mediaType: 'image/png',
+          bytes: input.data.length,
+          width: 200,
+          height: 100,
+          ...input.name === undefined ? {} : { name: input.name },
+        }),
+      }
+      const services: Record<string, unknown> = {
+        attachments: att,
+        llm: { resolveModelInfo: async () => ({ inputModalities: ['text', 'image'] }) },
+      }
+      const ctx = { get: (name: string) => services[name] }
+      const tool = createSerenityBashTool(ctx as never)
+      const exec = {
+        agent: {
+          session: {
+            header: { cwd: tc.path },
+            requestHeader: () => ({ config: { provider: 'fake', model: 'fake-model' } }),
+          },
+          options: {},
+        },
+      }
+      const outcome = await (tool as unknown as { execute: (a: unknown, e: unknown) => Promise<{ stdout: string; image?: unknown }> })
+        .execute({ command: `diagram '<diagram width="200" height="100"><rect id="A" box="10,10,50,40"/></diagram>'` }, exec)
+      expect(outcome.stdout).toContain('图已生成')
+      expect(outcome.image).toMatchObject({ attachmentId: 'att-render-1', mediaType: 'image/png' })
+
+      const blocks = renderOf(tool, 'serenity_bash')({}, outcome) as Array<Block & { attachment?: Record<string, unknown> }>
+      expect(blocks).toHaveLength(2)
+      expect(blocks[0]!.type).toBe('text')
+      expect(blocks[0]!.text).toContain('图已生成')
+      expect(blocks[1]!.type).toBe('image')
+      expect(blocks[1]!.attachment).toMatchObject({ attachmentId: 'att-render-1', mediaType: 'image/png' })
+    } finally {
+      tc.cleanup()
+    }
   })
 })

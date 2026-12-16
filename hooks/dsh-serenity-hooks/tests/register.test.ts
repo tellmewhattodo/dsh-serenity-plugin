@@ -60,7 +60,6 @@ vi.mock('@deepseek-ai/dsh-session', () => ({
 
 import { name, inject, apply, type Config } from '../src/index.ts'
 import { REGISTERED_TOOLS } from '../src/kernel/invariant.js'
-import { __setSimpleSourceForTest, defaultSimpleSettings, SERENITY_SETTINGS_NS } from '../src/surface/settings.js'
 
 /**
  * 宿主替身。
@@ -86,26 +85,6 @@ function mockCtx() {
 /** 该替身上被注册过的工具名（按注册顺序） */
 function registeredNames(register: ReturnType<typeof mockCtx>['register']): string[] {
   return register.mock.calls.map((c) => (c[0] as { name: string }).name)
-}
-
-/**
- * 派发一条宿主事件。
- * 🔴 必须**广播给该事件的所有监听器**（宿主就是这么做的）：同一个事件名上还挂着
- *    `opencode-provider` ／ `deepseek-vision-patch` ／ `weixin-bridge` 的监听器 ⇒
- *    只挑"第一条"会让本用例取决于注册顺序（一个与需求无关的偶然量）。
- * ⚠️ 无关监听器抛错**吞掉**：本替身不是真宿主（没有 `ctx.settings` 等面），它们抛的是
- *    "替身不够保真"，与被测行为无关；被测行为由**断言**（注册了没有／注销器调没调）承载，
- *    我们的监听器若自己抛错，断言照样会红 ⇒ 吞掉不损失信号。
- */
-function emit(ctx: { on: ReturnType<typeof vi.fn> }, event: string, ...args: unknown[]): void {
-  for (const c of ctx.on.mock.calls) {
-    if (c[0] !== event) continue
-    try {
-      ;(c[1] as (...a: unknown[]) => void)(...args)
-    } catch {
-      /* 无关监听器（见上） */
-    }
-  }
 }
 
 const FULL_CONFIG: Config = {
@@ -145,14 +124,14 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     expect(typeof apply).toBe('function')
   })
 
-  it('apply 注册全部「具备的工具面」＝ REGISTERED_TOOLS 去掉开关注的 diagram（⛔ 不手写数字）', () => {
+  it('apply 注册全部「具备的工具面」＝ REGISTERED_TOOLS（⛔ 不手写数字）', () => {
     const { ctx, register } = mockCtx()
     apply(ctx, FULL_CONFIG)
     // 🔴 **数字从 `REGISTERED_TOOLS` 推**（2026-11-06 修）：此前写死 11，
     //    加 `reconstruct` 后它红得对，但红的原因是"夹具过期"而不是"实现错了"——
     //    手写数字会随每次工具面变更变成噪音，而噪音会训练人"这条红了大概是夹具问题"。
     //    ⚠️ 判据强度不变：仍然是"注册数**恰好**等于该注册的那个集合"，多一个少一个都红。
-    const expected = REGISTERED_TOOLS.filter((n) => n !== 'diagram')
+    const expected = REGISTERED_TOOLS
     expect(register).toHaveBeenCalledTimes(expected.length)
     const names = register.mock.calls.map((c) => (c[0] as { name: string }).name)
     // 逐名对账（比数字更强：数字对而名字换了照样红）
@@ -182,74 +161,6 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     //    判据已由 `REGISTERED_TOOLS` 派生（上面那条逐名对账已经覆盖"它不在里面"），
     //    这里额外钉一条**反向**断言：防将来有人"顺手把工具加回来"却忘了改清单/文档。
     expect(names).not.toContain('reconstruct')
-  })
-
-  it('🆕 D104：diagram 工具按开关注册 —— 关（缺省）时**不注册**，开时**恰好多这一个**', () => {
-    // 关（= 本文件的 FULL_CONFIG 不带 diagramEnabled）
-    const off = mockCtx()
-    apply(off.ctx, FULL_CONFIG)
-    const offNames = off.register.mock.calls.map((c) => (c[0] as { name: string }).name)
-    expect(offNames).not.toContain('diagram')
-    const withoutDiagram = REGISTERED_TOOLS.length - 1
-    expect(off.register).toHaveBeenCalledTimes(withoutDiagram)
-    // 开 ⇒ **多一个**（不是"多注册一遍全部"：总数恰好 +1 才算对）
-    const on = mockCtx()
-    apply(on.ctx, { ...FULL_CONFIG, diagramEnabled: true } as Config)
-    const onNames = on.register.mock.calls.map((c) => (c[0] as { name: string }).name)
-    expect(onNames).toContain('diagram')
-    expect(on.register).toHaveBeenCalledTimes(withoutDiagram + 1)
-  })
-
-  /**
-   * 🔴 v1.51.1 回归钉：**面板拨开关热生效**（owner 实测「我把开关开了，工具没出来」）。
-   *
-   * 根因（已复现）：宿主写配置**不重跑 `apply`**（铁证 = 插件重启才刷新"武装于"；
-   * `cordis.patch.yml` 里 `diagramEnabled: true` 已落盘而工具没注册）⇒ 旧实现"apply 时判一次"
-   * 等于**开关要重启才生效**。修法 = 听宿主的真事件 `settings/document-updated` ＋ 兜底事件，
-   * 且**关的时候要注销**（不是"留着不响应"）。
-   *
-   * 本用例把这三件事钉死：① 拨开 ⇒ 当场注册；② 拨回 ⇒ **注销器被调用**；
-   * ③ **别的命名空间**的写入不得把工具打出来（漏掉 ns 过滤会变成"任何设置写入都注册一次"）。
-   */
-  it('🆕 v1.51.1：diagram 开关**热生效** —— 拨开/拨回都当场生效，且只认本插件的命名空间', () => {
-    // 🔴 数字一律从 `REGISTERED_TOOLS` 推（⛔ 不写死）：写死会让每次工具面变更都制造一条
-    //    "夹具过期"的红，而那种红训练人忽视本用例 —— 它恰恰是**热生效**唯一的机械钉子。
-    const base = REGISTERED_TOOLS.length - 1 // 初始态：diagram 关 ⇒ 比全表少一个
-    const cfg: Config = { ...FULL_CONFIG, diagramEnabled: false }
-    const { ctx, register, on, disposers } = mockCtx()
-    apply(ctx, cfg)
-    expect(registeredNames(register)).not.toContain('diagram') // 初始：关
-    expect(register).toHaveBeenCalledTimes(base)
-
-    // 宿主写了一份**新配置**（真宿主 = 换 `fiber.config`；本替身无 fiber ⇒ 源 = 我们注入的这份）
-    let enabled = false
-    __setSimpleSourceForTest(() => ({ ...defaultSimpleSettings(), diagramEnabled: enabled }))
-    try {
-      // ③ 负控先行：**别的**命名空间写入 ⇒ 不得注册（ns 过滤若丢了，本条即红）
-      emit(ctx, 'settings/document-updated', 'llm-pi-ai', 1)
-      expect(registeredNames(register)).not.toContain('diagram')
-
-      // ① 拨开 ⇒ 宿主发 settings/document-updated（ns = 我们那张设置页）⇒ 当场注册
-      enabled = true
-      emit(ctx, 'settings/document-updated', SERENITY_SETTINGS_NS, 2)
-      expect(registeredNames(register)).toContain('diagram')
-      expect(register).toHaveBeenCalledTimes(base + 1) // 只多这一个，不是"重注册一遍全部"
-
-      // ② 拨回 ⇒ **注销**（工具从模型工具清单里消失，不是"留着但不响应"）
-      const idx = registeredNames(register).indexOf('diagram')
-      expect(disposers[idx]).toHaveBeenCalledTimes(0)
-      enabled = false
-      emit(ctx, 'settings/document-updated', SERENITY_SETTINGS_NS, 3)
-      expect(disposers[idx]).toHaveBeenCalledTimes(1)
-
-      // ①b 兜底通道：宿主事件面若换名，`session/created` 仍能把开关的最新值同步过来
-      enabled = true
-      emit(ctx, 'session/created')
-      expect(registeredNames(register)).toHaveLength(base + 2) // 再一次注册（前一次已注销）⇒ 第二次同名注册
-      expect(disposers[base + 1]).not.toBe(disposers[idx])
-    } finally {
-      __setSimpleSourceForTest(null) // 模块级源必须复位（跨用例泄漏会让别处的门控判据失真）
-    }
   })
 
   it('apply 订阅拦截缝：tools/pre-execute + guard', () => {
@@ -314,7 +225,7 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     expect(() => apply(ctx, FULL_CONFIG)).not.toThrow()
     expect(warn.mock.calls.some((c) => String(c[0]).includes('ctx.effect 不可用'))).toBe(true)
     warn.mockRestore()
-    expect(register).toHaveBeenCalledTimes(REGISTERED_TOOLS.length - 1) // 其余装配不受影响（diagram 关）
+    expect(register).toHaveBeenCalledTimes(REGISTERED_TOOLS.length) // 其余装配不受影响
   })
 
   it('config 开关控制注册项', () => {

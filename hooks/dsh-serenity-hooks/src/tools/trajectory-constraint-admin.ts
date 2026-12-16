@@ -102,9 +102,9 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
      于是「只想声明常驻」的人被静默锁死 —— 那是本仓实测踩过的坑（D179(b)）。
 
   🔴🔴 **管辖范围（2026-11-17 限定，此前这句话说得太满）**：
-     \`tools\` 只管辖**本插件（ACC）贡献的工具**（v1.158.0 起 4 个：
-     \`serenity_bash\` 常驻（唯一 ACC 操作入口，其余能力都是它的原生命令）／\`browser_slot\` 常驻；
-     \`im-bridge\` ／ \`diagram\` 按条件出现）。
+     \`tools\` 只管辖**本插件（ACC）贡献的工具**（v1.158.0 起注册面 3 个：
+     \`serenity_bash\` 常驻（唯一 ACC 操作入口，其余能力包括 diagram 都是它的原生命令）／\`browser_slot\` 常驻；
+     \`im-bridge\` 按条件出现）。
      **宿主平台自带的工具恒可用、不受这份声明约束** —— 例：\`read\`/\`write\`/\`grep\`/\`glob\` 这类基础工具、
      \`todo_write\`、目标类（\`create_goal\`/\`get_goal\`/\`update_goal\`）、\`present\`、
      子代理类（\`subagent\`/\`subagent_fork\`/\`list_agents\`/\`interrupt_agent\`/\`send_message\`）、

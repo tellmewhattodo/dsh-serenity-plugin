@@ -4,8 +4,8 @@
  * 形态（DSH 官方 native hook 约定）：name / inject / Config / apply，无 default export。
  *
  * 能力：
- *   1. 真实 DSH 工具注册（v1.158.0 起 4 个）：serenity_bash（唯一 ACC 操作入口，其余能力都是它的原生命令）、
- *      browser_slot、im-bridge（条件）、diagram（条件）
+ *   1. 真实 DSH 工具注册（v1.158.0 起 3 个）：serenity_bash（唯一 ACC 操作入口，其余能力都是它的原生命令）、
+ *      browser_slot、im-bridge（条件）
  *   2. 拦截缝机械约束：tools/pre-execute + ctx.tools.guard（安全模式/黑名单/路径守卫）
  *
  * 加载：~/.dsh/config.yaml 加 insert 行（免改 DSH 源码），插件包装入 DSH node_modules。
@@ -37,7 +37,7 @@ import { cccRootForCwd } from './kernel/ccc-roots.js'
 // 端口表本身仍保留，`surface/` 各处照旧从 `kernel/ports.ts` 派生。
 import { hostContractReport, summarizeHostContract } from './host/contract.js'
 import { readDshVersion } from './surface/status.js'
-import { registerSettingsSection, readSimpleSettings, SERENITY_SETTINGS_NS } from './surface/settings.js'
+import { registerSettingsSection } from './surface/settings.js'
 import { registerGateway } from './gateway/server.js'
 import { registerRebuildTurnHook } from './trajectory/rebuild.js'
 import { registerReconstructTurnHook } from './trajectory/reconstruct.js'
@@ -56,7 +56,6 @@ import { registerImChannel } from './im/channels.js'
 import { weixinChannel } from './im/weixin-channel.js'
 import { feishuChannel } from './im/feishu-channel.js'
 import { createImBridgeTool } from './tools/im-bridge.js'
-import { createDiagramTool } from './tools/diagram.js'
 import { createSerenityBashTool } from './tools/serenity-bash/index.js'
 // v1.128.0（owner 2026-11-09 令）：ACC 级浏览器槽位管理器。**放在 ACC 而不是某个 skill 里**，
 // 因为"浏览器进程属于谁 / 哪个会话忘了关"是跨 CCC 的问题 —— 而忘了关浏览器的代价
@@ -201,11 +200,6 @@ export interface Config {
    * ⇒ 关闭 = 停止再补；**不回滚已写入的值**（写的是"该模型支持图片"这个**事实**，不是偏好）。
    */
   visionPatch?: { enabled?: boolean }
-  /**
-   * diagram 工具（实验性 demo；2026-09-29 owner 具名令 **D104**）：标签格式源码 → 进程内
-   * 光栅化成 PNG（**不借浏览器**）。缺省关；部署层同义键 = 面板层 `diagramEnabled`。
-   */
-  diagram?: { enabled?: boolean }
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）—— 见 `HumanChannelConfig` */
   humanChannel?: HumanChannelConfig
   // ── 设置面板层（扁平键）────────────────────────────────────────────────
@@ -231,8 +225,6 @@ export interface Config {
   // 🔴 v1.63.3（owner 2026-10-18 裁「砍掉无人值守功能，整个砍掉，已经证实没意义了」）：
   //    `unattendedEnabled` 的**声明也删掉**（不只删 schema）—— 该功能已整条退役、**无任何读取方**。
   //    旧配置残留该键 ⇒ **静默忽略**（schemastery 非 strict，同 `rebuildEnabled` / `wakeSchedulerEnabled` 的处置）。
-  /** **diagram 工具总闸**（面板层；部署层同义键 = `diagram.enabled`；缺省关；D104） */
-  diagramEnabled?: Volatile<boolean | undefined>
 }
 
 // 🔴 **刻意不写 `z<Config>` 标注**（v1.47.2 起）：volatile 键的**输入形状**（裸 `boolean`）与
@@ -296,8 +288,6 @@ export const Config = z.object({
   webFetch: z.object({ enabled: z.boolean().default(true) }),
   opencodeProvider: z.object({ autoConfigure: z.boolean().default(true) }),
   visionPatch: z.object({ enabled: z.boolean().default(true) }),
-  // diagram（实验性 demo；D104）：部署层缺省关（面板层同义键 = `diagramEnabled`，两者取或见 settings-section）
-  diagram: z.object({ enabled: z.boolean().default(false) }),
   // ⚠️ 面 E（官方 ACP）的部署段 `acpFace` **已删除**（owner 2026-10-19 裁整面移除）。
   //    旧配置残留该键 ⇒ 静默忽略（schemastery 非 strict）。
   // ── human-channel（人机信道；**机器级**；2026-09-26 owner 定案 ⇒ 方案 §2.2）──────────
@@ -335,9 +325,6 @@ export const Config = z.object({
   croEnabled: z.boolean().volatile(),
   // 🔴 v1.63.3：`unattendedEnabled` **已砍掉**（无人值守功能整条退役；owner 判「已经证实没意义」）。
   // 旧配置残留该键 ⇒ 静默忽略（同 `rebuildEnabled` / `wakeSchedulerEnabled` 的处置）。
-  // D104（2026-09-29 owner 具名令）：diagram 工具总闸（面板层；**缺省关**）。第十号面板键——
-  // 与 `config-volatile.test.ts` 的 PANEL_KEYS / DEPLOY_KEYS 两张表**必须同步**（少一处那条 pin 就红）。
-  diagramEnabled: z.boolean().volatile(),
   // ⚠️ 面 E（官方 ACP）的两个面板键 `acpFaceEnabled` / `acpFacePort` **已删除**
   //    （owner 2026-10-19 裁整面移除）。旧配置残留 ⇒ 静默忽略。
 })
@@ -388,13 +375,13 @@ export function apply(ctx: Context, config: Config): void {
   if (config.tools) {
     // v1.158.0（owner 2026-12-16 19:28 令）：ACC 的能力全都是 serenity_bash 的原生命令
     // （文件操作 ＋ dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin）——
-    // 这里不再注册任何「被隐藏、被代理」的旧工具：注册面 = 4 个（常驻 2 ＋ 条件 2）。
+    // 这里不再注册任何「被隐藏、被代理」的旧工具：注册面 = 3 个（常驻 2 ＋ 条件 1）。
     ctx.tools.register(createSerenityBashTool(ctx))
     // v1.31.0：IM 消息发送（条件可见——本 CCC 未配置任何 IM 通道时由 guards 移除）
     ctx.tools.register(createImBridgeTool())
     // v1.128.0：浏览器槽位管理器（owner 2026-11-09 令，见该文件头部原话）
     ctx.tools.register(createBrowserSlotTool(ctx))
-    // 常驻 2 个（serenity_bash / browser_slot）在上；条件 2 个（im-bridge / diagram）在下。
+    // 常驻 2 个（serenity_bash / browser_slot）在上；条件 1 个（im-bridge）在下。
   }
   if (config.guards) {
     registerGuards(ctx, { configPaths: config.serenityConfigPaths })
@@ -437,14 +424,6 @@ export function apply(ctx: Context, config: Config): void {
   // v1.21 分层：简单配置（开关/阈值）注册到 dsh 原生设置面板（零改 DSH；
   // 旧 RC 白名单存在时 client 侧自动降级，账号复杂配置走宁静号面板不受影响）
   registerSettingsSection(ctx, config)
-  // D104（2026-09-29 owner 具名令）：diagram 工具 —— agent 给一段标签格式源码，进程内光栅化成
-  // PNG（**不借浏览器**）并让图进对话。实验性 demo ⇒ **缺省关**；关时**不注册**
-  // （工具不进模型工具清单 ⇒ 零 token、不会被误调），同 轨迹约束的"未开启零资源占用"口径。
-  // 🔴 **本行必须在 `registerSettingsSection` 之后**：开关经 `readSimpleSettings()` 读（唯一读取入口），
-  //    而那个源是在 registerSettingsSection 里才接上的（早读 = 恒读到内建缺省 = 开关永远无效）。
-  // 🔴 面板拨开关**无需**额外热同步订阅：宿主 `fiber.update()` 的语义 = 校验新 config 后 **restart 本插件**
-  //    （cordis `Fiber.update` 文档）⇒ apply 重跑、这一行自然重新判一次。
-  if (config.tools) registerDiagramTool(ctx)
   // 🔴🔴 **`reconstruct` 工具面已于 2026-11-20 整条删除**（owner 令「同意，工具面删掉即可」）。
   //
   // ## 为什么删（判据链，⛔ 不是"少一个工具更干净"）
@@ -602,67 +581,6 @@ export function apply(ctx: Context, config: Config): void {
   if (config.visionPatch?.enabled !== false) {
     registerDeepseekVisionPatch(ctx, true)
   }
-}
-
-/**
- * diagram 工具装配（**D104**，2026-09-29 owner 具名令）：**默认关**的实验性工具 ⇒ 关时**不注册**。
- *
- * 归属与边界（E↑）：**机制归 ACC**（工具面 ＋ 开关 ＋ 光栅化），**图的语义归调用方**
- * （标签语法与四项体检在 `src/diagram/`，权威设计 = 插件仓 `docs/diagram-tool-feasibility.md`）。
- *
- * 🔴 **v1.51.1 修的真缺陷（owner 实测：「我把开关开了，工具没出来」）**：
- * 面板拨开关**只改配置、不重跑 `apply`**（铁证 = 插件重启才刷新"武装于"；`cordis.patch.yml` 里
- * `diagramEnabled: true` 已落盘而工具没注册）⇒ 旧实现"apply 时判一次"等于**开关要重启才生效**。
- * ⇒ 现在改成**反应式**：
- *   ① 听宿主的**真事件** `settings/document-updated`（ns = 我们那张设置页）——顺带说明为什么不用
- *      我们自己的 `serenity/settings-changed`：那个事件**全仓没有任何 `emit` 点**（只有 `ctx.on` 侧
- *      在用）＝**死通道**，照着它接线等于接了个永远不响的铃；
- *   ② 兜底再挂 `agent/created` ／ `session/created`（与 轨迹约束 同款做法，那两条在实测里确实会 fire）
- *      —— 宿主事件面若换名，至少还有这一条能自愈；
- *   ③ 启动时同步一次（apply 时按当前配置定初始态）。
- * 🔴 **关的时候要注销**（不是"留着但不响应"）：与"关时不注册"同一口径 —— 工具不出现在模型清单里。
- * @param ctx - 插件上下文
- */
-function registerDiagramTool(ctx: Context): void {
-  /** 当前注册的 disposer（`null` = 未注册）。宿主 `ctx.tools.register` **返回注销器**。 */
-  let dispose: (() => void) | null = null
-
-  const sync = (): void => {
-    const on = readSimpleSettings().diagramEnabled
-    if (on && dispose === null) {
-      try {
-        dispose = ctx.tools.register(createDiagramTool(ctx))
-      } catch (err) {
-        // 注册失败**不得**成为启动单点；但要**响亮**——静默失败会让"拨了开关没反应"看起来像开关坏了
-        console.error(`[serenity-hooks] ✗ diagram 工具注册失败: ${String((err as Error)?.message ?? err)}`)
-      }
-      return
-    }
-    if (!on && dispose !== null) {
-      try {
-        dispose()
-      } catch {
-        /* 注销失败不阻断（插件重启会收） */
-      }
-      dispose = null
-    }
-  }
-
-  try {
-    ctx.on('settings/document-updated', (ns: unknown) => {
-      if (String(ns) === SERENITY_SETTINGS_NS) sync()
-    })
-  } catch {
-    /* 事件通道缺失不阻断（下面还有兜底与启动那次） */
-  }
-  for (const eventName of ['agent/created', 'session/created'] as const) {
-    try {
-      ctx.on(eventName, () => { sync() })
-    } catch {
-      /* 同上 */
-    }
-  }
-  sync()
 }
 
 // ⛔ 【2026-10-19 整条退役】F4 轨迹约束调试服务（面 D / 端口 3099）已删除。

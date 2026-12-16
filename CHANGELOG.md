@@ -14,6 +14,24 @@
 
 ---
 
+## v1.159.0 — 2026-12-16（**`diagram` 并入 `serenity_bash` 原生命令（常驻、去 `diagramEnabled` 开关）＋ `praxis` 内部方法输出不再被 32k 截断；工具面 3 个**）
+
+> **一句话**：owner 2026-12-16 两条令 —— 截图「对于我们内部的方法不要 truncated」（`serenity_bash praxis eap` 只回尾部）＋「diagram 也做到 serenity_bash 里去吧，变成常驻的，不再受开关控制，这是一种简化了」。
+
+- **`praxis` 不截断**：`registry.ts` 命令元数据新 `uncapped?: boolean`（`praxis` 置 true）＋ `isUncappedCommand()`；`service.ts` `runSerenityBashAsync` 对 `uncapped` 命令跳过 `capStream`（32k 截断＋落盘提示）；测试把原截断用例改钉 `git status`，新增「`praxis eap` 超 32k 原样返回全文」。
+- **`diagram` 进 `serenity_bash`（原生命令，常驻）**：
+  - `src/tools/diagram.ts`：删 `createDiagramTool`（`defineTool` 壳）→ 导 `DIAGRAM_CAPABILITY`（`source`/`width`/`name`；`doc.details` 沿用原 description）＋ `renderDiagramText()`；`run` 返回**媒体结果** `{__media:'image', text, image}`。
+  - `capability.ts` 新 `CapabilityMedia`／`isCapabilityMedia`／`capabilityMediaImageOf`；`native.ts` `SERENITY_CAPABILITIES` 加 `diagram`，`renderCapabilityValue` 命中媒体结果返回 `.text`。
+  - `plan.ts` `case 'diagram'`：`diagram '<source>' [--width N] [--name X]`（`--width` 正整数校验）；`registry.ts` 注册元数据。
+  - `service.ts`：`SerenityBashOutcome` 加可选 `image`，runner 支持 `{text,image}`；`serenity-bash/index.ts` 的 `render` 改 `renderImageBlock(renderSerenityBashOutcome(outcome), outcome.image ?? null)` ⇒ 图块随工具结果进对话（与旧 diagram 同一通路）。
+- **删独立工具与开关**：`src/index.ts` 删 `registerDiagramTool`／`createDiagramTool` 调用与 `diagramEnabled`（config schema 类型）；`surface/settings.ts` 删 `diagramEnabled`；`client/SettingsSection.tsx` 删开关；`kernel/invariant.ts` `REGISTERED_TOOLS` → 3 个（`serenity_bash`／`browser_slot`／`im-bridge`）、`CONDITIONAL_TOOL_COUNT` → 1；`dsh.plugin.json` `contributes.tools` 3 项与 description 改「3 个工具」；`tools/trajectory-constraint-admin.ts` 手册同步。
+- **客户端**：`diagram-tail.ts` `collect()` 同时认 `'diagram'`（历史会话）与 `serenity_bash` 结果里的可显示 image 块；`diagram-result.ts` 新 `SERENITY_BASH_TOOL_NAME`；`tool.call.toolview` key 仍留给旧 `diagram`。
+- **README**：`README.md` / `README.en.md` §4.1 改「三个工具（其中一个按条件出现）」、§4.3 加 `diagram` 命令行、§4.4 改两个独立工具并删 `diagram` 行、FAQ 改 3 个工具；`readme-sync` 同步包内 README。
+- **测试**：全量 **284 files / 4439 tests** 绿；变异两靶各精确红 1（`capabilityMediaImageOf` 恒返 null ⇒ tools-render-face 红 1；`isUncappedCommand` 恒 false ⇒ serenity-bash 红 1）。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.158.1 — 2026-12-16（**中断续跑误注入修复：长轮 >30 分钟后被反复注入 continue；CRO 快照的「在跑」判定同批并上宿主 `agent.status`；兜底注入加同轮去重窗；同类静态审计**）
 
 > **一句话**：owner 2026-12-16 20:1x 报「中断续跑在没事时也反复注入」。根因 = 「在跑」内存表只由 `agent/status=running` 一次性置位、`TURN_TTL_MS`（30 分钟）到期即删，而 `agent/status` 只在状态跃迁时发 —— 一轮跑超 30 分钟后表里就没有它，容器级中断兜底把这条**正在跑的轮**读成形态 B「开了没收」，每拍注入一次 continue（steer 进同轮、不重发 `turn/start` ⇒ 下拍仍命中）。owner 随后令「此类的 bug 进行一次全面地静态检查」＋「检查修正完成后发一版正式版」。
@@ -6933,6 +6951,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.159.0 | 2026-12-16 | **工具面 3 个＋praxis 不截断**：`diagram` 并入 `serenity_bash` 原生命令（常驻、去 `diagramEnabled` 开关；媒体结果带附件引用走 `renderImageBlock`）；`registry.uncapped` ⇒ `praxis` 输出不被 32k 截断；`REGISTERED_TOOLS` 3 项／`CONDITIONAL_TOOL_COUNT` 1；README §4.1/§4.3/§4.4；test **4439**。门禁见正文条目 |
 | v1.158.1 | 2026-12-16 | **中断续跑误注入修复＋同类静态审计**：中断兜底 `liveIds` 并上宿主 `agent.status=running`（修「在跑」表 30 分钟 TTL 到期后长轮被反复注入 continue）；`runningSessionIdsWithHostStatus` 同修 CRO 快照；兜底注入 10 分钟同轮去重窗；`docs/interrupted-injection-class-audit.md`；test **4437**。门禁见正文条目 |
 | v1.158.0 | 2026-12-16 | **原生命令模型＋工具面 4 个**：ACC 能力全部是 `serenity_bash` 原生命令（`native.ts` 直调能力 `run`，`planSerenityCommand`）；旧 10 个工具不再注册（删 `defineTool` 壳、删 `containerFsReplaced`/`absorbed` 源与 `ABSORBED_TOOL_NAMES`）；`help <command>` 带能力文档＋参数表；`tools` 旧名 → `serenity_bash` legacy 映射；README §4.1 四个工具＋新 §1.2 开发轨迹实例；test **4432**。门禁见正文条目 |
 | v1.157.0 | 2026-12-16 | **侧边栏轨迹主体视图＋轨迹中心动作菜单**：新 `GET /serenity/trajectory-catalog`（CCC 工作区只列活跃轨迹载体行＋空白新会话行，展开文案「其余 N 条轨迹」）；轨迹行右键菜单改轨迹生命周期动作（查看详情/置顶轨迹/重命名轨迹/复制轨迹标识/归档轨迹，新 context-menu target 族 `trajectory`，不渲染会话 hover 槽、禁双击会话改名）；新 `POST /serenity/trajectory-action`＋`AGENT_SESSIONS/.trajectory-pins.json` 轨迹级置顶＋`writeTrajectoryName`(name.md 首行)＋单向归档并清置顶；`serenity-trajectory-changed` 即时刷新；`dsp-develop` 删 `sys` 补 9 个子命令；README §3.3；test **4446**。门禁见正文条目 |

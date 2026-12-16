@@ -218,10 +218,10 @@ lose nothing.
 
 ## 4 Tools and command reference
 
-### 4.1 Four tools (two of them conditional)
+### 4.1 Three tools (one of them conditional)
 
-Only **4 tools** are registered: the always-on `serenity_bash` and `browser_slot`, plus the conditional
-`im-bridge` / `diagram`.
+Only **3 tools** are registered: the always-on `serenity_bash` and `browser_slot`, plus the conditional
+`im-bridge`.
 
 Every ACC capability is a **native command of `serenity_bash`** — file operations, instruments, git,
 MSMs, credentials, skills, trajectories and container administration all go through one command entry
@@ -272,20 +272,20 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `skill <guide\|create\|check\|review\|index\|status>` | creator for enhanced skills |
 | `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | cognitive trajectory: create / show / switch / in-place rebuild / archive / **wake at a future instant** (`send-later`) / **deliver right now** (`send-now`) |
 | `admin <config\|msm> <action>` | the maintenance bay: `config` (manual index / trajectory constraint / current values) + `msm` (registry management) |
+| `diagram '<source>' [--width N] [--name X]` | tag source → diagram, rasterized in-process and shown in the conversation (no browser, no file) |
 
 **Read-only note**: things like `sort`/`grep`/`awk` do not exist — use `find`, `ls -l`, `info`, or
 the file-read tool when you need them.
 
-### 4.4 Three tools not merged into `serenity_bash`
+### 4.4 Two tools not merged into `serenity_bash`
 
-These three stay registered on their own (incompatible with bash syntax, or the output is an image
-block); `browser_slot` is always on, the other two are conditional:
+These two stay registered on their own (incompatible with bash syntax); `browser_slot` is always on,
+`im-bridge` is conditional:
 
 | Tool | What it does |
 |---|---|
 | `browser_slot` | browser slot manager (up to 20 independent Chromes): `acquire` / `list` / `release` plus 19 page actions. Slots carry ownership and state; if you forget to release one, the watchman nudges the session holding it |
 | `im-bridge` (conditional) | send messages to contacts (WeChat / Feishu): text, files, contacts, channel status. Registered only when an IM channel is enabled |
-| `diagram` (conditional) | tag source → diagram, rasterized in-process and pasted into the conversation (no browser, no file). Experimental, off by default (settings panel "Tools" group) |
 
 Conditional tools are not registered at all when their condition is unmet (the agent cannot see them,
 and they cost no context).
@@ -440,7 +440,7 @@ Safe mode is on. That is by design, not a fault: turn the SAFE slider off and na
 `serenity_bash` is available either way.
 
 **Why does the agent's tool list contain only `serenity_bash`?**
-Only 4 tools are registered: `serenity_bash` and `browser_slot` always on, `im-bridge` / `diagram`
+Only 3 tools are registered: `serenity_bash` and `browser_slot` always on, `im-bridge`
 conditional. Every ACC capability is a native command of `serenity_bash` (§4.3) — not a separately
 registered tool that gets hidden and then proxied: the model faces one bash-style command vocabulary
 and one set of exit codes.

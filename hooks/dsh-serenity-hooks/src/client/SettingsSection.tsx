@@ -8,7 +8,6 @@
  *  - 访问：双端口网关（展开 → 监听/账号/白名单/TOTP）
  *  - 上下文：超限重建（展开 → 阈值）
  *  - 外部能力：CRO（展开 → 说明）
- *  - 工具：图 diagram（展开 → 说明）
  *  - 折叠块：彩蛋模式 ／ **IM 桥**（微信 ＋ 飞书，原「微信桥」）／ 会话清理
  * 行卡可展开：点整行 → 行内详设（开关与详设合一）；重型编辑器挂所属开关行下。
  *
@@ -42,9 +41,6 @@ export interface SerenitySimpleWire {
   // ⛔ 2026-10-19：`轨迹约束Enabled` / `轨迹约束DebugPort` 面板键已删（轨迹约束调试面 3099 退役）。
   /** CRO（轨迹自编程唤起）总闸（缺省开；只关 CRO 阶段，投递照常） */
   croEnabled?: boolean
-  /** diagram 工具总开关：agent 给一段标签式源码，进程内光栅化成 PNG 并贴进对话
-   *  （不借浏览器；实验性 demo，缺省关） */
-  diagramEnabled?: boolean
   // ⚠️ `acpFaceEnabled` / `acpFacePort` **已删除**（owner 2026-10-19 裁整面移除 ACP）。
 }
 
@@ -179,13 +175,11 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
   // v1.49.0：`rebuildOn` 已随总开关一起砍掉（超限重建恒开，面板不再有该 Toggle）
   const thresholdK = value?.rebuildThresholdK ?? 400
   const croOn = value?.croEnabled ?? true // 缺省开（与 schema 一致）
-  const diagramOn = value?.diagramEnabled ?? false // 缺省关（与 schema 一致；D104）
 
   // 需求②：可展开行受控状态（默认网关/重建/问答页展开——首个详设可见引导用户理解）
   const [openGateway, setOpenGateway] = useState(false)
   const [openRebuild, setOpenRebuild] = useState(false)
   const [openCro, setOpenCro] = useState(false)
-  const [openDiagram, setOpenDiagram] = useState(false)
 
   return (
     <div className="ss-section">
@@ -284,31 +278,6 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         </li>
       </Group>
 
-      {/* 工具（D104，2026-09-29 owner 具名令）：图（diagram）—— 实验性 demo，默认关；
-          关时工具**根本不注册**（模型看不到它），开时 agent 给源码即出图 */}
-      <Group title="工具">
-        <li>
-          <RowCard
-            title="图（diagram）"
-            desc="agent 给一段标签式源码，进程内直接画出 PNG 并贴进对话（不借浏览器；默认关）"
-            expandable
-            open={openDiagram}
-            onToggle={setOpenDiagram}
-            control={<Toggle checked={diagramOn} onChange={(on) => toggle('diagramEnabled', on)} />}
-            detail={
-              <div className="ss-detailStack">
-                <p className="ss-detailIntro">{'agent 给一段标签式源码（<diagram> 根 ＋ <rect>/<arrow>/<text>/<color>/<legend>），由 ACC 在进程内画成图并贴进对话 —— 不启浏览器、不截图。\n' +
-                  '· 产物：图进对话记录（可回看、可被后续轮次引用、可转微信）；另落两份文件在 CCC 的 _tmp/diagram/（.svg 可读可改 ／ .png 是进对话的那份）\n' +
-                  '· 自带体检：重叠块 ／ 标签溢出 ／ 悬空端点 ／ 线压字，四条只告警不拦图；写错的图元被跳过并逐条报错，其余照画\n' +
-                  '· 字体随插件内置（约 3.8 MB），因为光栅化引擎看不见系统字体\n' +
-                  '· 默认关；关着时工具根本不注册（模型看不到它，不占上下文）\n' +
-                  '· 前提：当前模型路由要声明收图像输入。没声明时图照样画、照样落盘，回执里写明原因并给路径'}
-                </p>
-              </div>
-            }
-          />
-        </li>
-      </Group>
       <Collapse title="彩蛋模式" desc="替换输出风格提示词（默认关闭）">
         <PersonaEditor />
       </Collapse>

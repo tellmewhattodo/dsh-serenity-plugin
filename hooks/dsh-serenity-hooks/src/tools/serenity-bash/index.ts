@@ -6,7 +6,7 @@
  * v1.155.0-dev（owner 2026-12-16 令）：删掉 `description` 参数（省注意力；只留 `command` 一个必填参数）。
  * v1.158.0（owner 2026-12-16 19:28 令，**当前模型**）：ACC 的能力是它的**原生命令**，不是被隐藏的别的工具 ——
  *   执行走 `runSerenityBashAsync` ＋ `native.ts`（直接调各能力的 `run`，不经工具对象）；
- *   插件只注册 4 个工具（serenity_bash / browser_slot / im-bridge / diagram）。
+ *   插件只注册 3 个工具（serenity_bash / browser_slot / im-bridge）；diagram 是 serenity_bash 的常驻原生命令。
  * 注册在 src/index.ts 的 config.tools 块；工具名同时登记在 kernel/invariant.ts 与 dsh.plugin.json。
  */
 
@@ -22,9 +22,12 @@ import {
 } from './service.js'
 import { serenityBashToolDescription } from './registry.js'
 import { runCapability, renderCapabilityValue } from './native.js'
+import { capabilityMediaImageOf } from './capability.js'
+import { renderImageBlock } from '../attachment-image.js'
 
 function renderText(value: unknown): ContentBlock[] {
-  return [{ type: 'text', text: renderSerenityBashOutcome(value as SerenityBashOutcome) }]
+  const outcome = value as SerenityBashOutcome
+  return renderImageBlock(renderSerenityBashOutcome(outcome), outcome.image ?? null)
 }
 
 /** 创建 serenity_bash 工具（原生命令需要 ctx：部分能力要取宿主服务） */
@@ -53,7 +56,10 @@ export function createSerenityBashTool(ctx: Context) {
       const outcome = await runSerenityBashAsync(
         args.command,
         { root, ...(sessionId === undefined ? {} : { sessionId }) },
-        async (plan) => renderCapabilityValue(await runCapability(plan.command, plan.args, { root, exec, ctx })),
+        async (plan) => {
+          const value = await runCapability(plan.command, plan.args, { root, exec, ctx })
+          return { text: renderCapabilityValue(value), image: capabilityMediaImageOf(value) }
+        },
       )
       return outcome as unknown as JsonValue
     },

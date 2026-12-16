@@ -66,8 +66,6 @@ interface SimpleConfigFragment {
   /** F4 轨迹约束（实验性）：调试服务启停（人工） */
   轨迹约束?: { enabled?: boolean; debugPort?: number }
   /** F4 轨迹约束（实验性）：调试服务启停（人工） */
-  /** diagram（实验性 demo；2026-09-29 owner 具名令 D104）：标签源码 → 进程内出图（不借浏览器） */
-  diagram?: { enabled?: boolean }
   // ⚠️ `acpFace?` **已删除**（owner 2026-10-19 裁整面移除 ACP）。旧配置残留 ⇒ 静默忽略。
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）：账号 ／ 订阅表 ／ 主控 ／ 出站白名单 */
   humanChannel?: HumanChannelConfigFragment
@@ -79,7 +77,8 @@ interface SimpleConfigFragment {
   //    旧配置残留 ⇒ 静默忽略（同 `rebuildEnabled` / `unattendedEnabled` 的处置）。
   croEnabled?: PanelBoolean
   // 🔴 v1.63.3：`unattendedEnabled` 面板键已砍掉（无人值守功能整条退役；owner 2026-10-18 裁决）
-  diagramEnabled?: PanelBoolean
+  // ⛔ 2026-12-16：`diagramEnabled` 面板键已删（diagram 并入 serenity_bash 成为常驻原生命令，无开关）。
+  //    旧配置残留 ⇒ 静默忽略（schemastery 非 strict），与 `rebuildEnabled` 同款处置。
 }
 
 /**
@@ -119,15 +118,6 @@ interface SerenitySimpleSettings {
   //    与其拦截缝 `unattended-seam.ts` 一并删除。⚠️ **与它同批消失的还有**：出站发送账本
   //    （`noteOutboundSend` 的唯一消费者就是它的"假完成核验"）、`agent/inbox/claimed` 订阅、
   //    面板「无人值守」组。旧配置残留该键 ⇒ 静默忽略。
-  /** **diagram 工具总开关**（2026-09-29 owner 具名令 **D104**；**缺省关**）。
-   *
-   *  开启后：ACC 注册 `diagram` 工具 —— agent **直接给一段标签格式源码**，进程内
-   *  `parseDsl → renderDsl（SVG ＋ 四项体检）→ resvg-wasm 光栅化（内置字体）→ PNG`，
-   *  产物落 CCC `_tmp/diagram/` 且**图片块进对话**（**不借浏览器、不截图**）。
-   *  **缺省关**：owner 口中的"demo 功能" ⇒ 关时**不注册**（工具不进模型工具清单：
-   *  零 token、不会被误调），同 `轨迹约束` 的"未开启零资源占用"口径。
-   *  依赖面：随包分发 3.8 MB 内置字体（`assets/diagram/`，wasm 对系统字体不可见）。 */
-  diagramEnabled: boolean
   // ⚠️ `acpFaceEnabled` / `acpFacePort` **已删除**（owner 2026-10-19 裁「完整删除整个 ACP 的实现」）。
   //    理由实测：`dsh-acp` 无 `session/load` 且 `session/resume` 不回放历史 ⇒ 客户端只能新建会话
   //    （上游 discussion #6324 同证）⇒ 对长期轨迹系统不可接受。旧配置残留 ⇒ 静默忽略。
@@ -144,7 +134,6 @@ export function defaultSimpleSettings(): SerenitySimpleSettings {
     gatewayEnabled: false,
     rebuildThresholdK: 400,
     croEnabled: true,
-    diagramEnabled: false,
     humanChannel: defaultHumanChannelSettings(),
   }
 }
@@ -303,7 +292,7 @@ export function simpleSettingsFromConfig(config: SimpleConfigFragment): Serenity
     // 不再进本结构（旧配置残留 ⇒ 静默忽略，无人读）。
     croEnabled: unwrapVolatile(config.croEnabled) ?? d.croEnabled,
     // 🔴 v1.63.3：`unattendedEnabled` 已砍掉（无人值守功能整条退役）⇒ 不进本结构、无人读。
-    diagramEnabled: unwrapVolatile(config.diagramEnabled) ?? config.diagram?.enabled ?? d.diagramEnabled,
+    // ⛔ 2026-12-16：`diagramEnabled` / `diagram.enabled` 已删（diagram 是 serenity_bash 常驻原生命令）⇒ 不进本结构。
     // ⚠️ 面 E（官方 ACP）的 `acpFace*` 两键**已删除**（owner 2026-10-19 整面退役）⇒ 不进本结构。
     // human-channel（机器级）：结构化表**不经 volatile**（volatile 是面板层开关的约定）
     humanChannel: humanChannelSettingsFromConfig(config.humanChannel),

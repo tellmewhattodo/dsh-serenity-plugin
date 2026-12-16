@@ -205,6 +205,29 @@ describe('planSerenityCommand：9 个命令的映射', () => {
     expect(plan('admin nope config')).toEqual({ ok: false, message: expect.stringContaining('unknown domain') })
   })
 
+  it('diagram：引号源码 + --width 正整数 + --name；缺源码/坏宽度拒', () => {
+    expect(planSerenityCommand('diagram', ['<diagram/>', '--width', '800'])).toEqual({
+      ok: true,
+      plan: { command: 'diagram', args: { source: '<diagram/>', width: 800 }, guardPaths: [], subcommand: '(draw)' },
+    })
+    expect(planSerenityCommand('diagram', ['<diagram/>', '--name', '三层'])).toEqual({
+      ok: true,
+      plan: { command: 'diagram', args: { source: '<diagram/>', name: '三层' }, guardPaths: [], subcommand: '(draw)' },
+    })
+    expect(planSerenityCommand('diagram', [])).toEqual({
+      ok: false,
+      message: expect.stringContaining('missing <source>'),
+    })
+    expect(planSerenityCommand('diagram', ['<diagram/>', '--width', '0'])).toEqual({
+      ok: false,
+      message: expect.stringContaining('--width must be a positive integer'),
+    })
+    expect(planSerenityCommand('diagram', ['<diagram/>', '--width', 'abc'])).toEqual({
+      ok: false,
+      message: expect.stringContaining('--width must be a positive integer'),
+    })
+  })
+
   it('admin：msm 域（只读 vs register/deregister 写动作 ＋ register 的 path 进 guardPaths）', () => {
     expect(plan('admin msm check')).toEqual({
       ok: true,

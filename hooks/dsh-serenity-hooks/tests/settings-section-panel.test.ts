@@ -75,7 +75,6 @@ const PANEL_ROWS: ReadonlyArray<{ key: string; bind: string; title: string }> = 
   //    （owner 令「面板里 轨迹约束的内容不要了」）。靶表必须**同批**删掉这两行，
   //    否则本文件会去要求一个**已经不存在的面板行** ⇒ 恒红（本次实测就是这样红的）。
   { key: 'croEnabled', bind: "toggle('croEnabled'", title: 'CRO' },
-  { key: 'diagramEnabled', bind: "toggle('diagramEnabled'", title: '图（diagram）' },
 ]
 
 describe('设置面板：每个开关都必须"数据面 ＋ 控件面 ＋ 呈现面"三面俱到', () => {

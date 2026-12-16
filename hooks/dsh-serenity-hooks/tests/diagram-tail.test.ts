@@ -71,6 +71,14 @@ describe('diagram-tail: 从一轮的工具调用里挑图', () => {
     expect(diagramImagesOfRoots([settled('read_image', [{ type: 'image', attachment: attachment() }])])).toEqual([])
   })
 
+  it('serenity_bash 结果里带可显示 image 块 ⇒ 取到（diagram 是它的原生命令）', () => {
+    const ref = attachment()
+    const got = diagramImagesOfRoots([settled('serenity_bash', [{ type: 'text', text: '图已生成' }, { type: 'image', attachment: ref }], 'call-sb')])
+    expect(got).toHaveLength(1)
+    expect(got[0]?.callId).toBe('call-sb')
+    expect(got[0]?.image).toBe(ref)
+  })
+
   it('已结算但没贴成图（降级路径）⇒ 不取', () => {
     expect(diagramImagesOfRoots([settled('diagram', [{ type: 'text', text: '未能把图贴进对话' }])])).toEqual([])
   })

@@ -42,7 +42,6 @@ describe('settings-section: 简单配置读取（host 侧）', () => {
       gatewayEnabled: false,
       rebuildThresholdK: 400,
       croEnabled: true,
-      diagramEnabled: false,
       // 2026-09-26（P0-1）：机器级 human-channel 搭本结构出（读取入口唯一）；缺省见 human-channel-config.test.ts
       humanChannel: { accounts: [], subscriptions: [], relayCcc: null, sendingAllow: ['*'] },
     })
@@ -101,7 +100,6 @@ describe('settings-section: 简单配置读取（host 侧）', () => {
       gatewayEnabled: true,
       rebuildThresholdK: 500,
       croEnabled: true,
-      diagramEnabled: false,
       humanChannel: { accounts: [], subscriptions: [], relayCcc: null, sendingAllow: ['*'] },
     })
   })
@@ -136,13 +134,10 @@ describe('settings-section: 简单配置读取（host 侧）', () => {
     expect('unattendedEnabled' in stale).toBe(false)
   })
 
-  it('🆕 D104 diagram：面板层 > 部署层，且两端都缺省**关**（两个方向都钉）', () => {
-    expect(simpleSettingsFromConfig({}).diagramEnabled).toBe(false) // 缺省关
-    expect(simpleSettingsFromConfig({ diagram: { enabled: true } }).diagramEnabled).toBe(true) // 部署层
-    // 面板层为真 ⇒ 压过部署层的 false
-    expect(simpleSettingsFromConfig({ diagram: { enabled: false }, diagramEnabled: true }).diagramEnabled).toBe(true)
-    // 面板层为假 ⇒ 压过部署层的 true（**两个方向都钉**：只测单向会漏掉 `??` 写成 `||` 的错法）
-    expect(simpleSettingsFromConfig({ diagram: { enabled: true }, diagramEnabled: false }).diagramEnabled).toBe(false)
+  it('🔴 2026-12-16 diagram 开关退役回归钉：结构里不再有 diagramEnabled（旧配置残留也不进结构）', () => {
+    expect('diagramEnabled' in simpleSettingsFromConfig({})).toBe(false)
+    const stale = simpleSettingsFromConfig({ diagramEnabled: true, diagram: { enabled: true } } as never)
+    expect('diagramEnabled' in stale).toBe(false)
   })
 
   it('🔴 2026-10-19 面 E 整面删除回归钉：结构里**不再有** acpFace 两键（旧配置残留也不进结构）', () => {

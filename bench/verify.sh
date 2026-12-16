@@ -288,19 +288,20 @@ fi
 #    没跑过 ⇒ 全组红，detail 会直说"先 turn" —— "没验"不能长得像"过了"。
 DIAG_OUT_DIR=${DIAG_OUT_DIR:-/ccc/_tmp/diagram}
 
-# V10 装配面：开关真的落到了部署层（少了它，容器里工具**根本不注册** ⇒ 后面全组无从谈起）
-if grep -q 'diagramEnabled: true' /root/.dsh/profiles/web/cordis.patch.yml 2>/dev/null; then
-  check V10 "diagram 开关落在部署层（profile patch）" 0 "profile patch 含 diagramEnabled: true"
+# V10 装配面（v1.159.0）：`diagram` 是 `serenity_bash` 的原生命令（常驻、无开关）
+#   修前这条查 profile patch 的 `diagramEnabled: true`；开关已删 ⇒ 改查装机产物里真有这个能力。
+if grep -rq 'DIAGRAM_CAPABILITY' /root/.dsh/profiles/web/node_modules/@shgroup/dsh-serenity-hooks/lib 2>/dev/null; then
+  check V10 "diagram 是 serenity_bash 的原生命令（无开关）" 0 "装机 lib 含 DIAGRAM_CAPABILITY"
 else
-  check V10 "diagram 开关落在部署层（profile patch）" 1 \
-    "profile patch 里没有 diagramEnabled: true ⇒ 工具**关着**（关时不注册），后面几条必然全红"
+  check V10 "diagram 是 serenity_bash 的原生命令（无开关）" 1 \
+    "装机 lib 里没有 DIAGRAM_CAPABILITY ⇒ 原生命令没装进产物 ⇒ 后面几条必然全红"
 fi
 
 if command -v zstd >/dev/null 2>&1; then
   d_calls=0; d_ok=0; d_img=0; d_err=0; d_degrade=0; d_imgdesc="(无)"
   for f in $(find "$sessdir" -name 'session.v*.jsonl.zstd' 2>/dev/null); do
     d=$(zstd -dc "$f" 2>/dev/null || true)
-    d_calls=$((d_calls + $(printf '%s' "$d" | grep '"type":"tool/call"' | grep -c '"name":"diagram"' || true)))
+    d_calls=$((d_calls + $(printf '%s' "$d" | grep '"type":"tool/call"' | grep '"name":"serenity_bash"' | grep -c 'diagram' || true)))
     d_ok=$((d_ok + $(printf '%s' "$d" | grep '"type":"tool/result"' | grep '图已生成' | grep '体检干净' | grep -vc '源码错误' || true)))
     d_img=$((d_img + $(printf '%s' "$d" | grep '"type":"tool/result"' | grep -c '"mediaType":"image/png"' || true)))
     d_err=$((d_err + $(printf '%s' "$d" | grep -c '在绘图窗口外：box=' || true)))
@@ -309,7 +310,7 @@ if command -v zstd >/dev/null 2>&1; then
     [ -n "$one" ] && d_imgdesc="$one"
   done
 
-  check V11 "模型**自己**选用了 diagram（真实轮里有该工具调用）" \
+  check V11 "模型**自己**选用了 diagram（真实轮里有 serenity_bash 的 diagram 命令调用）" \
     "$([ "${d_calls:-0}" -gt 0 ] && echo 0 || echo 1)" \
     "工具调用 ${d_calls:-0} 次（0 = 没跑过图相关的真实轮 ⇒ 先 bench-docker turn；或工具没注册）"
 

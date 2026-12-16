@@ -1,5 +1,5 @@
 /**
- * diagram.ts — `diagram` 工具：**agent 直接给一段标签格式源码，自动出图**
+ * diagram.ts — serenity_bash 的 `diagram` 原生命令：**agent 直接给一段标签格式源码，自动出图**
  *
  * owner 2026-09-29 具名令（D104）：「做成一个 tool，**ACC 级别**的，配合一个开关（demo 功能嘛，
  * 默认关，开了才可用）；Agent 调用这个 tool **直接给代码**就行，然后 dsh 可以**自动渲染成图片**
@@ -18,7 +18,8 @@
  * 🔴 **为什么 PNG 是必需的**：宿主的对话内图片通路**白名单只有光栅格式**
  * （`image/png|jpeg|webp|gif`，见 `dsh-attachment/types.d.ts`）⇒ **SVG 进不去**。
  *
- * 🔴 **开关**：由 `index.ts` 门控（**关时不注册** ⇒ 工具根本不进模型工具清单），同 轨迹约束 口径。
+ * 🔴 **常驻**（owner 2026-12-16 令「diagram 也做到 serenity_bash 里去吧，变成常驻的，不再受开关控制」）：
+ * 它是 `serenity_bash` 的原生命令，不是独立注册的工具，也没有开关。
  *
  * ## 🔴 两条**宿主契约**（2026-09-29 现场取证；第 ① 条是本文件第一版写错的地方）
  *
@@ -40,19 +41,18 @@
  *    回执文案）。⛔ 不要在这里再长出一份 `saveImage` 调用 —— 同一件事只该有一个实现。
  */
 import { join } from 'node:path'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { Context } from 'cordis'
 import { cccRootForExec } from '../kernel/ccc-roots.js'
 import { parseDsl } from '../diagram/dsl.js'
 import { renderDsl } from '../diagram/dsl-render.js'
 import { rasterizeSvg } from '../diagram/rasterize.js'
-import { renderImageBlock, resolveAttachmentImage, type AttachmentImage } from './attachment-image.js'
+import { resolveAttachmentImage, type AttachmentImage } from './attachment-image.js'
+import type { CapabilityMedia, SerenityCapability } from './serenity-bash/capability.js'
 
 /** 输出宽度缺省（矢量无损放大；高度按图自身比例推出） */
 const DEFAULT_WIDTH = 1200
 
-interface DiagramOut {
+export interface DiagramOut {
   /** 索引签名：宿主工具返回值必须是 JsonValue（普通接口不满足） */
   [key: string]: string | number | string[] | AttachmentImage | null
   name: string
@@ -87,10 +87,27 @@ function resolveDiagramImage(ctx: Context, exec: unknown, png: Uint8Array, base:
   })
 }
 
-export function createDiagramTool(ctx: Context) {
-  return defineTool({
-    name: 'diagram',
-    description:
+/** 回执文字（模型看的那份；图块由 `renderImageBlock` 之外的通路附上） */
+export function renderDiagramText(v: DiagramOut): string {
+  const lines: string[] = [`图已生成（${v.marks} 个图元 ／ ${v.pxW}×${v.pxH} px ／ ${v.bytes} B PNG ／ 光栅化 ${v.ms} ms）`]
+  if (v.imageSkip !== null) {
+    lines.push(`⚠️ 未能把图贴进对话：${v.imageSkip}`)
+    lines.push(v.fallbackRel === null
+      ? '（本会话解析不到 CCC 根，连降级落盘也没做 ⇒ 这一次没有可看的东西）'
+      : `已降级落盘：${v.fallbackRel}（可直接打开，或用 read_image 读它）`)
+  }
+  if (v.errors.length > 0) {
+    lines.push(`✗ 源码错误 ${v.errors.length} 条（图已尽力渲染；下列图元已跳过）`)
+    for (const e of v.errors) lines.push(`  [err] ${e}`)
+  }
+  if (v.lint.length === 0) lines.push('[lint] 体检干净（0 告警）')
+  else for (const w of v.lint) lines.push(`  [lint] ${w}`)
+  return lines.join('\n')
+}
+
+export const DIAGRAM_CAPABILITY: SerenityCapability = {
+  doc: {
+    details:
       'Draw a diagram and show it to the user IN THE CONVERSATION (in-process, no browser, no files written). '
       + 'Pass the source directly as tag format. Geometry: coordinates are canvas pixels with y growing DOWNWARD; '
       + 'the drawing window defaults to the canvas (0,0 to width,height) — only pass domain="x0,y0,x1,y1" if you '
@@ -112,57 +129,36 @@ export function createDiagramTool(ctx: Context) {
       width: { type: 'integer', description: `Output pixel width (default ${DEFAULT_WIDTH}; vector, so scaling is lossless)` },
       name: { type: 'string', description: 'Optional short name (attachment label; also used if a degraded fallback file is written)' },
     },
-    output: {
-      schema: { type: 'json' },
-      // 🔴 **同步**投影（契约 ①）：async 只在 execute 里做（契约 ②）。
-      render: (_args: unknown, value: unknown): ContentBlock[] => {
-        const v = value as DiagramOut
-        const lines: string[] = [`图已生成（${v.marks} 个图元 ／ ${v.pxW}×${v.pxH} px ／ ${v.bytes} B PNG ／ 光栅化 ${v.ms} ms）`]
-        if (v.imageSkip !== null) {
-          lines.push(`⚠️ 未能把图贴进对话：${v.imageSkip}`)
-          lines.push(v.fallbackRel === null
-            ? '（本会话解析不到 CCC 根，连降级落盘也没做 ⇒ 这一次没有可看的东西）'
-            : `已降级落盘：${v.fallbackRel}（可直接打开，或用 read_image 读它）`)
-        }
-        if (v.errors.length > 0) {
-          lines.push(`✗ 源码错误 ${v.errors.length} 条（图已尽力渲染；下列图元已跳过）`)
-          for (const e of v.errors) lines.push(`  [err] ${e}`)
-        }
-        if (v.lint.length === 0) lines.push('[lint] 体检干净（0 告警）')
-        else for (const w of v.lint) lines.push(`  [lint] ${w}`)
-        return renderImageBlock(lines.join('\n'), v.image)
-      },
-    },
-    async execute(args, exec) {
-      const src = typeof args.source === 'string' ? args.source : ''
-      const name = typeof args.name === 'string' && args.name.trim() !== '' ? args.name.trim() : 'diagram'
-      const width = typeof args.width === 'number' && Number.isFinite(args.width) && args.width > 0
-        ? Math.round(args.width)
-        : DEFAULT_WIDTH
+  },
+  async run(args, env): Promise<CapabilityMedia> {
+    const src = typeof args.source === 'string' ? args.source : ''
+    const name = typeof args.name === 'string' && args.name.trim() !== '' ? args.name.trim() : 'diagram'
+    const width = typeof args.width === 'number' && Number.isFinite(args.width) && args.width > 0
+      ? Math.round(args.width)
+      : DEFAULT_WIDTH
 
-      const parsed = parseDsl(src)
-      const rendered = renderDsl(parsed.model)
-      const { png, ms, width: pxW, height: pxH } = await rasterizeSvg(rendered.svg, width)
+    const parsed = parseDsl(src)
+    const rendered = renderDsl(parsed.model)
+    const { png, ms, width: pxW, height: pxH } = await rasterizeSvg(rendered.svg, width)
 
-      // 正常路径**不写任何文件**（见文件头）；只有贴不进对话时才降级落盘
-      const base = `${stamp()}-${name.replace(/[^\w\u4e00-\u9fa5-]/g, '_')}`
-      const { image, imageSkip, fallbackRel } = await resolveDiagramImage(ctx, exec, png, base)
+    // 正常路径**不写任何文件**（见文件头）；只有贴不进对话时才降级落盘
+    const base = `${stamp()}-${name.replace(/[^\w\u4e00-\u9fa5-]/g, '_')}`
+    const { image, imageSkip, fallbackRel } = await resolveDiagramImage(env.ctx, env.exec, png, base)
 
-      const out: DiagramOut = {
-        name: base,
-        lint: rendered.lint,
-        // 🔴 两类**分档**：errors = 这一条没画成 ｜ lint = 画了但不好看（同 bench 的口径）
-        errors: [...parsed.errors, ...rendered.errors],
-        marks: rendered.marks,
-        ms,
-        bytes: png.length,
-        pxW,
-        pxH,
-        image,
-        imageSkip,
-        fallbackRel,
-      }
-      return out
-    },
-  })
+    const out: DiagramOut = {
+      name: base,
+      lint: rendered.lint,
+      // 🔴 两类**分档**：errors = 这一条没画成 ｜ lint = 画了但不好看（同 bench 的口径）
+      errors: [...parsed.errors, ...rendered.errors],
+      marks: rendered.marks,
+      ms,
+      bytes: png.length,
+      pxW,
+      pxH,
+      image,
+      imageSkip,
+      fallbackRel,
+    }
+    return { __media: 'image', text: renderDiagramText(out), image }
+  },
 }

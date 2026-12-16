@@ -15,6 +15,7 @@
 
 import type { Context } from 'cordis'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { AttachmentImage } from '../attachment-image.js'
 
 /** 规划器（`plan.ts`）产出的参数对象（键与旧工具参数同名，值已按命令行语法归一） */
 export type SerenityCapabilityArgs = Record<string, unknown>
@@ -45,4 +46,25 @@ export interface SerenityCapabilityDoc {
 export interface SerenityCapability {
   readonly doc: SerenityCapabilityDoc
   readonly run: (args: SerenityCapabilityArgs, env: SerenityCapabilityEnv) => Promise<unknown> | unknown
+}
+
+/**
+ * 能力返回值里的**媒体结果**（纯 JSON，要过宿主 lossless-JSON 快照）。
+ * `text` 是给模型看的文字回执；`image` 是可展示图片的 durable 引用（null = 本次没有图）。
+ */
+export type CapabilityMedia = {
+  readonly __media: 'image'
+  readonly text: string
+  readonly image: AttachmentImage | null
+}
+
+export function isCapabilityMedia(value: unknown): value is CapabilityMedia {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  return v.__media === 'image' && typeof v.text === 'string'
+}
+
+/** 媒体结果里的图片引用；非媒体结果或本次无图 ⇒ null */
+export function capabilityMediaImageOf(value: unknown): AttachmentImage | null {
+  return isCapabilityMedia(value) ? value.image : null
 }

@@ -58,6 +58,9 @@ export const DIAGRAM_IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp
  */
 export const DIAGRAM_TOOL_NAME = 'diagram'
 
+/** serenity_bash 工具名：2026-12-16 起 diagram 是它的原生命令，结果里也可能带可显示 image 块 */
+export const SERENITY_BASH_TOOL_NAME = 'serenity_bash'
+
 /** 一次已结算 `diagram` 调用贡献的全部展示材料。 */
 export interface DiagramResultView {
   /** 首行信封文字（行摘要；无文字块时为空串）。 */

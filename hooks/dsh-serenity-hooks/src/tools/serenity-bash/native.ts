@@ -11,7 +11,8 @@
  *   ③ 能力返回值 → 给模型看的文本（宿主的 `output.render` 交回给本插件的唯一一处）
  */
 
-import type { SerenityCapability, SerenityCapabilityEnv } from './capability.js'
+import { isCapabilityMedia, type SerenityCapability, type SerenityCapabilityEnv } from './capability.js'
+import { DIAGRAM_CAPABILITY } from '../diagram.js'
 import { ADMIN_CAPABILITY } from '../container-admin.js'
 import { TRAJECTORY_CAPABILITY } from '../cognitive-trajectory.js'
 import { DASHBOARD_CAPABILITY } from '../kit/index.js'
@@ -33,10 +34,12 @@ export const SERENITY_CAPABILITIES: Readonly<Record<string, SerenityCapability>>
   skill: SKILL_CAPABILITY,
   trajectory: TRAJECTORY_CAPABILITY,
   admin: ADMIN_CAPABILITY,
+  diagram: DIAGRAM_CAPABILITY,
 }
 
 /** 能力返回值 → 文本：字符串原样，其余 JSON.stringify（与旧各工具 `output.render` 同一形态） */
 export function renderCapabilityValue(value: unknown): string {
+  if (isCapabilityMedia(value)) return value.text
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
 }
 
