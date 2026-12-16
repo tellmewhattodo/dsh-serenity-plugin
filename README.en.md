@@ -1,37 +1,92 @@
-# Serenity ACC — a "cognitive container" for DeepSeek Harness
+# Serenity ACC — turn AI work into a long-running endeavor
 
-> **In one line**: this plugin turns an ordinary directory into an AI **cognitive container**. Inside
-> it, the agent gets **memory, discipline, tools and boundaries** — the model side sees only
-> **`serenity_bash`** as its general entry point (plus browser slots and two tools that appear on
-> condition); path guards, safe mode, cognitive trajectories and log rotation all live in
-> **mechanism**, not in prompt persuasion.
+> Have you ever felt this? You are working with an AI on a project, the context fills up halfway, and it
+> forgets everything you agreed on; you switch models and all the rules stop counting; you tell it
+> "don't touch my config" and it changes it anyway; and when something goes wrong, you cannot trace
+> from the chat history what it actually did.
+>
+> Serenity ACC is built for exactly this. It turns an ordinary directory into an AI **cognitive
+> container**: the agent's work lives in files you can see, keep, and hand over, instead of depending
+> on one conversation's memory or one model's self-discipline.
 
-## 1 What it is / is not
+## 1 What you are here for
 
-| | |
+If you want the following, this system is for you:
+
+- **Work on one thing over the long run** (a project, a research line, a business thread) and keep
+  going when the model changes, the machine restarts, or the context is compacted;
+- **Let the AI actually act** (edit files, run tools, record progress, commit code) while always being
+  held inside clear boundaries — what it may change, what it must not touch, with refusals when it
+  crosses the line;
+- **Swap models like parts**: memory and rules do not live inside a model, so whoever takes over
+  continues the same work;
+- **Trace every step**: what it knew, decided, and touched at which moment can be found in files,
+  rather than reduced to a final conclusion;
+- **Write rules as mechanisms**: instead of asking in the prompt "please remember" or "try not to",
+  which fails the moment it gets busy — silently.
+
+Once inside, you can expect roughly this:
+
+| What you expect | What Serenity ACC gives you |
 |---|---|
-| **Is** | a **DSH plugin** (npm `@shgroup/dsh-serenity-hooks`): adds tools, interceptor seams and assembly text to the host |
-| **Is** | one *implementation* of a **standard** — the standard lives in [serenity-acc-specs](https://github.com/tellmewhattodo/serenity-acc-specs); this repo is its DSH adaptation layer |
-| **Is not** | an agent framework. It defines no agent loop, picks no model, does no prompt orchestration — that is the host's job |
-| **Is not** | a replacement or fork of DSH. **The plugin never modifies the host** |
-| **Is not** | a model router / gateway. It does not proxy model requests and does not pick a model for you |
-| **Is not** | private to one container. Another standard-conforming implementation drives the same container unchanged |
+| It remembers what we did | The body of long-running work is `SESSION.md` plus the dialogue/log archive beside it; sessions can be rebuilt, the archive does not vanish |
+| It will not run wild | Path wall, read/write blacklist, governance-file protection and credential guard are enforced by code; refused actions leave explicit error codes |
+| I can always see and take over | All state is files in the directory; the left sidebar lists trajectories; the safe-mode switch is on the human side |
+| I am not locked to one model | A trajectory belongs to the directory, not a model; change the model or the carrier session and the trajectory continues unchanged |
+| Rules can evolve | Rules are files; editing the file takes effect; every decision carries its reason so the next handover rebuilds it without guessing |
 
-**Supported host bands** = `peerDependencies` in the package `package.json`.
-**Current version / tool count / test scale**: never written into prose here — version in
-[CHANGELOG.md](CHANGELOG.md), runtime state in `serenity_bash dashboard health`.
+It is equally worth saying what **this is not for**:
 
-### Three concepts (everything below rests on these)
+- You only want a ready-to-use chat window — the host alone is enough; what is added here is a whole
+  body of long-term archives and boundaries;
+- You want an agent framework, workflow orchestrator or model gateway — this plugin defines no agent
+  loop, picks no model, proxies no requests; those belong to the host;
+- You have no intention of letting AI touch file directories or version control — Serenity uses
+  directories and files as its substrate, and that is its root;
+- You want a fully automatic agent that makes every decision for you — Serenity keeps important
+  switches on the human side; what it offers is inspectable, pausable collaboration.
 
-| Concept | What it is | Where it lives |
-|---|---|---|
-| **CCC** (Concrete Cognitive Container) | a directory plus a `.serenity` marker. **Without the marker the plugin does nothing** | that directory |
-| **Cognitive trajectory** | a piece of **long-running engineering**, not a one-off chat. It has no lifecycle: it never completes, closes or expires; the only state change is **archive** (one-way move into `_archived/`) | `AGENT_SESSIONS/<date>--<code>--<name>/SESSION.md` |
-| **Session** | the trajectory's **rebuildable carrier**. The model changes, context fills, processes restart — replace the carrier, the trajectory stays put | the host's session log |
+### 1.1 A real example: the household assistant
 
-> One-sentence reading: **identity belongs to the trajectory, not to any session.** This distinction
-> governs the whole plugin: the left sidebar lists **trajectories** (§5), history lives in
-> `SESSION.md`, and the tool entry point converges on `serenity_bash` (§4).
+Inside Serenity there is a household assistant trajectory (split into two independent trajectories by
+the person it serves). It has no dedicated "assistant framework": it is an ordinary trajectory in the
+container — one `SESSION.md`, one `trajectory.json`, a whitelist of tools and write paths, plus a
+WeChat send/receive channel assigned to it. The mechanisms it uses are exactly what this document
+describes.
+
+Where it sits now used to run an entire standalone family AI platform (OpenClaw): its own gateway,
+fourteen built-in skills, a three-layer memory system and two dedicated virtual machines. The
+platform was retired as a whole and the assistant moved into Serenity with only the WeChat channel kept;
+its old memory was first condensed into an archive of five hundred-odd lines, and the platform's
+processes, skill packages and VMs were then torn down. Today it goes further than
+that platform on three fronts:
+
+- **Action**: it does not merely answer questions. It can look things up and call the household's
+  small service tools (mail, downloads, subscription lookup); when something is not its domain, it
+  hands the message verbatim to the line responsible (instant delivery), waits for the reply, and
+  brings the conclusion back verbatim. Its write permission is mechanically limited to its own
+  directory and `_tmp/`; crossing that line is refused by a guard.
+- **Memory**: its long-term memory is a readable, back-up-able `SESSION.md` plus the decision and
+  evidence archive beside it — who said what, which rule came from whose sentence, what is done,
+  what is still waiting for whom, each pointing back to the original text. When context fills it
+  compresses structurally: details move into dated archives and the body keeps conclusions and
+  pointers; change the model or rebuild the session and the memory stays put. Its archive already
+  holds five hundred-odd numbered decisions and criteria, day-by-day milestones, and more than
+  thirty generations of frozen logs.
+- **Planning**: it writes "things to do later" into files — reminders due at a given time, a wake
+  schedule, questions waiting for your ruling (each with a recommendation and the consequence of not
+  deciding), and its own code of conduct; it also grows rules out of every correction and writes them
+  into that code, so the next occupant obeys them too. When you mention something that should happen
+  every year from now on, for example, it writes it into its own reminder list, hands execution to
+  the line responsible for household logistics, relays the reply back when it arrives, and never
+  nags when no reply comes.
+
+Why it surpasses that dedicated platform: **its capability grows on the container, not in a
+framework custom-built for one assistant.** The same container mechanisms serve every trajectory —
+files as memory, tools as action, cross-trajectory delivery as collaboration, guards as boundaries,
+rebuild as continuity — so an ordinary trajectory given a WeChat channel becomes a long-running
+assistant with action, memory and planning all online, without keeping a platform that bloats,
+breaks on its own, and needs a separate place to preserve its memory.
 
 ## 2 Quick start (2 minutes)
 
@@ -47,7 +102,7 @@ dsh web
 # 3 verify: open a session inside a directory that has a .serenity marker
 #   · the session starts with the container identity and the skill catalog
 #   · a status capsule appears next to the session title (green dot + SAFE slider)
-#   · have it run serenity_bash dashboard health: P1 / P2 / config all pass
+#   · have it run serenity_bash dashboard health: all three self-checks pass
 ```
 
 Uninstall: `dsh plugin --profile web remove @shgroup/dsh-serenity-hooks`
@@ -60,104 +115,138 @@ cd dsh-serenity-plugin
 dsh plugin --profile web add link:$(pwd)/hooks/dsh-serenity-hooks
 ```
 
-⚠️ Do **not** use `dsh plugin add github:…` — that URL points at the repository root, not at the
-plugin package, so nothing loads.
+Do **not** use `dsh plugin add github:…` — that URL points at the repository root, not at the plugin
+package, so nothing loads.
 
-## 3 What a container looks like
+After installing, a first session can go like this:
 
-**A container is a directory plus one marker file**:
+1. Open a session inside the container directory and tell it to read `SESSION.md` (or create a new
+   trajectory);
+2. Have it run `serenity_bash dashboard health` and confirm all three self-checks pass;
+3. Tell it directly what you want to work on over the long term — it will first write the goal,
+   boundaries and open questions into the trajectory, then start;
+4. You can right-click the trajectory row in the left sidebar to name it, pin it, or view details.
+
+## 3 Core concepts
+
+### 3.1 Concrete Cognitive Container (CCC)
+
+**A directory plus a `.serenity` marker file.** Without the marker the plugin does nothing at all;
+with it, the directory is the AI's field of work.
+
+A container typically looks like this:
 
 ```
 my-container/
 ├── .serenity            ← marker: this directory is a container (without it the plugin does nothing)
 ├── .opencode/skills/    ← domain skills: one body of knowledge per domain, may carry small tools (MSM)
 ├── AGENT_SESSIONS/      ← the vault: one directory per cognitive trajectory, SESSION.md is its body; _archived/ is the archive
-├── _tmp/                ← images and files pasted into the conversation land here
+├── _tmp/                ← images, files and temporary artifacts pasted into the conversation land here
 └── localstore.json      ← credentials and local preferences (not committed by default; a private repo may set gitTrack)
 ```
 
-**Safe mode**: flip the SAFE slider in the title capsule ⇒ native `bash`/`pwsh` is **removed** from the
-agent's tool list while `serenity_bash` (§4) appears in its place. The switch is on the human side
-only.
+Why a directory: because a directory is memory you can see, back up, manage with git and carry with
+you. What the agent remembers lands in files instead of inside some model service — that is the
+precondition for the whole system to be inspectable, migratable and handover-able.
 
-## 4 The tool surface: `serenity_bash` is the only entry point for ACC operations
+### 3.2 Cognitive trajectory
+
+A piece of **long-running engineering**, not a one-off chat. It lives in
+`AGENT_SESSIONS/<date>--<code>--<name>/`, and `SESSION.md` is its body: goals, identity and
+boundaries, decisions and reasons, milestones, current state, and questions waiting for you. It has
+no lifecycle — it never completes, closes or expires; the only state change is **archive** (one-way
+move into `_archived/`, directory and `SESSION.md` kept byte-identical).
+
+A trajectory also has a few stable small parts: the first line of `name.md` is its display name;
+`AGENT_SESSIONS/.trajectory-pins.json` records trajectory-level pins; `trajectory.json` can narrow
+its permissions when needed; `wake-registry.json` records scheduled wakes it set for itself or you.
+
+### 3.3 Session
+
+The trajectory's **rebuildable carrier**. The model changes, context fills, processes restart —
+replace the carrier and the trajectory stays put. At any moment a trajectory has one current carrier;
+a rebuild clears that session in place (or opens a new one as needed), while the trajectory's files
+lose nothing.
+
+### 3.4 Why split them this way
+
+- **Identity belongs to the trajectory, not to any session.** Changing models, reopening a window or
+  rebuilding context never replaces "who we are and where we got to".
+- **Memory lives in files, not in the model.** So you can read, edit, audit and take it with you; and
+  changing models does not cause amnesia.
+- **The carrier is disposable; the archive is not.** Context is bounded — admit it, and make rebuild
+  a first-class action instead of waiting for random loss.
+- The name "Serenity" draws on the Ship of Theseus: planks are replaced one by one and it is still
+  the same ship; the voyage does not start over at the last replacement.
+
+## 4 Tools and command reference
 
 ### 4.1 Fourteen tools (two of them conditional)
 
-> **14 tools** are registered; the model **sees only 4** on its tool surface — `serenity_bash`,
-> `browser_slot`, and the conditional `im-bridge` / `diagram`. The other **10 legacy tools are
-> permanently hidden from the model** (still registered; `serenity_bash` calls them in-process):
-> the model faces one bash-style command vocabulary.
+**14 tools** are registered; the model **sees only 4** on its tool surface — `serenity_bash`,
+`browser_slot`, and the conditional `im-bridge` / `diagram`. All other ACC capabilities are called
+through `serenity_bash` commands (§4.3) and are not exposed to the model separately: the model faces
+one bash-style command vocabulary.
 
 ### 4.2 What `serenity_bash` is
 
-**A limited entry that borrows bash syntax — not real bash**:
+**A limited entry that borrows bash syntax — not real bash.**
 
 - One simple command per call, **no shell, no command string assembly**: no pipes / redirections /
   variables / globs / multiple commands / control flow / assignments
 - Working directory is **fixed to the CCC root** (no `workdir` parameter)
-- The same path guard as `container_fs`: outside the container (RR5) / blacklist / governance files
-  (`.serenity` etc. are write-protected) / credential hard list (`localstore.json` is always refused) /
-  trajectory write allow-list / symlink realpath escape — every one checked in a **single throat**
-- Exit codes: `0` success / `1` command failed / `2` syntax·usage·limit / `126` path refused /
+- Path guard: outside the container / blacklist / governance files (`.serenity` etc. are
+  write-protected) / credential hard list (`localstore.json` is always refused) / trajectory write
+  allow-list / symlink escape — every one checked in a **single throat**
+- Exit codes: `0` success / `1` command failed / `2` syntax·usage·limit / `126` path refused or
   command refused / `127` unknown command
-- A stream over 32,000 chars keeps its tail and appends `[output truncated; full output: <path>]` — the
-  full output lands under `<CCC>/_tmp/serenity-bash-out/`; read that path to recover the dropped head
-- Safe mode **on** ⇒ visible; safe mode **off** ⇒ hidden, native `bash` comes back
+- A stream over 32,000 chars keeps its tail and appends `[output truncated; full output: <path>]`
+  — the full output lands under `<CCC>/_tmp/serenity-bash-out/`; read that path to recover the
+  dropped head
+- Whether safe mode is **on** or **off**, `serenity_bash` stays visible and usable; safe mode only
+  decides whether native `bash` is hidden
 
 Two-layer help: `serenity_bash help` lists the full table, `serenity_bash help <command>` gives the
 usage of one command.
 
 ### 4.3 Command table
 
-**File commands** (equivalent to the former `container_fs`):
+**File commands** (operate directly on the container directory; no shell):
 
 ```
 pwd  realpath  test  ls [-l] [path]...  tree [-L n]  relpath
 mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 ```
 
-**Delegate commands** (route the command to an ACC tool in this process):
+**ACC commands** (hand the command to the matching ACC capability):
 
 | Command | What it does |
 |---|---|
 | `dashboard [health\|time\|diag]` | always-on instruments: three self-checks / clock / runtime diagnosis (live sessions, wake clock, CRO, wake registry) |
 | `praxis [eap\|neat\|cce\|ontology]` | on-demand method injection: EAP / Neat / CCE / ontology engineering |
 | `ontology <init\|check\|explain\|verify\|review\|compliance\|viz> <file>` | ontology engineering engine (Turtle criteria sets); `init` writes a template |
-| `git <status\|log\|diff\|commit\|push\|pull>` | the CCC's git: `status [--short]`, `commit -m msg [paths...] [--no-push]`; **never force-pushes** |
-| `msm [--help <name>] [name] [args...]` | run a registered CCC small tool (no args = catalog, `--help` = usage) |
+| `git <status\|log\|diff\|commit\|push\|pull>` | the container's git: `status [--short]`, `commit -m msg [paths...] [--no-push]`; **never force-pushes** |
+| `msm [--help <name>] [name] [args...]` | run a registered small tool (no args = catalog, `--help` = usage) |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | credentials and local preferences (`localstore.json`) |
 | `skill <guide\|create\|check\|review\|index\|status>` | creator for enhanced skills |
 | `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | cognitive trajectory: create / show / switch / in-place rebuild / archive / **wake at a future instant** (`send-later`) / **deliver right now** (`send-now`) |
 | `admin <config\|msm> <action>` | the maintenance bay: `config` (manual index / trajectory constraint / current values) + `msm` (registry management) |
 
-**Read-only note**: things like `sort`/`grep`/`awk` do not exist — use `find`, `ls -l`, `info`, or the
-file-read tool when you need them.
+**Read-only note**: things like `sort`/`grep`/`awk` do not exist — use `find`, `ls -l`, `info`, or
+the file-read tool when you need them.
 
-### 4.4 The 10 absorbed legacy tools (permanently hidden from the model)
+### 4.4 Other model-side tools (kept standalone)
 
-| Legacy tool | How to call it now | Why it is hidden |
-|---|---|---|
-| `container_fs` | `serenity_bash` file commands | in safe mode `serenity_bash` replaces `bash`; source `containerFsReplaced` always hides it |
-| `cognitive_trajectory` | `serenity_bash trajectory …` | same batch, converged onto one bash vocabulary (source `absorbed`) |
-| `dashboard` | `serenity_bash dashboard …` | same |
-| `container_git` | `serenity_bash git …` | same |
-| `msm` | `serenity_bash msm …` | same (coexisted for one release, then hidden with the batch) |
-| `praxis` / `ontology` | `serenity_bash praxis …` / `ontology …` | same |
-| `serenity-skill-creator` | `serenity_bash skill …` | same |
-| `localstore` | `serenity_bash localstore …` | same |
-| `container_admin` | `serenity_bash admin …` | same |
-
-**Kept standalone** (not absorbed: incompatible with bash syntax, or the output is an image block):
+Three tools stay outside `serenity_bash` (incompatible with bash syntax, or the output is an image block):
 
 | Tool | What it does |
 |---|---|
-| `browser_slot` | **browser slot manager** (up to 20 independent Chromes): `acquire` / `list` / `release` plus 19 page actions (`ax` / `click` / `fill` / `wait` / `upload` / `dialog` …). Slots carry ownership and state; if you forget to release one, **the watchman nudges the session holding it** |
-| `im-bridge` ● | send messages to contacts (WeChat / Feishu): text, files, contacts, channel status. Registered only when an IM channel is enabled |
-| `diagram` ● | tag source → diagram, rasterized **in-process** and pasted into the conversation (no browser, no file). Experimental, off by default (settings panel "Tools" group) |
+| `browser_slot` | browser slot manager (up to 20 independent Chromes): `acquire` / `list` / `release` plus 19 page actions. Slots carry ownership and state; if you forget to release one, the watchman nudges the session holding it |
+| `im-bridge` (conditional) | send messages to contacts (WeChat / Feishu): text, files, contacts, channel status. Registered only when an IM channel is enabled |
+| `diagram` (conditional) | tag source → diagram, rasterized in-process and pasted into the conversation (no browser, no file). Experimental, off by default (settings panel "Tools" group) |
 
-● = **conditional**: when the condition is unmet the tool is **not registered at all** (the agent
-cannot see it, and it costs no context).
+Conditional tools are not registered at all when their condition is unmet (the agent cannot see them,
+and they cost no context).
 
 ### 4.5 Trajectory-level constraint actions
 
@@ -168,70 +257,127 @@ Out-of-bounds calls ⇒ `COMMAND_DENIED` (exit code 126); `help` is always avail
 `serenity_bash admin config validate` checks unknown command names, and
 `serenity_bash admin config list` includes a `commands` column in its summary.
 
-### 4.6 Things worth knowing
+### 4.6 Runtime diagnosis
 
-> **Runtime diagnosis**: `serenity_bash dashboard diag` (always visible, no declaration needed) —
-> live sessions / wake scheduler clock / CRO-enabled trajectories / wake registry (future vs overdue).
+`serenity_bash dashboard diag` (always visible, no declaration needed): live sessions / wake
+scheduler clock / CRO-enabled trajectories / wake registry (future vs overdue).
 
-> **Renames are hard cuts with no compatibility alias**: `cc_fs` → `container_fs`, `logbook` /
-> `trajectory` → **`cognitive_trajectory`**, `eap` / `neat` / `cce` → `praxis`, `acc-diag` →
-> **`dashboard diag`**, `safe_bash` → **`serenity_bash`** (v1.153.0). Read old names through this table.
+## 5 What you will see in the interface
 
-> 🔴 **Retired actions and keys** (meeting them means your upstream doc is stale, not that you
-> misconfigured something): `container_fs`'s `append` / `dashboard`'s `wait` / the `exclusiveTools`
-> mechanism / `weixin.autoReplyWithLastMessage` and `weixin.fallbackOnNoSend` / `reconstruct`
-> (the capability lives in `trajectory rebuild`).
+### 5.1 Status capsule and safe mode
 
-## 5 The sidebar: trajectories first
+Next to the session title is a status capsule: the green dot shows container state, the SAFE slider
+controls safe mode. **The switch is on the human side only.** With safe mode on, native `bash`/`pwsh`
+is removed from the agent's tool list and the agent can only use the guarded `serenity_bash`; when
+it is off, native `bash` comes back and `serenity_bash` is still there.
 
-Inside a container workspace (one with `.serenity`), the left session list shows **active trajectories**, not all sessions:
+### 5.2 Left sidebar: trajectories first
+
+Inside a container workspace, the left session list shows **active trajectories**, not scattered
+sessions:
 
 | What you see | Meaning |
 |---|---|
-| One row = one trajectory | Line 1 is the trajectory name (first line of `<trajectory dir>/name.md`, falling back to the directory name); line 2 carries the code, the next wake time, or the host title (when there is nothing to say, the row drops back to one line) |
+| One row = one trajectory | Line 1 is the trajectory name (first line of the trajectory's `name.md`, falling back to the directory name); line 2 carries the code, the next wake time, or the host title (when there is nothing to say, the row drops back to one line) |
 | Only carrier rows are listed | Non-trajectory sessions take no slot; a trajectory without a carrier takes no slot either; the blank new-session row stays; extra rows fold behind "Show N more trajectories" |
-| Right-click = trajectory lifecycle actions | **View trajectory details** / **Pin trajectory** / **Rename trajectory** / **Copy trajectory ID** (the code, e.g. `S142`) / **Archive trajectory**. Host session actions (mark unread, fork session, copy Session ID, archive session) do not appear on trajectory rows |
-| Pinning is trajectory-level | Stored in `<CCC>/AGENT_SESSIONS/.trajectory-pins.json`, **not** the host session pin — it survives a carrier replacement (rebuild opens a new session) |
-| Rename changes the display name only | Writes the first line of `<trajectory dir>/name.md`; the **directory name is untouched** (it is the key and the date order) |
+| Right-click = trajectory lifecycle actions | View trajectory details / Pin trajectory / Rename trajectory / Copy trajectory ID (the code, e.g. `S142`) / Archive trajectory. Host session actions (mark unread, fork session, copy Session ID, archive session) do not appear on trajectory rows |
+| Pinning is trajectory-level | Stored in `AGENT_SESSIONS/.trajectory-pins.json`, not the host session pin — it survives a carrier replacement (rebuild opens a new session) |
+| Rename changes the display name only | Writes the first line of the trajectory's `name.md`; the directory name is untouched (it is the key and the date order) |
 | Archive is the only irreversible change | One-way move into `AGENT_SESSIONS/_archived/` (directory and `SESSION.md` stay byte-identical) and the pin record is cleared; no in-UI unarchive (restore = move the directory back by hand) |
 
-> The write side lives in `POST /serenity/trajectory-action` (accepts WebUI clients only:
-> `x-serenity-ui: 1`; `root` must resolve back to the same CCC root and `dirName` must be an active
-> trajectory directory under `AGENT_SESSIONS/`; the action set is closed: `pin` / `unpin` / `rename` /
-> `archive`). The read-only listing is `GET /serenity/trajectory-catalog?workspace=<path>`. Since v1.157.0.
+The write side lives in `POST /serenity/trajectory-action` (accepts WebUI clients only:
+`x-serenity-ui: 1`; `root` must resolve back to the same CCC root and `dirName` must be an active
+trajectory directory under `AGENT_SESSIONS/`; the action set is closed: `pin` / `unpin` / `rename` /
+`archive`). The read-only listing is `GET /serenity/trajectory-catalog?workspace=<path>`.
 
-## 6 Mechanical constraints (the agent cannot talk its way past these)
+## 6 Mechanisms and promises (the agent cannot talk its way past these)
 
-> This is the plugin's main selling point: none of the following relies on prompting — it relies on
-> mechanism. Every item is observable from your side.
+None of the following relies on prompting — it relies on mechanism, and every item is observable
+from your side.
 
 | Constraint | What you will see |
 |---|---|
-| **Container wall** | usable inside, refused outside — the path is not even resolved |
-| **Safe mode** | native `bash` disappears from the tool list (re-synced every step); `serenity_bash` appears in exchange at the same moment; a forced call is still refused by the backstop |
-| **Governance files and blacklist** | `.serenity` and other governance files are write-protected for the agent; other paths can be blacklisted |
-| **Credential guard** | `localstore.json` is refused to **every** tool (including read / grep / glob) ⇒ secret values cannot structurally leave |
-| **Outbound output guard** | on outward-facing sessions, an answer containing a sensitive term is **sent back for a rewrite**, naming the term and the direction to change |
-| **Progress reminder** | after long work the agent is told to write progress back into the work log and must answer with an ack code — the reminder is mechanism, not self-discipline |
-| **Log size governance** | when `SESSION.md` exceeds the threshold the agent is prompted to rewrite it (keep the skeleton / move detail out / merge what can merge). Threshold `sessionKeeper.sessionMdMaxKB`, 0 = off |
-| **Automatic log rotation** | on context rebuild, the fine-grained log `LOG/LOG.md` is **frozen whole** into `LOG-<timestamp>.md` and a new generation begins. Name collisions auto-avoid, **it never overwrites**, and the frozen file's byte count is read back for verification |
-| **Trajectory-level pin and name** | pin and display name are trajectory-side files (`.trajectory-pins.json` / `name.md`) and survive a carrier replacement; rename and archive go through `POST /serenity/trajectory-action`, the UI offers no bypass |
+| Container wall | usable inside, refused outside — the path is not even resolved |
+| Safe mode | native `bash` disappears from the tool list (re-synced every step); `serenity_bash` stays available; a forced call is still refused by the backstop |
+| Governance files and blacklist | `.serenity` and other governance files are write-protected for the agent; other paths can be blacklisted |
+| Credential guard | `localstore.json` is refused to every tool (including read / grep / glob) ⇒ secret values cannot structurally leave |
+| Outbound output guard | on outward-facing sessions, an answer containing a sensitive term is sent back for a rewrite, naming the term and the direction to change |
+| Progress reminder | after long work the agent is told to write progress back into the work log and must answer with an ack code — the reminder is mechanism, not self-discipline |
+| Log size governance | when `SESSION.md` exceeds the threshold the agent is prompted to rewrite it (keep the skeleton / move detail out / merge what can merge). Threshold `sessionKeeper.sessionMdMaxKB`, 0 = off |
+| Automatic log rotation | on context rebuild, the fine-grained log `LOG/LOG.md` is frozen whole into `LOG-<timestamp>.md` and a new generation begins. Name collisions auto-avoid, it never overwrites, and the frozen file's byte count is read back for verification |
+| Trajectory-level pin and name | pin and display name are trajectory-side files (`.trajectory-pins.json` / `name.md`) and survive a carrier replacement; rename and archive go through `POST /serenity/trajectory-action`, the UI offers no bypass |
 
-> **Why the last one is worth its own row**: it used to be a *rule* ("remember to rotate"). The
-> failure mode of a rule is that the agent forgets, **nothing signals it, and the log grows without
-> bound**. Moving it onto the rebuild path makes forgetting irrelevant.
+Why the last one deserves its own line: reminders depend on self-discipline, and the failure mode of
+self-discipline is that the agent forgets, nothing signals it, and the log grows without bound. On the
+rebuild path, forgetting no longer matters.
 
-## 7 Outward-facing endpoints (optional)
+## 7 Design principles and trade-offs (why it is built this way)
+
+**Why use directories and files as memory instead of stuffing everything into the system prompt?**
+Files can be read, edited, backed up, managed with git and moved across models; memory in a prompt
+evaporates with compaction and you cannot say which rule is still in force. Serenity turns
+"remembering" into "writing it down".
+
+**Why adopt bash syntax instead of a brand-new tool-call format?**
+Models already learned bash from massive corpora. Borrowing that existing syntax avoids the cost of
+teaching the model a new interface: one `serenity_bash` command entry replaces a dozen tool schemas
+with their own parameter descriptions, leaving attention for the work itself. And we borrow **only
+the syntax**: the semantics are our own finite set; commands are parsed and mapped onto deterministic
+implementations, with no shell started, so every action can be analyzed, blocked and reproduced.
+
+**Why a single `serenity_bash`, and why keep it in both safe modes?**
+With one tool per capability, the model has to choose among a dozen names and parameters; converging
+on one entry means files, trajectories, git, credentials and instruments all share one command
+vocabulary and one set of exit codes. Keeping it always visible means the safe path is not a
+temporary stand-in but a stable workbench: the model walks the same road in either mode.
+
+**Why concentrate all path checks in a "single throat"?**
+Checks scattered across tools always leave one missed. Every command first passes through one parser
+and one path-decision point, so the blacklist, governance files, credential hard list, write
+allow-list and symlink escapes cannot be bypassed.
+
+**Why emphasize "mechanism" instead of prompting?**
+A prompt is a request, not a constraint; when the model forgets there is no signal. Serenity puts the
+key constraints in interceptor code: a refusal comes with an explicit error code instead of relying
+on the model's good memory. Only rules you can observe are trustworthy.
+
+**Why need a "cognitive trajectory" layer instead of giving a chat a nice name?**
+A session is a replaceable carrier that comes and goes with the model, context and process lifecycle;
+a long-running piece of work needs an identity that does not vanish when the carrier changes. Writing
+goals, decisions, progress and open questions in `SESSION.md` lets the next occupant pick up with zero
+guessing after a model switch or context rebuild.
+
+**Why actively manage context and output?**
+Bounded context is a fact. Rather than waiting for random loss, make "rebuild" a first-class action,
+freeze old logs whole, and spill oversized output to a file with its path left in the notice — data is
+never unrecoverable just because a stream was truncated.
+
+**Why keep credentials only in `localstore.json`, and refused by default?**
+A single home means one place to protect, one place to migrate, one place to see expiry. All tools
+refuse to read it directly and retrieving a value goes through a dedicated channel, so secrets need
+not be scattered across configs and scripts.
+
+**Why is archive one-way?**
+Archiving protects the truth of history: directory and `SESSION.md` are moved as-is, neither deleted
+nor changed. One-way makes "already archived" a trustworthy signal; to restore it you move the
+directory back by hand — a small cost, but a mistaken archive never silently erases a piece of history.
+
+**Why does the plugin never modify the host?**
+The host provides the agent loop, model selection and UI; Serenity adds text, interceptor seams and
+tools on top of it. Not modifying the host means it can follow the host's upgrade cadence and your way
+of working is not locked to one version.
+
+## 8 Outward-facing endpoints (optional)
 
 | Endpoint | Default | Purpose |
 |---|---|---|
-| DSH main UI | 3080 | local use. **The plugin does not touch this port** and does not start this listener |
-| Web login entry | 3081 (**off by default**) | reach the full UI from a phone or the internet: password or a 6-digit TOTP, per-account failure lockout, reverse-proxied to 3080 after login |
-| WeChat proactive send | 3082 (`127.0.0.1` only) | scripts **outside** the container use it to send WeChat messages; the agent inside does not — it uses `im-bridge` directly |
+| DSH main UI | 3080 | local use. The plugin does not touch this port and does not start this listener |
+| Web login entry | 3081 (off by default) | reach the full UI from a phone or the internet: password or a 6-digit TOTP, per-account failure lockout, reverse-proxied to 3080 after login |
+| WeChat proactive send | 3082 (`127.0.0.1` only) | scripts outside the container use it to send WeChat messages; the agent inside does not — it uses `im-bridge` directly |
 | WeChat bridge | no port (outbound long poll) | family members talk to the agent directly in WeChat: QR binding, accepts text / voice / image / file |
 
 - **Sessions hang off trajectories**: the same trajectory keeps the same session, history survives a
-  restart (identity sits outside this layer).
+  restart.
 - **Routing = WeChat id → trajectory code** (exact match first, `*` as fallback).
 - Everything listens on `127.0.0.1` by default; exposing it to the internet is your call (tunnel,
   reverse proxy, port mapping — the plugin commits to none of them).
@@ -239,20 +385,19 @@ Inside a container workspace (one with `.serenity`), the left session list shows
   (`dsh --profile acp`, plain stdio): this plugin provides no ACP surface; authentication lives in the
   access layer.
 
-## 8 FAQ
+## 9 FAQ
 
 **Nothing happens after install?**
 Check that you are inside a directory with `.serenity` — outside a container the plugin does nothing
 at all. Then have it run `serenity_bash dashboard health` for the three self-checks.
 
 **Why did `bash` disappear?**
-Safe mode is on. That is by design, not a fault: turn the SAFE slider off and native `bash` returns
-while `serenity_bash` steps aside.
+Safe mode is on. That is by design, not a fault: turn the SAFE slider off and native `bash` returns;
+`serenity_bash` is available either way.
 
 **Why does the agent's tool list contain only `serenity_bash`?**
-Since v1.155.0 the ACC tool surface converges onto it: 10 legacy tools (`container_fs` / `dashboard` /
-`container_git` / `msm` / `cognitive_trajectory` …) stay registered but are permanently hidden from
-the model, which uses `serenity_bash` commands instead (§4.3); `browser_slot` and the two conditional
+The ACC tool surface converges onto it: file operations, instruments, git, msm, trajectories and the
+rest are all called through `serenity_bash` commands (§4.3); `browser_slot` and the two conditional
 tools (`im-bridge` / `diagram`) stay standalone.
 
 **3081 login is locked out?**
@@ -261,52 +406,48 @@ account's TOTP binding.
 
 **Context is nearly full — what now?**
 Have the agent write progress back into `SESSION.md`, then do an in-place rebuild
-(`serenity_bash trajectory rebuild`) — **the carrier is replaced, the trajectory is untouched**, and
-you never open a new session by hand.
+(`serenity_bash trajectory rebuild`) — the carrier is replaced, the trajectory is untouched, and you
+never open a new session by hand.
 
 **How do I connect from a phone or another editor?**
 Use the host's official ACP: start `dsh --profile acp` and connect any ACP client. Authentication and
 exposure are decided by your tunnel / reverse proxy / Access layer; the plugin issues no keys.
 
 **I use opencode models inside DSH — must I hand-write request headers?**
-No. The plugin only fills the **missing** headers in the `x-opencode-session` family and **never
-touches a value you wrote**; if `OPENCODE_API_KEY` is in the environment and no opencode route
-exists, it creates one. Turn it off with `opencodeProvider.autoConfigure`.
+No. The plugin only fills the missing headers in the `x-opencode-session` family and never touches a
+value you wrote; if `OPENCODE_API_KEY` is in the environment and no opencode route exists, it creates
+one. Turn it off with `opencodeProvider.autoConfigure`.
 
 **How does the agent's reply get sent in WeChat?**
-The **agent sends it itself** (`im-bridge`) — that is now the **only** path. The bridge does two
-things: turn an inbound message into a turn, and **nudge the agent when it should have sent something
-but did not** (at most twice). It never speaks for the agent, and there is no fallback switch (both
-old switches are retired; see §4.6).
+The agent sends it itself (`im-bridge`) — that is now the only path. The bridge does two things: turn
+an inbound message into a turn, and nudge the agent when it should have sent something but did not
+(at most twice). It never speaks for the agent, and there is no fallback switch.
 
 **Are proactive messages recorded?**
 Yes, through the same recording channel as replies, with `source` distinguishing them.
 
 **Where do I rename / pin / archive a trajectory?**
-Right-click the trajectory row in the left sidebar (§5): rename = write the first line of `name.md`;
-pin = trajectory-level (survives a new carrier); archive = one-way move into `_archived/` (restore by
-moving it back by hand).
+Right-click the trajectory row in the left sidebar: rename = write the first line of `name.md`; pin =
+trajectory-level (survives a new carrier); archive = one-way move into `_archived/` (restore by moving
+it back by hand).
 
 **How do I configure trajectory declarations, scheduled wakes, and CRO?**
-Not here — each lives where it belongs: the **declaration surface** (what `trajectory.json` accepts
-and what the defaults are) is §3.0.1 of the standard; the **tool's own manual** is
-`serenity_bash admin config docs trajectory-self` (describing yourself) and
-`serenity_bash admin config docs trajectory-constraint` (restricting yourself); the **CRO authoring
-guide** is `serenity_bash trajectory cro-guide`.
+Each lives where it belongs: the declaration surface (what `trajectory.json` accepts and what the
+defaults are) is §3.0.1 of the standard; the tool's own manual is
+`serenity_bash admin config docs trajectory-self` and `serenity_bash admin config docs
+trajectory-constraint`; the CRO authoring guide is `serenity_bash trajectory cro-guide`.
 
-## 9 Further reading
+## 10 Further reading and for developers
 
 | You want | Go to |
 |---|---|
-| the **standard**: six invariants, tool contract surface, assembly content, interceptor semantics, acceptance checklist | [serenity-acc-specs](https://github.com/tellmewhattodo/serenity-acc-specs) |
-| **what changed and why**, plus the current version | [CHANGELOG.md](CHANGELOG.md) |
+| the standard: six invariants, tool contract surface, assembly content, interceptor semantics, acceptance checklist | [serenity-acc-specs](https://github.com/tellmewhattodo/serenity-acc-specs) |
+| changelog and current version | [CHANGELOG.md](CHANGELOG.md) |
 | why it is called a "cognitive container" / "cognitive trajectory" | [docs/cognitive-container-theory.md](docs/cognitive-container-theory.md) |
 | the full criteria for the trajectory declaration surface | [docs/trajectory-declaration-file.md](docs/trajectory-declaration-file.md) |
 | the design note for `serenity_bash` | [docs/serenity-bash-design.md](docs/serenity-bash-design.md) |
 | code map | [docs/codebase-overview-v1.22.md](docs/codebase-overview-v1.22.md) |
-| the maintainer's criteria library (this repo's maintenance discipline) | the `dsh-serenity-plugin-development` skill |
-
-### For plugin developers
+| the maintainer's criteria library | the `dsh-serenity-plugin-development` skill |
 
 ```bash
 pnpm typecheck   # types (node + web client)
@@ -317,13 +458,13 @@ pnpm build       # bundle (lib/index.js + client.js)
 - One-stop dev script: `scripts/dsp-develop.ts` (typecheck / test / build / commit / push / version /
   bump / deploy / lockfile / host-upgrade / restart-web / publish / pack-check / tag / push-tag /
   ls-remote / log / show / amend / host-diff / http-get / ports …); see `--help`.
-- 🔴 After touching dependencies in `package.json`, run `lockfile` and commit the lockfile — skipping
-  it once left CI red at "the tests never ran".
+- After touching dependencies in `package.json`, run `lockfile` and commit the lockfile — skipping it
+  once left CI red at "the tests never ran".
 - Host type baseline = devDependencies: `paths` in both tsconfigs point inside the repo's
-  `node_modules/@deepseek-ai/*`, supplied by pinned devDeps ⇒ **a new `paths` entry needs a matching
-  devDependency**; the gate is `tests/compliance.test.ts`.
-- The package README is **generated**: repo-root `README.md` → `hooks/dsh-serenity-hooks/README.md`
-  (`dsp-develop readme-sync`, relative links rewritten to absolute). **Do not edit the packaged copy.**
+  `node_modules/@deepseek-ai/*`, supplied by pinned devDeps; a new `paths` entry needs a matching
+  devDependency. The gate is `tests/compliance.test.ts`.
+- The package README is generated: repo-root `README.md` → `hooks/dsh-serenity-hooks/README.md`
+  (`dsp-develop readme-sync`, relative links rewritten to absolute). Do not edit the packaged copy.
 
 ## License
 

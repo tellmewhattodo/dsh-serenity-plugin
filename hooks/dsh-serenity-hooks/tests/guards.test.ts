@@ -972,11 +972,11 @@ describe('guards: v1.152.0 safe_bash 代替 container_fs / v1.153.0 更名 seren
     expect(denyOf('containerFsReplaced', dir)).toContain('container_fs')
   })
 
-  it('安全模式开 ⇒ serenity_bash 可见（serenityBash 源空）；关 ⇒ serenity_bash 被 deny', () => {
+  it('serenity_bash 恒可见：安全模式开/关都不被任何来源 deny（2026-12-16 19:06 owner 令）', () => {
     writeFileSync(join(dir, '.serenity-safe-on'), 'on')
-    expect(denyOf('serenityBash', dir)).toEqual([])
+    for (const s of computeVisibilitySources('s-test', dir)) expect(s.deny).not.toContain('serenity_bash')
     rmSync(join(dir, '.serenity-safe-on'))
-    expect(denyOf('serenityBash', dir)).toEqual(['serenity_bash'])
+    for (const s of computeVisibilitySources('s-test', dir)) expect(s.deny).not.toContain('serenity_bash')
   })
 
   it('安全模式开/关都不影响 container_fs 的恒隐（与 safeMode 源解耦）', () => {

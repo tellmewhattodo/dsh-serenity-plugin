@@ -4,7 +4,7 @@
 > 🔴 更名（v1.153.0，owner 2026-12-16 令）：`safe_bash` → `serenity_bash`，硬切无别名；目录 `src/tools/serenity-bash/`，本稿随同改名。
 > 一句话：**输入像 bash，语义是我们自己的有限集**（owner：「我们只是像，但不是」）。
 > 与宿主 bash tool 的出入对齐（owner 2026-12-16：「你做的出入尽量和原本的 bash tool 一致，效率更高些」）。
-> v1 范围：替代 `container_fs` 的 14 个动作；安全模式下替代被隐藏的 `bash`。
+> v1 范围：覆盖 `container_fs` 的 14 个文件动作 ＋ delegate 命令；**无论安全模式开关始终可见**（安全模式只决定原生 `bash` 是否被隐藏）。
 
 ## 1. 三条红线
 
@@ -113,9 +113,9 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 
 ## 10. 与安全模式 / 现有工具的关系（已接线）
 
-- 安全模式隐藏表仍为 `['bash','pwsh']`（`guards.ts` `SAFE_MODE_SHELL_TOOL_NAMES`）—— `serenity_bash` 不撞名，安全模式下令模型可见（安全模式下 shell 被藏、serenity_bash 可用）。可见性源为 `serenityBash`（安全模式关时 deny `serenity_bash`）。
+- 安全模式隐藏表仍为 `['bash','pwsh']`（`guards.ts` `SAFE_MODE_SHELL_TOOL_NAMES`）—— `serenity_bash` 不撞名；**恒可见**（owner 2026-12-16 19:06：「serenity_bash 应当永远存在 无论是否安全模式」），已无可按安全模式隐藏它的可见性源。
 - **接线已完成（v1.152.0）**：`src/index.ts` 注册 `serenityBashTool`；`kernel/invariant.ts` 的 `REGISTERED_TOOLS`、`dsh.plugin.json` 的 `contributes.tools`、工具数文案（13→14，常驻 11→12）；对应测试与 `verify-installed` 字面量；`container_fs` 由 `containerFsReplaced` 源恒隐。
-- v1 与 `container_fs` 并存。
+- `container_fs` 由 `containerFsReplaced` 源恒隐（注册面保留供内部调用）。
 
 ## 11. 已知边界
 

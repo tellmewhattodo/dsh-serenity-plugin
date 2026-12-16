@@ -402,16 +402,9 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
   //    注册面保留（代码与测试不拆），模型看到的是 serenity_bash；两者跑的是同一套 runCcFs。
   out.push(sourceOf('containerFsReplaced', () => ({ deny: ['container_fs'] })))
 
-  // ⑨ v1.152.0（owner 2026-12-16 令「安全模式开启是 bash 语法工具，否则是原生 bash」）：
-  //    安全模式开 ⇒ serenity_bash 可见（bash 由 ② 隐藏）；安全模式关 ⇒ serenity_bash 隐藏（原生 bash 可见）。
-  //    v1.153.0：源 id 与工具名随 safe_bash → serenity_bash 更名（硬切）。
-  out.push(
-    sourceOf('serenityBash', () => {
-      if (isSafeModeOn(root)) return { deny: [] }
-      return { deny: ['serenity_bash'] }
-    }),
-  )
-
+  // ⑨ serenity_bash 恒可见（owner 2026-12-16 19:06 令「应当永远存在 无论是否安全模式」）：
+  //    不再由任何可见性源按安全模式开关隐藏它；安全模式只决定原生 bash 是否被藏。
+  //
   // ⑩ v1.155.0（P1 吸收）／v1.155.0（P2 container_admin ＋ msm 最后）：被 serenity_bash 命令吸收的旧工具在模型侧恒隐
   //    （与安全模式开关无关）。注册面保留（delegate 仍由它们执行）；msm 在表末（owner：最后一个吸收）。
   out.push(sourceOf('absorbed', () => ({ deny: [...ABSORBED_TOOL_NAMES] })))
