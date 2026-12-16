@@ -14,6 +14,18 @@
 
 ---
 
+## v1.160.0 — 2026-12-17（**系统提示词授予轨迹自行创建／改进 MSM 与 skill 的授权段 ＋ `dsp-develop gate`（release 轨 10 步门禁一条命令）**）
+
+> **一句话**：owner 2026-12-16 23:28 令 ——「下个版本 我希望你和管家充分讨论，在系统提示词中 赋予轨迹充分的自行创造 改进 msm与skill的授权与能力与经验」；与管家 butler 两轮讨论收敛终稿（owner 12-17 00:0x 同意发布并本机安装）。
+
+- **授权段进 ACC 系统提示词**（`src/seams/system-prompt.ts` `principlesBlock`）：`Machinery before improvisation` 段正下方加 7 行（`The machinery is ours to build: …`：授权句 ＋ 四条入口 `skill create`/`skill check`/`admin msm register`/`msm <name>` ＋ 两条判据指针 `skill guide` 与容器入口 skill）；跟随既有 `omitMsmPrinciples` 开关（persona 覆盖时随原则段一起剥离），并加 `!subagent` 门（`subagentSystemPrompt` 共用本函数 ⇒ 子代理拿不到该段）。人称用 ours/its/them/was seen 以过「装配结果不得出现自称 you/I」扫描。
+- **测试**（`tests/system-prompt.test.ts`）：+1 用例（含授权句、紧跟 Machinery 段、`omitMsmPrinciples=true` 不含、主装配含）；subagent 用例加 `not.toContain`、主装配用例加 `toContain`；全量 **283 files / 4469 tests** 绿；变异靶（去掉 `!subagent` 门）精确红 1（已还原）。
+- **设计稿**：`docs/machinery-authority-prompt-design.md`（owner 令／位置与门控／授权边界表／四条入口／被否项五项／验收判据）。
+- **开发工具**（`scripts/dsp-develop.ts`）：新 `gate [--dry-run] [--skip-host] [hostVer]`（release 轨 10 步门禁一条命令：version → lockfile → readme-sync → typecheck → typecheck-scripts → test → coverage → build → pack-check → typecheck-host，默认宿主版本取 devDependencies，遇红即停）；`push-tag` 对 `ls-remote` 传播竞态有界重试（3×1.5s）；`help`/`list` 补 `read-dsh`/`host-fetch`/`dump-config`/`gate`；`dsp-develop` 自测 +3。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.159.1 — 2026-12-16（**轨迹的 subagent 能力（专用提示词／工具面分流／恢复正文／原生压缩）＋ 关掉宿主 `subagent:identity` 注入 ＋ `praxis` 结果宿主层不折叠 ＋ `identityBlock` 入口说明**）
 
 > **一句话**：owner 2026-12-16 22:12 令重新定义轨迹的 subagent 能力（22:23 批五条），随后 22:4x~22:5x 追加两条（`list_agents` 主侧保留；CCC 内关掉宿主 `subagent:identity` 动态注入）并回复 A150「不 加大限制量到不超 或者专门给 praxis 豁免」、系统提示词适配「可以」。
@@ -6969,6 +6981,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.160.0 | 2026-12-17 | **系统提示词授权轨迹自建/改进 MSM 与 skill**：`principlesBlock` 在 `Machinery before improvisation` 段下方加 7 行授权段（`The machinery is ours to build…`：四条入口＋两条判据指针），同 `omitMsmPrinciples` 开关并加 `!subagent` 门；测试 +1 用例＋主/子对照断言，变异靶红 1；`dsp-develop gate` 一条命令跑 10 步门禁，`push-tag` 竞态重试；test **4469**。门禁见正文条目 |
 | v1.159.1 | 2026-12-16 | **轨迹的 subagent 能力＋praxis 宿主层豁免**：subagent 专用提示词块／工具面分流（`subagentSurface`：子隐 7、主隐 4 留 `subagent`+`wait_agent`+`list_agents`）／恢复正文／`trajectory` 对子 126／删 compact 重注入缝（子走原生压缩）；`subagent:identity` 动态注入在 CCC 内遮掉；`seams/uncapped-result-restore.ts`（prepend 最外层复原 praxis 全文）；`identityBlock` 入口说明；test **4465**。门禁见正文条目 |
 | v1.159.0 | 2026-12-16 | **工具面 3 个＋praxis 不截断**：`diagram` 并入 `serenity_bash` 原生命令（常驻、去 `diagramEnabled` 开关；媒体结果带附件引用走 `renderImageBlock`）；`registry.uncapped` ⇒ `praxis` 输出不被 32k 截断；`REGISTERED_TOOLS` 3 项／`CONDITIONAL_TOOL_COUNT` 1；README §4.1/§4.3/§4.4；test **4439**。门禁见正文条目 |
 | v1.158.1 | 2026-12-16 | **中断续跑误注入修复＋同类静态审计**：中断兜底 `liveIds` 并上宿主 `agent.status=running`（修「在跑」表 30 分钟 TTL 到期后长轮被反复注入 continue）；`runningSessionIdsWithHostStatus` 同修 CRO 快照；兜底注入 10 分钟同轮去重窗；`docs/interrupted-injection-class-audit.md`；test **4437**。门禁见正文条目 |
