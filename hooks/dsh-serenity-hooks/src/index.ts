@@ -19,6 +19,7 @@ import { registerGuards } from './seams/guards.js'
 import { registerBootstrap } from './seams/bootstrap.js'
 import { registerKeeper } from './seams/cognitive-trajectory-lifecycle.js'
 import { registerSessionMdFullRead } from './seams/session-md-full-read.js'
+import { registerUncappedResultRestore } from './seams/uncapped-result-restore.js'
 import { registerSkillMsmNotice } from './seams/msm-skill-notice.js'
 import { registerContext } from './seams/context.js'
 import { registerEntrySkillSectionGlobal } from './seams/system-prompt.js'
@@ -465,6 +466,9 @@ export function apply(ctx: Context, config: Config): void {
   //    ⇒ 机械层无视 `limit`/`offset`，恒给全文；**模型的调用习惯不必改**。
   //    🔴 只改模型读的那一面（content），⛔ 不动结构化 value（那会用打断用量统计）。
   registerSessionMdFullRead(ctx)
+  // 🆕 2026-12-16 22:5x（owner 令）：`serenity_bash` 的 uncapped 命令（praxis）不被宿主 spill-policy 折叠
+  //    「加大限制量到不超 或者专门给 praxis 豁免」⇒ 取豁免（只动我们自己的命令；全局 12500 预算不动）。
+  registerUncappedResultRestore(ctx)
   // 🆕 2026-12-01（MSM × Skill 面 C，owner 六轮原话之一）：
   //    「加载 skill 自动列出 msm 不用去重，因为 skill 加载频率远低于 msm 执行频率」
   //    ⇒ `skill` 工具成功后，把它持有的 MSM 清单作为**独立一条** `additionalContexts` 追加。

@@ -103,6 +103,7 @@
 
 - **参数**：只留 `command`（required，一条简单命令）。🔴 `description` 参数已于 2026-12-16 owner 令删除（「删掉 description 支持吧，节省一些注意力」）；cwd 固定为 CCC 根（v1.152.0 owner 令：不暴露 `workdir` 参数）。空 `command` 抛 `ToolArgsError`。
 - **输出 outcome**：`{ stdout: string; stderr: string; exitCode: number }`，渲染函数 `renderSerenityBashOutcome` 与 dsh-tool-bash `renderResult` 同形：stdout → `[stderr]\n…` → 标记行；空 body → `(no output)`；非零退出码最后加 `[exit code: N]`。流超 32 000 字符保留尾部（不劈代理对），全文落盘到 CCC 内 `_tmp/serenity-bash-out/<YYYYMMDDTHHMMSS>-<6hex>-<stdout|stderr>.txt`，并附 `[output truncated; full output: <相对 CCC 根的路径>]`；落盘失败才回落 `(unavailable)`。
+- **uncapped（v1.159.0 `praxis`）＋宿主层豁免（v1.159.1）**：元数据 `uncapped: true` 的命令跳过我们的 32k `capStream`；宿主 `dsh-spill-policy`（默认 `maxInlineTokens: 12500`）仍会按 token 预算折叠超限结果 ⇒ `seams/uncapped-result-restore.ts` 以 `prepend` 挂在 `tools/post-execute` 最外层，把下方被折叠的 `content` 复原为执行产出（只豁免 `serenity_bash` 的 uncapped 命令；其余工具与全局 12500 预算都不动）。owner 2026-12-16 22:5x 令：「加大限制量到不超 或者专门给praxis豁免」⇒ 取豁免。
 - **退出码语义**（bash 习惯）：0 成功；1 命令失败（不存在/`[SKIP]` 等）；2 语法/用法/上限错误；126 路径被拒（越界/symlink/黑名单/治理文件/凭据硬名单/写白名单）；127 未知命令。**非零退出码是结果，不是工具错误**（同 bash tool）。
 - 仅基础设施失败抛错：无 CCC 根（`NO_CCC_FROM_AGENT_CWD`）、参数校验（`ToolArgsError`）。
 

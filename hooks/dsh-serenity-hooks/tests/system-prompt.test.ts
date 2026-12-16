@@ -106,6 +106,9 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     //    旧钉 `msm() lists them` 已随本次改写失效（同族：判据不变、措辞可变）。
     expect(block).toContain('`msm`')
     expect(block).toContain('`msm <name> [args...]`')
+    // 2026-12-16（B：owner 批「可以」）：入口说明——所有 ACC 操作是 serenity_bash 的命令
+    expect(block).toContain('All ACC operations are commands of')
+    expect(block).toContain('the `serenity_bash` tool (run `help` to list them)')
   })
 
   /**
