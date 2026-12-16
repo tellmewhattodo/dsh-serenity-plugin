@@ -151,9 +151,10 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'pwd', args: [] }, { op: 'root' }],
     [{ name: 'realpath', args: ['docs'] }, { op: 'resolve', target: 'docs' }],
     [{ name: 'test', args: ['-e', 'docs'] }, { op: 'exists', target: 'docs' }],
-    [{ name: 'ls', args: [] }, { op: 'list' }],
-    [{ name: 'ls', args: ['docs'] }, { op: 'list', target: 'docs' }],
-    [{ name: 'ls', args: ['-l', 'docs'] }, { op: 'list', target: 'docs', long: true }],
+    [{ name: 'ls', args: [] }, { op: 'list', targets: [] }],
+    [{ name: 'ls', args: ['docs'] }, { op: 'list', targets: ['docs'] }],
+    [{ name: 'ls', args: ['-l', 'docs'] }, { op: 'list', targets: ['docs'], long: true }],
+    [{ name: 'ls', args: ['docs', 'notes.txt'] }, { op: 'list', targets: ['docs', 'notes.txt'] }],
     [{ name: 'tree', args: ['-L', '2', '--files-only', 'docs'] }, { op: 'tree', target: 'docs', depth: 2, only: 'files' }],
     [{ name: 'tree', args: ['--dirs-only'] }, { op: 'tree', only: 'dirs' }],
     [{ name: 'relpath', args: ['docs/a.md'] }, { op: 'relative', target: 'docs/a.md' }],
@@ -181,7 +182,6 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
 
   it.each([
     [{ name: 'pwd', args: ['x'] }, /takes no arguments/],
-    [{ name: 'ls', args: ['a', 'b'] }, /usage/i],
     [{ name: 'tree', args: ['-L', '0'] }, /-L must be an integer/i],
     [{ name: 'tree', args: ['-L', '11'] }, /-L must be an integer/i],
     [{ name: 'tree', args: ['-L', 'abc'] }, /-L must be an integer/i],
@@ -194,7 +194,6 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'find', args: [] }, /-name/i],
     [{ name: 'find', args: ['-name', 'x', '--maxdepth', '999'] }, /--maxdepth/i],
     [{ name: 'ls', args: ['--color=auto'] }, /unsupported option/i],
-    [{ name: 'ls', args: ['-l', 'a', 'b'] }, /usage/i],
     [{ name: 'help', args: ['nope'] }, /unknown command/i],
     [{ name: 'help', args: ['ls', 'x'] }, /usage/i],
   ])('参数非法 %j', (call, re) => {
@@ -239,6 +238,24 @@ describe('serenity-bash 执行', () => {
     expect(dirLine).toMatch(/^d /)
     // 与默认 ls 同集合、同排序（-l 只加列，不改选条目）
     expect(lines.map((l) => l.split(' ').pop())).toEqual(['a.md', 'sub'])
+  })
+
+  it('ls <path>... ⇒ 文件报它自己；多个操作数且含目录时给块头（2026-12-16）', () => {
+    const one = run('ls docs/a.md')
+    expect(one.exitCode).toBe(0)
+    expect(one.stdout).toBe('docs/a.md\n')
+
+    const many = run('ls -l notes.txt docs')
+    expect(many.exitCode).toBe(0)
+    const lines = many.stdout.trimEnd().split('\n')
+    expect(lines[0]).toMatch(/^- .* notes\.txt$/)
+    expect(lines[1]).toBe('docs:')
+    expect(lines.some((l) => l.endsWith(' a.md'))).toBe(true)
+  })
+
+  it('命令串带 `serenity_bash ` 前缀 ⇒ 剥掉前缀照常执行（提示词里就那样写）', () => {
+    expect(run('serenity_bash pwd').stdout).toBe(`${root}\n`)
+    expect(run('serenity_bash ls docs').stdout).toBe('a.md\nsub\n')
   })
 
   it('test -e → 存在 0 / 不存在 1（无输出，同 bash）', () => {

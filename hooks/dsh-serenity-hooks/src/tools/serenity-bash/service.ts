@@ -7,13 +7,13 @@
  *  - 文件命令走同步 `runSerenityBash`；delegate 命令（v1.155.0 P1 吸收）必须走异步 `runSerenityBashWithDelegates`。
  */
 
-import { existsSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../../kernel/ccc.js'
 import { trajectoryConstraintForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
 import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, type CcFsArgs } from '../fs/service.js'
-import { parseSerenityBash } from './parse.js'
+import { parseSerenityBash, type SerenityBashCall } from './parse.js'
 import { pathOperandsOf, translateCall, type SerenityBashIr } from './translate.js'
 import { planDelegate, type DelegatePlan } from './delegate.js'
 import { serenityBashHelpFor, serenityBashHelpText } from './registry.js'
@@ -113,29 +113,36 @@ function capStream(text: string): string {
   return tail.length === 0 ? notice : `${tail}${tail.endsWith('\n') ? '' : '\n'}${notice}`
 }
 
-function normaliseOutput(ir: SerenityBashIr, value: unknown): SerenityBashOutcome {
-  const textOut = (text: string): SerenityBashOutcome => ({
+function textOutcome(text: string): SerenityBashOutcome {
+  return {
     stdout: capStream(text.length === 0 ? '' : text.endsWith('\n') ? text : `${text}\n`),
     stderr: '',
     exitCode: 0,
-  })
+  }
+}
+
+/**
+ * Prompt text spells commands as `serenity_bash msm …`; a model sometimes fills that whole
+ * string into `command`. Strip the tool name itself so both spellings work.
+ */
+function unwrapSelfPrefix(call: SerenityBashCall): SerenityBashCall {
+  if (call.name !== 'serenity_bash' || call.args.length === 0) return call
+  return { name: call.args[0]!, args: call.args.slice(1) }
+}
+
+function normaliseOutput(ir: SerenityBashIr, value: unknown): SerenityBashOutcome {
   switch (ir.op) {
     case 'exists': {
       const exists = value === 'true'
       return { stdout: '', stderr: '', exitCode: exists ? 0 : 1 }
     }
-    case 'list': {
-      const entries = (value as { entries?: ListEntryLite[] }).entries ?? []
-      const lines = ir.long === true ? entries.map(formatLongListEntry) : entries.map((e) => e.name)
-      return textOut(lines.join('\n'))
-    }
     case 'tree': {
       const entries = (value as { entries?: TreeEntryLite[] }).entries ?? []
-      return textOut(['.', ...renderTreeEntries(entries)].join('\n'))
+      return textOutcome(['.', ...renderTreeEntries(entries)].join('\n'))
     }
     case 'find': {
       const matches = (value as { matches?: string[] }).matches ?? []
-      return textOut(matches.join('\n'))
+      return textOutcome(matches.join('\n'))
     }
     case 'rm': {
       const lines = String(value).split('\n')
@@ -148,7 +155,7 @@ function normaliseOutput(ir: SerenityBashIr, value: unknown): SerenityBashOutcom
       }
     }
     default:
-      return textOut(typeof value === 'string' ? value : JSON.stringify(value))
+      return textOutcome(typeof value === 'string' ? value : JSON.stringify(value))
   }
 }
 
@@ -182,7 +189,8 @@ function preflight(
   if (!parsed.ok) {
     return { refused: fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2) }
   }
-  const translated = translateCall(parsed.call)
+  const call = unwrapSelfPrefix(parsed.call)
+  const translated = translateCall(call)
   if (!translated.ok) {
     const code = translated.failure.code === 'UNSUPPORTED_COMMAND' ? 127 : 2
     return { refused: fail(`${translated.failure.code}: ${translated.failure.message}`, code) }
@@ -198,7 +206,7 @@ function preflight(
     ?? (options.sessionId === undefined ? null : trajectoryConstraintForSession(root, options.sessionId))
 
   // v1.154.0（owner Q2）：轨迹命令级白名单（`commands`）—— 字段缺省 = 不收窄；显式 [] = 除 help 外全拒。
-  const commandName = parsed.call.name
+  const commandName = call.name
   const allowedCommands = trajectoryConstraint?.commands
   if (allowedCommands !== undefined && !allowedCommands.includes(commandName)) {
     return { refused: fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126) }
@@ -234,12 +242,15 @@ function preflight(
 function executeFs(run: PreparedRun): SerenityBashOutcome {
   const { root, baseRel, ir, commandName, checkPath } = run
   const checked = new Map<string, string>()
-  for (const operand of pathOperandsOf(ir)) {
+  const operands = pathOperandsOf(ir)
+  for (const operand of operands) {
     const relOrFail = checkPath(operand, commandName)
     if (typeof relOrFail !== 'string') return relOrFail
     checked.set(operand, relOrFail)
   }
   const rel = (value: string): string => checked.get(value)!
+
+  if (ir.op === 'list') return executeList(run, rel)
 
   let ccfs: CcFsArgs
   switch (ir.op) {
@@ -248,9 +259,6 @@ function executeFs(run: PreparedRun): SerenityBashOutcome {
       break
     case 'exists':
       ccfs = { action: 'exists', path: rel(ir.target) }
-      break
-    case 'list':
-      ccfs = { action: 'list', path: ir.target === undefined ? baseRel : rel(ir.target) }
       break
     case 'tree':
       ccfs = {
@@ -314,6 +322,47 @@ function executeFs(run: PreparedRun): SerenityBashOutcome {
     return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
   }
   return normaliseOutput(ir, value)
+}
+
+function listEntries(root: string, relPath: string): ListEntryLite[] {
+  const value = runCcFs(root, { action: 'list', path: relPath })
+  return (value as { entries?: ListEntryLite[] }).entries ?? []
+}
+
+/**
+ * `ls [-l] [path]...`：目录列条目，文件登记它自己；多个操作数且其中含目录时给块头 `<operand>:`。
+ * 条目元数据一律从 `runCcFs('list')` 取（本文件不另算大小/mtime，免得两份格式漂）。
+ */
+function executeList(run: PreparedRun, rel: (value: string) => string): SerenityBashOutcome {
+  const { root, ir } = run
+  if (ir.op !== 'list') return fail('UNSUPPORTED_COMMAND: unreachable', 127)
+  const listed = ir.targets.length === 0 ? ['.'] : ir.targets
+  const blocks: string[] = []
+  for (const operand of listed) {
+    const relPath = rel(operand)
+    const absPath = resolve(root, relPath)
+    let isDir: boolean
+    try {
+      isDir = statSync(absPath).isDirectory()
+    } catch {
+      return fail(`COMMAND_FAILED: ls: path "${operand}" does not exist`, 1)
+    }
+    try {
+      let lines: string[]
+      if (isDir) {
+        lines = listEntries(root, relPath).map((e) => (ir.long === true ? formatLongListEntry(e) : e.name))
+      } else {
+        const found = listEntries(root, dirname(relPath) || '.').find((e) => e.name === basename(absPath))
+        const entry: ListEntryLite = { ...(found ?? {}), name: operand }
+        lines = [ir.long === true ? formatLongListEntry(entry) : operand]
+      }
+      const head = listed.length > 1 && isDir ? `${operand}:\n` : ''
+      blocks.push(`${head}${lines.join('\n')}`)
+    } catch (error) {
+      return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
+    }
+  }
+  return textOutcome(blocks.join('\n'))
 }
 
 /** 同步入口（内建文件命令；delegate 命令需走 `runSerenityBashWithDelegates`） */

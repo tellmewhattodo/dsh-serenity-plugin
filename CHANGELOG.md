@@ -14,6 +14,22 @@
 
 ---
 
+## v1.156.0 — 2026-12-16（**注入面瘦身：中断续跑提示缩短 ＋ 文档 EAP 压缩；`serenity_bash` 三处使用摩擦修复**）
+
+> **一句话**：owner 2026-12-16 令「中断续跑的注入提示太长了 有必要短一些」＋「你自己过程中使用 serenity_bash 遇到的小问题也顺手优化掉」；同时把 CCC 侧注入文档（home-serenity SKILL.md ／ home-session SKILL.md ／ S142 `PROMPT.md`）按 EAP 压缩。**ACC 静态提示词块（`seams/system-prompt.ts` 九块与 `seams/work-register.ts`）内容不动**——owner 裁决「acc 的静态提示词内容不要动了」，回到 v1.155.0 原样（今天试改的压缩全部回退）。
+
+- **中断续跑正文缩短**（`src/trajectory/interrupted.ts` `buildContinueText`）：去掉三个空行与两段散文；保留五条承重句（`ACC automatic` ／ `Nobody scheduled this`；`side effects unknown` ／ `may already have run` ／ `Do not replay that whole interrupted turn`；`cut off midway` ／ `waiting for the owner to decide`；`grants no authorization`；`stopped by hand is **not** resumed`）。带 `pendingTools` 时约 1,130 → 600 字符（无 pendingTools 更短）。
+- **`serenity_bash` 使用摩擦修复**：
+  - `serenity_bash <command> …` 前缀接受：`service.ts` 在翻译前 `unwrapSelfPrefix`（命令名恰为 `serenity_bash` 且有后续参数时剥掉工具名自身）——提示词里写成 `serenity_bash msm …`，模型把整串填进 `command` 时不再 `UNSUPPORTED_COMMAND`。
+  - `ls [-l] [path]...`：接受多操作数，文件路径也可列（文件报它自己一行；多操作数且其中含目录时给块头 `<operand>:`）；元数据 `pathArgs` 同批由 1 个位置参数改为 `all`。
+  - `git status --short`：delegate 支持 `--short` ⇒ `container_git` 的 `status` 新增 `short` 参数，返回每行 `<status> <path>` 文本（不再是 JSON）。
+- **available_skills 参考件名后缀收紧**：`buildResourceNameSuffix` 分隔符 `" / "` → `","`。
+- **CCC 文档 EAP 压缩**：`.opencode/skills/home-serenity/SKILL.md` ／ `.opencode/skills/home-session/SKILL.md` ／ S142 `PROMPT.md`（字数见 S142 LOG）。
+- **测试**：全量 4416 tests ／ 281 files 绿（含新增 ls 多路径/文件、前缀剥离、`git status --short` 等用例）。
+- 门禁读数见 S142 LOG。
+
+---
+
 ## v1.155.0 — 2026-12-16（**工具面收敛到 `serenity_bash`：P1 八命令 ＋ P2 `admin` 命令与 `msm` 最后吸收 ＋ description 参数删除 ＋ `ls -l` ＋ 宁静号全套说明改新命令**）
 
 > **一句话**：owner 2026-12-16 定案（A149 六答）：把 ACC 的其它工具吸收进 `serenity_bash` 的 bash 语义入口——「统一 bash 语汇」优先、旧工具直接删、`msm` 最后做并与独立工具先共存一版、`diagram`/`browser_slot` 保持独立、`im-bridge` 不吸收。本版一次交付：P1 八个 delegate 命令（dashboard／praxis／ontology／git／msm／localstore／skill／trajectory）、P2 `admin` 命令（container_admin 的 config／msm 两域）、**`msm` 最后吸收**（独立 `msm` 工具模型侧恒隐）；被吸收的 10 个旧工具**注册面保留、模型侧恒隐**（`container_fs` 由 `containerFsReplaced`，其余 9 个由 `absorbed`）。同时删掉 `serenity_bash` 的 `description` 参数（owner 令「节省注意力」）、`ls` 支持 `-l`、模型侧提示词与宁静号 skill 文档全部改新命令写法。
@@ -6868,6 +6884,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.156.0 | 2026-12-16 | **注入面瘦身＋serenity_bash 使用摩擦**：`buildContinueText` 缩短（保留五条承重句，pending 时 ~1,130→600 字符）；`serenity_bash <command>` 前缀剥掉；`ls [-l] [path]...` 多操作数＋文件可列；`git status --short`；参考件名后缀分隔符 `" / "`→`","`；CCC 文档 EAP 压缩（home-serenity/home-session SKILL.md＋S142 PROMPT）；ACC 静态提示词块不动；test 4416。门禁见正文条目 |
 | v1.155.0 | 2026-12-16 | **工具面收敛到 `serenity_bash`**（owner A149 定案）：P1 八 delegate 命令（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory）＋ P2 `admin` 命令（container_admin config/msm 12 动作）＋ `msm` 最后吸收；`ABSORBED_TOOL_NAMES` 9 项（＋`containerFsReplaced` ⇒ 10 个旧工具注册面保留、模型侧恒隐）；`im-bridge`/`diagram`/`browser_slot` 保持独立；删 `serenity_bash` 的 `description` 参数；`ls -l`；description 重写（the single entry point，745 chars，上界 ≤800）；提示词与宁静号全套文档改新命令；test **4415**。门禁见正文条目 |
 | v1.154.0 | 2026-12-16 | **Phase 0：命令级白名单＋元数据表＋两层 help**。① `trajectory.json` `commands` 白名单（三态同 `tools`；越权 `COMMAND_DENIED` 126，`help` 恒可用；`container_admin validate` 查未知命令名、`list` 加 `commands` 列）；② `serenity-bash` 命令元数据加 `pathArgs`，写判定改由 `write` 派生（`guards.ts` 不再持第二份名单），service 路径守卫收敛单一咽喉（`pathOperandsOf`）；③ 两层 help：description 只列命令名（907→666 chars，−27%），用法进 `help <command>`。变异三靶红 2 / 5 / 18；test 4388。门禁见正文条目 |
 | v1.153.0 | 2026-12-16 | **safe_bash 更名 serenity_bash（硬切，无别名）**：owner 2026-12-16 令——实质是「Serenity 的 bash 语法入口」，`safe_` 把「仅安全模式可见」的策略写成了永久身份。目录 `src/tools/safe-bash/`→`serenity-bash/`；`safeBashTool`/`SAFE_BASH_*`/`runSafeBash`/`parseSafeBash`/`renderSafeBashOutcome`/`SafeBash*`→`serenity*`；错误前缀 `safe_bash:`→`serenity_bash:`；`guards.ts` 源 id `safeBash`→`serenityBash`（安全模式关 deny `serenity_bash`）、`WRITE_TOOLS`/`isWriteTool`；`REGISTERED_TOOLS`/`contributes.tools`/两份 description/两份 README；测试 `serenity-bash.test.ts`＋`tools-execute-face`＋`guards`；设计稿 `docs/serenity-bash-design.md`。语义不变（description 首句仍 limited / sandboxed / not real bash）。门禁见正文条目 |

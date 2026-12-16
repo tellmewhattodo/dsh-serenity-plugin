@@ -90,7 +90,7 @@ describe('目录面 · 参考件名字清单（O2）', () => {
   it('后缀 = 可直接接在 `description` 后面的一段（含"参考件"标记与分隔符）', () => {
     ref('00-a.md', '# A\n')
     ref('10-b.md', '# B\n')
-    expect(buildResourceNameSuffix(dir)).toBe('（参考件：00-a.md / 10-b.md）')
+    expect(buildResourceNameSuffix(dir)).toBe('（参考件：00-a.md,10-b.md）')
   })
 
   // ── 负控：J9 向后兼容（普通 skill 零噪声）────────────────────────────────

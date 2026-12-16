@@ -122,8 +122,12 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       const rest = args.slice(1)
       switch (sub) {
         case 'status': {
-          if (rest.length > 0) return invalid('git status: takes no arguments')
-          return { ok: true, plan: { tool: 'container_git', args: { action: 'status' }, guardPaths: [], subcommand: 'status' } }
+          const p = parseArgs(rest, { bool: ['--short'] })
+          if (typeof p === 'string') return invalid(`git status: ${p}`)
+          if (p.positional.length > 0) return invalid('git status: usage: git status [--short]')
+          const a: Record<string, unknown> = { action: 'status' }
+          if (p.flags.has('--short')) a.short = true
+          return { ok: true, plan: { tool: 'container_git', args: a, guardPaths: [], subcommand: 'status' } }
         }
         case 'log': {
           const p = parseArgs(rest, { value: ['-n'] })

@@ -38,6 +38,7 @@ export const gitTool = defineTool({
     staged: { type: 'boolean', description: 'diff: show staged changes (--cached)' },
     ref: { type: 'string', description: 'diff: compare ref (e.g. HEAD~1 / main / origin/main)' },
     path: { type: 'string', description: 'diff: restrict to path (e.g. src/, package.json)' },
+    short: { type: 'boolean', description: 'status: one line per changed file (`<status> <path>`) instead of JSON' },
   },
   output: {
     schema: { type: 'json' },

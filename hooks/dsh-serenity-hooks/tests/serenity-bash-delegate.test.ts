@@ -85,6 +85,7 @@ describe('planDelegate：9 个命令的映射', () => {
 
   it('git：读动作无写守卫；commit/push/pull 带 writeAction；commit paths 进 guardPaths', () => {
     expect(plan('git status')).toEqual({ ok: true, plan: { tool: 'container_git', args: { action: 'status' }, guardPaths: [], subcommand: 'status' } })
+    expect(plan('git status --short')).toEqual({ ok: true, plan: { tool: 'container_git', args: { action: 'status', short: true }, guardPaths: [], subcommand: 'status' } })
     expect(plan('git log 5')).toEqual({ ok: true, plan: { tool: 'container_git', args: { action: 'log', count: 5 }, guardPaths: [], subcommand: 'log' } })
     expect(plan('git diff docs/a.md --staged --ref HEAD~1')).toEqual({
       ok: true,
@@ -341,6 +342,10 @@ describe('createSerenityBashTool：delegate 真执行', () => {
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toMatch(/"clean":/)
     expect(res.stdout).toContain('docs/')
+    const short = await tool.execute({ command: 'git status --short' }, execIn(root))
+    expect(short.exitCode).toBe(0)
+    expect(short.stdout).toContain('?? docs/')
+    expect(short.stdout).not.toContain('"clean"')
   })
 
   it('delegate 规划错误经工具面回到 outcome（不是抛异常）', async () => {

@@ -369,5 +369,5 @@ export function buildResourceNameSuffix(skillDir: string, options: ResourceIndex
   const { names, hidden } = buildResourceNames(skillDir, options)
   if (names.length === 0) return ''
   const tail = hidden > 0 ? ` …另有 ${hidden} 项` : ''
-  return `（参考件：${names.join(' / ')}${tail}）`
+  return `（参考件：${names.join(',')}${tail}）`
 }

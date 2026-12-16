@@ -44,6 +44,8 @@ interface GitArgs {
   ref?: string
   /** diff: 限定路径 */
   path?: string
+  /** status：一行一个改动（`<status> <path>`），不返回 JSON 对象 */
+  short?: boolean
 }
 
 /** 本地动作超时（ms） */
@@ -193,6 +195,7 @@ export function runGit(root: string, args: GitArgs): JsonValue {
         const file = line.slice(3)
         return { status, file }
       })
+      if (args.short === true) return files.map((f) => `${f.status} ${f.file}`).join('\n')
       const out: Record<string, unknown> = {
         clean: files.length === 0,
         files,

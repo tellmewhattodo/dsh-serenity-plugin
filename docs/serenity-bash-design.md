@@ -29,7 +29,7 @@
 | `pwd` | root | 打印虚拟 cwd（固定 = CCC 根） | 否 |
 | `realpath <path>` | resolve | 根内 canonical 绝对路径 | 否 |
 | `test -e <path>` | exists | 存在 exit 0／不存在 exit 1（无输出，同 bash） | 否 |
-| `ls [-l] [path]` | list | 每行一个条目名；`-l` 加列：类型位（`d`/`-`/`l`/`?`）＋ 大小（右对齐）＋ mtime（到分钟）＋ 名字（数据全部取自 `runCcFs list` 的 FileInfo） | 否 |
+| `ls [-l] [path]...` | list | 每行一个条目名；文件操作数报它自己一行（多操作数且含目录时给块头 `<operand>:`）；`-l` 加列：类型位（`d`/`-`/`l`/`?`）＋ 大小（右对齐）＋ mtime（到分钟）＋ 名字（数据全部取自 `runCcFs list` 的 FileInfo）；v1.156.0 起支持多操作数与文件 | 否 |
 | `tree [-L <n>] [--files-only\|--dirs-only] [path]` | tree | 深度 1..10（缺省 3）；两选项互斥；输出缩进树文本 | 否 |
 | `relpath <path>` | relative | 相对根的路径 | 否 |
 | `mkdir [-p] <dir>...` | mkdir | 不带 `-p` 时父目录不存在 → 报错 | 是 |
@@ -53,7 +53,7 @@
 | `dashboard [health\|time\|diag]` | `dashboard` | 无 |
 | `praxis [eap\|neat\|cce\|ontology]` | `praxis` | 无 |
 | `ontology <init\|check\|explain\|verify\|review\|compliance\|viz> <file> [flags]` | `ontology` | `init`（guardPaths=[file]） |
-| `git <status\|log [n]\|diff [path] [--staged] [--ref R]\|commit -m msg [paths...] [--no-push]\|push\|pull>` | `container_git` | `commit`（guardPaths=paths）／`push`／`pull` |
+| `git <status [--short]\|log [n]\|diff [path] [--staged] [--ref R]\|commit -m msg [paths...] [--no-push]\|push\|pull>` | `container_git` | `commit`（guardPaths=paths）／`push`／`pull` |
 | `msm [--help <name>] [name] [args...]` | `msm` | 无（**共存**：独立 `msm` 工具仍可见，owner Q5） |
 | `localstore <list\|get\|set\|unset\|show\|doc> [name] [value] [--scope credential\|config]` | `localstore` | `set`／`unset` |
 | `skill <guide\|create\|check\|review\|index\|status> [name]` | `serenity-skill-creator` | `create`（guardPaths=[`.opencode/skills/<name>`]） |

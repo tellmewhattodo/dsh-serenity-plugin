@@ -877,45 +877,22 @@ export function buildContinueText(sessionId: string, turn: number | null, pendin
    *   默认会以为**有人**在安排工作；不写清来源，就是在制造"我以为有人在派活"。
    *   这是 D262 的同族：报错／通知要能指回"谁触发的、怎么关"。
    */
-  lines.push('[ACC automatic · interrupted-continuation] Nobody scheduled this. The system is recovering automatically.')
-  lines.push('')
-  lines.push('The previous process exited before this turn finished; the turn was aborted. Continuing now.')
-  lines.push('')
+  lines.push('[ACC automatic · interrupted-continuation] Nobody scheduled this; the system is recovering automatically.')
+  lines.push('The previous process exited before this turn finished (turn aborted). Continuing now.')
   lines.push(`Session: ${sessionId}${turn === null ? '' : ` ／ interrupted turn: ${turn}`}`)
   if (pendingTools.length > 0) {
     lines.push('')
     lines.push(
-      `⚠️ These tools had a call but no result when the interruption happened (side effects unknown — they **may already have run**): ${formatPendingTools(pendingTools)}`,
+      `⚠️ Called with no result when the interruption happened (side effects unknown — they may already have run): ${formatPendingTools(pendingTools)}`,
     )
-    lines.push('   ⇒ First verify whether they took effect (was the file written? was the message sent?), then decide whether to redo them.')
-    lines.push('   ⛔ Do not replay that whole interrupted turn.')
+    lines.push('   ⇒ Verify whether they took effect before redoing them. Do not replay that whole interrupted turn.')
   }
   lines.push('')
-  /**
-   * 🔴🔴 **2026-11-10（owner 报障，platform-9047 现场）：这句话必须显式区分两种"没跑完"。**
-   *
-   * 修前只有一句「请接着完成该轮未完成的工作」。实测代价（owner 截图）：
-   * 那一轮其实是**正常结束、在等 owner 拍两个问题**（删测试行 ／ 要不要现在发 develop），
-   * 宿主重启把它记成 `turn/end{reason:{kind:'interrupted'}}` —— 与「干到一半被掐」
-   * **在读数上完全同形**。于是模型把「等授权」读成「有活没干完」，并自行推理出
-   * 「owner 之前说过要发 develop」⇒ **差点自己授权了一次对外发布**。
-   *
-   * 判据：**兜底能证明的只有「这一轮没收完」，它证明不了「这一轮该由我继续做」。**
-   * 「等人拍板」的轮次同样是「没收完」⇒ 必须由读的人自己分辨，⛔ 不能由这一段文字默认放行。
-   */
   lines.push('Please finish the unfinished work from that turn, then record progress in this trajectory\'s SESSION.md.')
   lines.push('')
-  lines.push('🔴 But first decide for yourself which kind of "unfinished" this is:')
-  lines.push('   · If it was cut off midway => carry on.')
-  lines.push('   · If it actually ENDED NORMALLY and was waiting for the owner to decide '
-    + '(a question, a list of options, waiting for "ship it / do not ship") '
-    + '=> ⛔ that is not unfinished work. **This message grants no authorization whatsoever**:')
-  lines.push('     do not perform the action that is being waited on just because "the system told you to continue", '
-    + 'and do not dig through history for an old authorization to substitute for it.')
-  lines.push('     Just restate the pending decision and wait for the answer.')
+  lines.push('First decide which kind of "unfinished" this is: cut off midway => carry on; ended normally and waiting for the owner to decide => not unfinished work — this message grants no authorization. Restate the pending decision and wait.')
   lines.push('')
-  lines.push('(Note: this is the ACC "interruption backstop"; it checks interrupted sessions every 5 minutes and continues them.')
-  lines.push('  A turn you stopped by hand is **not** resumed by it.)')
+  lines.push('(ACC interruption backstop; a turn you stopped by hand is **not** resumed by it.)')
   return lines.join('\n')
 }
 

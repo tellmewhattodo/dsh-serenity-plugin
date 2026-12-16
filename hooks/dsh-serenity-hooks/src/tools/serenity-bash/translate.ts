@@ -10,7 +10,7 @@ export type SerenityBashIr =
   | { op: 'root' }
   | { op: 'resolve'; target: string }
   | { op: 'exists'; target: string }
-  | { op: 'list'; target?: string; long?: boolean }
+  | { op: 'list'; targets: string[]; long?: boolean }
   | { op: 'tree'; target?: string; depth?: number; only?: 'files' | 'dirs' }
   | { op: 'relative'; target: string }
   | { op: 'mkdir'; targets: string[]; recursive: boolean }
@@ -32,6 +32,7 @@ export function pathOperandsOf(ir: SerenityBashIr): string[] {
     case 'delegate':
       return []
     case 'list':
+      return ir.targets.length === 0 ? ['.'] : [...ir.targets]
     case 'tree':
     case 'find':
       return ir.target === undefined ? [] : [ir.target]
@@ -155,14 +156,12 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
     case 'ls': {
       const parsed = parseArgs(args, { bool: ['-l'] })
       if (typeof parsed === 'string') return badArgs(`ls: ${parsed}`)
-      if (parsed.positional.length > 1) return badArgs('ls: usage: ls [-l] [path]')
-      const target = parsed.positional[0]
       const long = parsed.flags.has('-l')
       return {
         ok: true,
         ir: {
           op: 'list',
-          ...(target === undefined ? {} : { target }),
+          targets: parsed.positional,
           ...(long ? { long: true } : {}),
         },
       }
