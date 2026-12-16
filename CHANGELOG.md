@@ -14,6 +14,23 @@
 
 ---
 
+## v1.157.0 — 2026-12-16（**侧边栏以轨迹为主体：CCC 工作区只列活跃轨迹行；轨迹行右键菜单改为轨迹生命周期动作（置顶/重命名/复制标识/归档/详情）＋ `/serenity/trajectory-action` 与轨迹级置顶；`dsp-develop` 移除 `sys` 并补 9 个一等子命令；README 补 §3.3**）
+
+> **一句话**：owner 2026-12-16 两条令 —— 14:34「专注优化我们的会话栏吧 我希望它以轨迹作为主体而非会话」＋ 16:24「功能应当按照轨迹为中心进行设定」「完整考虑轨迹的生命周期进行设计实现」（＋ 16:4x「这个版本搞完该更README了」）。本版把左侧会话栏变成轨迹主体视图：CCC 工作区只保留活跃轨迹的载体行与空白新会话行；轨迹行的右键菜单与会话动作彻底分开，改为轨迹自己的生命周期动作（查看详情／置顶轨迹／重命名轨迹／复制轨迹标识／归档轨迹），并给服务端补上轨迹级写面（轨迹级置顶文件、`name.md` 改名、单向归档）。
+
+- **侧边栏轨迹主体视图（v1.157.0-dev.1）**
+  - 新只读端点 `GET /serenity/trajectory-catalog?workspace=<path>`（也认 `workspaceId`）：按工作区路径解析 CCC 根，返回该 CCC 全部活跃轨迹（名称/代号/载体/存续/唤醒/CRO/提示词/resident/model/pinned）；与 `/serenity/trajectories` 共用 `describeActiveTrajectories` 单一构造点；非 CCC 返回 `{root:null,trajectories:[]}`。
+  - vendored ui-workspace：`workspace/trajectory-catalog.ts` 取数（30s 轮询、失败保留上一轮）＋ 行投影；`tree.ts` `deriveGroups` 对 CCC 工作区只保留活跃轨迹载体行与空白新会话行（非轨迹会话不占位、不计入溢出），flat 列表同步过滤；CCC 分组展开文案改「展开其余 N 条轨迹」（8 语 locale）。
+- **轨迹中心动作菜单（v1.157.0-dev.2）**
+  - 服务端：`src/trajectory/pins.ts`（轨迹级置顶 `<CCC>/AGENT_SESSIONS/.trajectory-pins.json`，tmp+rename 原子写；读失败/坏形状 ⇒ 空清单）；`trajectory/core.ts` 新 `activeTrajectoryDirPath`（无路径分隔／非 `_`/`.` 前缀／真实目录）与 `writeTrajectoryName`（写 `name.md` 首行；空/多行/超 80 字符抛错）；`surface/http.ts` 新 `POST /serenity/trajectory-action`（只收 WebUI 客户端头 `x-serenity-ui`；`root` 必须 `cccRootForCwd(root) === root`；`dirName` 必须活跃轨迹目录名；动作封闭 `pin`/`unpin`/`rename`/`archive`；归档后清掉它的置顶记录）；`describeActiveTrajectories` 返回 `pinned`。
+  - 客户端：`ContextMenuTargetMap` 声明合并新目标族 `trajectory`（root/dirName/code/name/pinned/carrierSessionId）；`SessionNodeItem` 对轨迹行用 trajectory 目标（右键手势与 `…` 按钮同目标）、不渲染会话 hover 槽（宿主的置顶/归档快捷按钮）、不开放双击会话改名、置顶指示按轨迹级 `pinned`；`deriveGroups` 对 CCC 组以**轨迹级置顶**排前（不读宿主 session pin —— 会话只是可弃载体，换载体后 session pin 会丢），`deriveFlat` 同步；新 `trajectory-actions.ts`（POST ＋ `copyTextToClipboard` ＋ `serenity-trajectory-changed` 广播，catalog hook 与 `trajectory-sidebar` 立即重取）、`trajectory-dialogs.ts`（改名输入与归档确认纯 DOM 弹层）、`session-actions/trajectory-menus.ts`（四项动作，target `trajectory`）；「查看轨迹详情」改挂 trajectory 族（`registerTrajectoryMenu`，order -100）；8 语 locale 各加 8 key。
+- **`dsp-develop`：移除 `sys` 通配子命令 ＋ 补 9 个一等子命令**（owner 13:24 令「不应当存在，强化 dsp-develop 自身才合理」）：删 `SYS_ALLOWED` 与 `case 'sys'`；补 `tag` / `push-tag` / `ls-remote` / `log` / `show` / `amend` / `host-diff` / `http-get` / `ports`；`--help` 与 `--list` 同步。
+- **README**：`README.md` / `README.en.md` 新增 §3.3「侧边栏：以轨迹为主体」（行为表 ＋ `/serenity/trajectory-action` 说明）；英文补 `serenity_bash` 行与 §3.1 标题；`readme-sync` 同步包内 README。
+- **测试**：新增 `tests/workspace-trajectory-view.test.ts`（9）／`tests/trajectory-pins.test.ts`（2）／`tests/trajectory-row-menu.test.ts`（6，行为＋Rows 形态断言）；`trajectory-name.test.ts` 加改名与闸门用例；`api-status-api.test.ts` 加 trajectory-catalog 3 条与 trajectory-action 3 条（403/405/400/404、pin/unpin＋catalog 回读、rename＋archive＋pins 清理）；全量 **284 files / 4446 tests** 绿；变异靶逐条精确红（删 WebUI 头闸门 ⇒ api-status-api 红 2；忽略轨迹级置顶 ⇒ workspace-trajectory-view 红 1）。
+- 门禁读数与真机验收见 S142 LOG（3080 真机右键菜单全为轨迹动作、置顶落盘并切「取消置顶」、改名弹层可开可关）。
+
+---
+
 ## v1.156.0 — 2026-12-16（**注入面瘦身：中断续跑提示缩短 ＋ 文档 EAP 压缩；`serenity_bash` 三处使用摩擦修复**）
 
 > **一句话**：owner 2026-12-16 令「中断续跑的注入提示太长了 有必要短一些」＋「你自己过程中使用 serenity_bash 遇到的小问题也顺手优化掉」；同时把 CCC 侧注入文档（home-serenity SKILL.md ／ home-session SKILL.md ／ S142 `PROMPT.md`）按 EAP 压缩。**ACC 静态提示词块（`seams/system-prompt.ts` 九块与 `seams/work-register.ts`）内容不动**——owner 裁决「acc 的静态提示词内容不要动了」，回到 v1.155.0 原样（今天试改的压缩全部回退）。
@@ -6884,6 +6901,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.157.0 | 2026-12-16 | **侧边栏轨迹主体视图＋轨迹中心动作菜单**：新 `GET /serenity/trajectory-catalog`（CCC 工作区只列活跃轨迹载体行＋空白新会话行，展开文案「其余 N 条轨迹」）；轨迹行右键菜单改轨迹生命周期动作（查看详情/置顶轨迹/重命名轨迹/复制轨迹标识/归档轨迹，新 context-menu target 族 `trajectory`，不渲染会话 hover 槽、禁双击会话改名）；新 `POST /serenity/trajectory-action`＋`AGENT_SESSIONS/.trajectory-pins.json` 轨迹级置顶＋`writeTrajectoryName`(name.md 首行)＋单向归档并清置顶；`serenity-trajectory-changed` 即时刷新；`dsp-develop` 删 `sys` 补 9 个子命令；README §3.3；test **4446**。门禁见正文条目 |
 | v1.156.0 | 2026-12-16 | **注入面瘦身＋serenity_bash 使用摩擦**：`buildContinueText` 缩短（保留五条承重句，pending 时 ~1,130→600 字符）；`serenity_bash <command>` 前缀剥掉；`ls [-l] [path]...` 多操作数＋文件可列；`git status --short`；参考件名后缀分隔符 `" / "`→`","`；CCC 文档 EAP 压缩（home-serenity/home-session SKILL.md＋S142 PROMPT）；ACC 静态提示词块不动；test 4416。门禁见正文条目 |
 | v1.155.0 | 2026-12-16 | **工具面收敛到 `serenity_bash`**（owner A149 定案）：P1 八 delegate 命令（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory）＋ P2 `admin` 命令（container_admin config/msm 12 动作）＋ `msm` 最后吸收；`ABSORBED_TOOL_NAMES` 9 项（＋`containerFsReplaced` ⇒ 10 个旧工具注册面保留、模型侧恒隐）；`im-bridge`/`diagram`/`browser_slot` 保持独立；删 `serenity_bash` 的 `description` 参数；`ls -l`；description 重写（the single entry point，745 chars，上界 ≤800）；提示词与宁静号全套文档改新命令；test **4415**。门禁见正文条目 |
 | v1.154.0 | 2026-12-16 | **Phase 0：命令级白名单＋元数据表＋两层 help**。① `trajectory.json` `commands` 白名单（三态同 `tools`；越权 `COMMAND_DENIED` 126，`help` 恒可用；`container_admin validate` 查未知命令名、`list` 加 `commands` 列）；② `serenity-bash` 命令元数据加 `pathArgs`，写判定改由 `write` 派生（`guards.ts` 不再持第二份名单），service 路径守卫收敛单一咽喉（`pathOperandsOf`）；③ 两层 help：description 只列命令名（907→666 chars，−27%），用法进 `help <command>`。变异三靶红 2 / 5 / 18；test 4388。门禁见正文条目 |
