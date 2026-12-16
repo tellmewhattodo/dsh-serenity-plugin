@@ -1183,6 +1183,51 @@ export function trajectoryDisplayName(root: string, dirName: string): string {
   return readTrajectoryName(root, dirName) ?? trajectoryNameOf(dirName)
 }
 
+/** 轨迹显示名上限（与侧边栏单行可读长度对齐；超长会挤掉代号与时间） */
+export const MAX_TRAJECTORY_NAME_LENGTH = 80
+
+/**
+ * 校验 `dirName` 是 `AGENT_SESSIONS/` 下的**活跃轨迹目录名**，返回它的绝对路径。
+ *
+ * 判据（写动作的第一道闸）：不含路径分隔（防越界）、非 `_`/`.` 前缀（日志区与隐藏文件不是轨迹）、
+ * 真实存在且是目录。不命中 ⇒ `null`（调用方回 404，⛔ 不猜模糊匹配）。
+ */
+export function activeTrajectoryDirPath(root: string, dirName: string): string | null {
+  if (typeof dirName !== 'string' || dirName === '') return null
+  if (dirName.includes('/') || dirName.includes('\\') || dirName === '.' || dirName === '..') return null
+  if (dirName.startsWith('_') || dirName.startsWith('.')) return null
+  const dir = join(sessionsRoot(root), dirName)
+  try {
+    if (!statSync(dir).isDirectory()) return null
+  } catch {
+    return null
+  }
+  return dir
+}
+
+/**
+ * 写轨迹的显示名（`<轨迹目录>/name.md` 首行）。
+ *
+ * 只改名字，不动目录名（目录名是键与日期序，⛔ 改名会让绑定与引用全部错位）。
+ * tmp+rename 原子替换；`readTrajectoryName` 每次读盘 ⇒ 下一次渲染即生效，无需重启。
+ * @returns 归一化后的名字（trim 过）
+ */
+export function writeTrajectoryName(root: string, dirName: string, name: string): string {
+  const normalized = String(name ?? '').trim()
+  if (normalized === '') throw new Error('Trajectory name must not be empty')
+  if (/[\r\n]/.test(normalized)) throw new Error('Trajectory name must be a single line')
+  if (normalized.length > MAX_TRAJECTORY_NAME_LENGTH) {
+    throw new Error(`Trajectory name too long (max ${MAX_TRAJECTORY_NAME_LENGTH} chars)`)
+  }
+  const dir = activeTrajectoryDirPath(root, dirName)
+  if (dir === null) throw new Error(`Trajectory not found: "${dirName}"`)
+  const file = join(dir, TRAJECTORY_NAME_FILENAME)
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`
+  writeFileSync(tmp, `${normalized}\n`, 'utf-8')
+  renameSync(tmp, file)
+  return normalized
+}
+
 export interface ArchiveResult {
   message: string
   dirName: string

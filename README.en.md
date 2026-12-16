@@ -74,7 +74,7 @@ list — it cannot see it and cannot call it. The switch belongs to the human si
 
 ## 3 What you get
 
-### 3.1 Thirteen tools, two of them conditional
+### 3.1 Fourteen tools, two of them conditional
 
 > This inventory lives **here only** (the user's view: what you can do). Contract semantics — what
 > each action must do — are in §4 of the standard and are not duplicated here.
@@ -94,6 +94,7 @@ list — it cannot see it and cannot call it. The switch belongs to the human si
 | `localstore` | credentials and local preferences: `localstore.json` at the container root, not committed by default |
 | `container_admin` | the maintenance bay: `config` (manual index / trajectory constraint / current values) + `msm` (registry management) |
 | `browser_slot` | **browser slot manager** (up to 20 independent Chromes): `acquire` / `list` / `release` plus 19 page actions (`ax` / `click` / `fill` / `wait` / `upload` / `dialog` …). Slots carry ownership and state; if you forget to release one, **the watchman nudges the session holding it** |
+| `serenity_bash` | **limited bash-syntax entry** (borrows bash syntax, not real bash): one simple command at a time (`ls` / `tree` / `mkdir` / `rm` / `mv` / `cp` / `touch` / `find` / `info` …, `help` lists all), no shell, no command chaining; the same path guard as `container_fs` (outside / blacklist / governance files / credential hard list / write allow-list); pipes, redirections, variables, globs and multiple commands are refused; visible while safe mode is on (native bash when off) |
 | `im-bridge` ● | send messages to contacts (WeChat / Feishu): text, files, contacts, channel status |
 | `diagram` ● | tag source → diagram, rasterized **in-process** and pasted into the conversation (no browser, no files) |
 
@@ -150,6 +151,21 @@ experimental and **off by default** (toggle in the settings panel's "Tools" grou
 > **Why the last one is worth its own row**: it used to be a *rule* ("remember to rotate"). The
 > failure mode of a rule is that the agent forgets, **nothing signals it, and the log grows without
 > bound**. Moving it onto the rebuild path makes forgetting irrelevant.
+
+### 3.3 The sidebar: trajectories first
+
+Inside a container workspace (one with `.serenity`), the left session list shows **active trajectories**, not all sessions:
+
+| What you see | Meaning |
+|---|---|
+| One row = one trajectory | Line 1 is the trajectory name (first line of `<trajectory dir>/name.md`, falling back to the directory name); line 2 carries the code, the next wake time, or the host title (when there is nothing to say, the row drops back to one line) |
+| Only carrier rows are listed | Non-trajectory sessions take no slot; a trajectory without a carrier takes no slot either; the blank new-session row stays; extra trajectories fold behind "Show N more trajectories" |
+| Right-click = trajectory lifecycle actions | **View trajectory details** / **Pin trajectory** / **Rename trajectory** / **Copy trajectory ID** (the code, e.g. `S142`) / **Archive trajectory**. Host session actions (mark read/unread, fork, copy Session ID, archive session) do not appear on trajectory rows |
+| Pinning is trajectory-level | Stored in `<CCC>/AGENT_SESSIONS/.trajectory-pins.json`, **not** the host session pin — it survives a carrier replacement (rebuild opens a new session) |
+| Rename changes the display name only | Writes the first line of `<trajectory dir>/name.md`; the **directory name is untouched** (it is the key and the date order) |
+| Archive is the only irreversible change | One-way move into `AGENT_SESSIONS/_archived/` (directory and `SESSION.md` stay byte-identical) and the pin record is cleared; no in-UI unarchive (restore = move the directory back by hand) |
+
+> The write side lives in `POST /serenity/trajectory-action` (accepts WebUI clients only: `x-serenity-ui: 1`; `root` must resolve back to the same CCC root and `dirName` must be an active trajectory directory under `AGENT_SESSIONS/`; the action set is closed: `pin` / `unpin` / `rename` / `archive`). Since v1.157.0.
 
 ## 4 Outward-facing endpoints (optional)
 

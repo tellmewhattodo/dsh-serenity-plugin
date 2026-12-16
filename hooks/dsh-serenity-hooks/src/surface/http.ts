@@ -20,7 +20,11 @@ import { hostService, hostSessions } from '../host/access.js'
 import { withRouteDisposal } from '../host/effect.js'
 import { getStatus, setSafeMode } from './status.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
-import { parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryDisplayName } from '../trajectory/core.js'
+import {
+  parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryDisplayName,
+  writeTrajectoryName, archiveSession, activeTrajectoryDirPath,
+} from '../trajectory/core.js'
+import { readTrajectoryPins, setTrajectoryPinned } from '../trajectory/pins.js'
 import { isCroEnabled } from '../cro/core.js'
 import { hasTrajectoryPrompt } from '../trajectory/prompt.js'
 import { readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
@@ -54,6 +58,8 @@ const SUBSCRIPTIONS_PATH = '/serenity/subscriptions'
 const TRAJECTORIES_PATH = '/serenity/trajectories'
 /** `/serenity/trajectory-catalog` —— CCC 工作区的活跃轨迹清单（侧边栏轨迹主体视图的数据源）。 */
 const TRAJECTORY_CATALOG_PATH = '/serenity/trajectory-catalog'
+/** `/serenity/trajectory-action` —— 轨迹级写动作（置顶/重命名/归档），侧边栏轨迹行右键菜单的服务端（2026-12-16）。 */
+const TRAJECTORY_ACTION_PATH = '/serenity/trajectory-action'
 /** 图片落盘目录（CCC 根相对；S142 图片自动识别基础设施——粘贴图片落盘供 agent 经 CCC vlm MSM 自主处理） */
 export const IMAGE_UPLOAD_DIR = '_tmp/images_from_user'
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -349,10 +355,13 @@ export interface TrajectoryCatalogEntry {
   hasPrompt: boolean
   resident: boolean
   model?: string
+  /** 轨迹级置顶（`.trajectory-pins.json`；与宿主的 session pin 是两套） */
+  pinned: boolean
 }
 
 export function describeActiveTrajectories(root: string, ctx: Context): TrajectoryCatalogEntry[] {
   const alive = hostAliveProbe(ctx)
+  const pins = new Set(readTrajectoryPins(root))
   const wakesByDir = new Map<string, string[]>()
   let wakeOk = true
   try {
@@ -393,6 +402,7 @@ export function describeActiveTrajectories(root: string, ctx: Context): Trajecto
       cro: isCroEnabled(root, t.dirName),
       hasPrompt: hasTrajectoryPrompt(root, t.dirName),
       resident,
+      pinned: pins.has(t.dirName),
       ...(model !== undefined ? { model } : {}),
       ...(wakeOk ? { nextWakeAt, pendingWakes: at?.length ?? 0 } : {}),
     }
@@ -812,6 +822,69 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           return
         }
         sendJson(res, 200, { root, trajectories: describeActiveTrajectories(root, ctx) })
+      } catch (err: any) {
+        sendJson(res, 400, { error: err.message ?? String(err) })
+      }
+    },
+  })
+
+  // /serenity/trajectory-action：轨迹级写动作（置顶/取消置顶/重命名/归档）—— 轨迹行右键菜单的服务端（2026-12-16）。
+  //
+  // 闸门三条：只收 WebUI 客户端（`x-serenity-ui`，与 image-upload 同规格）；root 必须是真 CCC 根
+  // （`cccRootForCwd(root) === root`）；dirName 必须是活跃轨迹目录名（无路径分隔、非 `_`/`.` 前缀、
+  // 真实存在）。动作集合封闭四值。归档 = 单向移入 `_archived/`，随后清掉它的置顶记录。
+  webServer.register({
+    kind: 'exact',
+    path: TRAJECTORY_ACTION_PATH,
+    handler: async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method not allowed' })
+          return
+        }
+        if (!requireWebUi(req, res, '轨迹动作仅限 WebUI（client 专用）')) return
+        const raw = await readBody(req, 64 * 1024)
+        let body: { root?: unknown; dirName?: unknown; action?: unknown; name?: unknown }
+        try {
+          body = JSON.parse(raw) as typeof body
+        } catch {
+          sendJson(res, 400, { error: 'invalid JSON body' })
+          return
+        }
+        const root = typeof body.root === 'string' ? body.root : ''
+        if (root === '' || cccRootForCwd(root) !== root) {
+          sendJson(res, 400, { error: `not a CCC root: ${root}` })
+          return
+        }
+        const dirName = typeof body.dirName === 'string' ? body.dirName : ''
+        if (activeTrajectoryDirPath(root, dirName) === null) {
+          sendJson(res, 404, { error: `trajectory not found in active list: ${dirName}` })
+          return
+        }
+        const action = typeof body.action === 'string' ? body.action : ''
+        switch (action) {
+          case 'pin':
+            setTrajectoryPinned(root, dirName, true)
+            break
+          case 'unpin':
+            setTrajectoryPinned(root, dirName, false)
+            break
+          case 'rename': {
+            const name = writeTrajectoryName(root, dirName, typeof body.name === 'string' ? body.name : '')
+            sendJson(res, 200, { ok: true, action, dirName, name })
+            return
+          }
+          case 'archive': {
+            const result = archiveSession(root, dirName, false)
+            setTrajectoryPinned(root, dirName, false)
+            sendJson(res, 200, { ok: true, action, dirName, to: result.to })
+            return
+          }
+          default:
+            sendJson(res, 400, { error: `unknown trajectory action: ${action}` })
+            return
+        }
+        sendJson(res, 200, { ok: true, action, dirName })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })
       }

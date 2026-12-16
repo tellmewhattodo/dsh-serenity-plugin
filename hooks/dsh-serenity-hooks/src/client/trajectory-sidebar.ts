@@ -44,6 +44,7 @@
  * ⚠️ 三态语义不变：在跑 = `carrierAlive === true`／空闲 = `false`／**未知 = `null`（读不到）**，
  * 「未知」⛔ 不许并入「空闲」—— 合并会让一次 IO 抖动伪装成「这条轨迹没有载体」。
  */
+import { TRAJECTORY_CHANGED_EVENT } from './workspace/trajectory-actions.js'
 
 /** 一条轨迹在侧边栏需要的最小事实（来自 `/serenity/status` 的 `trajectories[]`） */
 export interface SidebarTrajectory {
@@ -1001,9 +1002,9 @@ export function registerTrajectoryMenu(
 ): () => void {
   const register = contextMenus.register as unknown as (c: {
     id: string
-    target: 'session'
+    target: 'trajectory'
     order: number
-    resolve: (target: { sessionId: string; displayTitle: string }) => Array<{
+    resolve: (target: { carrierSessionId: string }) => Array<{
       id: string
       label: string
       run: () => void
@@ -1012,11 +1013,11 @@ export function registerTrajectoryMenu(
 
   return register({
     id: 'serenity-trajectory-detail',
-    target: 'session',
+    target: 'trajectory',
     // 负数 order ⇒ 排在内建项（置顶/重命名/归档…）**之前**，因为它是本需求的主动作
     order: -100,
     resolve: (target) => {
-      const t = trajectoryOfSession(target.sessionId)
+      const t = trajectoryOfSession(target.carrierSessionId)
       if (t === null) return [] // ⛔ 不是轨迹 ⇒ 不贡献（不做死项）
       return [
         {
@@ -1260,6 +1261,9 @@ export function startTrajectorySidebar(): () => void {
   // CCC 根与轨迹清单会变（切换工作区 / 新建轨迹 / 载体换代）⇒ 定期刷新。
   // 30s 是**折中**：太密会打服务端，太疏则换工作区后装饰要等很久才撤。
   const poll = setInterval(refresh, 30_000)
+  // 轨迹级动作（改名/归档…）完成后立即重取名与载体集合，不等 30s 轮询
+  const onChanged = (): void => { refresh() }
+  window.addEventListener(TRAJECTORY_CHANGED_EVENT, onChanged)
 
   // DOM 变化时重扫（会话列表重渲染、展开分组、滚动加载）
   //
@@ -1318,6 +1322,7 @@ export function startTrajectorySidebar(): () => void {
 
   return () => {
     clearInterval(poll)
+    window.removeEventListener(TRAJECTORY_CHANGED_EVENT, onChanged)
     if (rt.timer !== null) { clearTimeout(rt.timer); rt.timer = null }
     if (rt.verifyHandle !== null) {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rt.verifyHandle)

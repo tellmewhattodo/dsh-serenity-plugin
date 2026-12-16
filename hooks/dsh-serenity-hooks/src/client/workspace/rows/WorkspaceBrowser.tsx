@@ -41,7 +41,9 @@ import {
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
-import { useTrajectoryCarrierSets } from '../trajectory-catalog.ts'
+import {
+  carrierIdsFromRows, trajectoryRowsBySession, useTrajectoryRows, type TrajectoryRowMap, type TrajectoryRowView,
+} from '../trajectory-catalog.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
 
@@ -289,8 +291,8 @@ type SessionTreeProps = Pick<
   setSessionOrder: (accountKey: string, order: readonly string[]) => void
   /** Registry-global pin and archive sets plus the archived-visibility choice. */
   rowState: SessionRowState
-  /** 工作区 → 活跃轨迹载体会话集合（只有 CCC 工作区有键；缺键 = 保持宿主原样）。 */
-  trajectoryCarriers: ReadonlyMap<string, ReadonlySet<SessionId>>
+  /** 工作区 → 轨迹载体会话的行身份（只有 CCC 工作区有键；缺键 = 保持宿主原样）。 */
+  trajectoryRows: TrajectoryRowMap
   /** Switch the archived filter back to the default hide-archived view. */
   onLeaveArchivedOnly: () => void
   /** Open the rename dialog from a row title double-click. */
@@ -359,10 +361,11 @@ function SessionTree({
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
-  nestWorkspaces, groupExpansion, setGroupExpanded, trajectoryCarriers,
+  nestWorkspaces, groupExpansion, setGroupExpanded, trajectoryRows,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, shortcuts,
 }: SessionTreeProps) {
+  const trajectoryCarriers = useMemo(() => carrierIdsFromRows(trajectoryRows), [trajectoryRows])
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
   const current = panelActive
@@ -415,8 +418,8 @@ function SessionTree({
     () => deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
       ungroupedOrder: ungroupedSessionIds,
-    }, trajectoryCarriers),
-    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, trajectoryCarriers],
+    }, trajectoryRows),
+    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, trajectoryRows],
   )
   useEffect(() => {
     for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
@@ -711,6 +714,7 @@ function FlatList({
   list, sessionIds, rowState, onLeaveArchivedOnly, useSessionStatus, useSessionAccess, open, onSessionRenameRequest,
   usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
   revealSessionId, onSessionRevealed, renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu, home, t,
+  trajectoryBySession,
 }: Pick<
   SessionTreeProps,
   | 'useSessionStatus'
@@ -732,13 +736,15 @@ function FlatList({
 > & {
   list: SessionListState
   sessionIds: readonly SessionId[]
+  /** 会话 id → 轨迹行身份（flat 视图用；轨迹行据此挂 trajectory 菜单与轨迹级置顶） */
+  trajectoryBySession?: ReadonlyMap<SessionId, TrajectoryRowView>
 }) {
   const revealSession = useCallback((node: SessionNode): void => { onSessionRevealed(node.id) }, [onSessionRevealed])
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
   const rows = useMemo(
-    () => deriveFlat(list, sessionIds, rowState, statuses),
-    [list, sessionIds, rowState, statuses],
+    () => deriveFlat(list, sessionIds, rowState, statuses, trajectoryBySession),
+    [list, sessionIds, rowState, statuses, trajectoryBySession],
   )
   const [drag, setDrag] = useState<DragState | null>(null)
   const dropCommitted = useRef(false)
@@ -1026,7 +1032,9 @@ export function WorkspaceBrowser({
     [orderState, archivedFilter],
   )
   const flatMemberIds = useMemo(() => sessionMemberIds(list), [list])
-  const trajectoryCarriers = useTrajectoryCarrierSets(workspaces)
+  const trajectoryRows = useTrajectoryRows(workspaces)
+  const trajectoryCarriers = useMemo(() => carrierIdsFromRows(trajectoryRows), [trajectoryRows])
+  const trajectoryBySession = useMemo(() => trajectoryRowsBySession(trajectoryRows), [trajectoryRows])
   const visibleFlatMemberIds = useMemo(() => {
     if (trajectoryCarriers.size === 0) return flatMemberIds
     const hidden = new Set<SessionId>()
@@ -1443,6 +1451,7 @@ export function WorkspaceBrowser({
                 list={list}
                 sessionIds={orderedFlatSessionIds}
                 rowState={rowState}
+                trajectoryBySession={trajectoryBySession}
                 onLeaveArchivedOnly={leaveArchivedOnly}
                 workspaceReady={workspaceReady}
                 animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
@@ -1480,7 +1489,7 @@ export function WorkspaceBrowser({
                 setGroupExpanded={actions.setGroupExpanded}
                 setSessionOrder={saveSessionOrder}
                 rowState={rowState}
-                trajectoryCarriers={trajectoryCarriers}
+                trajectoryRows={trajectoryRows}
                 onLeaveArchivedOnly={leaveArchivedOnly}
                 startSession={startSession}
                 open={guardedOpen}

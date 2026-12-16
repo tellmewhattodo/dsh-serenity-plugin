@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readTrajectoryName, trajectoryDisplayName } from '../src/trajectory/core.js'
+import { readFileSync } from 'node:fs'
+import { activeTrajectoryDirPath, readTrajectoryName, trajectoryDisplayName, writeTrajectoryName } from '../src/trajectory/core.js'
 import { withTempCcc } from './helpers/temp-dir.js'
 
 describe('轨迹命名：name.md（轨迹目录根固定文件）', () => {
@@ -34,6 +35,49 @@ describe('轨迹命名：name.md（轨迹目录根固定文件）', () => {
 
       t.write(`AGENT_SESSIONS/${noDesc}/name.md`, '   \n\n')
       expect(trajectoryDisplayName(t.path, noDesc)).toBe('platform-9231')
+    })
+  })
+})
+
+describe('writeTrajectoryName —— 改名只写 name.md 首行', () => {
+  it('写后立即可读（下一次读盘即生效），trim 掉首尾空白，不碰目录名', async () => {
+    await withTempCcc(async (t) => {
+      const dir = '2026-12-14--platform-9231'
+      t.write(`AGENT_SESSIONS/${dir}/SESSION.md`, '# SESSION\n')
+      expect(writeTrajectoryName(t.path, dir, '  平台新名字  ')).toBe('平台新名字')
+      expect(readTrajectoryName(t.path, dir)).toBe('平台新名字')
+      expect(trajectoryDisplayName(t.path, dir)).toBe('平台新名字')
+      // 目录名原样（改名不是 mv）
+      expect(activeTrajectoryDirPath(t.path, dir)).not.toBeNull()
+      expect(readFileSync(t.join('AGENT_SESSIONS', dir, 'SESSION.md'), 'utf-8')).toBe('# SESSION\n')
+    })
+  })
+
+  it('空名 / 多行 / 超长 / 目录不存在 ⇒ 抛错且 name.md 不被改', async () => {
+    await withTempCcc(async (t) => {
+      const dir = '2026-12-14--platform-9231'
+      t.write(`AGENT_SESSIONS/${dir}/name.md`, '原名\n')
+      expect(() => writeTrajectoryName(t.path, dir, '   ')).toThrow(/must not be empty/)
+      expect(() => writeTrajectoryName(t.path, dir, '甲\n乙')).toThrow(/single line/)
+      expect(() => writeTrajectoryName(t.path, dir, 'x'.repeat(81))).toThrow(/too long/)
+      expect(() => writeTrajectoryName(t.path, '2026-01-01--missing', '新名')).toThrow(/Trajectory not found/)
+      expect(readTrajectoryName(t.path, dir)).toBe('原名')
+    })
+  })
+})
+
+describe('activeTrajectoryDirPath —— 写动作的第一道闸', () => {
+  it('只认真实存在的活跃轨迹目录名（无路径分隔、非 _/. 前缀）', async () => {
+    await withTempCcc(async (t) => {
+      t.write('AGENT_SESSIONS/2026-12-14--ok/name.md', 'x')
+      t.write('AGENT_SESSIONS/_archived/2026-12-14--old/name.md', 'x')
+      expect(activeTrajectoryDirPath(t.path, '2026-12-14--ok')).not.toBeNull()
+      expect(activeTrajectoryDirPath(t.path, '../2026-12-14--ok')).toBeNull()
+      expect(activeTrajectoryDirPath(t.path, 'a/b')).toBeNull()
+      expect(activeTrajectoryDirPath(t.path, '_archived')).toBeNull()
+      expect(activeTrajectoryDirPath(t.path, '.trajectory-pins.json')).toBeNull()
+      expect(activeTrajectoryDirPath(t.path, '2026-12-14--nope')).toBeNull()
+      expect(activeTrajectoryDirPath(t.path, '')).toBeNull()
     })
   })
 })

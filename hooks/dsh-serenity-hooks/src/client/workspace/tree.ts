@@ -15,6 +15,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import type { TrajectoryRowMap, TrajectoryRowView } from './trajectory-catalog.ts'
 
 /** Group key for Sessions outside every Workspace. */
 export const UNGROUPED_KEY = ''
@@ -78,6 +79,11 @@ export interface SessionNode {
   updatedAt: number
   /** Workspace root the Session works in; absent when the Host reports none or an empty path. */
   cwd?: string
+  /**
+   * 这条会话是某条活跃轨迹的载体时的行身份（v1.157.0-dev.2）。
+   * 缺失 = 普通会话行：右键菜单仍是宿主的 `session` 族，置顶仍是宿主 session pin。
+   */
+  trajectory?: TrajectoryRowView
 }
 
 /** Session order selected by the Workspace browser. */
@@ -348,14 +354,14 @@ function groupByWorkspace(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
-  trajectoryCarriers?: ReadonlyMap<string, ReadonlySet<SessionId>>,
+  trajectoryRows?: TrajectoryRowMap,
 ): Group[] {
   const current = currentRowSessionId(list)
   const groups: Group[] = []
   const accounted = new Set<SessionId>()
   for (const workspace of workspaces) {
     const members: SessionSummary[] = []
-    const carriers = trajectoryCarriers?.get(workspace.workspaceId as string)
+    const carriers = trajectoryRows?.get(workspace.workspaceId as string)
     for (const id of workspace.sessionIds) {
       const summary = list.byId[id]
       if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
@@ -415,6 +421,7 @@ function sessionNode(
   statuses: SessionStatuses,
   pinned: ReadonlySet<SessionId>,
   archived: ReadonlySet<SessionId>,
+  trajectory?: TrajectoryRowView,
 ): SessionNode {
   const status = statuses.get(s.id)
   const pendingInteraction = visiblePendingKind(status?.pendingInteraction?.kind)
@@ -433,6 +440,7 @@ function sessionNode(
     updatedAt: s.updatedAt,
     ...(root === undefined || root === '' ? {} : { cwd: root }),
     ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
+    ...(trajectory === undefined ? {} : { trajectory }),
   }
 }
 
@@ -458,7 +466,7 @@ export function deriveGroups(
   rowState: SessionRowState,
   statuses: SessionStatuses,
   view: TreeView,
-  trajectoryCarriers?: ReadonlyMap<string, ReadonlySet<SessionId>>,
+  trajectoryRows?: TrajectoryRowMap,
 ): GroupNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
@@ -468,8 +476,14 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, trajectoryCarriers)) {
+  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, trajectoryRows)) {
     const expanded = expandedGroups.has(g.key)
+    const rowsInGroup = trajectoryRows?.get(g.key)
+    // 🔴 CCC 工作区的置顶以**轨迹级**为准（`trajectory.pinned`），⛔ 不读宿主的 session pin：
+    //    会话只是可弃载体，载体换代后 session pin 会丢（这正是轨迹级 .trajectory-pins.json 的理由）。
+    const groupPinned = rowsInGroup === undefined
+      ? pinned
+      : new Set<SessionId>([...rowsInGroup].filter(([, row]) => row.pinned).map(([id]) => id))
     groups.push({
       key: g.key,
       workspaceId: g.workspaceId,
@@ -480,8 +494,8 @@ export function deriveGroups(
       expanded,
       containsCurrent: g.key === currentGroup,
       sessions: expanded
-        ? sectionMembers(g.sessions, pinned, archived)
-          .map(session => sessionNode(session, list, statuses, pinned, archived))
+        ? sectionMembers(g.sessions, groupPinned, archived)
+          .map(session => sessionNode(session, list, statuses, groupPinned, archived, rowsInGroup?.get(session.id)))
         : [],
     })
   }
@@ -531,9 +545,16 @@ export function deriveFlat(
   sessionIds: readonly SessionId[],
   rowState: SessionRowState,
   statuses: SessionStatuses,
+  trajectoryBySession?: ReadonlyMap<SessionId, TrajectoryRowView>,
 ): SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
-  const pinned = new Set(rowState.pinnedSessionIds)
+  // 轨迹行以轨迹级置顶为准，普通行仍用宿主 session pin（flat 视图可能混有多个工作区）
+  const pinned = new Set<SessionId>(trajectoryBySession === undefined
+    ? rowState.pinnedSessionIds
+    : [
+        ...rowState.pinnedSessionIds.filter(id => !trajectoryBySession.has(id)),
+        ...[...trajectoryBySession].filter(([, row]) => row.pinned).map(([id]) => id),
+      ])
   const current = currentRowSessionId(list)
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
@@ -542,7 +563,7 @@ export function deriveFlat(
       : []
   })
   return sectionMembers(members, pinned, archived)
-    .map(session => sessionNode(session, list, statuses, pinned, archived))
+    .map(session => sessionNode(session, list, statuses, pinned, archived, trajectoryBySession?.get(session.id)))
 }
 
 /** Display label of each Session's Workspace: its first Workspace's title, else its cwd label. */

@@ -20,6 +20,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ContextMenuTarget } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
@@ -549,6 +550,22 @@ export function SessionNodeItem({
   const statuses = sessionStatuses(node, t)
   const primaryStatus = statuses[0]
   const showStatus = primaryStatus.state !== 'idle'
+  // 轨迹行：右键菜单目标从宿主的 `session` 族切到 `trajectory` 族（v1.157.0-dev.2）。
+  // 轨迹有自己的生命周期（唯一状态变化 = 归档），会话的读态/分叉/应用内打开对它没有意义。
+  const trajectory = node.trajectory
+  const menuTarget: ContextMenuTarget = trajectory === undefined
+    ? { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } }
+    : {
+        kind: 'trajectory',
+        value: {
+          root: trajectory.root,
+          dirName: trajectory.dirName,
+          code: trajectory.code,
+          name: trajectory.name,
+          pinned: trajectory.pinned,
+          carrierSessionId: node.id,
+        },
+      }
   // Archived rows hold their in-place grayed slot, so manual reorder cannot
   // move them. Pinned rows drag within the pinned block: the browser gates
   // their drop targets to fellow pinned rows.
@@ -601,7 +618,7 @@ export function SessionNodeItem({
       tabIndex={0}
 
       onClick={() => { onOpen(node.id) }}
-      {...getTriggerProps(row.blank ? undefined : { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } }, { onKeyDown: (event) => {
+      {...getTriggerProps(row.blank ? undefined : menuTarget, { onKeyDown: (event) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
         event.preventDefault()
@@ -652,7 +669,7 @@ export function SessionNodeItem({
         ref={titleRef}
         className={css.title}
         onMouseDown={armRename}
-        onDoubleClick={row.blank || !renamable ? undefined : requestRename}
+        onDoubleClick={row.blank || !renamable || trajectory !== undefined ? undefined : requestRename}
       >
         {title}
       </MarqueeText>
@@ -667,7 +684,7 @@ export function SessionNodeItem({
             {primaryStatus.trailingLabel ?? timeLabel(row.updatedAt, now, t)}
           </span>
           {renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
-          {row.pinned && !row.archived && <PinnedIndicator t={t} />}
+          {(trajectory !== undefined ? trajectory.pinned : row.pinned) && !row.archived && <PinnedIndicator t={t} />}
         </span>
       )}
       {/* The strip's clicks stay in the strip: the trigger and every
@@ -676,14 +693,16 @@ export function SessionNodeItem({
       {!row.blank && (
         <span className={css.rowActions} onClick={(e) => { e.stopPropagation() }}>
           {renderFactorySlot('contextMenu.button', {
-            target: { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } },
+            target: menuTarget,
             label: t('actions.session.aria', { name: title }),
             size: 'row',
             opener: menuOpener,
           })}
-          <span className={css.rowQuickActions}>
-            {renderSlot('sidebar.workspaces.session.row.action', { sessionId: node.id, displayTitle: row.title })}
-          </span>
+          {trajectory === undefined && (
+            <span className={css.rowQuickActions}>
+              {renderSlot('sidebar.workspaces.session.row.action', { sessionId: node.id, displayTitle: row.title })}
+            </span>
+          )}
         </span>
       )}
     </div>

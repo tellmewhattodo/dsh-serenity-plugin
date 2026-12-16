@@ -230,6 +230,8 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
           '/serenity/trajectories',
           // 2026-12-16：侧边栏「轨迹主体」视图的活跃轨迹清单
           '/serenity/trajectory-catalog',
+          // 2026-12-16：轨迹行右键菜单的写面（置顶/重命名/归档）
+          '/serenity/trajectory-action',
         ]
         for (const p of expected) expect(api.routes, `未注册：${p}`).toContain(p)
         // 🔴 否定面：退场端点不得残留（否则前端会拿到一个"永远空表"的假读数）
@@ -439,6 +441,82 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
     try {
       const r = await raw({ port: api.port, method: 'POST', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
       expect(r.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+  })
+
+  /**
+   * 🔴 `/serenity/trajectory-action`（2026-12-16 轨迹行右键菜单的写面）：
+   * 闸门 = 仅 POST ＋ WebUI 头 ＋ 真 CCC 根 ＋ 活跃轨迹目录名 ＋ 封闭动作集合；
+   * 置顶写 `.trajectory-pins.json`（catalog 回读 pinned）；改名写 name.md；归档移入 _archived/ 并清置顶。
+   */
+  it('🔴 /serenity/trajectory-action：非 POST ⇒ 405；无 WebUI 头 ⇒ 403 且盘上无副作用（正负成对）', async () => {
+    const dirName = '2026-12-16--act--动作'
+    mkdirSync(join(ccc, 'AGENT_SESSIONS', dirName), { recursive: true })
+    const api = await bootApi()
+    try {
+      const get = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectory-action' })
+      expect(get.status).toBe(405)
+      const noHeader = await raw({
+        port: api.port, method: 'POST', path: '/serenity/trajectory-action',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ root: ccc, dirName, action: 'pin' }),
+      })
+      expect(noHeader.status).toBe(403)
+      expect(existsSync(join(ccc, 'AGENT_SESSIONS', '.trajectory-pins.json'))).toBe(false)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 /serenity/trajectory-action：pin/unpin 写置顶且 catalog 回读 pinned；非法 root/dirName/action 拒绝', async () => {
+    const dirName = '2026-12-16--act--动作'
+    mkdirSync(join(ccc, 'AGENT_SESSIONS', dirName), { recursive: true })
+    const api = await bootApi()
+    try {
+      const post = (body: Record<string, unknown>): Promise<RawRes> =>
+        raw({ port: api.port, method: 'POST', path: '/serenity/trajectory-action', headers: UI_HEADERS, body: JSON.stringify(body) })
+      const catalogPinned = async (): Promise<boolean | undefined> => {
+        const r = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
+        const body = JSON.parse(r.body) as { trajectories: Array<{ dirName: string; pinned: boolean }> }
+        return body.trajectories.find(t => t.dirName === dirName)?.pinned
+      }
+      expect((await post({ root: plain, dirName, action: 'pin' })).status).toBe(400)
+      expect((await post({ root: ccc, dirName: '../x', action: 'pin' })).status).toBe(404)
+      expect((await post({ root: ccc, dirName, action: 'delete' })).status).toBe(400)
+      expect(await catalogPinned()).toBe(false)
+      expect((await post({ root: ccc, dirName, action: 'pin' })).status).toBe(200)
+      expect(await catalogPinned()).toBe(true)
+      expect((await post({ root: ccc, dirName, action: 'unpin' })).status).toBe(200)
+      expect(await catalogPinned()).toBe(false)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 /serenity/trajectory-action：rename 写 name.md 且 catalog 名称随之变；archive 移入 _archived/ 并清掉置顶', async () => {
+    const dirName = '2026-12-16--act--动作'
+    mkdirSync(join(ccc, 'AGENT_SESSIONS', dirName), { recursive: true })
+    const api = await bootApi()
+    try {
+      const post = (body: Record<string, unknown>): Promise<RawRes> =>
+        raw({ port: api.port, method: 'POST', path: '/serenity/trajectory-action', headers: UI_HEADERS, body: JSON.stringify(body) })
+      await post({ root: ccc, dirName, action: 'pin' })
+      const rename = await post({ root: ccc, dirName, action: 'rename', name: '轨迹新名' })
+      expect(rename.status).toBe(200)
+      expect(readFileSync(join(ccc, 'AGENT_SESSIONS', dirName, 'name.md'), 'utf-8')).toBe('轨迹新名\n')
+      const cat = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
+      const body = JSON.parse(cat.body) as { trajectories: Array<{ dirName: string; name: string; pinned: boolean }> }
+      expect(body.trajectories.find(t => t.dirName === dirName)).toMatchObject({ name: '轨迹新名', pinned: true })
+      const archive = await post({ root: ccc, dirName, action: 'archive' })
+      expect(archive.status).toBe(200)
+      expect(existsSync(join(ccc, 'AGENT_SESSIONS', dirName))).toBe(false)
+      expect(existsSync(join(ccc, 'AGENT_SESSIONS', '_archived', dirName, 'name.md'))).toBe(true)
+      const pins = JSON.parse(readFileSync(join(ccc, 'AGENT_SESSIONS', '.trajectory-pins.json'), 'utf-8')) as { pins: string[] }
+      expect(pins.pins).toEqual([])
+      // 归档后不在活跃清单 ⇒ 再点动作 404
+      expect((await post({ root: ccc, dirName, action: 'pin' })).status).toBe(404)
     } finally {
       await api.close()
     }
