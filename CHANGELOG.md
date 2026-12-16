@@ -14,6 +14,24 @@
 
 ---
 
+## v1.159.1 — 2026-12-16（**轨迹的 subagent 能力（专用提示词／工具面分流／恢复正文／原生压缩）＋ 关掉宿主 `subagent:identity` 注入 ＋ `praxis` 结果宿主层不折叠 ＋ `identityBlock` 入口说明**）
+
+> **一句话**：owner 2026-12-16 22:12 令重新定义轨迹的 subagent 能力（22:23 批五条），随后 22:4x~22:5x 追加两条（`list_agents` 主侧保留；CCC 内关掉宿主 `subagent:identity` 动态注入）并回复 A150「不 加大限制量到不超 或者专门给 praxis 豁免」、系统提示词适配「可以」。
+
+- **subagent 专用系统提示词**（`src/seams/system-prompt.ts`）：新 `subagentBlock()`／`subagentSystemPrompt(root, scope, sessionId)`；`principlesBlock(root, omit, {subagent})` 去掉轨迹句（`SESSION.md` / `AGENT_SESSIONS entry`）；全局与 scoped 两个 section 注册点按 `isSubagentSession` 分流。
+- **工具可见性分流**（`src/seams/guards.ts`）：`SUBAGENT_FAMILY_TOOL_NAMES`（7）／`MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS`（4：`subagent_fork`／`send_message`／`list_subagent_models`／`interrupt_agent`）／`computeVisibilitySources(…, {isSubagent})` 的 `subagentSurface` 源；子会话隐全家族，主 agent 留 `subagent`／`wait_agent`／`list_agents`；`decideGuard` 执行口同判。
+- **中断恢复按身份**（`src/trajectory/interrupted.ts` `buildSubagentContinueText` ＋ `src/wake/scheduler.ts`）：subagent 会话收专用续跑正文（不含 SESSION.md 字样），轨迹会话不变。
+- **`trajectory` 命令对子代禁**（`src/tools/serenity-bash/{index,service}.ts`）：subagent 上 `trajectory` ⇒ 126 `COMMAND_DENIED`。
+- **原生压缩**：删整个 compact 重注入缝（`src/seams/compact.ts`、`config.compactRetention` 与其测试）；`no-compaction` 钉 subagent 走宿主原生压缩。
+- **关掉宿主 `subagent:identity` 动态注入**：宿主该条目是 `required: true`（`suppressRuntimeContext()` 压不掉）⇒ `suppressAgentRuntimeContext` 在 agent 自身 scope 注册同名空文本条目遮掉（`ScopedLayers.merge` 近层胜）。
+- **`praxis` 结果不被宿主折叠**：新 `src/seams/uncapped-result-restore.ts` 以 `prepend` 挂 `tools/post-execute` 最外层，对 `serenity_bash` 的 uncapped 命令复原被 `dsh-spill-policy`（12500 token）折叠的 `content`；其余工具预算不动。
+- **`identityBlock` 入口说明**：加 `All ACC operations are commands of the \`serenity_bash\` tool (run \`help\` to list them).`
+- **文档**：`docs/trajectory-subagent-design.md`（定义＋§14 批复与 2b/2c）、`docs/serenity-bash-design.md` §4。
+- **测试**：全量 **283 files / 4465 tests** 绿；变异各精确红（subagent 侧四靶＋`list_agents` 一靶＋遮条目／复原／uncapped 守卫各一靶）。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.159.0 — 2026-12-16（**`diagram` 并入 `serenity_bash` 原生命令（常驻、去 `diagramEnabled` 开关）＋ `praxis` 内部方法输出不再被 32k 截断；工具面 3 个**）
 
 > **一句话**：owner 2026-12-16 两条令 —— 截图「对于我们内部的方法不要 truncated」（`serenity_bash praxis eap` 只回尾部）＋「diagram 也做到 serenity_bash 里去吧，变成常驻的，不再受开关控制，这是一种简化了」。
@@ -6951,6 +6969,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.159.1 | 2026-12-16 | **轨迹的 subagent 能力＋praxis 宿主层豁免**：subagent 专用提示词块／工具面分流（`subagentSurface`：子隐 7、主隐 4 留 `subagent`+`wait_agent`+`list_agents`）／恢复正文／`trajectory` 对子 126／删 compact 重注入缝（子走原生压缩）；`subagent:identity` 动态注入在 CCC 内遮掉；`seams/uncapped-result-restore.ts`（prepend 最外层复原 praxis 全文）；`identityBlock` 入口说明；test **4465**。门禁见正文条目 |
 | v1.159.0 | 2026-12-16 | **工具面 3 个＋praxis 不截断**：`diagram` 并入 `serenity_bash` 原生命令（常驻、去 `diagramEnabled` 开关；媒体结果带附件引用走 `renderImageBlock`）；`registry.uncapped` ⇒ `praxis` 输出不被 32k 截断；`REGISTERED_TOOLS` 3 项／`CONDITIONAL_TOOL_COUNT` 1；README §4.1/§4.3/§4.4；test **4439**。门禁见正文条目 |
 | v1.158.1 | 2026-12-16 | **中断续跑误注入修复＋同类静态审计**：中断兜底 `liveIds` 并上宿主 `agent.status=running`（修「在跑」表 30 分钟 TTL 到期后长轮被反复注入 continue）；`runningSessionIdsWithHostStatus` 同修 CRO 快照；兜底注入 10 分钟同轮去重窗；`docs/interrupted-injection-class-audit.md`；test **4437**。门禁见正文条目 |
 | v1.158.0 | 2026-12-16 | **原生命令模型＋工具面 4 个**：ACC 能力全部是 `serenity_bash` 原生命令（`native.ts` 直调能力 `run`，`planSerenityCommand`）；旧 10 个工具不再注册（删 `defineTool` 壳、删 `containerFsReplaced`/`absorbed` 源与 `ABSORBED_TOOL_NAMES`）；`help <command>` 带能力文档＋参数表；`tools` 旧名 → `serenity_bash` legacy 映射；README §4.1 四个工具＋新 §1.2 开发轨迹实例；test **4432**。门禁见正文条目 |
