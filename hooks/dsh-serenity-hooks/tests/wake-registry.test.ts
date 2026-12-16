@@ -1723,7 +1723,11 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
   }
 
   /** 一个能让兜底真正跑到"注入"的 ctx（注意 `agents.get` 对目标返回 undefined ⇒ 走冷载入） */
-  function safetyCtx(sent: string[], runningIds: string[] = []): unknown {
+  function safetyCtx(
+    sent: string[],
+    runningIds: string[] = [],
+    hostRunningId: string | null = null,
+  ): unknown {
     const agent = {
       session: { id: INTERRUPTED_ID, append: () => {} },
       followup: (m: { content: Array<{ text?: string }> }) => { sent.push(m.content[0]?.text ?? '') },
@@ -1739,11 +1743,25 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     //    ⇒ 现在改用真机制：`markTurnRunning(id)` 置位（并配 `__resetCroTurnsForTest()` 清态）。
     for (const id of runningIds) markTurnRunning(id, Date.now(), 1)
     const sessions = {
-      list: () => [{ id: 'sess-for-discovery', header: { cwd: root } }],
+      list: () => [
+        { id: 'sess-for-discovery', header: { cwd: root } },
+        ...(hostRunningId === null ? [] : [{ id: hostRunningId, header: { cwd: root } }]),
+      ],
     }
     return {
       sessions,
-      agents: { get: () => undefined }, // 冷会话：进程里没有
+      // 冷会话：进程里没有；`hostRunningId` 非空时那一条返回宿主自己的 status（在跑）
+      agents: {
+        get: (id: string) =>
+          hostRunningId !== null && id === hostRunningId
+            ? {
+                status: 'running',
+                // 🔴 必须真的可注入（steer）：否则即使兜底判错，也只会"注入失败"而不留下痕迹，
+                //   反向钉就会假绿（我把第一条用例写成只有 status 的壳就踩过）。
+                steer: (m: { content: Array<{ text?: string }> }) => { sent.push(m.content[0]?.text ?? '') },
+              }
+            : undefined,
+      },
       get: (name: string) => {
         if (name === 'sessions') return sessions
         if (name === 'sessionController') return { resolveAgent: async () => ({ agent }) }
@@ -1792,6 +1810,30 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     registerWakeScheduler(safetyCtx(sent, [INTERRUPTED_ID]) as never)
     await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).length > 0, 20_000)
     expect(sent, '该会话正在跑轮次，兜底不得再注入一次').toHaveLength(0)
+  }, 30_000)
+
+  /**
+   * 🔴🔴 **2026-12-16（owner 报障：「中断续跑在没事时也反复注入」）**：
+   * 「在跑」表只由 `agent/status=running` **一次性置位**、`TURN_TTL_MS`（30 分钟）到期即删
+   * —— 而 `agent/status` **只在状态跃迁时发** ⇒ 一轮**连跑超过 30 分钟**之后表里就没有它了
+   * （实测：本轨迹 turn 7 跑了 51 分钟 / 295 步，此后每拍被注入一条 continue）。
+   * ⇒ 判据必须补上**不会随时间作废**的那一路：宿主自己的 `agent.status`。
+   *
+   * 本用例把「表里没有（= TTL 过期后的形状）」＋「宿主说 running」两件事同时摆好：
+   * 只剩宿主那一路能挡住注入 ⇒ 拿掉它本用例必红。
+   */
+  it('🔴 2026-12-16 反向钉：宿主 agent.status=running 的会话即使不在「在跑」表里也不注入', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest() // 不在表里 = TTL 到期后的形状（这正是缺陷现场）
+    registerWakeScheduler(safetyCtx(sent, [], INTERRUPTED_ID) as never)
+    await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).length > 0, 20_000)
+    expect(sent, '宿主说自己正在跑轮次 ⇒ 不得注入 continue').toHaveLength(0)
   }, 30_000)
 
   /**

@@ -40,7 +40,7 @@ import type { NoticeKind } from '../cro/failure-notice.js'
 import { listRunningSessionIds, runningCarriersOf } from '../cro/turns.js'
 import { appendCroWakeLog } from '../cro/log.js'
 import { createResumeOne, projectDirNameForCwd, scanInterruptedSessions } from '../trajectory/interrupted.js'
-import { hostAgents, hostService } from '../host/access.js'
+import { hostAgents, hostService, hostSessions } from '../host/access.js'
 import { registerDisposer } from '../host/effect.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { createClock, type ClockOptions, type ClockRuntime } from './clock.js'
@@ -1452,6 +1452,23 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
      *   两处对"在跑"的认知**不可能再不一致**（A105 的全部目的就是这一条）。
      */
     const liveIds = new Set<string>(listRunningSessionIds(Date.now()))
+    /**
+     * 🔴🔴 **2026-12-16（owner 报障：「中断续跑在没事时也反复注入」）**：
+     * 上面那张表只由 `agent/status=running` **一次性置位**，且 `TURN_TTL_MS`（30 分钟）到期即删
+     * —— 而 `agent/status` **只在状态跃迁时发**（D244 已写死这条宿主义）。于是**一轮连着跑超过
+     * 30 分钟**（实测 turn 7：19:28 起、已 51 分钟 / 295 步）之后，表里就没有它了 ⇒ 扫描把这
+     * 条**正在跑的轮**读成「开了没收」（形态 B）⇒ 每拍注入一次 continue，把正在干的活反复打断。
+     *
+     * ⇒ 补一路**不会被时间作废**的权威：宿主自己的 `agent.status`（D243 已认它是唯一权威：
+     * `phase.kind === idle|maintenance` 才是空闲，其余皆 running）。
+     * ⚠️ 只能对**已载入**的会话查到（`sessions.list()`）；未载入的会话本来就不可能在跑。
+     */
+    for (const s of hostSessions(ctx)?.list?.() ?? []) {
+      const id = s.id ?? s.header?.id
+      if (typeof id !== 'string' || id === '') continue
+      const a = (agents?.get?.(id) ?? undefined) as { status?: unknown } | undefined
+      if (a?.status === 'running') liveIds.add(id)
+    }
 
     const projectDir = `${sessionsRootDir()}/${projectDirNameForCwd(root)}`
     const scan = scanInterruptedSessions(projectDir, { liveIds })
