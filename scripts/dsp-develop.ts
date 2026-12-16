@@ -626,6 +626,64 @@ function syncPackageReadme(): void {
   console.log(`[dsp-develop] ✓ 包内 README 已同步（README.md → hooks/dsh-serenity-hooks/README.md，${out.length} 字节）`)
 }
 
+/**
+ * 从 hooks/package.json 的 devDependencies 取宿主版本（`@deepseek-ai/dsh-agent` 固定档）。
+ * 取不到 ⇒ 让人显式传 `gate <host-version>`（或 `--skip-host`）：⛔ 不猜版本。
+ */
+function defaultHostVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(join(HOOKS_DIR, 'package.json'), 'utf-8')) as {
+      devDependencies?: Record<string, string>
+    }
+    const raw = (pkg.devDependencies?.['@deepseek-ai/dsh-agent'] ?? '').replace(/^[\^~]/, '').trim()
+    if (/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(raw)) return raw
+  } catch {
+    /* fallthrough */
+  }
+  fail('gate 无法从 devDependencies 推宿主版本 —— 显式传：gate <host-version>（或 --skip-host 跳过 typecheck-host）', 2)
+}
+
+/**
+ * `gate` —— release 轨门禁一条命令跑完（2026-12-16 owner：「复盘我们的开发流程，优化涉及的 MSM」）。
+ *
+ * 之前 release 轨要手敲 10 条子命令（version／lockfile／readme-sync／typecheck／typecheck-scripts／
+ * typecheck-host／test／coverage／build／pack-check）—— 漏一条**不报错**，且来回 10 次调用。
+ * 现在按「便宜先跑」顺序执行、遇红即停（打印第几步红）；`--dry-run` 只印步骤；
+ * `--skip-host` 跳过 typecheck-host（仅 dev 轨调试用，release 轨不得用）。
+ * ⚠️ gate 跑完后再 `publish --skip-gates`（publish 默认会重跑 typecheck/test/build/pack-check）。
+ */
+function cmdGate(rest: readonly string[] = []): void {
+  const dryRun = rest.includes('--dry-run')
+  const skipHost = rest.includes('--skip-host')
+  const explicitHost = rest.find((a) => !a.startsWith('--'))
+  const hostVersion = skipHost ? undefined : (explicitHost ?? defaultHostVersion())
+  const steps: Array<{ name: string; run: () => void }> = [
+    { name: 'version', run: () => cmdVersion() },
+    { name: 'lockfile', run: () => cmdLockfile() },
+    { name: 'readme-sync', run: () => syncPackageReadme() },
+    { name: 'typecheck', run: () => cmdTypecheck() },
+    { name: 'typecheck-scripts', run: () => cmdTypecheckScripts(true) },
+    { name: 'test', run: () => cmdTest() },
+    { name: 'coverage', run: () => cmdCoverage() },
+    { name: 'build', run: () => cmdBuild({ skipTypecheck: true }) },
+    { name: 'pack-check', run: () => verifyTarball() },
+  ]
+  if (hostVersion !== undefined) {
+    steps.push({ name: `typecheck-host ${hostVersion}`, run: () => cmdTypecheckHost(hostVersion) })
+  }
+  if (dryRun) {
+    console.log(`[dsp-develop] gate --dry-run（${steps.length} 步，遇红即停）:`)
+    steps.forEach((s, i) => console.log(`  ${i + 1}. ${s.name}`))
+    return
+  }
+  console.log(`[dsp-develop] gate：${steps.length} 步（遇红即停）`)
+  steps.forEach((step, i) => {
+    console.log(`\n[dsp-develop] ── [${i + 1}/${steps.length}] ${step.name} ──`)
+    step.run()
+  })
+  console.log(`\n[dsp-develop] ✓ gate 全绿（${steps.length} 步）`)
+}
+
 function cmdPublish(rest: string[] = []): void {
   // npm publish @shgroup/dsh-serenity-hooks（cwd=hooks；凭据走 ~/.npmrc；publishConfig.access=public 已声明）
   // 发布前先构建（lib/ 最新）；npm cache 指向可写临时目录（沙箱 ~/.npm 只读）
@@ -1206,19 +1264,30 @@ function cmdPushTag(version?: string, remote?: string): void {
   if (local.status !== 0) fail(`本地没有 tag ${name}（先 dsp-develop tag ${v}）`, 2)
   const tagObj = local.stdout.trim()
   const targets = remote ? [resolveKnownRemote(remote, 'push-tag')] : ['github', OMD_SH_REMOTE]
+  const readRemoteTag = (target: string): string => {
+    const ls = run('git', ['ls-remote', '--tags', target, `refs/tags/${name}`], {
+      cwd: REPO_ROOT, quiet: true, env: { GIT_SSH_COMMAND: GIT_SSH_GITHUB },
+    })
+    return ls.stdout.trim().split('\n')
+      .map((line) => line.split('\t')[0]?.trim() ?? '')
+      .find((s) => s !== '') ?? ''
+  }
   let bad = 0
   for (const target of targets) {
     if (target === OMD_SH_REMOTE) ensureRemote(OMD_SH_REMOTE, OMD_SH_URL)
     const push = run('git', ['push', target, `refs/tags/${name}`], {
       cwd: REPO_ROOT, quiet: true, env: { GIT_SSH_COMMAND: GIT_SSH_GITHUB },
     })
-    const ls = run('git', ['ls-remote', '--tags', target, `refs/tags/${name}`], {
-      cwd: REPO_ROOT, quiet: true, env: { GIT_SSH_COMMAND: GIT_SSH_GITHUB },
-    })
-    const remoteObj = ls.stdout.trim().split('\n')
-      .map((line) => line.split('\t')[0]?.trim() ?? '')
-      .find((s) => s !== '') ?? ''
-    if (ls.status === 0 && remoteObj === tagObj) {
+    let remoteObj = readRemoteTag(target)
+    // 2026-12-16 实测：push exit 0 后立刻 ls-remote 对 omdsh 返回空（传播竞态，1 秒后再读即对上）⇒
+    // 有界重试（3 次 × 1.5s）再判红，避免把「已推成功」报成失败。
+    if (push.status === 0 && remoteObj !== tagObj) {
+      for (let i = 0; i < 3 && remoteObj !== tagObj; i++) {
+        run('sleep', ['1.5'], { cwd: REPO_ROOT, quiet: true })
+        remoteObj = readRemoteTag(target)
+      }
+    }
+    if (remoteObj === tagObj) {
       console.log(`[dsp-develop] ✓ ${target} refs/tags/${name} = ${tagObj}`)
       continue
     }
@@ -4311,6 +4380,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       }
       case 'coverage': cmdCoverage(); break
       case 'build': cmdBuild(); break
+      case 'gate': cmdGate(rest); break
       case 'status': cmdStatus(); break
       case 'commit': cmdCommit(rest[0]); break
       case 'push': cmdPush(); break
@@ -4399,7 +4469,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       case 'dump-config': cmdDumpConfig(rest[0]); break
       case '--list':
       case 'list':
-        console.log('typecheck | typecheck-scripts | typecheck-cli（🔴 已退役） | typecheck-host <ver> | test [--filter] | coverage | build | status | commit <msg> | amend <msg> | push | version | bump <ver> | deploy [--list-copy-set] | npm-install [<profile>] [<version>] [<registry>] | verify-installed [<profile>] [--must <lit>] [--must-not <lit>] | restart-web | job [<id>|--prune] | host-probe [--registry <url>] | host-upgrade <ver|tag> [--registry <url>] [--dry-run] | session-doctor [--root <dir>] [--session <id>] [--json] [--deep] [--limit <n>] | session-repair [--root <dir>] [--session <id,...>] [--apply] [--backup-dir <dir>] [--min-age-min <n>] [--force] [--probe] [--json] | diag（🔴 已退役） | squash-history [<msg>] | github-push [--force] | tag <x.y.z> [<msg>] | push-tag <x.y.z> [<remote>] | ls-remote [<remote>] [<ref>] | log [<n>] | show <rev> | host-diff <verA> <verB> [out] | http-get <url> [--max-time <s>] | ports [<pattern>] | pack-check | readme-sync | publish | inspect-dsh <pattern> | host-fetch <ver> [pkg[@ver]] [--list]')
+        console.log('typecheck | typecheck-scripts | typecheck-cli（🔴 已退役） | typecheck-host <ver> | test [--filter] | coverage | build | gate [--dry-run] [--skip-host] [hostVer] | status | commit <msg> | amend <msg> | push | version | bump <ver> | deploy [--list-copy-set] | npm-install [<profile>] [<version>] [<registry>] | verify-installed [<profile>] [--must <lit>] [--must-not <lit>] | restart-web | job [<id>|--prune] | host-probe [--registry <url>] | host-upgrade <ver|tag> [--registry <url>] [--dry-run] | session-doctor [--root <dir>] [--session <id>] [--json] [--deep] [--limit <n>] | session-repair [--root <dir>] [--session <id,...>] [--apply] [--backup-dir <dir>] [--min-age-min <n>] [--force] [--probe] [--json] | diag（🔴 已退役） | squash-history [<msg>] | github-push [--force] | tag <x.y.z> [<msg>] | push-tag <x.y.z> [<remote>] | ls-remote [<remote>] [<ref>] | log [<n>] | show <rev> | host-diff <verA> <verB> [out] | http-get <url> [--max-time <s>] | ports [<pattern>] | pack-check | readme-sync | publish [--skip-gates] | read-dsh <path> [start] [end] | inspect-dsh <pattern> | host-fetch <ver> [pkg[@ver]] [--list] | dump-config [<pattern>]')
         break
       case '--schema': {
         const target = rest[0] ?? 'dsp-develop'
@@ -4418,7 +4488,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       case '-h':
       case undefined:
         console.log(`dsp-develop — dsh-serenity-plugin 开发操作 MSM（safe-mode 白名单通道）
-用法: dsp-develop <typecheck|typecheck-scripts|typecheck-host <ver>|typecheck-cli（🔴 已退役）|test|coverage|build|status|commit|amend|push|version|bump|deploy|npm-install|lockfile|restart-web|job|pack-check|readme-sync|publish|github-push|squash-history|tag|push-tag|ls-remote|log|show|host-diff|http-get|ports> [args]
+用法: dsp-develop <typecheck|typecheck-scripts|typecheck-host <ver>|typecheck-cli（🔴 已退役）|test|coverage|build|gate|status|commit|amend|push|version|bump|deploy|npm-install|lockfile|restart-web|job|pack-check|readme-sync|publish|github-push|squash-history|tag|push-tag|ls-remote|log|show|host-diff|http-get|ports|read-dsh|host-fetch|dump-config> [args]
   typecheck             tsc --noEmit（hooks 的 node + client 两面）。🔴 **不接受参数**（2026-12-11：曾静默忽略 --host 并照印"通过"）
   typecheck-scripts [--no-strict]  tsc --noEmit 覆盖 scripts/*.ts（开发工具面；默认 strict。A26-c）
   typecheck-host <ver>  用**仓库内解包的宿主**（先跑 host-fetch <ver>）对类型面做对账；两份派生 tsconfig，产物不进仓
@@ -4426,6 +4496,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   test [--filter <p>]   vitest run
   coverage              vitest run --coverage（阈值门禁见 vitest.config.ts）
   build                 tsc + tsdown 双 bundle
+  gate [--dry-run] [--skip-host] [hostVer]  🔴 **release 轨门禁一条命令**：version → lockfile → readme-sync → typecheck → typecheck-scripts → test → coverage → build → pack-check → typecheck-host <hostVer>（默认取 devDependencies；--skip-host 只给 dev 轨调试）；遇红即停；--dry-run 只印步骤。⚠️ gate 后 publish --skip-gates 免二次重跑
   status                git status + 版本
   commit <message>      git add -A + commit
   push                  git push origin（GitHub，SSH-443）
@@ -4450,6 +4521,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
                         ⚠️ 只验"代码在不在装机产物里"，⛔ 不验"真机跑得对不对"（须另做真调用）
   readme-sync           包内 README ← 仓库 README（机械同步，相对链接转绝对 URL）
   dump-config [pattern] dsh --dump-config（合成后的 profile 条目树；pattern 过滤）
+  read-dsh <path> [start] [end]  读 staging DSH 源码或任意文件的片段（绝对路径直接读；行范围 sed 式）
+  host-fetch <ver> [pkg[@ver]] [--list]  把某版本宿主解包进 _tmp/host-<ver>/（typecheck-host 的前置）
   publish               npm publish @shgroup/dsh-serenity-hooks（凭据走 ~/.npmrc）
                         🔴 尾部**自动推远端**（github ＋ omdsh）；推送失败**不阻断**、不判发布失败（npm 已成功）
                         🔴 落地核对**不再同步轮询 90s**：未成立就起后台 job，回执给 job id

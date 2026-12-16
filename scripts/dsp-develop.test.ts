@@ -479,3 +479,32 @@ test('log 1 能读到本仓提交（读数器真的读到了东西）', () => {
   expect(r.stdout.trim().split('\n').length).toBe(1)
   expect(r.stdout).toMatch(/[0-9a-f]{7,}/)
 })
+
+/**
+ * v1.159.1（owner 2026-12-16「复盘开发流程 优化涉及的 MSM」）：
+ * release 轨门禁收成一条 `gate`（之前手敲 10 条子命令，漏一条不报错）。
+ * 用 `--dry-run` 验步骤清单本身（既快又真实走 CLI）。
+ */
+test('gate --dry-run 列出全部 10 步门禁（含 typecheck-host 默认版本）', () => {
+  requireBun()
+  const r = runDshDevelop('gate', '--dry-run')
+  expect(r.status).toBe(0)
+  for (const step of ['version', 'lockfile', 'readme-sync', 'typecheck', 'typecheck-scripts', 'test', 'coverage', 'build', 'pack-check']) {
+    expect(r.stdout).toContain(step)
+  }
+  expect(r.stdout).toMatch(/typecheck-host \d+\.\d+\.\d+/)
+})
+
+test('gate --skip-host --dry-run ⇒ 不含 typecheck-host（显式跳过才跳过）', () => {
+  requireBun()
+  const r = runDshDevelop('gate', '--skip-host', '--dry-run')
+  expect(r.status).toBe(0)
+  expect(r.stdout).not.toContain('typecheck-host')
+})
+
+test('list 含 gate（新子命令在目录里可见）', () => {
+  requireBun()
+  const r = runDshDevelop('list')
+  const tokens = new Set(r.stdout.split('|').map((s) => s.trim().split(/\s+/)[0]))
+  expect(tokens.has('gate')).toBe(true)
+})
