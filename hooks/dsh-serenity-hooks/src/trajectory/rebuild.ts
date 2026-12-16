@@ -335,10 +335,10 @@ export async function queueRebuild(
     // （E↑：用户/agent 一眼知道该补哪一步，而不是拿到一个别的轨迹）。
     throw new Error(
       'Unable to determine the active SESSION.md for this session — checked (in order): ' +
-      'in-memory activation (cognitive_trajectory use in this process), [SESSION CONTEXT] events in this conversation, ' +
+      'in-memory activation (serenity_bash trajectory use in this process), [SESSION CONTEXT] events in this conversation, ' +
       'AGENT_SESSIONS/.bindings.json (authoritative binding), rebuild anchor in the surface. ' +
-      'None matched an existing SESSION.md. Run "cognitive_trajectory use <S###>" to bind this ' +
-      'conversation to a cognitive trajectory, then retry cognitive_trajectory rebuild. (No global fallback is applied on purpose — ' +
+      'None matched an existing SESSION.md. Run "serenity_bash trajectory use <S###>" to bind this ' +
+      'conversation to a cognitive trajectory, then retry `serenity_bash trajectory rebuild`. (No global fallback is applied on purpose — ' +
       'guessing could resume a different cognitive trajectory.)',
     )
   }

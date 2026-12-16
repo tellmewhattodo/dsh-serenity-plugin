@@ -3,14 +3,14 @@
  * 每条命令只接受声明过的参数形态；未知选项/参数个数不对 ⇒ 整条拒绝（INVALID_ARGS）。
  */
 
-import { SERENITY_BASH_COMMAND_NAMES } from './registry.js'
+import { SERENITY_BASH_COMMAND_NAMES, SERENITY_BASH_DELEGATE_COMMAND_NAMES } from './registry.js'
 import type { SerenityBashCall, SerenityBashFailure } from './parse.js'
 
 export type SerenityBashIr =
   | { op: 'root' }
   | { op: 'resolve'; target: string }
   | { op: 'exists'; target: string }
-  | { op: 'list'; target?: string }
+  | { op: 'list'; target?: string; long?: boolean }
   | { op: 'tree'; target?: string; depth?: number; only?: 'files' | 'dirs' }
   | { op: 'relative'; target: string }
   | { op: 'mkdir'; targets: string[]; recursive: boolean }
@@ -21,6 +21,7 @@ export type SerenityBashIr =
   | { op: 'reveal'; target: string }
   | { op: 'info'; target: string }
   | { op: 'find'; target?: string; pattern: string; maxDepth?: number; absolute: boolean }
+  | { op: 'delegate'; command: string; args: string[] }
   | { op: 'help'; target?: string }
 
 /** 该 IR 携带的路径操作数（顺序 = 元数据 `pathArgs` 声明顺序；service 用这一个咽喉逐条过守卫） */
@@ -28,6 +29,7 @@ export function pathOperandsOf(ir: SerenityBashIr): string[] {
   switch (ir.op) {
     case 'root':
     case 'help':
+    case 'delegate':
       return []
     case 'list':
     case 'tree':
@@ -132,6 +134,10 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
       },
     }
   }
+  // delegate 命令的参数合法性由 `planDelegate`（service 调用时）判定 —— 这里只交出原始字面量
+  if (SERENITY_BASH_DELEGATE_COMMAND_NAMES.includes(name)) {
+    return { ok: true, ir: { op: 'delegate', command: name, args: [...args] } }
+  }
   switch (name) {
     case 'pwd': {
       if (args.length !== 0) return badArgs('pwd: takes no arguments')
@@ -147,11 +153,19 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
       return { ok: true, ir: { op: 'exists', target: args[1]! } }
     }
     case 'ls': {
-      const parsed = parseArgs(args)
+      const parsed = parseArgs(args, { bool: ['-l'] })
       if (typeof parsed === 'string') return badArgs(`ls: ${parsed}`)
-      if (parsed.positional.length > 1) return badArgs('ls: usage: ls [path]')
+      if (parsed.positional.length > 1) return badArgs('ls: usage: ls [-l] [path]')
       const target = parsed.positional[0]
-      return { ok: true, ir: target === undefined ? { op: 'list' } : { op: 'list', target } }
+      const long = parsed.flags.has('-l')
+      return {
+        ok: true,
+        ir: {
+          op: 'list',
+          ...(target === undefined ? {} : { target }),
+          ...(long ? { long: true } : {}),
+        },
+      }
     }
     case 'tree': {
       const parsed = parseArgs(args, { bool: ['--files-only', '--dirs-only'], value: ['-L'] })

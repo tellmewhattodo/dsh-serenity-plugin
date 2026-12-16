@@ -1,5 +1,5 @@
 /**
- * serenity-bash 命令元数据表 —— 单一真相源（v1.154.0 起带 `pathArgs`）。
+ * serenity-bash 命令元数据表 —— 单一真相源（v1.154.0 起带 `pathArgs`；v1.155.0 起 delegate 命令）。
  * 工具 description ／ `help` 输出 ／ 错误消息里的可支持命令列表 ／ 写守卫的 write 判定都从这张表生成，别处不再手写第二份。
  */
 
@@ -8,21 +8,27 @@ export type SerenityBashPathArg =
   | { readonly kind: 'positional'; readonly index: number | 'all' }
   | { readonly kind: 'flag'; readonly flag: string }
 
+export type SerenityBashCommandKind = 'fs' | 'delegate'
+
 export interface SerenityBashCommandSpec {
   readonly name: string
   readonly usage: string
   readonly summary: string
-  /** 写类命令（safe-mode 黑名单／轨迹写白名单／治理文件保护走同一套守卫） */
+  /** 写类命令（safe-mode 黑名单／轨迹写白名单／治理文件保护走同一套守卫）；delegate 命令看 writeSubcommands */
   readonly write: boolean
   /** 该命令的路径操作数（顺序与 translator 产出的 paths 一致） */
   readonly pathArgs: readonly SerenityBashPathArg[]
+  /** 缺省 'fs'（内建文件命令）；'delegate' = 委托给其它 ACC 工具执行 */
+  readonly kind?: SerenityBashCommandKind
+  /** delegate 命令里哪些子命令是写类（写守卫的 action = `<命令> <子命令>`） */
+  readonly writeSubcommands?: readonly string[]
 }
 
 export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'pwd', usage: 'pwd', summary: 'print the working directory (the CCC root)', write: false, pathArgs: [] },
   { name: 'realpath', usage: 'realpath <path>', summary: 'resolve a path inside the CCC root', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
   { name: 'test', usage: 'test -e <path>', summary: 'exit 0 if the path exists, 1 otherwise', write: false, pathArgs: [{ kind: 'positional', index: 1 }] },
-  { name: 'ls', usage: 'ls [path]', summary: 'list directory entry names (one per line)', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
+  { name: 'ls', usage: 'ls [-l] [path]', summary: 'list directory entries (one per line; -l adds type/size/mtime)', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
   { name: 'tree', usage: 'tree [-L <n>] [--files-only|--dirs-only] [path]', summary: 'print a directory tree (depth 1..10, default 3)', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
   { name: 'relpath', usage: 'relpath <path>', summary: 'print a path relative to the CCC root', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
   { name: 'mkdir', usage: 'mkdir [-p] <dir>...', summary: 'create directories (-p creates missing parents)', write: true, pathArgs: [{ kind: 'positional', index: 'all' }] },
@@ -33,18 +39,40 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'reveal', usage: 'reveal <path>', summary: 'open the path in the OS file manager', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
   { name: 'info', usage: 'info <path>', summary: 'print file metadata', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
   { name: 'find', usage: 'find [path] -name <pattern> [--maxdepth <n>] [--absolute]', summary: 'search entries by name (glob or substring)', write: false, pathArgs: [{ kind: 'positional', index: 0 }] },
+  // ── v1.155.0 起：P1 吸收的 delegate 命令（委托给其它 ACC 工具；写判定看 writeSubcommands） ──
+  { name: 'dashboard', usage: 'dashboard [health|time|diag]', summary: 'container instruments (health / time / diag; default health)', write: false, pathArgs: [], kind: 'delegate' },
+  { name: 'praxis', usage: 'praxis [eap|neat|cce|ontology]', summary: 'load a cognitive framework (omitted = the index)', write: false, pathArgs: [], kind: 'delegate' },
+  { name: 'ontology', usage: 'ontology <init|check|explain|verify|review|compliance|viz> <file> [--level L] [--template T] [--skills dir] [--format F] [--png]', summary: 'ontology engine (Turtle judgement sets)', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['init'] },
+  { name: 'git', usage: 'git <status|log [n]|diff [path] [--staged] [--ref R]|commit -m msg [paths...] [--no-push]|push|pull>', summary: 'CCC git operations', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['commit', 'push', 'pull'] },
+  { name: 'msm', usage: 'msm [--help <name>] [name] [args...]', summary: 'run a registered CCC MSM (no name = index; --help = usage)', write: false, pathArgs: [], kind: 'delegate' },
+  { name: 'localstore', usage: 'localstore <list|get|set|unset|show|doc> [name] [value] [--scope credential|config]', summary: 'credential / config store (localstore.json)', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['set', 'unset'] },
+  { name: 'skill', usage: 'skill <guide|create|check|review|index|status> [name]', summary: 'serenity-skill creator', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['create'] },
+  { name: 'trajectory', usage: 'trajectory <list|show|create|use|rebuild|archive|uid|send-now|send-later|cro-guide|resident> [...]', summary: 'cognitive trajectory lifecycle and delivery', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['create', 'use', 'archive', 'rebuild', 'send-now', 'send-later'] },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]
 
 export const SERENITY_BASH_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMMANDS.map((c) => c.name)
 
-/** 写类命令名（由元数据 `write` 派生；guards.ts 的 isWriteTool 直接消费本集合） */
+/** delegate 命令名（v1.155.0） */
+export const SERENITY_BASH_DELEGATE_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMMANDS
+  .filter((c) => c.kind === 'delegate')
+  .map((c) => c.name)
+
+/** 写类内建命令名（由元数据 `write` 派生） */
 export const SERENITY_BASH_WRITE_COMMAND_NAMES: ReadonlySet<string> = new Set(
-  SERENITY_BASH_COMMANDS.filter((c) => c.write).map((c) => c.name),
+  SERENITY_BASH_COMMANDS.filter((c) => c.kind !== 'delegate' && c.write).map((c) => c.name),
 )
 
-export function isSerenityBashWriteCommand(name: string): boolean {
-  return SERENITY_BASH_WRITE_COMMAND_NAMES.has(name)
+/** 写动作全集：内建写命令名 ＋ delegate 的 `<命令> <子命令>`（写守卫用同一个 action 串） */
+export const SERENITY_BASH_WRITE_ACTIONS: ReadonlySet<string> = new Set([
+  ...SERENITY_BASH_WRITE_COMMAND_NAMES,
+  ...SERENITY_BASH_COMMANDS
+    .filter((c) => c.kind === 'delegate')
+    .flatMap((c) => (c.writeSubcommands ?? []).map((s) => `${c.name} ${s}`)),
+])
+
+export function isSerenityBashWriteCommand(action: string): boolean {
+  return SERENITY_BASH_WRITE_ACTIONS.has(action)
 }
 
 /** `help` 输出 = 一行一条「用法 — 说明」 */
@@ -56,7 +84,12 @@ export function serenityBashHelpText(): string {
 export function serenityBashHelpFor(name: string): string | null {
   const spec = SERENITY_BASH_COMMANDS.find((c) => c.name === name)
   if (spec === undefined) return null
-  return `${spec.usage} — ${spec.summary}\n${spec.write ? 'write command (takes the write guard)' : 'read-only command'}`
+  const writeText = spec.kind === 'delegate'
+    ? (spec.writeSubcommands !== undefined && spec.writeSubcommands.length > 0
+        ? `write subcommands: ${spec.writeSubcommands.join(', ')}`
+        : 'read-only command')
+    : (spec.write ? 'write command (takes the write guard)' : 'read-only command')
+  return `${spec.usage} — ${spec.summary}\n${writeText}`
 }
 
 /** 工具 description：声明支持的命令范围（生成，不手写）；v1.154.0 起只列命令名，用法交给 `help <command>` */

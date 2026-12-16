@@ -110,7 +110,7 @@ describe('交接提醒（HANDOVER）：rebuild ≡ reconstruct 共用一条注�
     // 唯一动作：写便签 → 调 rebuild（旧会话标题命名已删，rebuild 不再要 --summary）
     expect(text).toContain('LOG/LOG.md')
     expect(text).toContain('## Handover note')
-    expect(text).toContain('cognitive_trajectory rebuild')
+    expect(text).toContain('serenity_bash trajectory rebuild')
     expect(text).not.toContain('--summary')
     // 🔴 反向钉：⛔ 不得出现选路信息 —— 走哪条路是机械的账，会话不需要知道
     expect(text).not.toContain('reconstruct')
@@ -127,7 +127,7 @@ describe('交接提醒（HANDOVER）：rebuild ≡ reconstruct 共用一条注�
     expect(text).not.toContain('MANDATORY') // token 不再分档
     expect(text).toContain('STOP')
     expect(text).toContain('## Handover note')
-    expect(text).toContain('cognitive_trajectory rebuild')
+    expect(text).toContain('serenity_bash trajectory rebuild')
   })
 })
 

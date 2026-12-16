@@ -305,12 +305,12 @@ describe('轨迹跟踪器 rebuild（v1.22.4 定稿：复用旧会话 + turn 结�
     expect(result.anchor).toContain(`SESSION.md path: AGENT_SESSIONS/${dirName}/SESSION.md`)
   })
 
-  it('queueRebuild：无任何会话上下文 → 抛错引导 cognitive_trajectory use（v1.24.11 绝不写虚假路径）', async () => {
+  it('queueRebuild：无任何会话上下文 → 抛错引导 serenity_bash trajectory use（v1.24.11 绝不写虚假路径）', async () => {
     const session = fakeSession([10])
     const ctx = { sessions: { get: () => session } } as never
     await expect(
       queueRebuild(ctx, { root: dir, summary: '无上下文', agentCwd: dir, dshSessionId: 'solo' }),
-    ).rejects.toThrow(/cognitive_trajectory use/)
+    ).rejects.toThrow(/serenity_bash trajectory use/)
     expect(pendingRebuildSnapshot().has('solo')).toBe(false)
   })
 
@@ -532,7 +532,7 @@ describe('F2: 交接提醒（HANDOVER，D64：注入不带消耗/阈值数值）
     expect(t).not.toMatch(/Context usage at/)
     expect(t).toContain('LOG/LOG.md')
     expect(t).toContain('## Handover note')
-    expect(t).toContain('cognitive_trajectory rebuild')
+    expect(t).toContain('serenity_bash trajectory rebuild')
     // 选路信息不得出现（走哪条路是机械的账）
     expect(t).not.toContain('reconstruct')
   })

@@ -1,9 +1,10 @@
 /**
- * serenity-bash 执行层：校验 → 命令级白名单 → 路径守卫（单一咽喉）→ IR 落到 container_fs 的同一套实现 → bash-tool 形态输出。
+ * serenity-bash 执行层：校验 → 命令级白名单 → 路径守卫（单一咽喉）→ IR 落到容器文件实现（`runCcFs`）或委派给其它 ACC 工具 → bash-tool 形态输出。
  *
  * 与 bash tool 的「出入」对齐（2026-12-16 owner 令）：
  *  - 输出 = stdout ／ `[stderr]` 段 ／ `[exit code: N]` 标记；空输出 → `(no output)`；非零退出码是结果不是异常。
  *  - 只有基础设施失败（无 CCC 根、参数校验）才抛错；命令级失败一律走 stderr + 退出码。
+ *  - 文件命令走同步 `runSerenityBash`；delegate 命令（v1.155.0 P1 吸收）必须走异步 `runSerenityBashWithDelegates`。
  */
 
 import { existsSync, realpathSync } from 'node:fs'
@@ -14,6 +15,7 @@ import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, type CcFsArgs } from '../fs/service.js'
 import { parseSerenityBash } from './parse.js'
 import { pathOperandsOf, translateCall, type SerenityBashIr } from './translate.js'
+import { planDelegate, type DelegatePlan } from './delegate.js'
 import { serenityBashHelpFor, serenityBashHelpText } from './registry.js'
 
 export const SERENITY_BASH_MAX_SCRIPT_BYTES = 8192
@@ -33,6 +35,9 @@ export interface SerenityBashRunOptions {
   trajectoryConstraint?: TrajectoryConstraint | null
   sessionId?: string
 }
+
+/** 委派执行器：把一条已规划好的 delegate 调用交给真实工具，返回给模型看的文本（index.ts 注入） */
+export type SerenityBashDelegateRunner = (plan: DelegatePlan) => Promise<string>
 
 /** 输出渲染：与 dsh-tool-bash 的 renderResult 同形（stdout → [stderr] 段 → 标记行） */
 export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string {
@@ -75,6 +80,13 @@ interface TreeEntryLite {
   children?: TreeEntryLite[]
 }
 
+interface ListEntryLite {
+  name: string
+  type?: string
+  sizeHuman?: string
+  mtime?: string
+}
+
 function renderTreeEntries(entries: readonly TreeEntryLite[], indent = ''): string[] {
   const lines: string[] = []
   for (const e of entries) {
@@ -82,6 +94,16 @@ function renderTreeEntries(entries: readonly TreeEntryLite[], indent = ''): stri
     if (e.children !== undefined && e.children.length > 0) lines.push(...renderTreeEntries(e.children, `${indent}  `))
   }
   return lines
+}
+
+/** `ls -l` 一行：类型位 ＋ 大小（右对齐）＋ mtime（到分钟）＋ 名字；数据全部来自 `runCcFs('list')` 的 FileInfo */
+function formatLongListEntry(e: ListEntryLite): string {
+  const typeChar = e.type === 'dir' ? 'd' : e.type === 'symlink' ? 'l' : e.type === 'file' ? '-' : '?'
+  const size = (e.sizeHuman ?? '?').padStart(8)
+  const mtime = typeof e.mtime === 'string' && e.mtime.length >= 16
+    ? e.mtime.slice(0, 16).replace('T', ' ')
+    : '?'
+  return `${typeChar} ${size} ${mtime} ${e.name}`
 }
 
 function capStream(text: string): string {
@@ -103,9 +125,9 @@ function normaliseOutput(ir: SerenityBashIr, value: unknown): SerenityBashOutcom
       return { stdout: '', stderr: '', exitCode: exists ? 0 : 1 }
     }
     case 'list': {
-      const entries = (value as { entries?: Array<{ name: string }> }).entries ?? []
-      const names = entries.map((e) => e.name)
-      return textOut(names.join('\n'))
+      const entries = (value as { entries?: ListEntryLite[] }).entries ?? []
+      const lines = ir.long === true ? entries.map(formatLongListEntry) : entries.map((e) => e.name)
+      return textOut(lines.join('\n'))
     }
     case 'tree': {
       const entries = (value as { entries?: TreeEntryLite[] }).entries ?? []
@@ -138,22 +160,35 @@ function helpOutcome(target: string | undefined): SerenityBashOutcome {
   return { stdout: `${text}\n`, stderr: '', exitCode: 0 }
 }
 
-export function runSerenityBash(script: string, options: SerenityBashRunOptions): SerenityBashOutcome {
+interface PreparedRun {
+  root: string
+  baseRel: string
+  ir: SerenityBashIr
+  commandName: string
+  /** 路径守卫的单一咽喉：越界/凭据硬名单/治理文件/黑名单/写白名单 + symlink 逃逸；通过则回归一后的相对路径 */
+  checkPath: (value: string, action: string) => SerenityBashOutcome | string
+}
+
+/** 校验、白名单与守卫闭包（同步与异步两个入口共用；无副作用） */
+function preflight(
+  script: string,
+  options: SerenityBashRunOptions,
+): { refused: SerenityBashOutcome } | { prepared: PreparedRun } {
   const root = resolve(options.root)
   if (Buffer.byteLength(script, 'utf8') > SERENITY_BASH_MAX_SCRIPT_BYTES) {
-    return fail(`LIMIT_EXCEEDED: script exceeds ${SERENITY_BASH_MAX_SCRIPT_BYTES} bytes`, 2)
+    return { refused: fail(`LIMIT_EXCEEDED: script exceeds ${SERENITY_BASH_MAX_SCRIPT_BYTES} bytes`, 2) }
   }
   const parsed = parseSerenityBash(script)
   if (!parsed.ok) {
-    return fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2)
+    return { refused: fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2) }
   }
   const translated = translateCall(parsed.call)
   if (!translated.ok) {
     const code = translated.failure.code === 'UNSUPPORTED_COMMAND' ? 127 : 2
-    return fail(`${translated.failure.code}: ${translated.failure.message}`, code)
+    return { refused: fail(`${translated.failure.code}: ${translated.failure.message}`, code) }
   }
   const ir = translated.ir
-  if (ir.op === 'help') return helpOutcome(ir.target)
+  if (ir.op === 'help') return { refused: helpOutcome(ir.target) }
 
   // v1.152.0（owner 2026-12-16 令）：cwd 固定为 CCC 根（不接 workdir 参数）
   const base = root
@@ -166,14 +201,13 @@ export function runSerenityBash(script: string, options: SerenityBashRunOptions)
   const commandName = parsed.call.name
   const allowedCommands = trajectoryConstraint?.commands
   if (allowedCommands !== undefined && !allowedCommands.includes(commandName)) {
-    return fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126)
+    return { refused: fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126) }
   }
 
   // pwd = 虚拟 cwd（固定 = CCC 根）
-  if (ir.op === 'root') return { stdout: `${base}\n`, stderr: '', exitCode: 0 }
-  const baseRel = relative(root, base) || '.'
+  if (ir.op === 'root') return { refused: { stdout: `${base}\n`, stderr: '', exitCode: 0 } }
 
-  const checkPath = (value: string): SerenityBashOutcome | string => {
+  const checkPath = (value: string, action: string): SerenityBashOutcome | string => {
     if (/[*?[\]]/.test(value)) {
       return fail(`UNSUPPORTED_SYNTAX: globbing is not supported in path: ${value}`, 2)
     }
@@ -184,7 +218,7 @@ export function runSerenityBash(script: string, options: SerenityBashRunOptions)
       safeModeOn,
       blacklist,
       pathArg: abs,
-      action: commandName,
+      action,
       trajectoryConstraint,
     })
     if (decision.deny !== undefined) return fail(`PATH_DENIED: ${decision.deny}`, 126)
@@ -193,10 +227,15 @@ export function runSerenityBash(script: string, options: SerenityBashRunOptions)
     return relative(root, abs) || '.'
   }
 
-  // 单一咽喉：该命令的所有路径操作数都在这里逐条过守卫，再按原值取回归一后的相对路径。
+  return { prepared: { root, baseRel: relative(root, base) || '.', ir, commandName, checkPath } }
+}
+
+/** 内建文件命令：路径操作数在进入执行前逐条过守卫（单一咽喉），再落 `runCcFs` */
+function executeFs(run: PreparedRun): SerenityBashOutcome {
+  const { root, baseRel, ir, commandName, checkPath } = run
   const checked = new Map<string, string>()
   for (const operand of pathOperandsOf(ir)) {
-    const relOrFail = checkPath(operand)
+    const relOrFail = checkPath(operand, commandName)
     if (typeof relOrFail !== 'string') return relOrFail
     checked.set(operand, relOrFail)
   }
@@ -275,4 +314,48 @@ export function runSerenityBash(script: string, options: SerenityBashRunOptions)
     return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
   }
   return normaliseOutput(ir, value)
+}
+
+/** 同步入口（内建文件命令；delegate 命令需走 `runSerenityBashWithDelegates`） */
+export function runSerenityBash(script: string, options: SerenityBashRunOptions): SerenityBashOutcome {
+  const pre = preflight(script, options)
+  if ('refused' in pre) return pre.refused
+  if (pre.prepared.ir.op === 'delegate') {
+    return fail(`COMMAND_FAILED: "${pre.prepared.ir.command}" is a delegated command and needs the async tool entry`, 1)
+  }
+  return executeFs(pre.prepared)
+}
+
+/** 异步入口（文件命令 ＋ delegate 命令）：delegate 的写动作先按 action=`<命令> <子命令>` 逐路径过守卫，再交给注入的执行器 */
+export async function runSerenityBashWithDelegates(
+  script: string,
+  options: SerenityBashRunOptions,
+  delegate: SerenityBashDelegateRunner,
+): Promise<SerenityBashOutcome> {
+  const pre = preflight(script, options)
+  if ('refused' in pre) return pre.refused
+  const run = pre.prepared
+  if (run.ir.op !== 'delegate') return executeFs(run)
+
+  const planned = planDelegate(run.ir.command, run.ir.args)
+  if (!planned.ok) return fail(`INVALID_ARGS: ${planned.message}`, 2)
+  const plan = planned.plan
+  const writeAction = plan.writeAction
+  if (writeAction !== undefined) {
+    for (const path of plan.guardPaths) {
+      const relOrFail = run.checkPath(path, writeAction)
+      if (typeof relOrFail !== 'string') return relOrFail
+    }
+  }
+  let text: string
+  try {
+    text = await delegate(plan)
+  } catch (error) {
+    return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
+  }
+  return {
+    stdout: capStream(text.length === 0 || text.endsWith('\n') ? text : `${text}\n`),
+    stderr: '',
+    exitCode: 0,
+  }
 }

@@ -98,14 +98,15 @@ function requireBun(): void {
   }
 }
 
-test('version 输出三处版本且一致', () => {
+test('version 输出三处版本且一致（发布轨 / dev 轨两种成功行）', () => {
   requireBun()
   const r = runDshDevelop('version')
   expect(r.status).toBe(0)
   expect(r.stdout).toContain('package.json')
   expect(r.stdout).toContain('dsh.plugin.json')
   expect(r.stdout).toContain('CHANGELOG.md')
-  expect(r.stdout).toContain('✓ 版本一致')
+  // 2026-12-16 发布两轨：dev 版本的 CHANGELOG 只在发布轨定稿 ⇒ 成功行不同，"一致"的结论相同
+  expect(r.stdout).toMatch(/✓ (版本一致|dev 版本)/)
 })
 
 test('bump 拒绝非法版本号', () => {

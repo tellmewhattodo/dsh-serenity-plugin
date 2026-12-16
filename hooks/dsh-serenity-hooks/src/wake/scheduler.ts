@@ -274,7 +274,7 @@ async function acquireWakeAgent(
      */
     error:
       `无绑定会话记录（AGENT_SESSIONS/${dirName}/current.dsh_session_bind 不存在或无有效会话）` +
-      `——目标轨迹需先被 cognitive_trajectory use 激活过，或由 send-now 自动创建载体`,
+      `——目标轨迹需先被 serenity_bash trajectory use 激活过，或由 send-now 自动创建载体`,
     // 🆕 结构化判别符（2026-10-16，owner 令）：**不靠匹配错误文案**来分流。
     //    文案会漂（本仓已多次因"靠一句话给状态命名"翻车，见 D131），而"这条轨迹
     //    在绑定表里一条记录都没有"是一个**明确的判据结果** ⇒ 必须由产生它的地方显式标出。
@@ -390,7 +390,7 @@ export function buildSendText(
   if (replyRequested) {
     lines.push(
       '',
-      `🔴 这条**需要回话**：做完/有结论后，用 \`cognitive_trajectory send-now --target ${sender || '<发起者>'}\` 回给它。`,
+      `🔴 这条**需要回话**：做完/有结论后，用 \`serenity_bash trajectory send-now --target ${sender || '<发起者>'}\` 回给它。`,
     )
   }
   lines.push('', message)
@@ -485,8 +485,8 @@ export async function sendToCognitiveTrajectory(
           ok: false,
           detail:
             `${t.dirName}：${why} ⇒ **拒绝自动新建载体**（一条轨迹至多一个载体）。\n` +
-            `  · 要让它重新跑起来：把那个会话恢复，或用 cognitive_trajectory rebuild 换代（显式 takeover）。\n` +
-            `  · 不明所以就先 cognitive_trajectory show ${t.dirName} 看它的交代文件。`,
+            `  · 要让它重新跑起来：把那个会话恢复，或用 serenity_bash trajectory rebuild 换代（显式 takeover）。\n` +
+            `  · 不明所以就先 serenity_bash trajectory show ${t.dirName} 看它的交代文件。`,
         }
       }
       acquired = await createAndBindTarget(ctx, root, t.dirName)
@@ -653,7 +653,7 @@ export async function createAndBindTarget(
     return {
       error:
         `目标无活跃 dsh 会话，且 sessionController.create 不可用（绑定 id: 无）` +
-        `——无法就地创建载体；请先对该轨迹执行一次 cognitive_trajectory use`,
+        `——无法就地创建载体；请先对该轨迹执行一次 serenity_bash trajectory use`,
       notReady: true,
     }
   }
@@ -1022,7 +1022,7 @@ async function deliverCroWake(
           carrier.state === 'occupied'
             ? `CRO 唤起未投递：${dirName} 曾经由会话 ${carrier.sessionId} 承载，而它此刻不在了` +
               ` ⇒ **拒绝自动新建载体**（一条轨迹至多一个载体，而 CRO 每 5min 重判一次，自建会让载体反复膨胀）。\n` +
-              `  · 要恢复：把那个会话救回来，或用 cognitive_trajectory rebuild 显式换代（takeover）。`
+              `  · 要恢复：把那个会话救回来，或用 serenity_bash trajectory rebuild 显式换代（takeover）。`
             : `CRO 唤起未投递：${dirName} 的载体声明指向会话 ${carrier.sessionId}，` +
               `它按探针**仍可用**，而选人路径却报"无绑定" ⇒ **两处读数打架，不新建载体**（先查绑定文件与归档集）。`,
       }

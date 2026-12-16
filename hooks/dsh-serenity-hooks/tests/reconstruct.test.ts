@@ -158,9 +158,9 @@ describe('reconstruct: 阈值判定', () => {
  * 只断正向的话，把两个名字都塞进去照样绿。
  */
 describe('交接提醒（1.A：只指名 rebuild，机械层负责改道）', () => {
-  it('🔴 正向：指名 `cognitive_trajectory rebuild`（模型只需这一个动作名）', () => {
-    expect(handoverReminderText()).toContain('cognitive_trajectory rebuild')
-    expect(handoverReminderText(true)).toContain('cognitive_trajectory rebuild')
+  it('🔴 正向：指名 `serenity_bash trajectory rebuild`（模型只需这一个动作名）', () => {
+    expect(handoverReminderText()).toContain('serenity_bash trajectory rebuild')
+    expect(handoverReminderText(true)).toContain('serenity_bash trajectory rebuild')
   })
 
   it('🔴 反向：**绝不出现 `reconstruct`** —— 那是机械改道的事，不该让模型去选', () => {
@@ -250,7 +250,7 @@ describe('reconstruct: 排队（与 rebuild 同语义：turn 结束时才执行�
     }
     expect(msg).toContain('Unable to determine the active SESSION.md')
     expect(msg).toContain('.dsh_session_bind')
-    expect(msg).toContain('cognitive_trajectory use')
+    expect(msg).toContain('serenity_bash trajectory use')
   })
 })
 

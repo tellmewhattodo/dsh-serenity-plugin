@@ -258,7 +258,7 @@ describe('trajectory-session: 工作台（= 轨迹自己的 SESSION.md，零创�
     expect(line).not.toContain('write/edit')
     expect(line).toContain('write channel')
     expect(line).toContain('never assume')
-    expect(line).toContain('cognitive_trajectory rebuild')
+    expect(line).toContain('serenity_bash trajectory rebuild')
   })
 
   it('ensureWorkspacePromptSection：挂 serenity-轨迹约束-workspace 段（order -55），text 指向当前 SESSION.md', () => {

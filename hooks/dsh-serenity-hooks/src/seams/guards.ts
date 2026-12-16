@@ -412,6 +412,10 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
     }),
   )
 
+  // ⑩ v1.155.0（P1 吸收）：被 serenity_bash 命令吸收的旧工具在模型侧恒隐（与安全模式开关无关）。
+  //    注册面保留（delegate 仍由它们执行）；msm 不在表内（owner Q5 共存）。
+  out.push(sourceOf('p1Absorbed', () => ({ deny: [...P1_ABSORBED_TOOL_NAMES] })))
+
   return out
 }
 
@@ -565,6 +569,21 @@ export const ALWAYS_DENY_TOOLS = [
   'exit_plan_mode',
   'plugin_manager',
   'working_directory',
+] as const
+
+/**
+ * v1.155.0（P1 吸收，owner 2026-12-16 令「P1 都搞定」）：被 `serenity_bash` 命令吸收的旧工具**模型侧恒隐**。
+ * 注册面保留（`src/index.ts` 仍注册它们）——`serenity_bash` 的 delegate 命令在本进程内直接调用它们的 `execute`；
+ * `msm` **不在此表**（owner Q5：msm 共存，独立 `msm` 工具与 `msm` 命令都可用）。
+ */
+export const P1_ABSORBED_TOOL_NAMES = [
+  'dashboard',
+  'praxis',
+  'ontology',
+  'container_git',
+  'localstore',
+  'serenity-skill-creator',
+  'cognitive_trajectory',
 ] as const
 
 /**

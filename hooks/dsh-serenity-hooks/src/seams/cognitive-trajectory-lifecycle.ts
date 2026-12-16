@@ -157,11 +157,11 @@ export function handoverReminderText(escalated = false): string {
   if (escalated) {
     return `${eventToken('handover')} Repeatedly unacknowledged. STOP: write "## Handover note" into ${LOG_FILE_REL} `
       + `(the exact step you are in, what comes next, what is unfinished), then call `
-      + `cognitive_trajectory rebuild immediately.`
+      + `serenity_bash trajectory rebuild immediately.`
   }
   return `${eventToken('handover')} This carrier is being retired; the cognitive trajectory continues. `
     + `Write your in-flight state into ${LOG_FILE_REL} under "## Handover note", then call `
-    + `cognitive_trajectory rebuild.`
+    + `serenity_bash trajectory rebuild.`
 }
 
 /** 读取会话 contextPressure 投影（sessionProjections 可选服务；未装配返回 null） */

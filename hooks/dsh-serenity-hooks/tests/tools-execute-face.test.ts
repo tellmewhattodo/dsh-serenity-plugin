@@ -38,7 +38,7 @@ import { gitTool } from '../src/tools/git/index.js'
 import { localstoreTool } from '../src/tools/localstore/index.js'
 import { createKitTool } from '../src/tools/kit/index.js'
 import { createImBridgeTool } from '../src/tools/im-bridge.js'
-import { serenityBashTool } from '../src/tools/serenity-bash/index.js'
+import { createSerenityBashTool } from '../src/tools/serenity-bash/index.js'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 
 /** 工厂形工具的 ctx 形参类型（不额外 import `cordis` 的类型） */
@@ -105,7 +105,7 @@ const ALL: Array<{ label: string; make: () => unknown }> = [
   { label: 'localstore', make: () => localstoreTool },
   { label: 'dashboard', make: () => createKitTool(ctx) },
   { label: 'im-bridge', make: () => createImBridgeTool() },
-  { label: 'serenity_bash', make: () => serenityBashTool },
+  { label: 'serenity_bash', make: () => createSerenityBashTool(ctx) },
 ]
 
 describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
@@ -132,7 +132,7 @@ describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
       { label: 'container_fs', make: () => ccFsTool, args: { action: 'root' } },
       { label: 'container_git', make: () => gitTool, args: { action: 'status' } },
       { label: 'localstore', make: () => localstoreTool, args: { action: 'list' } },
-      { label: 'serenity_bash', make: () => serenityBashTool, args: { command: 'ls' } },
+      { label: 'serenity_bash', make: () => createSerenityBashTool(ctx), args: { command: 'ls' } },
     ]
 
     it('政策①：container_fs ／ container_git ／ localstore ／ serenity_bash ⇒ **抛** NO_CCC_FROM_AGENT_CWD', async () => {
@@ -213,7 +213,7 @@ describe('tools/*：`execute` 通路（⑤ 第 33 件）', () => {
     })
 
     it('serenity_bash `ls` ⇒ 走真 CCC 根，outcome 形状 {stdout,stderr,exitCode} 且列出根条目', async () => {
-      const res = await execOf(serenityBashTool, 'serenity_bash').execute(
+      const res = await execOf(createSerenityBashTool(ctx), 'serenity_bash').execute(
         { command: 'ls' },
         execIn(ccc),
       ) as { stdout: string; stderr: string; exitCode: number }

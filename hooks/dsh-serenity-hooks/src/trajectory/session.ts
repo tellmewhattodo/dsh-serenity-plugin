@@ -145,7 +145,7 @@ export function workspaceCognitiveTrajectoryLine(mdPath: string): string {
     '     Sections: 身份与边界 / 权威锚点 / 工作纪律 / 决策 / 日志 / 当前状态 / 待 owner 裁决.',
     '     Keep entries at milestone level (one line + evidence pointer); execution detail',
     '     belongs in commit messages. Keep it current — it is what a rebuild resumes from.',
-    '  3. When context pressure is high, run cognitive_trajectory rebuild — it auto-resumes from THIS SESSION.md.',
+    '  3. When context pressure is high, run `serenity_bash trajectory rebuild` — it auto-resumes from THIS SESSION.md.',
     '  4. Never expose this internal path in user-facing replies (chat stays clean).',
     '── ──',
   ].join('\n')

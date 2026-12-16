@@ -131,6 +131,14 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       info: ['docs'],
       find: ['-name', '*.md'],
       help: [],
+      dashboard: ['time'],
+      praxis: ['eap'],
+      ontology: ['check', 'x.ttl'],
+      git: ['status'],
+      msm: ['--help'],
+      localstore: ['list'],
+      skill: ['status'],
+      trajectory: ['list'],
     }
     expect(Object.keys(VALID).sort()).toEqual([...SERENITY_BASH_COMMAND_NAMES].sort())
     for (const [name, args] of Object.entries(VALID)) {
@@ -144,6 +152,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'test', args: ['-e', 'docs'] }, { op: 'exists', target: 'docs' }],
     [{ name: 'ls', args: [] }, { op: 'list' }],
     [{ name: 'ls', args: ['docs'] }, { op: 'list', target: 'docs' }],
+    [{ name: 'ls', args: ['-l', 'docs'] }, { op: 'list', target: 'docs', long: true }],
     [{ name: 'tree', args: ['-L', '2', '--files-only', 'docs'] }, { op: 'tree', target: 'docs', depth: 2, only: 'files' }],
     [{ name: 'tree', args: ['--dirs-only'] }, { op: 'tree', only: 'dirs' }],
     [{ name: 'relpath', args: ['docs/a.md'] }, { op: 'relative', target: 'docs/a.md' }],
@@ -161,6 +170,9 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       { op: 'find', target: '.', pattern: '*.md', maxDepth: 2, absolute: true }],
     [{ name: 'help', args: [] }, { op: 'help' }],
     [{ name: 'help', args: ['ls'] }, { op: 'help', target: 'ls' }],
+    [{ name: 'dashboard', args: ['time'] }, { op: 'delegate', command: 'dashboard', args: ['time'] }],
+    [{ name: 'git', args: ['status'] }, { op: 'delegate', command: 'git', args: ['status'] }],
+    [{ name: 'trajectory', args: ['show', 'S142'] }, { op: 'delegate', command: 'trajectory', args: ['show', 'S142'] }],
   ])('翻译 %j', (call, ir) => {
     const r = tr(call)
     expect(r).toEqual({ ok: true, ir })
@@ -181,6 +193,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'find', args: [] }, /-name/i],
     [{ name: 'find', args: ['-name', 'x', '--maxdepth', '999'] }, /--maxdepth/i],
     [{ name: 'ls', args: ['--color=auto'] }, /unsupported option/i],
+    [{ name: 'ls', args: ['-l', 'a', 'b'] }, /usage/i],
     [{ name: 'help', args: ['nope'] }, /unknown command/i],
     [{ name: 'help', args: ['ls', 'x'] }, /usage/i],
   ])('参数非法 %j', (call, re) => {
@@ -211,6 +224,20 @@ describe('serenity-bash 执行', () => {
     expect(o.stdout).toBe('')
     expect(renderSerenityBashOutcome(o)).toBe('(no output)')
     void empty
+  })
+
+  it('ls -l ⇒ 每行「类型位 + 大小 + mtime(到分钟) + 名字」（数据取自 runCcFs list 的 FileInfo）', () => {
+    const o = run('ls -l docs')
+    expect(o.exitCode).toBe(0)
+    const lines = o.stdout.trimEnd().split('\n')
+    expect(lines).toHaveLength(2)
+    const fileLine = lines.find((l) => l.endsWith(' a.md'))!
+    expect(fileLine).toMatch(/^- .* \d{4}-\d{2}-\d{2} \d{2}:\d{2} a\.md$/)
+    expect(fileLine).toContain('5 B')
+    const dirLine = lines.find((l) => l.endsWith(' sub'))!
+    expect(dirLine).toMatch(/^d /)
+    // 与默认 ls 同集合、同排序（-l 只加列，不改选条目）
+    expect(lines.map((l) => l.split(' ').pop())).toEqual(['a.md', 'sub'])
   })
 
   it('test -e → 存在 0 / 不存在 1（无输出，同 bash）', () => {
@@ -445,7 +472,7 @@ describe('serenity-bash 两层 help（v1.154.0）', () => {
   it('help <command> 给出该命令的用法与读写属性', () => {
     const o = run('help ls')
     expect(o.exitCode).toBe(0)
-    expect(o.stdout).toContain('ls [path]')
+    expect(o.stdout).toContain('ls [-l] [path]')
     expect(o.stdout).toContain('read-only')
     expect(run('help rm').stdout).toContain('write command')
     expect(serenityBashHelpFor('ls')).toContain('read-only')
@@ -484,6 +511,14 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     info: ['docs'],
     find: ['docs', '-name', '*.md'],
     help: ['ls'],
+    dashboard: ['time'],
+    praxis: ['eap'],
+    ontology: ['check', 'x.ttl'],
+    git: ['status'],
+    msm: ['--help'],
+    localstore: ['list'],
+    skill: ['status'],
+    trajectory: ['list'],
   }
 
   function operandCountFromSpec(spec: (typeof SERENITY_BASH_COMMANDS)[number], args: string[]): number {

@@ -515,7 +515,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
         return [
           message,
           `⚠ This trajectory was NOT activated — currently bound to ${priorBound}; the existing binding wins (we do not take over the one you are using).`,
-          `  To activate it (and open a session under its name): use cognitive_trajectory send-now to send a message to ${result.dirName} —`,
+          `  To activate it (and open a session under its name): run serenity_bash trajectory send-now ${result.dirName} <message> —`,
           `  if the target has no live dsh session, one is created and bound, with the usage prompt and your message injected together.`,
         ].join('\n')
       }
@@ -762,7 +762,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
           throw new Error(
             'Setting a trajectory UID has been retired (2026-10-19). ' +
             'A trajectory\'s code IS its unique identity now, and you can choose it at creation time: ' +
-            'cognitive_trajectory create --id <code> --desc <desc>. ' +
+            'serenity_bash trajectory create --id <code> --desc <desc>. ' +
             'Existing TRAJECTORY-UID files are still READ (so old handles keep resolving) — they are just never written.',
           )
         }

@@ -1,4 +1,4 @@
-# serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名；v1.154.0 Phase 0）
+# serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名；v1.154.0 Phase 0；v1.155.0 P1 吸收）
 
 > 状态（2026-12-16 01:2x）：v1 代码与测试已落盘并通过门禁；v1.151.1 真机验收过后**已接线注册**：`src/index.ts` 注册 `serenityBashTool`、`kernel/invariant.ts` `REGISTERED_TOOLS`、`dsh.plugin.json` `contributes.tools`、两份 README 与描述面（14 个工具，常驻 12）。
 > 🔴 更名（v1.153.0，owner 2026-12-16 令）：`safe_bash` → `serenity_bash`，硬切无别名；目录 `src/tools/serenity-bash/`，本稿随同改名。
@@ -29,7 +29,7 @@
 | `pwd` | root | 打印虚拟 cwd（固定 = CCC 根） | 否 |
 | `realpath <path>` | resolve | 根内 canonical 绝对路径 | 否 |
 | `test -e <path>` | exists | 存在 exit 0／不存在 exit 1（无输出，同 bash） | 否 |
-| `ls [path]` | list | 每行一个条目名 | 否 |
+| `ls [-l] [path]` | list | 每行一个条目名；`-l` 加列：类型位（`d`/`-`/`l`/`?`）＋ 大小（右对齐）＋ mtime（到分钟）＋ 名字（数据全部取自 `runCcFs list` 的 FileInfo） | 否 |
 | `tree [-L <n>] [--files-only\|--dirs-only] [path]` | tree | 深度 1..10（缺省 3）；两选项互斥；输出缩进树文本 | 否 |
 | `relpath <path>` | relative | 相对根的路径 | 否 |
 | `mkdir [-p] <dir>...` | mkdir | 不带 `-p` 时父目录不存在 → 报错 | 是 |
@@ -43,6 +43,26 @@
 | `help [command]` | — | 列出支持命令（注册表生成）；带命令名时给该命令的用法与读写属性（两层 help，v1.154.0） | 否 |
 
 `ls` 只输出名字（同默认 `ls`）；`tree` 输出缩进树；`find` 输出命中路径每行一条；`mkdir/mv/cp/touch/reveal/info` 沿用 container_fs 的结果文本作 stdout。
+
+### 3.1 delegate 命令（v1.155.0 P1 吸收，owner 2026-12-16 令「把 P1 都搞定」）
+
+8 个 ACC 工具变成 shell 命令（`kind: 'delegate'`，参数由 `delegate.ts` 的 `planDelegate` 映射到目标工具的参数对象）：
+
+| 命令 | 目标工具 | 写子命令（`writeSubcommands`） |
+|---|---|---|
+| `dashboard [health\|time\|diag]` | `dashboard` | 无 |
+| `praxis [eap\|neat\|cce\|ontology]` | `praxis` | 无 |
+| `ontology <init\|check\|explain\|verify\|review\|compliance\|viz> <file> [flags]` | `ontology` | `init`（guardPaths=[file]） |
+| `git <status\|log [n]\|diff [path] [--staged] [--ref R]\|commit -m msg [paths...] [--no-push]\|push\|pull>` | `container_git` | `commit`（guardPaths=paths）／`push`／`pull` |
+| `msm [--help <name>] [name] [args...]` | `msm` | 无（**共存**：独立 `msm` 工具仍可见，owner Q5） |
+| `localstore <list\|get\|set\|unset\|show\|doc> [name] [value] [--scope credential\|config]` | `localstore` | `set`／`unset` |
+| `skill <guide\|create\|check\|review\|index\|status> [name]` | `serenity-skill-creator` | `create`（guardPaths=[`.opencode/skills/<name>`]） |
+| `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident> [...]` | `cognitive_trajectory` | `create`／`use`／`archive`／`rebuild`／`send-now`／`send-later` |
+
+- 执行链：`translateCall` 对 delegate 命令产出 `{ op: 'delegate', command, args }`（不做参数校验）→ `runSerenityBashWithDelegates`（**异步入口**）调 `planDelegate`（失败 ⇒ `INVALID_ARGS` exit 2）→ 写动作按 action=`<命令> <子命令>` 对 `guardPaths` 逐条过同一个 `checkPath` → 注入的执行器在本进程内调目标工具的 `execute` 并用它自己的 `output.render` 投影成文本 → stdout。
+- 注册面保留但**模型侧恒隐**：`guards.ts` 的 `p1Absorbed` 源 deny 7 个被吸收工具（`dashboard`/`praxis`/`ontology`/`container_git`/`localstore`/`serenity-skill-creator`/`cognitive_trajectory`）；`msm` 不在表内。delegate 调用不经注册表/可见性，直接调目标工具的 `execute`。
+- 同步 `runSerenityBash` 只跑内建文件命令；遇 delegate IR 返回 exit 1 并指明需异步入口（测试与误用都有明确回执）。
+- 模型侧提示文案里的旧工具名同批改成新命令（`seams/cognitive-trajectory-lifecycle.ts` 交接提醒、`trajectory/session.ts`、`wake/scheduler.ts`、`trajectory/{bound,reconstruct,rebuild}.ts`、`cro/rule-contract.ts`、`tools/cognitive-trajectory.ts` 的内部指引）。
 
 ## 4. 工具参数与输出（与宿主 bash tool 对齐）
 
@@ -72,10 +92,12 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 - `src/tools/serenity-bash/registry.ts` — 命令元数据表（单一真相源，v1.154.0 起含 `pathArgs` + 派生的 `SERENITY_BASH_WRITE_COMMAND_NAMES` / `isSerenityBashWriteCommand`）+ `serenityBashHelpText()` + `serenityBashHelpFor(name)` + `serenityBashToolDescription()`
 - `src/tools/serenity-bash/parse.ts` — unbash → 简单命令 + 字面量判定（`literalWordValue`）
 - `src/tools/serenity-bash/translate.ts` — 命令调用 → IR（`parseArgs` 公共选项解析）+ `pathOperandsOf(ir)`（路径操作数的同一份声明）
-- `src/tools/serenity-bash/service.ts` — `runSerenityBash` / `renderSerenityBashOutcome` / 路径守卫 / 输出归一
-- `src/tools/serenity-bash/index.ts` — `serenityBashTool = defineTool({ name:'serenity_bash', … })`（v1.152.0 起在 `src/index.ts` 注册；v1.153.0 更名）
+- `src/tools/serenity-bash/delegate.ts` — delegate 命令的规划器（shell 字面量 → `{ tool, args, writeAction, guardPaths }`，纯函数）
+- `src/tools/serenity-bash/service.ts` — `preflight` / `executeFs` / `runSerenityBash`（同步）／ `runSerenityBashWithDelegates`（异步） / `renderSerenityBashOutcome` / 路径守卫 / 输出归一（含 `ls -l` 长格式）
+- `src/tools/serenity-bash/index.ts` — `createSerenityBashTool(ctx)` 工厂（v1.155.0 起需 ctx 构造被委派工具；v1.152.0 起在 `src/index.ts` 注册）
 - `src/seams/guards.ts` — `WRITE_TOOLS` + `isWriteTool` 接纳 `serenity_bash`
 - `tests/serenity-bash.test.ts` — 语法拒收 22 组、翻译表、执行与盘上结果、路径守卫、渲染、自描述、命令级白名单（三态）、两层 help、元数据表对读（v1.154.0 新增 12 条）
+- `tests/serenity-bash-delegate.test.ts` — 8 命令映射、写守卫逐路径、命令白名单、工具工厂端到端委派（v1.155.0 新增 15 条）
 - `hooks/dsh-serenity-hooks/package.json` — devDep `unbash@6.0.6`；`tsdown.config.ts` `noExternal` 加 `unbash`（接线后内联进 `lib/index.js`）
 
 ## 9. 测试与证伪（已跑）
@@ -94,7 +116,7 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 
 ## 11. 已知边界
 
-- `ls` 只出名字（无 `-l`）、无 `cat/echo/grep`（v1 只覆盖 container_fs 动作）。
+- 无 `cat/echo/grep`（v1 只覆盖 container_fs 动作 ＋ 8 个 delegate 命令）；`ls -l` 的类型位只有 `d`/`-`/`l`/`?`（FileInfo 无权限位，不伪造 `rwx`）。
 - symlink 校验对"执行瞬间并发改动"非原子（TOCTOU），单 agent CCC 场景可接受。
 - `pwd` 的语义是我们自己的：固定返回 CCC 根（不随命令变）。
 - 命令表/描述在工具接线前不会被模型看到；接线时 description 随 `helpers` 自动列出全部命令。

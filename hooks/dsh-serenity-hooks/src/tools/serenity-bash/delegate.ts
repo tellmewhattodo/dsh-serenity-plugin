@@ -1,0 +1,321 @@
+/**
+ * serenity-bash 的 delegate 命令规划器（v1.155.0，P1 吸收）：shell 字面量 → 目标工具的参数对象。
+ * 只做**语法解析与映射**（纯函数，可单测）；真正的执行与输出转换在 index.ts。
+ */
+
+import { parseArgs } from './translate.js'
+
+export interface DelegatePlan {
+  /** 目标 ACC 工具名（dashboard / praxis / ontology / container_git / msm / localstore / serenity-skill-creator / cognitive_trajectory） */
+  readonly tool: string
+  readonly args: Record<string, unknown>
+  /** 写动作守卫 key（`<命令> <子命令>`）；只读或没有写守卫 → undefined */
+  readonly writeAction?: string
+  /** 需要过写守卫的路径操作数 */
+  readonly guardPaths: readonly string[]
+  /** 该子命令名（用于错误提示与回执） */
+  readonly subcommand: string
+}
+
+export type DelegatePlanOutcome =
+  | { ok: true; plan: DelegatePlan }
+  | { ok: false; message: string }
+
+function invalid(message: string): DelegatePlanOutcome {
+  return { ok: false, message }
+}
+
+function strFlag(flags: Map<string, string | true>, name: string): string | undefined {
+  const v = flags.get(name)
+  return typeof v === 'string' ? v : undefined
+}
+
+function parseIntStrict(value: string): number | null {
+  if (!/^-?\d+$/.test(value)) return null
+  const n = Number(value)
+  return Number.isSafeInteger(n) ? n : null
+}
+
+const DASHBOARD_ACTIONS = ['health', 'time', 'diag'] as const
+const PRAXIS_SECTIONS = ['eap', 'neat', 'cce', 'ontology'] as const
+const ONTOLOGY_COMMANDS = ['init', 'check', 'explain', 'verify', 'review', 'compliance', 'viz'] as const
+const GIT_ACTIONS = ['status', 'log', 'diff', 'commit', 'push', 'pull'] as const
+const LOCALSTORE_ACTIONS = ['list', 'get', 'set', 'unset', 'show', 'doc'] as const
+const SKILL_ACTIONS = ['guide', 'create', 'check', 'review', 'index', 'status'] as const
+const TRAJECTORY_ACTIONS = ['list', 'show', 'create', 'use', 'rebuild', 'archive', 'uid', 'send-now', 'send-later', 'cro-guide', 'resident'] as const
+
+export function planDelegate(command: string, args: string[]): DelegatePlanOutcome {
+  switch (command) {
+    // ── dashboard ────────────────────────────────────────────────────────────
+    case 'dashboard': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`dashboard: ${p}`)
+      if (p.positional.length > 1) return invalid('dashboard: usage: dashboard [health|time|diag]')
+      const action = p.positional[0] ?? 'health'
+      if (!(DASHBOARD_ACTIONS as readonly string[]).includes(action)) {
+        return invalid(`dashboard: unknown action: ${action} (health|time|diag)`)
+      }
+      return { ok: true, plan: { tool: 'dashboard', args: { action }, guardPaths: [], subcommand: action } }
+    }
+    // ── praxis ───────────────────────────────────────────────────────────────
+    case 'praxis': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`praxis: ${p}`)
+      if (p.positional.length > 1) return invalid('praxis: usage: praxis [eap|neat|cce|ontology]')
+      const section = p.positional[0]
+      if (section !== undefined && !(PRAXIS_SECTIONS as readonly string[]).includes(section)) {
+        return invalid(`praxis: unknown section: ${section} (eap|neat|cce|ontology)`)
+      }
+      return {
+        ok: true,
+        plan: {
+          tool: 'praxis',
+          args: section === undefined ? {} : { section },
+          guardPaths: [],
+          subcommand: section ?? '(index)',
+        },
+      }
+    }
+    // ── ontology ─────────────────────────────────────────────────────────────
+    case 'ontology': {
+      const p = parseArgs(args, { bool: ['--png'], value: ['--level', '--template', '--skills', '--format'] })
+      if (typeof p === 'string') return invalid(`ontology: ${p}`)
+      const [sub, path, ...extra] = p.positional
+      if (sub === undefined) return invalid('ontology: usage: ontology <init|check|explain|verify|review|compliance|viz> <file> [flags]')
+      if (!(ONTOLOGY_COMMANDS as readonly string[]).includes(sub)) {
+        return invalid(`ontology: unknown subcommand: ${sub} (init|check|explain|verify|review|compliance|viz)`)
+      }
+      if (path === undefined) return invalid('ontology: missing <file> (a .ttl file inside the CCC)')
+      if (extra.length > 0) return invalid(`ontology: unexpected extra argument: ${extra[0]!}`)
+      const a: Record<string, unknown> = { command: sub, path }
+      const level = strFlag(p.flags, '--level'); if (level !== undefined) a.level = level
+      const template = strFlag(p.flags, '--template'); if (template !== undefined) a.template = template
+      const skills = strFlag(p.flags, '--skills'); if (skills !== undefined) a.skills = skills
+      const format = strFlag(p.flags, '--format'); if (format !== undefined) a.format = format
+      if (p.flags.has('--png')) a.png = true
+      return {
+        ok: true,
+        plan: {
+          tool: 'ontology',
+          args: a,
+          ...(sub === 'init' ? { writeAction: 'ontology init', guardPaths: [path] } : { guardPaths: [] }),
+          subcommand: sub,
+        },
+      }
+    }
+    // ── git ──────────────────────────────────────────────────────────────────
+    case 'git': {
+      const sub = args[0]
+      if (sub === undefined) return invalid('git: usage: git <status|log|diff|commit|push|pull> ...')
+      if (!(GIT_ACTIONS as readonly string[]).includes(sub)) {
+        return invalid(`git: unknown subcommand: ${sub} (status|log|diff|commit|push|pull)`)
+      }
+      const rest = args.slice(1)
+      switch (sub) {
+        case 'status': {
+          if (rest.length > 0) return invalid('git status: takes no arguments')
+          return { ok: true, plan: { tool: 'container_git', args: { action: 'status' }, guardPaths: [], subcommand: 'status' } }
+        }
+        case 'log': {
+          const p = parseArgs(rest, { value: ['-n'] })
+          if (typeof p === 'string') return invalid(`git log: ${p}`)
+          if (p.positional.length > 1) return invalid('git log: usage: git log [n] | git log -n <n>')
+          let count: number | undefined
+          const rawN = strFlag(p.flags, '-n') ?? p.positional[0]
+          if (rawN !== undefined) {
+            const n = parseIntStrict(rawN)
+            if (n === null) return invalid(`git log: count must be an integer (got: ${rawN})`)
+            count = n
+          }
+          return {
+            ok: true,
+            plan: {
+              tool: 'container_git',
+              args: count === undefined ? { action: 'log' } : { action: 'log', count },
+              guardPaths: [],
+              subcommand: 'log',
+            },
+          }
+        }
+        case 'diff': {
+          const p = parseArgs(rest, { bool: ['--staged'], value: ['--ref'] })
+          if (typeof p === 'string') return invalid(`git diff: ${p}`)
+          if (p.positional.length > 1) return invalid('git diff: usage: git diff [path] [--staged] [--ref R]')
+          const path = p.positional[0]
+          const ref = strFlag(p.flags, '--ref')
+          const a: Record<string, unknown> = { action: 'diff' }
+          if (path !== undefined) a.path = path
+          if (p.flags.has('--staged')) a.staged = true
+          if (ref !== undefined) a.ref = ref
+          return { ok: true, plan: { tool: 'container_git', args: a, guardPaths: [], subcommand: 'diff' } }
+        }
+        case 'commit': {
+          const p = parseArgs(rest, { bool: ['--no-push'], value: ['-m', '--message'] })
+          if (typeof p === 'string') return invalid(`git commit: ${p}`)
+          const message = strFlag(p.flags, '-m') ?? strFlag(p.flags, '--message')
+          if (message === undefined || message.trim() === '') return invalid('git commit: -m <message> is required')
+          const paths = p.positional
+          const a: Record<string, unknown> = { action: 'commit', message }
+          if (p.flags.has('--no-push')) a.noPush = true
+          if (paths.length > 0) a.paths = paths
+          return {
+            ok: true,
+            plan: { tool: 'container_git', args: a, writeAction: 'git commit', guardPaths: paths, subcommand: 'commit' },
+          }
+        }
+        case 'push':
+        case 'pull': {
+          if (rest.length > 0) return invalid(`git ${sub}: takes no arguments`)
+          return {
+            ok: true,
+            plan: {
+              tool: 'container_git',
+              args: { action: sub },
+              writeAction: `git ${sub}`,
+              guardPaths: [],
+              subcommand: sub,
+            },
+          }
+        }
+        default:
+          return invalid(`git: unsupported subcommand: ${sub}`)
+      }
+    }
+    // ── msm ──────────────────────────────────────────────────────────────────
+    case 'msm': {
+      if (args.length === 0) return { ok: true, plan: { tool: 'msm', args: {}, guardPaths: [], subcommand: '(index)' } }
+      if (args[0] === '--help' || args[0] === '-h') {
+        const name = args[1]
+        return {
+          ok: true,
+          plan: {
+            tool: 'msm',
+            args: name === undefined ? { inspect: true } : { name, inspect: true },
+            guardPaths: [],
+            subcommand: '(help)',
+          },
+        }
+      }
+      const [name, ...rest] = args
+      return {
+        ok: true,
+        plan: { tool: 'msm', args: { name, args: rest }, guardPaths: [], subcommand: name! },
+      }
+    }
+    // ── localstore ───────────────────────────────────────────────────────────
+    case 'localstore': {
+      const p = parseArgs(args, { value: ['--scope'] })
+      if (typeof p === 'string') return invalid(`localstore: ${p}`)
+      const [sub, name, value, ...extra] = p.positional
+      if (sub === undefined) return invalid('localstore: usage: localstore <list|get|set|unset|show|doc> [name] [value] [--scope credential|config]')
+      if (!(LOCALSTORE_ACTIONS as readonly string[]).includes(sub)) {
+        return invalid(`localstore: unknown subcommand: ${sub} (list|get|set|unset|show|doc)`)
+      }
+      if (extra.length > 0) return invalid(`localstore: unexpected extra argument: ${extra[0]!}`)
+      const scope = strFlag(p.flags, '--scope')
+      if (scope !== undefined && scope !== 'credential' && scope !== 'config') {
+        return invalid(`localstore: --scope must be credential|config (got: ${scope})`)
+      }
+      const a: Record<string, unknown> = { action: sub }
+      if (name !== undefined) a.name = name
+      if (value !== undefined) a.value = value
+      if (scope !== undefined) a.scope = scope
+      const write = sub === 'set' || sub === 'unset'
+      return {
+        ok: true,
+        plan: {
+          tool: 'localstore',
+          args: a,
+          ...(write ? { writeAction: `localstore ${sub}`, guardPaths: [] } : { guardPaths: [] }),
+          subcommand: sub,
+        },
+      }
+    }
+    // ── skill ────────────────────────────────────────────────────────────────
+    case 'skill': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`skill: ${p}`)
+      const [sub, name, ...extra] = p.positional
+      if (sub === undefined) return invalid('skill: usage: skill <guide|create|check|review|index|status> [name]')
+      if (!(SKILL_ACTIONS as readonly string[]).includes(sub)) {
+        return invalid(`skill: unknown subcommand: ${sub} (guide|create|check|review|index|status)`)
+      }
+      if (extra.length > 0) return invalid(`skill: unexpected extra argument: ${extra[0]!}`)
+      const needName = sub === 'create' || sub === 'check' || sub === 'review' || sub === 'index'
+      if (needName && name === undefined) return invalid(`skill ${sub}: <name> is required`)
+      const a: Record<string, unknown> = { action: sub }
+      if (name !== undefined) a.name = name
+      return {
+        ok: true,
+        plan: {
+          tool: 'serenity-skill-creator',
+          args: a,
+          ...(sub === 'create'
+            ? { writeAction: 'skill create', guardPaths: name === undefined ? [] : [`.opencode/skills/${name}`] }
+            : { guardPaths: [] }),
+          subcommand: sub,
+        },
+      }
+    }
+    // ── trajectory ───────────────────────────────────────────────────────────
+    case 'trajectory': {
+      const sub = args[0]
+      if (sub === undefined) {
+        return invalid('trajectory: usage: trajectory <list|show|create|use|rebuild|archive|uid|send-now|send-later|cro-guide|resident> [...]')
+      }
+      if (!(TRAJECTORY_ACTIONS as readonly string[]).includes(sub)) {
+        return invalid(`trajectory: unknown subcommand: ${sub} (${TRAJECTORY_ACTIONS.join('|')})`)
+      }
+      const p = parseArgs(args.slice(1), {
+        bool: ['--force', '--dry-run', '--reply-requested'],
+        value: ['--name', '--id', '--desc', '--issue', '--goal', '--note', '--target', '--at', '--message'],
+      })
+      if (typeof p === 'string') return invalid(`trajectory ${sub}: ${p}`)
+      const pos = p.positional
+      const a: Record<string, unknown> = { action: sub }
+      const setIf = (key: string, v: string | undefined): void => { if (v !== undefined) a[key] = v }
+      setIf('name', strFlag(p.flags, '--name'))
+      setIf('id', strFlag(p.flags, '--id'))
+      setIf('desc', strFlag(p.flags, '--desc'))
+      setIf('issue', strFlag(p.flags, '--issue'))
+      setIf('goal', strFlag(p.flags, '--goal'))
+      setIf('note', strFlag(p.flags, '--note'))
+      setIf('target', strFlag(p.flags, '--target'))
+      setIf('at', strFlag(p.flags, '--at'))
+      setIf('message', strFlag(p.flags, '--message'))
+      if (p.flags.has('--force')) a.force = true
+      if (p.flags.has('--dry-run')) a.dryRun = true
+      if (p.flags.has('--reply-requested')) a.replyRequested = true
+      // 位置参数的约定（与 flags 并存；显式 flag 优先）
+      if (sub === 'show' || sub === 'use' || sub === 'archive') {
+        if (a.name === undefined && pos[0] !== undefined) a.name = pos[0]
+        if (pos.length > 1) return invalid(`trajectory ${sub}: too many positional arguments`)
+      } else if (sub === 'rebuild') {
+        if (a.note === undefined && pos.length > 0) a.note = pos.join(' ')
+      } else if (sub === 'send-now') {
+        if (a.target === undefined && pos[0] !== undefined) a.target = pos[0]
+        if (a.message === undefined && pos.length > 1) a.message = pos.slice(1).join(' ')
+      } else if (sub === 'send-later') {
+        if (a.target === undefined && pos[0] !== undefined) a.target = pos[0]
+        if (a.at === undefined && pos[1] !== undefined) a.at = pos[1]
+        if (a.message === undefined && pos.length > 2) a.message = pos.slice(2).join(' ')
+      } else if (sub === 'create') {
+        if (pos.length > 0) return invalid('trajectory create: pass --id/--desc/--issue/--goal flags (no positional arguments)')
+      } else if (pos.length > 0) {
+        return invalid(`trajectory ${sub}: takes no positional arguments`)
+      }
+      const write = sub === 'create' || sub === 'use' || sub === 'archive' || sub === 'rebuild' || sub === 'send-now' || sub === 'send-later'
+      return {
+        ok: true,
+        plan: {
+          tool: 'cognitive_trajectory',
+          args: a,
+          ...(write ? { writeAction: `trajectory ${sub}`, guardPaths: [] } : { guardPaths: [] }),
+          subcommand: sub,
+        },
+      }
+    }
+    default:
+      return invalid(`unknown delegated command: ${command}`)
+  }
+}
