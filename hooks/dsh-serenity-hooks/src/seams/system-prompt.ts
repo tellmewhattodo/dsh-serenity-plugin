@@ -1010,9 +1010,28 @@ export function registerEntrySkillSection(agent: Agent, root: string): boolean {
  * v1.152.0（owner 2026-12-16 令）：CCC 会话撤销宿主「上下文注入 · runtime-context」里的可选条目。
  * 宿主 `systemPrompt.suppressRuntimeContext()` 按调用者 ctx 的 scope 生效 ⇒ 铸进 agent 自身层，
  * 只影响这一条会话。宿主标 required 的 working-directory:current 不受影响（refreshContext 会补回）。
+ *
+ * v1.159.1（owner 2026-12-16 22:4x 令）：`subagent:identity`（「You are the root agent … use send_message
+ * / list_agents」）在宿主里是 `required: true` ⇒ suppress 压不掉。宿主按名字做 scope 覆盖
+ * （`ScopedLayers.merge`：近层胜）⇒ 在 agent 自身 scope 注册同名空文本条目把它遮掉。
  * 幂等：同一 agent 只登记一条 suppressor（多条会叠加在层里）。
  */
 const runtimeContextSuppressedAgents = new Set<string>()
+
+/** 宿主 subagent-control 注册的 identity context 名（遮蔽目标）。 */
+const SUBAGENT_IDENTITY_CONTEXT_NAME = 'subagent:identity'
+
+interface RuntimeContextHost {
+  suppressRuntimeContext?: () => unknown
+  context?: (contribution: {
+    name: string
+    order: number
+    required?: boolean
+    interpolate?: boolean
+    text: string
+  }) => unknown
+  getContextOrder?: (name: string) => number
+}
 
 export function suppressAgentRuntimeContext(agent: Agent): boolean {
   const key = (agent.session as { id?: string }).id ?? 'global'
@@ -1020,15 +1039,32 @@ export function suppressAgentRuntimeContext(agent: Agent): boolean {
   /**
    * 宿主 0.3.0-rc.2 起才有这个成员；旧宿主没有时静默跳过（注入仍在，不是错误）。
    */
-  const sp = (agent.ctx as unknown as { systemPrompt?: { suppressRuntimeContext?: () => unknown } } | undefined)?.systemPrompt
-  if (typeof sp?.suppressRuntimeContext !== 'function') return false
-  try {
-    sp.suppressRuntimeContext()
-    runtimeContextSuppressedAgents.add(key)
-    return true
-  } catch {
-    return false
+  const sp = (agent.ctx as unknown as { systemPrompt?: RuntimeContextHost } | undefined)?.systemPrompt
+  let done = false
+  if (typeof sp?.suppressRuntimeContext === 'function') {
+    try {
+      sp.suppressRuntimeContext()
+      done = true
+    } catch {
+      /* 失败 ⇒ 不记，下次再来 */
+    }
   }
+  if (typeof sp?.context === 'function') {
+    try {
+      sp.context({
+        name: SUBAGENT_IDENTITY_CONTEXT_NAME,
+        order: typeof sp.getContextOrder === 'function' ? sp.getContextOrder('SUBAGENT_DELEGATION') : 0,
+        required: true,
+        interpolate: false,
+        text: '',
+      })
+      done = true
+    } catch {
+      /* 同 scope 已有同名条目 ⇒ 遮蔽已生效或不适用，跳过 */
+    }
+  }
+  if (done) runtimeContextSuppressedAgents.add(key)
+  return done
 }
 
 /**

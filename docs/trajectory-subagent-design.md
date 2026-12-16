@@ -152,8 +152,8 @@ web_search/skill/…）。实测 subagent 现有 23 个工具 = 主 agent 28 个
 |---|---|
 | `subagent`（启动一只任务代理） | 留 |
 | `wait_agent`（等待／收结果） | 留（见 Q3） |
+| `list_agents`（代理清单） | 留（owner 2026-12-16 22:5x 令；只读目录，不是通信通道） |
 | `send_message`（中途指挥／继续对话） | **隐** |
-| `list_agents`（编队目录） | **隐** |
 | `list_subagent_models`（模型选择面） | **隐** |
 | `subagent_fork`（带主上下文启动） | 默认砍（见 Q2）——fork 会把轨迹上下文复制进子会话，更像「轨迹运行的一部分」 |
 
@@ -163,7 +163,8 @@ web_search/skill/…）。实测 subagent 现有 23 个工具 = 主 agent 28 个
 
 - 工具可见性：`seams/guards.ts` 的 visibility sources（按 agent scope 的 deny/restrict）。现状「subagent
   一族不入任何表、常开」（owner 2026-11-06 令）⇒ 本次改成**按会话身份分流**的两个源：
-  子会话隐 subagent 家族；主会话隐 `send_message`／`list_agents`／`list_subagent_models`。
+  子会话隐 subagent 家族（7 个）；主会话隐 `subagent_fork`／`send_message`／`list_subagent_models`／
+  `interrupt_agent`（4 个；`list_agents` 按 owner 22:5x 令保留）。
 - 命令级禁令：`serenity-bash/service.ts` `preflight` 里对 subagent 会话加一份禁名列（与
   `trajectoryConstraintForSession` 的 `commands` 白名单并列，动作 = 命令名）。
 
@@ -234,7 +235,7 @@ web_search/skill/…）。实测 subagent 现有 23 个工具 = 主 agent 28 个
 | # | 判据 |
 |---|---|
 | I1 | subagent 的 `serenity-entry` 装配含 `=== Serenity subagent ===`；**不含** `=== Serenity Session ===`、`SESSION.md is that trajectory's persistent body`、`propose an existing or new AGENT_SESSIONS entry` |
-| I2 | subagent 会话里 `subagent`／`subagent_fork`／`send_message`／`list_agents`／`list_subagent_models`／`wait_agent` 全部不可见；主 agent 会话里 `send_message`／`list_agents`／`list_subagent_models` 不可见，`subagent`（＋`wait_agent`）可见 |
+| I2 | subagent 会话里 `subagent`／`subagent_fork`／`send_message`／`list_agents`／`list_subagent_models`／`interrupt_agent`／`wait_agent` 全部不可见；主 agent 会话里 `subagent_fork`／`send_message`／`list_subagent_models`／`interrupt_agent` 不可见，`subagent`（＋`wait_agent`／`list_agents`）可见 |
 | I3 | subagent 上 `trajectory send-now …`、`trajectory rebuild` 等 ⇒ 126 `COMMAND_DENIED`（带可据以改写的文案） |
 | I4 | 打断一条 subagent 会话 ⇒ 兜底注入正文含 subagent 标识、**不含** SESSION.md 字样；同场景的轨迹会话仍收轨迹版正文（正反对读） |
 | I5 | subagent 的压缩引擎不被 `no-compaction` 包装拦截（判据 = `isBoundToTrajectory(agent) === false` 等价式）；绑定轨迹会话仍被拦 |
@@ -260,7 +261,9 @@ owner 逐条批复：
 | # | 批复 | 落地 |
 |---|---|---|
 | 1 | 同意 §5 块裁剪表 | subagent 装配按 §5 表：保留 Soul／ACC 身份／Principles（去轨迹句）／EAP／Work Register／Safe Mode／Localstore ＋ `=== Serenity subagent ===`；去 Metaphor／CCE／entry skill／轨迹章程／会话锚点／装饰 |
-| 2 | **砍 `subagent_fork`** | 主 agent 可见：`subagent`、`wait_agent`；`subagent_fork` 及 `send_message`／`list_agents`／`list_subagent_models`／`interrupt_agent` 在 CCC 内一律隐＋执行口拒 |
+| 2 | **砍 `subagent_fork`** | 主 agent 可见：`subagent`、`wait_agent`；`subagent_fork` 及 `send_message`／`list_agents`／`list_subagent_models`／`interrupt_agent` 在 CCC 内一律隐＋执行口拒（**22:5x owner 追加：`list_agents` 保留**，见下） |
+| 2b | 2026-12-16 22:5x owner：「list agents应当保留」 | `MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS` 收敛为 4 个（`subagent_fork`／`send_message`／`list_subagent_models`／`interrupt_agent`）；`list_agents` 对主 agent 可见且可调，对子会话仍隐＋拒 |
+| 2c | 2026-12-16 22:4x owner：「subagent identity 的动态注入是一种浪费，CCC 范围内关掉」 | 宿主 `dsh-tool-subagent-control` 的 `subagent:identity` 动态上下文是 `required: true`（`suppressRuntimeContext()` 压不掉）⇒ `seams/system-prompt.ts` `suppressAgentRuntimeContext` 在 agent 自身 scope 注册同名**空文本**条目遮掉它（`ScopedLayers.merge` 近层胜、空文本不产生注入）；CCC 会话不再收这条 runtime-context |
 | 3 | 保留 `wait_agent` | 同 #2 |
 | 4 | **`trajectory` 整条禁**（含读动词） | `serenity-bash/service.ts` preflight：subagent 会话的 `trajectory` 命令 ⇒ `COMMAND_DENIED` 126 |
 | 5 | owner 质疑：「身份在系统提示词里，应该不需要重新注入（主与 subagent 都不需要）」⇒ **采纳：删掉整个 compact 保留缝** | `src/seams/compact.ts` 删除；`config.compactRetention` 删除；对应测试删除；`host/contract.ts` 与 `host/type-contract.ts` 的指针同批改 |

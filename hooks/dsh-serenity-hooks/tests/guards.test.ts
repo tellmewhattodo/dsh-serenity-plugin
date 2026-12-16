@@ -544,12 +544,12 @@ describe('guards: subagent 面（源 = computeVisibilitySources.subagentSurface�
     expect([...s.deny].sort()).toEqual([...SUBAGENT_FAMILY_TOOL_NAMES].sort())
   })
 
-  it('主会话 ⇒ deny 含被砍的 5 个，且**不含** subagent / wait_agent', () => {
+  it('主会话 ⇒ deny 含被砍的 4 个，且**不含** subagent / wait_agent / list_agents', () => {
     const s = surface(dir, { isSubagent: false })
     expect(s.ok).toBe(true)
     expect([...s.deny].sort()).toEqual([...MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS].sort())
-    for (const kept of ['subagent', 'wait_agent']) expect(s.deny).not.toContain(kept)
-    for (const cut of ['subagent_fork', 'send_message', 'list_agents', 'list_subagent_models', 'interrupt_agent']) {
+    for (const kept of ['subagent', 'wait_agent', 'list_agents']) expect(s.deny).not.toContain(kept)
+    for (const cut of ['subagent_fork', 'send_message', 'list_subagent_models', 'interrupt_agent']) {
       expect(s.deny).toContain(cut)
     }
   })
@@ -580,12 +580,17 @@ describe('guards: subagent 面执行口拒绝（decideGuard.isSubagent）', () =
   it('主会话调 send_message ⇒ deny（只允许启动与等待）', () => {
     const d = decideGuard(base({ root: dir, toolName: 'send_message', isSubagent: false }))
     expect(d.kind).toBe('deny')
-    expect(d.deny).toContain('subagent surface: in a CCC a main agent may only start a subagent and wait for its result')
+    expect(d.deny).toContain('subagent surface: in a CCC a main agent may only start a subagent, list agents, and wait for its result')
   })
 
-  it('主会话调 subagent / wait_agent ⇒ allow', () => {
+  it('主会话调 subagent / wait_agent / list_agents ⇒ allow（owner 22:5x 令保留 list_agents）', () => {
     expect(decideGuard(base({ root: dir, toolName: 'subagent', isSubagent: false })).kind).toBe('allow')
     expect(decideGuard(base({ root: dir, toolName: 'wait_agent', isSubagent: false })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'list_agents', isSubagent: false })).kind).toBe('allow')
+  })
+
+  it('子会话调 list_agents ⇒ 仍 deny（清单只给主 agent）', () => {
+    expect(decideGuard(base({ root: dir, toolName: 'list_agents', isSubagent: true })).kind).toBe('deny')
   })
 
   it('isSubagent 缺省 ⇒ 不判（旧纯函数调用行为不变）', () => {

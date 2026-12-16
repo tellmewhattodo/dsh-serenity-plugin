@@ -593,4 +593,54 @@ describe('registerContext: v1.152.0 CCC 会话撤销宿主 runtime-context 可�
     await fireCreated(ctx, agent)
     expect(counter.n).toBe(1)
   })
+
+  it('v1.159.1：同名空文本条目遮掉宿主的 subagent:identity（required 条目 suppress 压不掉）', async () => {
+    const registered: Array<Record<string, unknown>> = []
+    const agent = {
+      session: { id: 'rc-shadow-1', header: { cwd: dir } },
+      inject: () => {},
+      ctx: {
+        systemPrompt: {
+          suppressRuntimeContext: () => () => {},
+          getContextOrder: () => 7,
+          context: (contribution: Record<string, unknown>) => {
+            registered.push(contribution)
+            return () => {}
+          },
+        },
+      },
+    }
+    const ctx = fakeCtx()
+    registerContext(ctx as never, { injectOnPrompt: false })
+    await fireCreated(ctx, agent)
+    expect(registered).toEqual([{
+      name: 'subagent:identity',
+      order: 7,
+      required: true,
+      interpolate: false,
+      text: '',
+    }])
+  })
+
+  it('v1.159.1：非 CCC 不注册遮蔽条目（宿主 runtime-context 原样保留）', async () => {
+    const registered: Array<Record<string, unknown>> = []
+    const agent = {
+      session: { id: 'rc-shadow-out-1', header: { cwd: outside } },
+      inject: () => {},
+      ctx: {
+        systemPrompt: {
+          suppressRuntimeContext: () => () => {},
+          getContextOrder: () => 7,
+          context: (contribution: Record<string, unknown>) => {
+            registered.push(contribution)
+            return () => {}
+          },
+        },
+      },
+    }
+    const ctx = fakeCtx()
+    registerContext(ctx as never, { injectOnPrompt: false })
+    await fireCreated(ctx, agent)
+    expect(registered).toEqual([])
+  })
 })

@@ -143,13 +143,13 @@ interface GuardDecisionResult {
 export function decideGuard(input: GuardInput): GuardDecisionResult {
   const { root, toolName, safeModeOn, blacklist, pathArg, action } = input
 
-  // 0a) subagent 面（owner 2026-12-16 令）：
-  //   主 agent 只能「启动 subagent 与等待」；子会话不得再委派或对外通信。
+  // 0a) subagent 面（owner 2026-12-16 令；22:5x 追加：`list_agents` 对主 agent 保留）：
+  //   主 agent 只能「启动 subagent、查代理清单、等待」；子会话不得再委派、查清单或对外通信。
   if (input.isSubagent === true && (SUBAGENT_FAMILY_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return { kind: 'deny', deny: 'subagent surface: a subagent cannot start other subagents or message anyone' }
   }
   if (input.isSubagent === false && (MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS as readonly string[]).includes(toolName)) {
-    return { kind: 'deny', deny: 'subagent surface: in a CCC a main agent may only start a subagent and wait for its result' }
+    return { kind: 'deny', deny: 'subagent surface: in a CCC a main agent may only start a subagent, list agents, and wait for its result' }
   }
 
   // 0) 轨迹约束 约束（2026-10-19 重做）：会话绑定的轨迹有 `trajectory-constraint.json` ⇒ 工具必须 ∈ 白名单。
@@ -417,8 +417,8 @@ export function computeVisibilitySources(
   // ⑨ v1.158.0（owner 2026-12-16 19:28 令）：旧 10 个工具（含 container_fs 与被吸收者）**已不注册**
   //    ⇒ 不再需要 `containerFsReplaced` / `absorbed` 两个恒隐源 —— 它们的能力就是 serenity_bash 的原生命令。
 
-  // ⑩ subagent 面（owner 2026-12-16 22:12 令）：主 agent 留 `subagent` ＋ `wait_agent`；
-  //    其余五个（含全部对外通信与查询）在 CCC 内对主 agent 隐藏；子会话隐藏整个家族。
+  // ⑩ subagent 面（owner 2026-12-16 22:12 令）：主 agent 留 `subagent` ＋ `wait_agent` ＋ `list_agents`
+  //    （22:5x 令保留 `list_agents`）；其余四个在 CCC 内对主 agent 隐藏；子会话隐藏整个家族。
   out.push(
     sourceOf('subagentSurface', () =>
       opts.isSubagent === true
@@ -535,6 +535,8 @@ const SAFE_MODE_DENY_TOOLS: readonly string[] = [shellToolNameFor()]
  * 🔴 **2026-12-16 22:12 owner 重新定义 subagent 能力**：主 agent 只留「启动 subagent 与等待」
  *    （`subagent` ＋ `wait_agent`），砍掉 `subagent_fork`/`send_message`/`list_agents`/
  *    `list_subagent_models`/`interrupt_agent`；子会话不能再委派、通信或对外。
+ *    **22:5x owner 追加：`list_agents` 对主 agent 保留**（只读代理清单，不是对外通信）⇒
+ *    {@link MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS} 收敛为 4 个。
  *    旧令「subagent 一套 tool 常开」的前提被这条取代 ⇒ 它们不再"不入任何表"，
  *    改由 {@link computeVisibilitySources} 的 `subagentSurface` 源按身份隐藏。
  *
@@ -601,13 +603,12 @@ export const SUBAGENT_FAMILY_TOOL_NAMES = [
 ] as const
 
 /**
- * 主 agent 在 CCC 内被隐藏的 subagent 工具 = 家族 − {`subagent`, `wait_agent`}。
- * 主 agent 只保留「启动 subagent 与等待其返回结果」这一对。
+ * 主 agent 在 CCC 内被隐藏的 subagent 工具 = 家族 − {`subagent`, `wait_agent`, `list_agents`}。
+ * 主 agent 只保留「启动 subagent、查代理清单、等待其返回结果」这三样。
  */
 export const MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS = [
   'subagent_fork',
   'send_message',
-  'list_agents',
   'list_subagent_models',
   'interrupt_agent',
 ] as const
