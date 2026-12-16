@@ -83,7 +83,7 @@ const RESIDENT = `── 常驻：自己声明"欢迎别人来麻烦我"（traje
      只写半个（有字段、没 serves）等于把自己挂上去却不说能干什么 —— 那比不写更坏，
      因为别人会来问，然后发现问错了人。
 
-  谁能看见：\`cognitive_trajectory\` 的 **\`resident\` 动作**（只读发现）。
+  谁能看见：\`serenity_bash trajectory resident\`（只读发现）。
      **它不进系统提示词**（不占每个请求的 token）—— 只在有人真的要找人时才读。
      这是 owner 2026-10-20 的裁决：说明类信息按需取，不常驻在上下文里。
 
@@ -176,7 +176,7 @@ const VERIFY = `── 写完之后怎么验（别只看文档，要能机械判
   我声明了什么    serenity_bash admin config list  —— 逐轨迹列出 model/tools/msms/writes 的**生效值**；
                   没写的字段印 \`(unchanged)\` / \`(unrestricted)\`，不是伪装成某个默认值
   配置合法吗      serenity_bash admin config validate  —— msms 均已注册 / model 在可用表里
-  常驻被看见了吗  cognitive_trajectory action=resident —— 我出现在名单里，且 serves 可读
+  常驻被看见了吗  serenity_bash trajectory resident —— 我出现在名单里，且 serves 可读
 
   ⚠️ 以上四项都是**读取当前真实状态**，不是"保存成功"的回执。保存成功 ≠ 生效（本仓反复踩过）。`
 

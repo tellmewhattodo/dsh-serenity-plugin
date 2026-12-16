@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os'
 
 vi.mock('@deepseek-ai/dsh-tools', () => ({ defineTool: (o: unknown) => o }))
 
-import { createOntologyTool } from '../src/tools/ontology-eng.js'
+import { ONTOLOGY_CAPABILITY } from '../src/tools/ontology-eng.js'
+import { cccRootForExec } from '../src/kernel/ccc-roots.js'
 
 interface ExecutableTool {
   name: string
@@ -27,7 +28,18 @@ function execIn(cwd: string): unknown {
   return { agent: { session: { header: { cwd } } } }
 }
 
-const tool = createOntologyTool() as unknown as ExecutableTool
+/** v1.158.0：`ontology` 是 serenity_bash 的原生命令（`ontology` 工具已不注册）；root 仍按工具面口径从 exec 解析 */
+const tool: ExecutableTool = {
+  name: 'ontology',
+  execute: (args, exec) =>
+    Promise.resolve(
+      ONTOLOGY_CAPABILITY.run(args as Record<string, unknown>, {
+        root: cccRootForExec(exec as never)!,
+        exec: exec as never,
+        ctx: {} as never,
+      }),
+    ),
+}
 
 const GOOD_TTL = `@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .

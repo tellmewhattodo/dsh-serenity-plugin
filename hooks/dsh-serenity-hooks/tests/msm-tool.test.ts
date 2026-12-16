@@ -36,9 +36,10 @@ vi.mock('../src/tools/msm/service.js', async (importOriginal) => {
   }
 })
 
-import { msmTool } from '../src/tools/msm/index.js'
+import { MSM_CAPABILITY } from '../src/tools/msm/index.js'
 import { runMsmAsync } from '../src/tools/msm/service.js'
-import { NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
+import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
+import { renderCapabilityValue } from '../src/tools/serenity-bash/native.js'
 import { unregisterTrajectorySession } from '../src/trajectory/session.js'
 import { resetTrajectorySessions } from '../src/trajectory/policy/window.js'
 import { make轨迹约束Session, 轨迹约束Json } from './helpers/trajectory-constraint-fixture.js'
@@ -46,20 +47,27 @@ import { TRAJECTORY_CONSTRAINT_FILENAME } from '../src/trajectory/policy/profile
 
 const mockRunMsmAsync = vi.mocked(runMsmAsync)
 
-/** 工具对象在测试里是 defineTool 的透传形态 */
-const tool = msmTool as unknown as {
-  name: string
-  description: string
-  parameters: Record<string, { type?: string; items?: unknown; enum?: unknown }>
-  output: { render: (args: unknown, value: unknown) => Array<{ type: string; text: string }> }
-  execute: (a: unknown, e: unknown) => Promise<unknown>
+/**
+ * v1.158.0：`msm` 是 serenity_bash 的原生命令（`msm` 工具已不注册）。
+ * 本件直接调能力的 `run`；root 仍按工具面口径由 `cccRootForExec` 解析（无 CCC ⇒ 同文案抛错）。
+ */
+const tool = {
+  name: 'msm',
+  description: MSM_CAPABILITY.doc.details,
+  parameters: MSM_CAPABILITY.doc.parameters ?? {},
+}
+
+function runCapabilityWithExec(args: Record<string, unknown>, execLike: unknown): Promise<unknown> {
+  const root = cccRootForExec(execLike as never)
+  if (!root) return Promise.reject(new Error(NO_CCC_FROM_AGENT_CWD))
+  return Promise.resolve(MSM_CAPABILITY.run(args, { root, exec: execLike as never, ctx: {} as never }))
 }
 
 /** 执行入口：默认 cwd = 夹具根；sessionId 省略 ⇒ 非 轨迹约束 ⇒ 门控恒放行 */
 function exec(args: unknown, cwd = dir, sessionId?: string): Promise<unknown> {
   const session: Record<string, unknown> = { header: { cwd } }
   if (sessionId !== undefined) session.id = sessionId
-  return tool.execute(args, { agent: { session } })
+  return runCapabilityWithExec(args as Record<string, unknown>, { agent: { session } })
 }
 
 /**
@@ -71,7 +79,7 @@ function execWithContext(args: unknown, texts: string[], cwd = dir): Promise<unk
     header: { cwd },
     deriveMessages: () => texts.map((t) => ({ content: [{ type: 'text', text: t }] })),
   }
-  return tool.execute(args, { agent: { session } })
+  return runCapabilityWithExec(args as Record<string, unknown>, { agent: { session } })
 }
 
 const CCC_NAME = 'testccc'
@@ -113,14 +121,15 @@ describe('msm 工具面：名字 / 参数 / render', () => {
     expect(tool.parameters.args?.type).toBe('array')
     expect(tool.parameters.args?.items).toEqual({ type: 'string' })
     expect(tool.parameters.inspect?.type).toBe('boolean')
-    // 描述里必须留着两条最易误用的语义（inspect 不执行 / 未命中返候选）
-    expect(tool.description).toContain('inspect=true shows usage/flags without running')
+    // 描述里必须留着两条最易误用的语义（--help 不执行 / 未命中返候选）
+    expect(tool.description).toContain('--help shows usage/flags without running')
     expect(tool.description).toContain('name not found returns matching candidates')
   })
 
   it('render：字符串原样；非字符串 ⇒ JSON 缩进两格', () => {
-    expect(tool.output.render({}, 'plain text')).toEqual([{ type: 'text', text: 'plain text' }])
-    expect(tool.output.render({}, { a: 1 })).toEqual([{ type: 'text', text: '{\n  "a": 1\n}' }])
+    // v1.158.0：渲染只剩一处（serenity_bash 的能力值渲染器），旧各工具的 output.render 已随之删除
+    expect(renderCapabilityValue('plain text')).toBe('plain text')
+    expect(renderCapabilityValue({ a: 1 })).toBe('{\n  "a": 1\n}')
   })
 })
 
@@ -137,8 +146,8 @@ describe('msm：CCC 根解析失败', () => {
 })
 
 describe('msm：无 name ⇒ 精简目录（buildMsmIndex）', () => {
-  it('空注册表 ⇒ 提示去 container_admin 注册（不抛）', async () => {
-    expect(await exec({})).toBe('(no MSM registered — call container_admin register to add one)')
+  it('空注册表 ⇒ 提示去 admin msm register 注册（不抛）', async () => {
+    expect(await exec({})).toBe('(no MSM registered — run `serenity_bash admin msm register` to add one)')
     expect(mockRunMsmAsync).not.toHaveBeenCalled()
   })
 
@@ -151,13 +160,13 @@ describe('msm：无 name ⇒ 精简目录（buildMsmIndex）', () => {
     // 降序：2 条的分组排在 1 条之前
     expect(text.indexOf('home-a: 2')).toBeLessThan(text.indexOf('home-b: 1'))
     for (const line of [
-      'Execute: msm("<name>", ["<args>"])',
-      'Inspect: msm("<name>", [], inspect=true)',
+      'Execute: serenity_bash msm <name> [args...]',
+      'Inspect: serenity_bash msm --help <name>',
       'Partial name returns matching candidates.',
       // 🔴 D237（2026-10-24）：原文案 "Full listing: use container_admin" 会把人引去
       //    `msm("container_admin", …)`（它是**工具**不是 MSM，实测撞过一次未命中）。
       //    ⇒ 改成指名 domain/action，钉的是「能照做」而不是「长得像」。
-      'Registry maintenance: container_admin (domain=msm, action=register|deregister|check).',
+      'Registry maintenance: serenity_bash admin msm register|deregister|check.',
     ]) {
       expect(text).toContain(line)
     }

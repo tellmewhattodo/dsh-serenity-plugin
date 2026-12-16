@@ -170,7 +170,7 @@ describe('⑤ 第 14 件：container_git 远程流程（真 git ＋ 真 bare 远
       threw = err
     }
     if (threw !== undefined) {
-      expect(String((threw as Error).message)).toContain('container_git pull failed')
+      expect(String((threw as Error).message)).toContain('serenity_bash git pull failed')
     } else {
       expect(text).toContain('[REJECTED]')
     }

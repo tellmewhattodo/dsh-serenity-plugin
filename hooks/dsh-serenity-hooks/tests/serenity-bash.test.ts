@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import {
   runSerenityBash,
-  runSerenityBashWithDelegates,
+  runSerenityBashAsync,
   renderSerenityBashOutcome,
   capStream,
   SERENITY_BASH_MAX_STREAM_CHARS,
@@ -181,9 +181,9 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       { op: 'find', target: '.', pattern: '*.md', maxDepth: 2, absolute: true }],
     [{ name: 'help', args: [] }, { op: 'help' }],
     [{ name: 'help', args: ['ls'] }, { op: 'help', target: 'ls' }],
-    [{ name: 'dashboard', args: ['time'] }, { op: 'delegate', command: 'dashboard', args: ['time'] }],
-    [{ name: 'git', args: ['status'] }, { op: 'delegate', command: 'git', args: ['status'] }],
-    [{ name: 'trajectory', args: ['show', 'S142'] }, { op: 'delegate', command: 'trajectory', args: ['show', 'S142'] }],
+    [{ name: 'dashboard', args: ['time'] }, { op: 'command', command: 'dashboard', args: ['time'] }],
+    [{ name: 'git', args: ['status'] }, { op: 'command', command: 'git', args: ['status'] }],
+    [{ name: 'trajectory', args: ['show', 'S142'] }, { op: 'command', command: 'trajectory', args: ['show', 'S142'] }],
   ])('翻译 %j', (call, ir) => {
     const r = tr(call)
     expect(r).toEqual({ ok: true, ir })
@@ -447,7 +447,7 @@ describe('serenity-bash 输出渲染（bash tool 同形）', () => {
 
   it('超 32 000 字符：截尾保留尾部，全文落盘到 CCC _tmp 且提示给出相对路径', async () => {
     const full = `HEAD-MARK\n${'x'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 500)}\nTAIL-MARK\n`
-    const o = await runSerenityBashWithDelegates(
+    const o = await runSerenityBashAsync(
       'praxis eap',
       { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
       async () => full,

@@ -1,5 +1,6 @@
 /**
- * skill-creator.ts（工具面）— `serenity-skill-creator`：**增强型 skill（serenity-skill）的 creator**
+ * skill-creator.ts — serenity_bash 的 `skill` 命令：**增强型 skill（serenity-skill）的 creator**
+ * （v1.158.0 起为原生命令；旧工具名 `serenity-skill-creator` 已不注册）
  *
  * 设计真相源：`docs/serenity-skill-design.md` §4.3（六个子命令）／§5（接口）／§6（判据 J9/J10）。
  * 来源：owner 2026-10-11 令 —— 「扩展 skill 相关 tool，将**基于本体论建模的 skill 编写和优化方法**进行交代，
@@ -18,11 +19,9 @@
  *
  * 🔴 **写文件只发生在 `create`**，且**目标已存在一律拒**（不许静默覆盖别人目录）。
  */
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../kernel/ccc-roots.js'
+import type { SerenityCapability } from './serenity-bash/capability.js'
 import { resolveInside } from '../kernel/ccc.js'
 import { isSafeSkillName } from '../skills/discovery.js'
 import { runOntologyCli } from '../ontology/engine.js'
@@ -116,10 +115,10 @@ skill 不是"一个文件 ＋ 一堆参考件"，而是一棵**按抽象层排�
 ## 优化回路（改完之后再走一遍）
 
 \`\`\`
-serenity-skill-creator index <skill>    ← 先看模型到底会看到什么（露没露、顺序对不对）
-serenity-skill-creator check <skill>    ← A3 分层（顶层非桩 ／ 不自述导航 ／ 点名各子树）＋ A1 结构 ＋ A2 链上
+serenity_bash skill index <skill>    ← 先看模型到底会看到什么（露没露、顺序对不对）
+serenity_bash skill check <skill>    ← A3 分层（顶层非桩 ／ 不自述导航 ／ 点名各子树）＋ A1 结构 ＋ A2 链上
                                           （机械，必须全绿）
-serenity-skill-creator review <skill>   ← C 档：文字与 ttl 逐条的合规问题清单（要人在环答）
+serenity_bash skill review <skill>   ← C 档：文字与 ttl 逐条的合规问题清单（要人在环答）
 （改 SKILL.md / skill.ttl / references）
    ↑__________________________ 回到第一步
 \`\`\`
@@ -127,11 +126,6 @@ serenity-skill-creator review <skill>   ← C 档：文字与 ttl 逐条的合�
 **判据**：改完**必须重跑** \`check\` —— 本仓的教训是"检查没跑"和"检查通过"在输出上必须分得开；
 \`review\` 出的是**问题清单**（半机械、要人回答），**不是**通过/不通过。
 `
-
-function renderText(value: unknown): ContentBlock[] {
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-  return [{ type: 'text', text }]
-}
 
 /** 顶层 skill 名：优先 `.serenity` 记号文件（CCC 的权威语义），否则缺省 */
 function readTopSkill(root: string): string {
@@ -250,10 +244,9 @@ description: （一句话说清这个 skill 管什么、什么时候该加载它
   }
 }
 
-export function createSkillCreatorTool() {
-  return defineTool({
-    name: 'serenity-skill-creator',
-    description:
+export const SKILL_CAPABILITY: SerenityCapability = {
+  doc: {
+    details:
       'Creator for serenity-skills (this container\'s enhanced skill standard): write and optimize ontology-modeled skills. '
       + 'Subcommands: guide (the authoring/optimization method — read this first when creating or reworking a skill) / '
       + 'create <name> (scaffold a skill dir: SKILL.md + skill.ttl + references/, with the base-chain import path computed) / '
@@ -269,13 +262,9 @@ export function createSkillCreatorTool() {
       action: { type: 'string', enum: [...ACTIONS], description: 'guide / create / check / review / index / status.' },
       name: { type: 'string', description: 'Skill name (required for create/check/review/index; must be a simple directory name).' },
     },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => renderText(value),
-    },
-    async execute(args, exec) {
-      const root = cccRootForExec(exec)
-      if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)
+  },
+  async run(args, env) {
+      const root = env.root
 
       const action = typeof args.action === 'string' ? args.action.trim() : ''
       if (!(ACTIONS as readonly string[]).includes(action)) {
@@ -352,7 +341,7 @@ export function createSkillCreatorTool() {
           '',
           `🔗 skill.ttl 已链上基础链（相对路径由本工具算）：\`${baseChainImport(root, dir)}\``,
           '👉 下一步：填 SKILL.md 的用途/触发条件 → 跑 `check` 让它全绿 → 需要时 `index` 看模型会看到什么。',
-          '   （方法论：`serenity-skill-creator guide`；本体工程方法群：`praxis ontology`。）',
+          '   （方法论：`serenity_bash skill guide`；本体工程方法群：`serenity_bash praxis ontology`。）',
         ].join('\n')
       }
 
@@ -425,6 +414,5 @@ export function createSkillCreatorTool() {
       ]
         .filter((s) => s !== '')
         .join('\n')
-    },
-  })
+  },
 }

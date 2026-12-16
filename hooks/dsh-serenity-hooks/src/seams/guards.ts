@@ -56,13 +56,7 @@ export interface GuardInput {
 }
 
 /** 写类工具名（黑名单/治理文件只拦这些；读工具只做路径越界检查——对齐 osp） */
-const WRITE_TOOLS = new Set(['write', 'edit', 'str_replace_editor', 'container_fs', 'bash', 'touch', 'serenity_bash'])
-
-/** container_fs 的写类子命令（mkdir/rm/mv/cp/touch）；其余 9 子命令（root/resolve/exists/
- *  list/tree/relative/reveal/info/find）为只读——只读子命令不查黑名单（同 read 语义）
- *  🔴 `append` 已于 v1.101.0 退役（owner 2026-10-26），故不在此集合。
- *  serenity_bash 的 IR 写动作沿用同名（mkdir/rm/mv/cp/touch），由 service 逐路径传 action。 */
-const CC_FS_WRITE_ACTIONS = new Set(['mkdir', 'rm', 'mv', 'cp', 'touch'])
+const WRITE_TOOLS = new Set(['write', 'edit', 'str_replace_editor', 'bash', 'touch', 'serenity_bash'])
 
 /**
  * 凭据文件硬名单（数据面守卫，v1.26.3，S142 用户：localstore.json 需要在 read 工具的黑名单里）：
@@ -121,11 +115,10 @@ function isProtectedRegistryRel(root: string, rel: string): boolean {
   return false
 }
 
-/** 判定工具是否为写类：普通工具按名；container_fs ／ serenity_bash 复合工具按子命令 action */
+/** 判定工具是否为写类：普通工具按名；serenity_bash 复合工具按子命令 action */
 function isWriteTool(toolName: string, action?: string): boolean {
   if (!WRITE_TOOLS.has(toolName)) return false
-  if (toolName === 'container_fs') return action !== undefined && CC_FS_WRITE_ACTIONS.has(action)
-  // 写类命令由 serenity-bash 元数据表的 `write` 派生（v1.154.0 起单真相源；action = 命令名）
+  // 写类命令由 serenity-bash 元数据表的 `write` 派生（v1.154.0 起单真相源；action = 命令名或 `<命令> <子命令>`）
   if (toolName === 'serenity_bash') return action !== undefined && isSerenityBashWriteCommand(action)
   return true
 }
@@ -398,16 +391,11 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
   //    放在这里是为了让"常驻项"与"条件项"在源码上仍读得出来是两回事。
   out.push(sourceOf('alwaysDeny', () => ({ deny: [...ALWAYS_DENY_TOOLS] })))
 
-  // ⑧ v1.152.0（owner 2026-12-16 令「bash 语法工具代替 container_fs」）：container_fs 模型侧恒隐。
-  //    注册面保留（代码与测试不拆），模型看到的是 serenity_bash；两者跑的是同一套 runCcFs。
-  out.push(sourceOf('containerFsReplaced', () => ({ deny: ['container_fs'] })))
-
-  // ⑨ serenity_bash 恒可见（owner 2026-12-16 19:06 令「应当永远存在 无论是否安全模式」）：
-  //    不再由任何可见性源按安全模式开关隐藏它；安全模式只决定原生 bash 是否被藏。
+  // ⑧ serenity_bash 恒可见（owner 2026-12-16 19:06 令「应当永远存在 无论是否安全模式」）：
+  //    没有任何可见性源按安全模式开关隐藏它；安全模式只决定原生 bash 是否被藏。
   //
-  // ⑩ v1.155.0（P1 吸收）／v1.155.0（P2 container_admin ＋ msm 最后）：被 serenity_bash 命令吸收的旧工具在模型侧恒隐
-  //    （与安全模式开关无关）。注册面保留（delegate 仍由它们执行）；msm 在表末（owner：最后一个吸收）。
-  out.push(sourceOf('absorbed', () => ({ deny: [...ABSORBED_TOOL_NAMES] })))
+  // ⑨ v1.158.0（owner 2026-12-16 19:28 令）：旧 10 个工具（含 container_fs 与被吸收者）**已不注册**
+  //    ⇒ 不再需要 `containerFsReplaced` / `absorbed` 两个恒隐源 —— 它们的能力就是 serenity_bash 的原生命令。
 
   return out
 }
@@ -562,23 +550,6 @@ export const ALWAYS_DENY_TOOLS = [
   'exit_plan_mode',
   'plugin_manager',
   'working_directory',
-] as const
-
-/**
- * v1.155.0（P1 吸收）／v1.155.0（P2：container_admin ＋ msm 最后）：被 `serenity_bash` 命令吸收的旧工具**模型侧恒隐**。
- * 注册面保留（`src/index.ts` 仍注册它们）——`serenity_bash` 的 delegate 命令在本进程内直接调用它们的 `execute`。
- * ⛔ `im-bridge` / `diagram` / `browser_slot` 不吸收（owner 2026-12-16 定：保持独立工具）。
- */
-export const ABSORBED_TOOL_NAMES = [
-  'dashboard',
-  'praxis',
-  'ontology',
-  'container_git',
-  'localstore',
-  'serenity-skill-creator',
-  'cognitive_trajectory',
-  'container_admin',
-  'msm',
 ] as const
 
 /**

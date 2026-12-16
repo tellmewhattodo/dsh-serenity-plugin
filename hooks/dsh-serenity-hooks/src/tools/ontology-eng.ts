@@ -1,5 +1,5 @@
 /**
- * ontology-eng.ts（工具面）— 本体工程**引擎**（v1.52.0，S142 D121）
+ * ontology-eng.ts — serenity_bash 的 `ontology` 命令（本体工程**引擎**；v1.52.0，S142 D121；v1.158.0 起为原生命令）
  *
  * 来源：宁静号 CCC 的 MSM `ontology-engineering`，owner 2026-10-11 裁「**搬到 ACC**」。
  * 判据：ACC 侧此前只有 `praxis ontology` 的**文本手册**（说得出判据 M1–M10 的编号与含义），
@@ -8,7 +8,7 @@
  * 🔴 **三段分工，别混**：
  *   · **引擎** `src/ontology/engine.ts` —— 解析 Turtle、M1–M10 结构检查、L1–L5 提示、
  *     V1–V4 运行时合规、review/compliance 提示词生成。纯函数、只用 node 内建模块。
- *   · **本文件（工具壳）** —— 参数 → argv、**路径守卫**、把 `(code, stdout, stderr)` 翻成回执。
+ *   · **本文件（命令壳）** —— 参数 → argv、**路径守卫**、把 `(code, stdout, stderr)` 翻成回执。
  *   · **方法手册** `src/tools/ontology.ts`（praxis 第四段）—— 给人/模型读的"怎么做本体工程"。
  *
  * 🔴 **为什么路径必须先过 `resolveInside`**：引擎会 `process.chdir(cccRoot)` 再按路径读写，
@@ -17,11 +17,9 @@
  * 🔴 **退出码是返回值不是进程退出**（搬迁改写 ②）：引擎不再 `process.exit`，
  *   本壳把 `code !== 0` 连同引擎**逐字保留**的 stderr 文案一起回执（不重写引擎的报错）。
  */
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { relative, dirname, join } from 'node:path'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../kernel/ccc-roots.js'
+import type { SerenityCapability } from './serenity-bash/capability.js'
 import { resolveInside } from '../kernel/ccc.js'
 import { runOntologyCli } from '../ontology/engine.js'
 import { fromEngine, layout, toSvg, toHtml } from '../ontology/viz.js'
@@ -49,13 +47,8 @@ export interface OntologyToolResult {
   stderr: string
 }
 
-function renderText(value: unknown): ContentBlock[] {
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-  return [{ type: 'text', text }]
-}
-
 /**
- * 把引擎结果翻成**一段文本回执**（本工具返回 string —— 见 `schema: 'string'` 的理由）。
+ * 把引擎结果翻成**一段文本回执**（本能力返回 string，不返回 JSON 对象）。
  *
  * 🔴 **为什么返回字符串而不是 JSON 对象**：引擎的报告是**多行 Markdown 式**（表格 ＋ 逐条 ERR/WRN），
  *   走 `schema:'json'` 会被 `JSON.stringify` 把换行转义成 `\n` ⇒ 模型读到的是**一坨转义串**，
@@ -83,10 +76,9 @@ function receiptOf(v: OntologyToolResult): string {
  * 本体工程引擎（`ontology`）—— 六个子命令：init/check/explain/verify/review/compliance。
  * 只读的五个不写任何文件；`init` 会在容器内**新建** .ttl 模板。
  */
-export function createOntologyTool() {
-  return defineTool({
-    name: 'ontology',
-    description:
+export const ONTOLOGY_CAPABILITY: SerenityCapability = {
+  doc: {
+    details:
       'Ontology engineering engine (parses Turtle .ttl, runs the judgement sets, emits reports). '
       + 'Subcommands: init (write a template) / check (M1-M10 structural validation; level=strict adds L1-L5 hints) / '
       + 'explain (natural-language summary) / verify (V1-V4 runtime compliance: declaration vs reality) / '
@@ -129,13 +121,9 @@ export function createOntologyTool() {
         description: 'viz only: also rasterize a PNG next to the HTML (for pasting a static image into the conversation).',
       },
     },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => renderText(value),
-    },
-    async execute(args, exec) {
-      const root = cccRootForExec(exec)
-      if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)
+  },
+  async run(args, env) {
+      const root = env.root
 
       const command = typeof args.command === 'string' ? args.command.trim() : ''
       if (!(COMMANDS as readonly string[]).includes(command)) {
@@ -234,6 +222,5 @@ export function createOntologyTool() {
         stdout: res.stdout,
         stderr: res.stderr,
       })
-    },
-  })
+  },
 }

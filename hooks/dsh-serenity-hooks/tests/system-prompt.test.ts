@@ -663,7 +663,7 @@ describe('system-prompt: Code Mode 适配行（S131 P0-2）', () => {
     }
     const line = codeModeAdaptationLine(fakeCtx as never)
     expect(line).toContain('=== Serenity Code Mode ===')
-    expect(line).toContain('await tools.container_fs')
+    expect(line).toContain('await tools.serenity_bash')
   })
 
   it('native（run_code 不可见）→ 空串', () => {

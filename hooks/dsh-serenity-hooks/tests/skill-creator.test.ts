@@ -11,7 +11,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createSkillCreatorTool } from '../src/tools/skill-creator.js'
+import { SKILL_CAPABILITY } from '../src/tools/skill-creator.js'
+import { cccRootForExec } from '../src/kernel/ccc-roots.js'
 import { REGISTERED_TOOLS } from '../src/kernel/invariant.js'
 
 interface ExecutableTool {
@@ -24,7 +25,21 @@ function execIn(cwd: string): unknown {
   return { agent: { session: { header: { cwd } } } }
 }
 
-const tool = createSkillCreatorTool() as unknown as ExecutableTool
+/**
+ * v1.158.0：`skill` 是 serenity_bash 的原生命令（`serenity-skill-creator` 工具已不注册）。
+ * 本件用能力对象跑同一套断言 —— `run` 的 root 仍按工具面口径从 exec 解析（`cccRootForExec`）。
+ */
+const tool: ExecutableTool = {
+  name: 'skill',
+  execute: (args, exec) =>
+    Promise.resolve(
+      SKILL_CAPABILITY.run(args as Record<string, unknown>, {
+        root: cccRootForExec(exec as never)!,
+        exec: exec as never,
+        ctx: {} as never,
+      }),
+    ),
+}
 
 let root: string
 let skillsRoot: string
@@ -70,10 +85,10 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-describe('P3 · serenity-skill-creator', () => {
+describe('P3 · serenity-skill-creator（v1.158.0 起为 serenity_bash 的 `skill` 命令）', () => {
   it('可达性自证：暴露 execute（本件全部断言的前提）', () => {
     expect(typeof tool.execute).toBe('function')
-    expect(tool.name).toBe('serenity-skill-creator')
+    expect(tool.name).toBe('skill')
   })
 
   it('guide：返回方法文本（含三个动作与优化回路）', async () => {
@@ -185,7 +200,7 @@ describe('P3 · serenity-skill-creator', () => {
     expect(t).toContain('**不是异常**')
   })
 
-  it('J10：工具面清单含本工具（与 manifest 的一致性另有 invariant 件专钉）', () => {
-    expect(REGISTERED_TOOLS).toContain('serenity-skill-creator')
+  it('J10：工具面清单含 serenity_bash（skill 命令是它的原生命令；与 manifest 的一致性另有 invariant 件专钉）', () => {
+    expect(REGISTERED_TOOLS).toContain('serenity_bash')
   })
 })

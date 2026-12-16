@@ -32,7 +32,7 @@ type KitAction = 'health' | 'time' | 'diag'
 
 export const KIT_ACTIONS: readonly KitAction[] = ['health', 'time', 'diag']
 
-interface KitArgs {
+export interface KitArgs {
   action: KitAction
 }
 

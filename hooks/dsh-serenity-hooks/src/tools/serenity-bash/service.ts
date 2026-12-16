@@ -1,10 +1,11 @@
 /**
- * serenity-bash 执行层：校验 → 命令级白名单 → 路径守卫（单一咽喉）→ IR 落到容器文件实现（`runCcFs`）或委派给其它 ACC 工具 → bash-tool 形态输出。
+ * serenity-bash 执行层：校验 → 命令级白名单 → 路径守卫（单一咽喉）→ IR 落到容器文件实现（`runCcFs`）
+ * 或调本工具自己的原生命令（`native.ts`）→ bash-tool 形态输出。
  *
  * 与 bash tool 的「出入」对齐（2026-12-16 owner 令）：
  *  - 输出 = stdout ／ `[stderr]` 段 ／ `[exit code: N]` 标记；空输出 → `(no output)`；非零退出码是结果不是异常。
  *  - 只有基础设施失败（无 CCC 根、参数校验）才抛错；命令级失败一律走 stderr + 退出码。
- *  - 文件命令走同步 `runSerenityBash`；delegate 命令（v1.155.0 P1 吸收）必须走异步 `runSerenityBashWithDelegates`。
+ *  - 文件命令走同步 `runSerenityBash`；原生命令（v1.158.0）必须走异步 `runSerenityBashAsync`。
  */
 
 import { randomBytes } from 'node:crypto'
@@ -16,8 +17,9 @@ import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, type CcFsArgs } from '../fs/service.js'
 import { parseSerenityBash, type SerenityBashCall } from './parse.js'
 import { pathOperandsOf, translateCall, type SerenityBashIr } from './translate.js'
-import { planDelegate, type DelegatePlan } from './delegate.js'
+import { planSerenityCommand, type SerenityCommandPlan } from './plan.js'
 import { serenityBashHelpFor, serenityBashHelpText } from './registry.js'
+import { capabilityHelpText } from './native.js'
 
 export const SERENITY_BASH_MAX_SCRIPT_BYTES = 8192
 /** 单个流的字符上限（超出截尾并附 bash tool 同形截断提示） */
@@ -39,8 +41,8 @@ export interface SerenityBashRunOptions {
   sessionId?: string
 }
 
-/** 委派执行器：把一条已规划好的 delegate 调用交给真实工具，返回给模型看的文本（index.ts 注入） */
-export type SerenityBashDelegateRunner = (plan: DelegatePlan) => Promise<string>
+/** 原生命令执行器：把一条已规划好的命令交给能力执行，返回给模型看的文本（index.ts 注入） */
+export type SerenityBashCommandRunner = (plan: SerenityCommandPlan) => Promise<string>
 
 /** 输出渲染：与 dsh-tool-bash 的 renderResult 同形（stdout → [stderr] 段 → 标记行） */
 export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string {
@@ -196,12 +198,13 @@ function normaliseOutput(ir: SerenityBashIr, value: unknown, root: string): Sere
   }
 }
 
-/** 内置 help（单条命令详情或总表）；`help` 恒可用、不经 commands 白名单 */
+/** 内置 help（单条命令详情或总表）；`help` 恒可用、不经 commands 白名单；原生命令附能力文档（v1.158.0） */
 function helpOutcome(target: string | undefined): SerenityBashOutcome {
   if (target === undefined) return { stdout: `${serenityBashHelpText()}\n`, stderr: '', exitCode: 0 }
   const text = serenityBashHelpFor(target)
   if (text === null) return fail(`UNSUPPORTED_COMMAND: unknown command: ${target}`, 127)
-  return { stdout: `${text}\n`, stderr: '', exitCode: 0 }
+  const details = capabilityHelpText(target)
+  return { stdout: `${text}${details === null ? '' : `\n\n${details}`}\n`, stderr: '', exitCode: 0 }
 }
 
 interface PreparedRun {
@@ -402,28 +405,28 @@ function executeList(run: PreparedRun, rel: (value: string) => string): Serenity
   return textOutcome(blocks.join('\n'), root)
 }
 
-/** 同步入口（内建文件命令；delegate 命令需走 `runSerenityBashWithDelegates`） */
+/** 同步入口（内建文件命令；原生命令需走 `runSerenityBashAsync`） */
 export function runSerenityBash(script: string, options: SerenityBashRunOptions): SerenityBashOutcome {
   const pre = preflight(script, options)
   if ('refused' in pre) return pre.refused
-  if (pre.prepared.ir.op === 'delegate') {
-    return fail(`COMMAND_FAILED: "${pre.prepared.ir.command}" is a delegated command and needs the async tool entry`, 1)
+  if (pre.prepared.ir.op === 'command') {
+    return fail(`COMMAND_FAILED: "${pre.prepared.ir.command}" is a native command and needs the async tool entry`, 1)
   }
   return executeFs(pre.prepared)
 }
 
-/** 异步入口（文件命令 ＋ delegate 命令）：delegate 的写动作先按 action=`<命令> <子命令>` 逐路径过守卫，再交给注入的执行器 */
-export async function runSerenityBashWithDelegates(
+/** 异步入口（文件命令 ＋ 原生命令）：原生命令的写动作先按 action=`<命令> <子命令>` 逐路径过守卫，再交给注入的执行器 */
+export async function runSerenityBashAsync(
   script: string,
   options: SerenityBashRunOptions,
-  delegate: SerenityBashDelegateRunner,
+  runCommand: SerenityBashCommandRunner,
 ): Promise<SerenityBashOutcome> {
   const pre = preflight(script, options)
   if ('refused' in pre) return pre.refused
   const run = pre.prepared
-  if (run.ir.op !== 'delegate') return executeFs(run)
+  if (run.ir.op !== 'command') return executeFs(run)
 
-  const planned = planDelegate(run.ir.command, run.ir.args)
+  const planned = planSerenityCommand(run.ir.command, run.ir.args)
   if (!planned.ok) return fail(`INVALID_ARGS: ${planned.message}`, 2)
   const plan = planned.plan
   const writeAction = plan.writeAction
@@ -435,7 +438,7 @@ export async function runSerenityBashWithDelegates(
   }
   let text: string
   try {
-    text = await delegate(plan)
+    text = await runCommand(plan)
   } catch (error) {
     return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
   }

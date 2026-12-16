@@ -40,11 +40,12 @@ vi.mock('../src/trajectory/cleanup.js', async (importOriginal) => {
   return { ...actual, hasSessionLogById: vi.fn(() => true) }
 })
 
-import { createCognitiveTrajectoryTool } from '../src/tools/cognitive-trajectory.js'
+import { TRAJECTORY_CAPABILITY } from '../src/tools/cognitive-trajectory.js'
 import { hasSessionLogById } from '../src/trajectory/cleanup.js'
 import { resetActiveSessionStore, COGNITIVE_TRAJECTORY_ACTIONS } from '../src/trajectory/core.js'
 import { BIND_FILENAME, appendBound } from '../src/trajectory/bound.js'
-import { NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
+import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
+import { renderCapabilityValue } from '../src/tools/serenity-bash/native.js'
 
 const mockHasLog = vi.mocked(hasSessionLogById)
 
@@ -54,14 +55,26 @@ const A_BODY = '# SESSION: alpha\n- ID: S900\n'
 
 let ccc: string
 
-/** 工具对象在测试里是 defineTool 的透传形态 */
-const tool = createCognitiveTrajectoryTool({ get: () => undefined } as never) as unknown as {
-  name: string
-  description: string
-  parameters: Record<string, { type?: string; enum?: string[]; required?: boolean }>
-  output: { render: (args: unknown, value: unknown) => Array<{ type: string; text: string }> }
-  execute: (a: unknown, e: unknown) => Promise<unknown>
+/**
+ * v1.158.0：`trajectory` 是 serenity_bash 的原生命令（`cognitive_trajectory` 工具已不注册）。
+ * 本件直调能力的 `run`；root 仍按工具面口径由 `cccRootForExec` 解析（无 CCC ⇒ 同文案抛错）。
+ * `doc`（说明 ＋ 参数表）就是 `serenity_bash help trajectory` 打出来的那份说明。
+ */
+function buildCapabilityTool(ctx: unknown) {
+  return {
+    name: 'trajectory',
+    description: TRAJECTORY_CAPABILITY.doc.details,
+    parameters: TRAJECTORY_CAPABILITY.doc.parameters ?? {},
+    execute: (args: unknown, exec: unknown) => {
+      const root = cccRootForExec(exec as never)
+      if (!root) return Promise.reject(new Error(NO_CCC_FROM_AGENT_CWD))
+      return Promise.resolve(
+        TRAJECTORY_CAPABILITY.run(args as Record<string, unknown>, { root, exec: exec as never, ctx: ctx as never }),
+      )
+    },
+  }
 }
+const tool = buildCapabilityTool({ get: () => undefined })
 
 /** 建一条轨迹目录（dirName 形如 `2026-09-25--S900--alpha`）；`withMd=false` ⇒ 空壳 */
 function writeSession(dirName: string, body = A_BODY, withMd = true): string {
@@ -90,7 +103,7 @@ function run(args: unknown, exec = fakeExec()): Promise<unknown> {
 
 /** 用指定 ctx 重新构造工具（仅「重命名两态」组用） */
 function toolWith(ctx: unknown) {
-  return createCognitiveTrajectoryTool(ctx as never) as unknown as typeof tool
+  return buildCapabilityTool(ctx)
 }
 
 /**
@@ -127,12 +140,12 @@ describe('cognitive_trajectory: 自我描述手册的可发现性（指针钉）
   })
 
   it('🔴 ② 反向钉：说明里承诺的章必须真的在目录里注册（章改名 ⇒ 指针不许悬空）', async () => {
-    // 用 container_admin 的公开面（一次 docs 目录调用）取回真实章表 —— 不碰模块私有表
-    const { createContainerAdminTool } = await import('../src/tools/container-admin.js')
-    const t = createContainerAdminTool({ get: () => undefined } as never) as unknown as {
-      execute: (a: unknown, e: unknown) => Promise<{ chapters?: string[] }>
-    }
-    const res = await t.execute({ domain: 'config', action: 'docs' }, { agent: { session: { header: { cwd: ccc } } } })
+    // 用 `admin` 能力的公开面（一次 docs 目录调用）取回真实章表 —— 不碰模块私有表
+    const { ADMIN_CAPABILITY } = await import('../src/tools/container-admin.js')
+    const res = (await ADMIN_CAPABILITY.run(
+      { domain: 'config', action: 'docs' },
+      { root: ccc, exec: { agent: { session: { header: { cwd: ccc } } } } as never, ctx: {} as never },
+    )) as { chapters?: string[] }
     const ids = res.chapters ?? []
     // ① 指针里承诺的那一章必须存在 —— 否则说明在撒谎
     expect(ids).toContain('trajectory-self')
@@ -200,9 +213,9 @@ afterEach(() => {
   resetActiveSessionStore()
 })
 
-describe('cognitive_trajectory：工具面', () => {
-  it('工具名 = cognitive_trajectory；action 必填且枚举 = COGNITIVE_TRAJECTORY_ACTIONS（11 个，含 archive/uid/resident）', () => {
-    expect(tool.name).toBe('cognitive_trajectory')
+describe('trajectory：能力面（v1.158.0 起是 serenity_bash 的原生命令）', () => {
+  it('命令名 = trajectory；action 必填且枚举 = COGNITIVE_TRAJECTORY_ACTIONS（11 个，含 archive/uid/resident）', () => {
+    expect(tool.name).toBe('trajectory')
     expect(tool.parameters.action?.required).toBe(true)
     expect(tool.parameters.action?.enum).toEqual([...COGNITIVE_TRAJECTORY_ACTIONS])
     // 🔴 2026-10-18：8 → 9（`archive`）→ **10**（`uid`：唯一标识符，独立于编码与命名）
@@ -259,8 +272,9 @@ describe('cognitive_trajectory：工具面', () => {
   })
 
   it('render：字符串原样；非字符串 ⇒ JSON 缩进（覆盖 renderText）', () => {
-    expect(tool.output.render({}, 'text')).toEqual([{ type: 'text', text: 'text' }])
-    expect(tool.output.render({}, { ok: true })).toEqual([{ type: 'text', text: '{\n  "ok": true\n}' }])
+    // v1.158.0：渲染只剩一处（serenity_bash 的能力值渲染器），旧各工具的 output.render 已随之删除
+    expect(renderCapabilityValue('text')).toBe('text')
+    expect(renderCapabilityValue({ ok: true })).toBe('{\n  "ok": true\n}')
   })
 
   it('cwd 不在任何 CCC 内 ⇒ 抛 NO_CCC_FROM_AGENT_CWD（不误报"session not found"）', async () => {

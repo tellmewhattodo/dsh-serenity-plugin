@@ -167,12 +167,12 @@ describe('applyVisibilityDecision：唯一发射点', () => {
     const r = applyVisibilityDecision(
       agent,
       's-ghost',
-      collectVisibilityDecision([src('a', ['container_fs', 'bash', 'ghost'])]),
+      collectVisibilityDecision([src('a', ['serenity_bash', 'bash', 'ghost'])]),
     )
     expect(r.status).toBe('applied')
     expect(calls).toHaveLength(1) // 全量那次被拒、没进 calls；只发了修正后的那一次
     // ⚠️ 关键：bash 是**宿主工具**（不在 REGISTERED_TOOLS 里），必须**保留**
-    expect(calls[0]!.deny).toEqual(['bash', 'container_fs'])
+    expect(calls[0]!.deny).toEqual(['bash', 'serenity_bash'])
     expect(r.dropped).toEqual(['ghost']) // 只有真未知的那个被放弃
   })
 
@@ -184,10 +184,10 @@ describe('applyVisibilityDecision：唯一发射点', () => {
     const r = applyVisibilityDecision(
       agent,
       's-allknown',
-      collectVisibilityDecision([src('a', ['container_fs', 'bash'])]),
+      collectVisibilityDecision([src('a', ['serenity_bash', 'bash'])]),
     )
     expect(r.status).toBe('applied')
-    expect(calls[0]!.deny).toEqual(['bash', 'container_fs']) // ⚠️ bash 必须**原样出现**
+    expect(calls[0]!.deny).toEqual(['bash', 'serenity_bash']) // ⚠️ bash 必须**原样出现**
     expect(r.dropped).toEqual([]) // 没退档
   })
 
@@ -204,18 +204,18 @@ describe('applyVisibilityDecision：唯一发射点', () => {
       collectVisibilityDecision([
         src('hostSchedule', ['schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete']),
         src('safeMode', ['bash', 'workflow']),
-        src('a', ['container_fs']),
+        src('a', ['serenity_bash']),
       ]),
     )
     expect(r.status).toBe('applied')
-    expect(calls[0]!.deny).toEqual(['bash', 'container_fs', 'workflow']) // 宿主工具**保住**
+    expect(calls[0]!.deny).toEqual(['bash', 'serenity_bash', 'workflow']) // 宿主工具**保住**
     expect(r.dropped).toEqual(['schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update'])
   })
 
   it('🔴 退档后**签名记实际发出的集合** ⇒ 下一轮仍会重试（不永久 unchanged）', () => {
     // 二次缺陷：上一版退档时记的是**全量**签名 ⇒ 下一轮算出同签名 ⇒ unchanged ⇒ 永远不再试。
     const { agent, calls } = mkAgent({ rejectUnknown: true })
-    const d = collectVisibilityDecision([src('a', ['container_fs', 'ghost'])])
+    const d = collectVisibilityDecision([src('a', ['serenity_bash', 'ghost'])])
     expect(applyVisibilityDecision(agent, 's-retry', d).status).toBe('applied')
     // 同一判决再来：因签名记的是"实际发出的 1 个"，与全量签名不同 ⇒ 会重试（再走一次失败→降级）
     const again = applyVisibilityDecision(agent, 's-retry', d)
@@ -245,7 +245,7 @@ describe('applyVisibilityDecision：唯一发射点', () => {
         },
       },
     } as never
-    const r = applyVisibilityDecision(agent, 's-unparsable', collectVisibilityDecision([src('a', ['container_fs'])]))
+    const r = applyVisibilityDecision(agent, 's-unparsable', collectVisibilityDecision([src('a', ['serenity_bash'])]))
     expect(r.status).toBe('failed')
     expect(r.dropped).toEqual([])
     expect(calls).toHaveLength(0)
@@ -265,14 +265,14 @@ describe('applyVisibilityDecision：唯一发射点', () => {
     // 这条钉的是"删掉 get 之后没有留下分支残留"：有 get / 无 get 必须**逐字同行为**。
     const calls: { deny: string[] }[] = []
     const agent = { ctx: { tools: { restrict: (f: { deny: string[] }) => { calls.push({ deny: [...f.deny] }); return () => {} } } } } as never
-    const r = applyVisibilityDecision(agent, 's-noget', collectVisibilityDecision([src('a', ['container_fs'])]))
+    const r = applyVisibilityDecision(agent, 's-noget', collectVisibilityDecision([src('a', ['serenity_bash'])]))
 
     // 正控：有 `get`（且恒 undefined —— 真宿主全局视图的形态）的替身必须给出同一结果
     const withGet = mkAgent()
-    const r2 = applyVisibilityDecision(withGet.agent, 's-withget', collectVisibilityDecision([src('a', ['container_fs'])]))
+    const r2 = applyVisibilityDecision(withGet.agent, 's-withget', collectVisibilityDecision([src('a', ['serenity_bash'])]))
 
     expect(r.status).toBe('applied')
-    expect(calls[0]!.deny).toEqual(['container_fs'])
+    expect(calls[0]!.deny).toEqual(['serenity_bash'])
     expect(r.status).toBe(r2.status)
     expect(calls[0]!.deny).toEqual(withGet.calls[0]!.deny)
   })

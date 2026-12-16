@@ -1,13 +1,14 @@
 /**
- * serenity-bash 的 delegate 命令规划器（v1.155.0，P1 吸收）：shell 字面量 → 目标工具的参数对象。
- * 只做**语法解析与映射**（纯函数，可单测）；真正的执行与输出转换在 index.ts。
+ * serenity_bash 的命令规划器（v1.155.0 起；v1.158.0 起产出**原生命令**的参数对象）：
+ * shell 字面量 → 能力 `run` 吃的参数对象。
+ * 只做**语法解析与映射**（纯函数，可单测）；执行在 `native.ts`（直接调能力的 `run`，不经工具对象）。
  */
 
 import { parseArgs } from './translate.js'
 
-export interface DelegatePlan {
-  /** 目标 ACC 工具名（dashboard / praxis / ontology / container_git / msm / localstore / serenity-skill-creator / cognitive_trajectory / container_admin） */
-  readonly tool: string
+export interface SerenityCommandPlan {
+  /** 原生命令名（与 `native.ts` 的 SERENITY_CAPABILITIES 键同名） */
+  readonly command: string
   readonly args: Record<string, unknown>
   /** 写动作守卫 key（`<命令> <子命令>`）；只读或没有写守卫 → undefined */
   readonly writeAction?: string
@@ -17,11 +18,11 @@ export interface DelegatePlan {
   readonly subcommand: string
 }
 
-export type DelegatePlanOutcome =
-  | { ok: true; plan: DelegatePlan }
+export type SerenityCommandPlanOutcome =
+  | { ok: true; plan: SerenityCommandPlan }
   | { ok: false; message: string }
 
-function invalid(message: string): DelegatePlanOutcome {
+function invalid(message: string): SerenityCommandPlanOutcome {
   return { ok: false, message }
 }
 
@@ -53,7 +54,7 @@ function unexpectedFlag(flags: Map<string, string | true>, allowed: readonly str
   return null
 }
 
-export function planDelegate(command: string, args: string[]): DelegatePlanOutcome {
+export function planSerenityCommand(command: string, args: string[]): SerenityCommandPlanOutcome {
   switch (command) {
     // ── dashboard ────────────────────────────────────────────────────────────
     case 'dashboard': {
@@ -64,7 +65,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       if (!(DASHBOARD_ACTIONS as readonly string[]).includes(action)) {
         return invalid(`dashboard: unknown action: ${action} (health|time|diag)`)
       }
-      return { ok: true, plan: { tool: 'dashboard', args: { action }, guardPaths: [], subcommand: action } }
+      return { ok: true, plan: { command: 'dashboard', args: { action }, guardPaths: [], subcommand: action } }
     }
     // ── praxis ───────────────────────────────────────────────────────────────
     case 'praxis': {
@@ -78,7 +79,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       return {
         ok: true,
         plan: {
-          tool: 'praxis',
+          command: 'praxis',
           args: section === undefined ? {} : { section },
           guardPaths: [],
           subcommand: section ?? '(index)',
@@ -105,7 +106,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       return {
         ok: true,
         plan: {
-          tool: 'ontology',
+          command: 'ontology',
           args: a,
           ...(sub === 'init' ? { writeAction: 'ontology init', guardPaths: [path] } : { guardPaths: [] }),
           subcommand: sub,
@@ -127,7 +128,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
           if (p.positional.length > 0) return invalid('git status: usage: git status [--short]')
           const a: Record<string, unknown> = { action: 'status' }
           if (p.flags.has('--short')) a.short = true
-          return { ok: true, plan: { tool: 'container_git', args: a, guardPaths: [], subcommand: 'status' } }
+          return { ok: true, plan: { command: 'git', args: a, guardPaths: [], subcommand: 'status' } }
         }
         case 'log': {
           const p = parseArgs(rest, { value: ['-n'] })
@@ -143,7 +144,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
           return {
             ok: true,
             plan: {
-              tool: 'container_git',
+              command: 'git',
               args: count === undefined ? { action: 'log' } : { action: 'log', count },
               guardPaths: [],
               subcommand: 'log',
@@ -160,7 +161,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
           if (path !== undefined) a.path = path
           if (p.flags.has('--staged')) a.staged = true
           if (ref !== undefined) a.ref = ref
-          return { ok: true, plan: { tool: 'container_git', args: a, guardPaths: [], subcommand: 'diff' } }
+          return { ok: true, plan: { command: 'git', args: a, guardPaths: [], subcommand: 'diff' } }
         }
         case 'commit': {
           const p = parseArgs(rest, { bool: ['--no-push'], value: ['-m', '--message'] })
@@ -173,7 +174,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
           if (paths.length > 0) a.paths = paths
           return {
             ok: true,
-            plan: { tool: 'container_git', args: a, writeAction: 'git commit', guardPaths: paths, subcommand: 'commit' },
+            plan: { command: 'git', args: a, writeAction: 'git commit', guardPaths: paths, subcommand: 'commit' },
           }
         }
         case 'push':
@@ -182,7 +183,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
           return {
             ok: true,
             plan: {
-              tool: 'container_git',
+              command: 'git',
               args: { action: sub },
               writeAction: `git ${sub}`,
               guardPaths: [],
@@ -196,13 +197,13 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
     }
     // ── msm ──────────────────────────────────────────────────────────────────
     case 'msm': {
-      if (args.length === 0) return { ok: true, plan: { tool: 'msm', args: {}, guardPaths: [], subcommand: '(index)' } }
+      if (args.length === 0) return { ok: true, plan: { command: 'msm', args: {}, guardPaths: [], subcommand: '(index)' } }
       if (args[0] === '--help' || args[0] === '-h') {
         const name = args[1]
         return {
           ok: true,
           plan: {
-            tool: 'msm',
+            command: 'msm',
             args: name === undefined ? { inspect: true } : { name, inspect: true },
             guardPaths: [],
             subcommand: '(help)',
@@ -212,7 +213,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       const [name, ...rest] = args
       return {
         ok: true,
-        plan: { tool: 'msm', args: { name, args: rest }, guardPaths: [], subcommand: name! },
+        plan: { command: 'msm', args: { name, args: rest }, guardPaths: [], subcommand: name! },
       }
     }
     // ── localstore ───────────────────────────────────────────────────────────
@@ -237,7 +238,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       return {
         ok: true,
         plan: {
-          tool: 'localstore',
+          command: 'localstore',
           args: a,
           ...(write ? { writeAction: `localstore ${sub}`, guardPaths: [] } : { guardPaths: [] }),
           subcommand: sub,
@@ -261,7 +262,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       return {
         ok: true,
         plan: {
-          tool: 'serenity-skill-creator',
+          command: 'skill',
           args: a,
           ...(sub === 'create'
             ? { writeAction: 'skill create', guardPaths: name === undefined ? [] : [`.opencode/skills/${name}`] }
@@ -321,7 +322,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
       return {
         ok: true,
         plan: {
-          tool: 'cognitive_trajectory',
+          command: 'trajectory',
           args: a,
           ...(write ? { writeAction: `trajectory ${sub}`, guardPaths: [] } : { guardPaths: [] }),
           subcommand: sub,
@@ -358,7 +359,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
         }
         return {
           ok: true,
-          plan: { tool: 'container_admin', args: a, guardPaths: [], subcommand: `config ${action}` },
+          plan: { command: 'admin', args: a, guardPaths: [], subcommand: `config ${action}` },
         }
       }
       // domain === 'msm'
@@ -391,7 +392,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
           return {
             ok: true,
             plan: {
-              tool: 'container_admin',
+              command: 'admin',
               args: a,
               writeAction: 'admin msm register',
               guardPaths: [a.path as string],
@@ -402,7 +403,7 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
         return {
           ok: true,
           plan: {
-            tool: 'container_admin',
+            command: 'admin',
             args: a,
             writeAction: 'admin msm deregister',
             guardPaths: [],
@@ -411,9 +412,9 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
         }
       }
       if (rest.length > 0) return invalid(`admin msm ${action}: takes no positional arguments`)
-      return { ok: true, plan: { tool: 'container_admin', args: a, guardPaths: [], subcommand: `msm ${action}` } }
+      return { ok: true, plan: { command: 'admin', args: a, guardPaths: [], subcommand: `msm ${action}` } }
     }
     default:
-      return invalid(`unknown delegated command: ${command}`)
+      return invalid(`unknown native command: ${command}`)
   }
 }

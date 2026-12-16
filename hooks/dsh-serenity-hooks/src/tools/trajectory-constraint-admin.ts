@@ -51,7 +51,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
 ── ${TRAJECTORY_CONSTRAINT_FILENAME} schema（限制面部分）──
   {
     "model": "provider/model",          // optional; **不写 = 用会话当前模型**（不会回退到任何别处；每轮生效）
-    "tools": ["read","grep","msm",...], // optional; **不写 = 不收窄**。显式 [] = 全隐藏（除 skill）
+    "tools": ["read","grep","serenity_bash",...], // optional; **不写 = 不收窄**。显式 [] = 全隐藏（除 skill）
     "msms":  ["msm-a","msm-b"],         // optional; **不写 = 不收窄**。显式 [] 或非空 = register/deregister 拒
     "writes": ["AGENT_SESSIONS/<我的目录>/"], // optional; **不写 = 不收窄**。显式 [] = 一个写都落不下
     "commands": ["ls","tree","info"],   // optional; serenity_bash 命令级白名单（v1.154.0）。不写 = 不收窄；显式 [] = 除 help 外全拒
@@ -92,15 +92,19 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   - **字段缺省（没写）** = **不收窄**（这条轨迹只放别的设定，比如只写 resident）
   - \`"tools": []\`（显式空数组）= **全隐藏**，除恒可用的 \`skill\`
   - \`tools\` + non-empty \`msms\` = pure-MSM trajectory (the usual knowledge-QA shape)
-  - non-empty \`msms\` ⇒ the \`msm\` tool is added automatically (the only entry point for MSMs)
+  - non-empty \`msms\` ⇒ \`serenity_bash\` is added automatically (its \`msm\` command is the only entry point for MSMs).
+  - legacy tool names from before v1.158.0 (\`container_fs\`/\`cognitive_trajectory\`/\`container_git\`/\`container_admin\`/
+    \`dashboard\`/\`msm\`/\`praxis\`/\`ontology\`/\`serenity-skill-creator\`/\`localstore\`) are mapped to \`serenity_bash\`
+    when the whitelist is evaluated, because those 10 tools are no longer registered — the capability lives in
+    \`serenity_bash\` and command-level narrowing belongs to \`commands\`.
   - anything outside a **declared** whitelist is invisible in the schema, not merely rejected at call time
   🔴 判据是**字段在不在**，不是**数组空不空**（D181）。旧版把两者混成"空 = 全拒"，
      于是「只想声明常驻」的人被静默锁死 —— 那是本仓实测踩过的坑（D179(b)）。
 
   🔴🔴 **管辖范围（2026-11-17 限定，此前这句话说得太满）**：
-     \`tools\` 只管辖**本插件（ACC）贡献的工具**（当前 13 个：
-     \`container_fs\`/\`container_git\`/\`container_admin\`/\`cognitive_trajectory\`/\`dashboard\`/\`msm\`/
-     \`praxis\`/\`ontology\`/\`serenity-skill-creator\`/\`localstore\`/\`browser_slot\`/\`im-bridge\`/\`diagram\`）。
+     \`tools\` 只管辖**本插件（ACC）贡献的工具**（v1.158.0 起 4 个：
+     \`serenity_bash\` 常驻（唯一 ACC 操作入口，其余能力都是它的原生命令）／\`browser_slot\` 常驻；
+     \`im-bridge\` ／ \`diagram\` 按条件出现）。
      **宿主平台自带的工具恒可用、不受这份声明约束** —— 例：\`read\`/\`write\`/\`grep\`/\`glob\` 这类基础工具、
      \`todo_write\`、目标类（\`create_goal\`/\`get_goal\`/\`update_goal\`）、\`present\`、
      子代理类（\`subagent\`/\`subagent_fork\`/\`list_agents\`/\`interrupt_agent\`/\`send_message\`）、
@@ -117,7 +121,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   - \`"writes": []\` ⇒ **一个写都落不下**（显式意图；只影响写，不影响读）
   - \`"writes": ["AGENT_SESSIONS/<我的目录>/", "_tmp/"]\` ⇒ 写类工具的**目标路径**必须落在这些前缀内
   - 条目可以是**相对 CCC 根**的路径，也可以是绝对路径；判定按"目标在这个目录之内（含自身）"
-  - 只管**写类**工具（\`write\` / \`edit\` / \`container_fs\` 的写动作 / \`append\` / \`touch\`），**读不受影响**
+  - 只管**写类**工具（\`write\` / \`edit\` / \`serenity_bash\` 的写命令，如 \`touch\`/\`mkdir\`/\`rm\`/\`mv\`/\`cp\` 与 \`git commit\`/\`git push\`/\`trajectory create\`…），**读不受影响**
   - 越界拒绝时**会指名允许的前缀与当前目标**（D186：不许不出声；出声必须指对路）
 
   ⇒ 典型用法（两条 IM 轨迹）：给 \`write\`/\`edit\` 写自己的身体，同时把写面收窄到自己那一格：

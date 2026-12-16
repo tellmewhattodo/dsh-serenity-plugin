@@ -4,7 +4,8 @@
  * 形态（DSH 官方 native hook 约定）：name / inject / Config / apply，无 default export。
  *
  * 能力：
- *   1. 真实 DSH 工具注册：container_fs（文件系统 15 子命令，含 reveal）、cognitive_trajectory（轨迹生命周期 + 一次性安排，含 rebuild）
+ *   1. 真实 DSH 工具注册（v1.158.0 起 4 个）：serenity_bash（唯一 ACC 操作入口，其余能力都是它的原生命令）、
+ *      browser_slot、im-bridge（条件）、diagram（条件）
  *   2. 拦截缝机械约束：tools/pre-execute + ctx.tools.guard（安全模式/黑名单/路径守卫）
  *
  * 加载：~/.dsh/config.yaml 加 insert 行（免改 DSH 源码），插件包装入 DSH node_modules。
@@ -14,16 +15,6 @@
 
 import type { Context, Volatile } from 'cordis'
 import z from '@deepseek-ai/schemastery'
-import { ccFsTool } from './tools/fs/index.js'
-import { createKitTool } from './tools/kit/index.js'
-import { gitTool } from './tools/git/index.js'
-import { msmTool } from './tools/msm/index.js'
-import { praxisTool } from './tools/praxis.js'
-import { createOntologyTool } from './tools/ontology-eng.js'
-import { createSkillCreatorTool } from './tools/skill-creator.js'
-import { createCognitiveTrajectoryTool } from './tools/cognitive-trajectory.js'
-import { localstoreTool } from './tools/localstore/index.js'
-import { createContainerAdminTool } from './tools/container-admin.js'
 import { registerGuards } from './seams/guards.js'
 import { registerBootstrap } from './seams/bootstrap.js'
 import { registerKeeper } from './seams/cognitive-trajectory-lifecycle.js'
@@ -395,34 +386,15 @@ export function apply(ctx: Context, config: Config): void {
     }
   })()
   if (config.tools) {
-    ctx.tools.register(ccFsTool) // container_fs
-    // v1.153.0（owner 2026-12-16 令）：serenity_bash —— 限定的 bash 语法入口（原 safe_bash，硬切更名）
+    // v1.158.0（owner 2026-12-16 19:28 令）：ACC 的能力全都是 serenity_bash 的原生命令
+    // （文件操作 ＋ dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin）——
+    // 这里不再注册任何「被隐藏、被代理」的旧工具：注册面 = 4 个（常驻 2 ＋ 条件 2）。
     ctx.tools.register(createSerenityBashTool(ctx))
-    // v1.33（S142 §32）：`logbook` 更名并收敛为 `trajectory`（原 autopilot 工具的动作 v1.33 归
-    // container_admin 的 autopilot 域——该域 2026-09-15 随之退场；投递动作并入本工具）
-    ctx.tools.register(createCognitiveTrajectoryTool(ctx)) // cognitive_trajectory（含 rebuild + send-now / send-later）
-    ctx.tools.register(createKitTool(ctx)) // dashboard
-    ctx.tools.register(gitTool) // container_git
-    ctx.tools.register(msmTool) // msm（单入口执行 + 发现）
-    ctx.tools.register(praxisTool) // praxis（eap/neat/cce/ontology 四合一）
-    // v1.52（D121）：本体工程**引擎**（原 CCC 的 MSM `ontology-engineering` 逐字搬进 ACC）。
-    // 与 praxis ontology 的分工：那个是**方法文本**，这个是**可执行的那个**（13）。
-    ctx.tools.register(createOntologyTool())
-    // v1.54.0（serenity-skill P3，owner 令）：增强型 skill 标准（serenity-skill）的 **creator** ——
-    // 方法文本（guide）＋ 机械档（check：调 P2 的 A1/A2）＋ 语义档（review：调引擎 compliance）
-    // ＋ 第二层预览（index：调 P1 的生成器）＋ 全容器一览（status）＋ 脚手架（create）。工具面 13→14。
-    ctx.tools.register(createSkillCreatorTool())
-    ctx.tools.register(localstoreTool)
-    // container_admin（role + msm 管理 + config——v1.33 起机务舱；v1.34.1 起为工厂形态：
-    // 原为 autopilot 域传进程内运行态事实，该域已于 2026-09-15 退场，ctx 现无消费者）
-    ctx.tools.register(createContainerAdminTool(ctx))
     // v1.31.0：IM 消息发送（条件可见——本 CCC 未配置任何 IM 通道时由 guards 移除）
     ctx.tools.register(createImBridgeTool())
     // v1.128.0：浏览器槽位管理器（owner 2026-11-09 令，见该文件头部原话）
     ctx.tools.register(createBrowserSlotTool(ctx))
-    // ⚠️ v1.106.0：原 `acc-diag`（专属工具）**已整体并入 `dashboard` 的 `diag` 动作**
-    // （owner 2026-11-01 裁「方案 C」）——连 `exclusiveTools` 机制一起删除。
-    // ⇒ 这里**不再注册**任何诊断工具；`dashboard` 是常驻的，诊断入口随之对所有轨迹可见。
+    // 常驻 2 个（serenity_bash / browser_slot）在上；条件 2 个（im-bridge / diagram）在下。
   }
   if (config.guards) {
     registerGuards(ctx, { configPaths: config.serenityConfigPaths })

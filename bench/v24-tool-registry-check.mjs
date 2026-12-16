@@ -31,8 +31,16 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 
 const PLUGIN_DIR = '/root/.dsh/profiles/web/node_modules/@shgroup/dsh-serenity-hooks'
-const OLD_NAME = 'container_trajectory'
-const NEW_NAME = 'cognitive_trajectory'
+/**
+ * v1.158.0（owner 2026-12-16 19:28 令）：ACC 能力全部是 `serenity_bash` 的原生命令 ⇒
+ * 旧 10 个工具**不再注册**。探针判据从「新名在册 ∧ 旧名不在册」改成同一形状的硬钉：
+ * 保留的 4 个工具**都在册**，旧 10 个工具**都不在册**（改名/删工具只做一半时当场红）。
+ */
+const RETAINED_TOOL_NAMES = ['serenity_bash', 'browser_slot', 'im-bridge', 'diagram']
+const RETIRED_TOOL_NAMES = [
+  'container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm',
+  'praxis', 'ontology', 'serenity-skill-creator', 'localstore', 'container_admin',
+]
 
 const out = []
 const pass = (id, label) => out.push(`PASS ${id} ${label}`)
@@ -126,28 +134,23 @@ if (registered === null) {
   }
 }
 
-// ── V24c：🔴 硬钉 —— 新名必须在册 ∧ 旧名必须不在册 ──
-// 这是"改名只做一半"的唯一机械判据：白名单已改、注册名没改（或反之）都会在这里现形。
+// ── V24c：🔴 硬钉 —— 保留的 4 个工具都在册 ∧ 旧 10 个工具都不在册（v1.158.0）──
 const reg = registered ?? declared
-const hasNew = reg.includes(NEW_NAME)
-const hasOld = reg.includes(OLD_NAME)
-if (hasNew && !hasOld) {
-  pass('V24c', `工具名已完全切换（在册: ${NEW_NAME}；旧名 ${OLD_NAME} 不在册）`)
-} else if (hasNew && hasOld) {
-  fail('V24c', '工具名切换不彻底', `新旧并存：${NEW_NAME} 与 ${OLD_NAME} 同时注册`)
-} else if (!hasNew && hasOld) {
-  fail('V24c', '工具名未切换', `仍是旧名 ${OLD_NAME} ⇒ 白名单若已改会让角色静默失工具`)
+const missingRetained = RETAINED_TOOL_NAMES.filter((t) => !reg.includes(t))
+const revivedRetired = RETIRED_TOOL_NAMES.filter((t) => reg.includes(t))
+if (missingRetained.length === 0 && revivedRetired.length === 0) {
+  pass('V24c', `注册面符合 v1.158.0（在册: ${RETAINED_TOOL_NAMES.join('/')}；旧 10 个工具均不在册）`)
 } else {
-  fail('V24c', '工具名缺失', `新名 ${NEW_NAME} 与旧名都不在册（注册面坏了？）`)
+  fail('V24c', '注册面与 v1.158.0 不符', `缺保留[${missingRetained.join(',')}] 仍注册旧工具[${revivedRetired.join(',')}]`)
 }
 
 // ── V24d：声明面同一组判据（两份清单可能各自漂移）──
-const dHasNew = declared.includes(NEW_NAME)
-const dHasOld = declared.includes(OLD_NAME)
-if (dHasNew && !dHasOld) {
-  pass('V24d', `声明面一致（contributes.tools 含 ${NEW_NAME}，不含旧名）`)
+const dMissingRetained = RETAINED_TOOL_NAMES.filter((t) => !declared.includes(t))
+const dRevivedRetired = RETIRED_TOOL_NAMES.filter((t) => declared.includes(t))
+if (dMissingRetained.length === 0 && dRevivedRetired.length === 0) {
+  pass('V24d', `声明面一致（contributes.tools = ${RETAINED_TOOL_NAMES.join('/')}，无旧工具）`)
 } else {
-  fail('V24d', '声明面不一致', `含新名=${dHasNew} 含旧名=${dHasOld}`)
+  fail('V24d', '声明面不一致', `缺保留[${dMissingRetained.join(',')}] 仍声明旧工具[${dRevivedRetired.join(',')}]`)
 }
 
 console.log(out.join('\n'))

@@ -604,7 +604,7 @@ describe('trajectory-session: 提示词热生效（文件 mtime / JSON 每轮 �
     const { ctx } = recordingCtx()
     const ref = await createTrajectoryAgent(ctx as never, root, profile, 'sess-hot-json')
     // 正控：创建时的约束面
-    expect([...trajectoryConstraintToolWhitelist(root, ref.sessionId)!].sort()).toEqual(['msm', 'read'])
+    expect([...trajectoryConstraintToolWhitelist(root, ref.sessionId)!].sort()).toEqual(['read', 'serenity_bash'])
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm2').reject, '白名单外').toBeDefined()
     // CCC 改了约束面：不重建 agent，不重启
     // 🔴 文件名**必须用常量**（不写死字面量）：它是"写入目标"，改名后写死会写到族里的旧名上，
@@ -614,7 +614,7 @@ describe('trajectory-session: 提示词热生效（文件 mtime / JSON 每轮 �
       tools: ['grep'],
       cognitiveTrajectory: { keeper: false },
     }), 'utf-8')
-    expect([...trajectoryConstraintToolWhitelist(root, ref.sessionId)!].sort()).toEqual(['grep', 'msm'])
+    expect([...trajectoryConstraintToolWhitelist(root, ref.sessionId)!].sort()).toEqual(['grep', 'serenity_bash'])
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm2'), '新的白名单成员').toEqual({})
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm1').reject, '旧的已被移出').toBeDefined()
     expect(trajectoryConstraintParticipates(root, ref.sessionId, 'keeper')).toBe(false)
@@ -966,10 +966,10 @@ describe('trajectory-session: trajectoryConstraintMsmGate msm 白名单门控', 
 })
 
 describe('trajectory-session: trajectoryConstraintToolWhitelist 工具面收窄', () => {
-  it('轨迹约束：tools ∪ {msm}（msms 非空 ⇒ msm 工具自动可达，单入口纪律）', () => {
+  it('轨迹约束：tools ∪ {serenity_bash}（msms 非空 ⇒ serenity_bash 自动可达；MSM 走它的 msm 命令）', () => {
     make轨迹约束Session(root, 'sess-tools', 'tools', 轨迹约束Json({ tools: ['read', 'grep'], msms: ['x'] }))
     const w = trajectoryConstraintToolWhitelist(root, 'sess-tools')
-    expect([...w!].sort()).toEqual(['grep', 'msm', 'read'])
+    expect([...w!].sort()).toEqual(['grep', 'read', 'serenity_bash'])
   })
 
   it('msms 为空 ⇒ 不加 msm（并集不是覆盖：显式写的 tools 照旧生效）', () => {
@@ -990,7 +990,7 @@ describe('trajectory-session: 约束面派生纯函数（config 层）', () => {
       msms: ['m1'],
       cognitiveTrajectory: { session: true, keeper: false, rebuild: true },
     }))
-    expect([...profileToolWhitelist(profile)].sort()).toEqual(['msm', 'read'])
+    expect([...profileToolWhitelist(profile)].sort()).toEqual(['read', 'serenity_bash'])
     expect([...profileMsmWhitelist(profile)]).toEqual(['m1'])
     expect(constraintCognitiveTrajectory(profile)).toEqual({ session: true, keeper: false, rebuild: true })
   })

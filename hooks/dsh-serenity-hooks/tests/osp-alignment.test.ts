@@ -318,9 +318,9 @@ describe('osp 对齐：身份块（工具清单 v1.124.0 已删；MSM 块 2026-1
     expect(text).toContain('=== Serenity ACC ===')
     expect(text.length).toBeGreaterThan(500)
 
-    // 归属钉：唯一 tool schema 覆盖不到的那一条，必须在 tool 自述里
-    const { msmTool } = await import('../src/tools/msm/index.js')
-    const desc = (msmTool as unknown as { description: string }).description
+    // 归属钉：唯一 tool schema 覆盖不到的那一条，必须在 msm 能力的自述里（v1.158.0 起 = `help msm` 的正文）
+    const { MSM_CAPABILITY } = await import('../src/tools/msm/index.js')
+    const desc = MSM_CAPABILITY.doc.details
     expect(desc).toContain('serenity_bash admin msm register|deregister|check')
     expect(desc).toContain('never edit mech-registry.json directly')
   })

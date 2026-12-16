@@ -157,20 +157,27 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     const names = register.mock.calls.map((c) => (c[0] as { name: string }).name)
     // 逐名对账（比数字更强：数字对而名字换了照样红）
     expect([...names].sort()).toEqual([...expected].sort())
-    expect(names).toContain('container_fs')
-    expect(names).toContain('cognitive_trajectory')
-    expect(names).toContain('dashboard')
-    expect(names).toContain('container_git')
-    expect(names).toContain('msm')
-    expect(names).toContain('praxis')
+    // v1.158.0（owner 19:28 令）：ACC 的能力全是 serenity_bash 的原生命令 ⇒ 那 10 个旧工具**不再注册**
+    expect(names).toContain('serenity_bash')
     expect(names).not.toContain('cheap-worker')
-    expect(names).toContain('localstore')
-    expect(names).toContain('container_admin')
     expect(names).toContain('im-bridge')
+    expect(names).toContain('browser_slot')
     // 🔒 v1.106.0 回归钉：acc-diag 已并入 dashboard diag ⇒ **不得**再有独立工具
     expect(names).not.toContain('acc-diag')
-    expect(names).toContain('ontology')
-    expect(names).toContain('serenity-skill-creator')
+    for (const retired of [
+      'container_fs',
+      'cognitive_trajectory',
+      'dashboard',
+      'container_git',
+      'msm',
+      'praxis',
+      'ontology',
+      'serenity-skill-creator',
+      'localstore',
+      'container_admin',
+    ]) {
+      expect(names, `${retired} 是旧工具，v1.158.0 起不应再注册`).not.toContain(retired)
+    }
     // 🔴 v1.137.12（2026-11-20）：`reconstruct` **工具面已删除**（owner 令「工具面删掉即可」）。
     //    判据已由 `REGISTERED_TOOLS` 派生（上面那条逐名对账已经覆盖"它不在里面"），
     //    这里额外钉一条**反向**断言：防将来有人"顺手把工具加回来"却忘了改清单/文档。

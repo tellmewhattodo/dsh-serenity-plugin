@@ -1,5 +1,5 @@
 /**
- * tools/msm/index.ts — msm 工具（v1.30 重构：单入口执行，list/exec 合一）
+ * tools/msm/index.ts — serenity_bash 的 `msm` 命令（v1.30 重构：单入口执行，list/exec 合一；v1.158.0 起为原生命令）
  *
  * 设计（S142 用户拍板"msm 单入口同意 + 参数简易高效"）：
  *   acc_msm（8 action enum）→ msm（3 参数：name + args + inspect）——
@@ -12,13 +12,11 @@
  *   msm("ssh")                            — 未精确命中 → 返回模糊候选（LLM 下轮选对）
  *   msm()                                 — 返回精简分类目录（替代旧全量 list）
  *
- * 管理面（register/deregister/check/guide/catalog/ccc-config）已移入 container_admin。
+ * 管理面（register/deregister/check/guide/catalog/ccc-config）在 `admin msm` 命令下。
  * 底层 runMsmAsync/prepareExec 全复用；未命中候选为新增 findSuggestions。
  */
 
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../../kernel/ccc-roots.js'
+import type { SerenityCapability } from '../serenity-bash/capability.js'
 import { runMsmAsync, loadMsmEntries, findEntry } from './service.js'
 import type { JsonValue } from '../../kernel/json.js'
 import { trajectoryConstraintMsmGate } from '../../trajectory/session.js'
@@ -69,15 +67,10 @@ function withSkillNotice(result: JsonValue, notice: string): JsonValue {
   return result
 }
 
-function renderText(value: unknown): ContentBlock[] {
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-  return [{ type: 'text', text }]
-}
-
 /** 精简目录（无参调用返回；替代全量 list 的巨输出）——按 skill 分组统计 + 顶部指引 */
 function buildMsmIndex(root: string): string {
   const entries = loadMsmEntries(root)
-  if (entries.length === 0) return '(no MSM registered — call container_admin register to add one)'
+  if (entries.length === 0) return '(no MSM registered — run `serenity_bash admin msm register` to add one)'
   const bySkill = new Map<string, number>()
   for (const e of entries) {
     const k = e.skill ?? 'uncategorized'
@@ -89,13 +82,10 @@ function buildMsmIndex(root: string): string {
     .join('\n')
   return (
     `${entries.length} MSMs registered (by skill):\n${groups}\n\n` +
-    `Execute: msm("<name>", ["<args>"]) — e.g. msm("ssh-connect", ["status"])\n` +
-    `Inspect: msm("<name>", [], inspect=true) — view usage/flags\n` +
+    `Execute: serenity_bash msm <name> [args...] — e.g. serenity_bash msm ssh-connect status\n` +
+    `Inspect: serenity_bash msm --help <name> — view usage/flags\n` +
     `Partial name returns matching candidates.\n` +
-    // 🔴 D237 文案修正：原文写 "Full listing: use container_admin" —— 但 `container_admin` 是**工具**
-    //    不是 MSM，照它去 `msm("container_admin", ...)` 只会得到一次未命中（实测踩到）。
-    //    注册/注销/质检的**动作名**也各有归口：msm check 走 container_admin(domain=msm)。
-    `Registry maintenance: container_admin (domain=msm, action=register|deregister|check).`
+    `Registry maintenance: serenity_bash admin msm register|deregister|check.`
   )
 }
 
@@ -162,39 +152,36 @@ function shortDesc(desc: string | null | undefined, max = 64): string {
   return s.slice(0, max).trimEnd() + '…'
 }
 
-export const msmTool = defineTool({
-  name: 'msm',
-  description:
-    'Execute a registered CCC MSM (Mech & Semi-Mech). ' +
-    'msm(name, args) runs it directly; name not found returns matching candidates; ' +
-    'inspect=true shows usage/flags without running; no args returns a summary index. ' +
-    'The full CCC MSM list is discoverable via partial-name matching or the index. ' +
-    // 🔴 2026-12-05：这句原先只写在系统提示词的 `Serenity MSM` 块里，而那块已被删除
-    //    （owner：tool description 已经交代了用法）⇒ **它必须搬到这里**，否则
-    //    「注册表由 ACC 管、别手改」这条约束会随那块一起消失（零信号）。
-    'The registry itself is managed by `serenity_bash admin msm register|deregister|check` — never edit mech-registry.json directly.',
-  parameters: {
-    name: {
-      type: 'string',
-      description: 'MSM name to execute (or a partial fragment — not found returns matching candidates)',
-    },
-    args: {
-      type: 'array',
-      items: { type: 'string' },
-      description: 'Arguments passed to the MSM (optional; defaults to none). Pass "--help" as first arg to see an MSM\'s own usage.',
-    },
-    inspect: {
-      type: 'boolean',
-      description: 'true = print the MSM\'s usage/flags/params WITHOUT executing (default false)',
+export const MSM_CAPABILITY: SerenityCapability = {
+  doc: {
+    details:
+      'Execute a registered CCC MSM (Mech & Semi-Mech). ' +
+      'msm <name> [args...] runs it directly; name not found returns matching candidates; ' +
+      '--help shows usage/flags without running; no args returns a summary index. ' +
+      'The full CCC MSM list is discoverable via partial-name matching or the index. ' +
+      // 🔴 2026-12-05：这句原先只写在系统提示词的 `Serenity MSM` 块里，而那块已被删除
+      //    （owner：tool description 已经交代了用法）⇒ **它必须搬到这里**，否则
+      //    「注册表由 ACC 管、别手改」这条约束会随那块一起消失（零信号）。
+      'The registry itself is managed by `serenity_bash admin msm register|deregister|check` — never edit mech-registry.json directly.',
+    parameters: {
+      name: {
+        type: 'string',
+        description: 'MSM name to execute (or a partial fragment — not found returns matching candidates)',
+      },
+      args: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Arguments passed to the MSM (optional; defaults to none). Pass "--help" as first arg to see an MSM\'s own usage.',
+      },
+      inspect: {
+        type: 'boolean',
+        description: 'true = print the MSM\'s usage/flags/params WITHOUT executing (default false)',
+      },
     },
   },
-  output: {
-    schema: { type: 'json' },
-    render: (args, value) => renderText(value),
-  },
-  async execute(args, exec) {
-    const root = cccRootForExec(exec)
-    if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)
+  async run(args, env) {
+    const root = env.root
+    const exec = env.exec
     // 轨迹约束白名单门控（exec 校验；轨迹约束角色限定的 MSM 面）
     const sessionId = agentSessionId(exec)
     const name = args.name as string | undefined
@@ -280,4 +267,4 @@ export const msmTool = defineTool({
     if (notice === '' || hasSkillNotice(contextMessages(exec), (entry.skill ?? '').trim())) return executed
     return withSkillNotice(executed, notice)
   },
-})
+}

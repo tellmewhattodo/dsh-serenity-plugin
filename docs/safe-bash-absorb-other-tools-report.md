@@ -1,5 +1,6 @@
 # safe_bash 能力吸收报告：ACC 其它工具能否交还给 bash 语义
 
+> 状态说明（2026-12-16）：本报告为带日期的历史调研稿，正文结论（含“14 个工具”“恒隐”“被吸收”等旧模型措辞）保留不删；其结论已被 **v1.158.0 原生命令模型**取代——旧 10 个工具不再注册（不是隐藏、不是被代理），能力是 `serenity_bash` 的原生命令，注册面为 4 个工具。现况见 `docs/serenity-bash-design.md` §3.2 与 §13。
 > 日期：2026-12-16；状态：**研究稿（未开工）**；读者：owner
 > 相关：`docs/safe-bash-design.md`（v1 已上线 v1.152.0）、`src/tools/safe-bash/registry.ts`、`src/seams/guards.ts`
 > 背景（owner 2026-12-16 令）：「深入研究 ACC 其它 tool 是否能被 safe_bash 取代或部分取代；目的是可靠地将能力归还给 bash 语义；我们不是真正的 bash，是借用它的语法。」

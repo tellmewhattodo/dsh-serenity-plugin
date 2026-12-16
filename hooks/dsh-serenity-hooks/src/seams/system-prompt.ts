@@ -549,7 +549,7 @@ export function localstoreBlock(root: string): string {
           '=== Serenity Localstore ===',
           'localstore.json is a local private file (gitTrack=deny — not committed to git,',
           '.gitignore enforced). Credentials/config live only on this machine: do not write',
-          'them into conversation or logs; do not attempt to commit this file (container_git will refuse).',
+          'them into conversation or logs; do not attempt to commit this file (serenity_bash git commit will refuse).',
           '',
         ]
   return lines.join('\n')
@@ -810,8 +810,8 @@ export function codeModeAdaptationLine(ctx: Context, scope?: unknown): string {
   return [
     '',
     '=== Serenity Code Mode ===',
-    'This session renders tools in Code Mode: direct calls to ACC tool names (container_fs/msm etc.) are rejected (UNKNOWN_TOOL).',
-    'Call them inside a single run_code program via the generated SDK bindings: `await tools.container_fs(...)`, `await tools.msm(...)`.',
+    'This session renders tools in Code Mode: direct calls to ACC tool names are rejected (UNKNOWN_TOOL).',
+    'Call serenity_bash — the single entry point for ACC operations — inside a single run_code program via the generated SDK binding: `await tools.serenity_bash({ command: "ls" })`.',
     'The program only returns what you print/return — curate your output.',
     '',
   ].join('\n')

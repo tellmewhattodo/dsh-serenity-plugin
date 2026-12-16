@@ -191,33 +191,24 @@ function cnNumberOf(n: number): string {
  * `guide`（方法文本）／`create`（脚手架；**基础链的相对路径由它算**）／`check`（调 P2 的 A1/A2）／
  * `review`（C 档，调引擎 `compliance`）／`index`（调 P1 的生成器）／`status` ⇒ **14**。
  * 同规格：**条件可见与否不影响这里列它**（本常量 = "插件**具备**的工具面"）。
+ *
+ * 🔴 **v1.158.0（owner 2026-12-16 19:28 令，当前模型）**：ACC 的能力全部是 **serenity_bash 的原生命令**
+ * ——`container_fs` / `cognitive_trajectory` / `dashboard` / `container_git` / `msm` / `praxis` /
+ * `ontology` / `serenity-skill-creator` / `localstore` / `container_admin` 这 10 个旧工具**不再注册**
+ * （也不是「隐藏」——它们不存在了：没有工具对象、没有注册行）。工具面 = 4：
+ * 常驻 `serenity_bash` ／ `browser_slot`，条件 `im-bridge` ／ `diagram`。
  */
 export const REGISTERED_TOOLS = [
   // ⚠️ **顺序有意义**：**常驻在前、条件在后**（条件者 = `im-bridge` / `diagram`）。
   //   它被 `assertManifestProse`（本文件）用来把"后几个按条件出现"这类句子**钉成可判**——
-  //   所以**别按字母序重排**，加工具时**加在对应段的末尾**（常驻加在 `serenity-skill-creator` 之后、
+  //   所以**别按字母序重排**，加工具时**加在对应段的末尾**（常驻加在 `browser_slot` 之后、
   //   条件加在末位），否则那条钉子会对**正确的文字**报假错。
-  'container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm', 'praxis', 'ontology',
-  'serenity-skill-creator', 'localstore', 'container_admin',
-  // ⚠️ v1.128.0：新增 `browser_slot`（**常驻**，不按条件出现）⇒ 11 项常驻，条件仍 3 项。
-  //    为什么常驻：它的价值在"忘了关浏览器时有人兜底"，而那个场景**恰恰是使用者没想到的时候**
-  //    ⇒ 一个只在特定条件下才出现的工具，在这个场景里等于不存在。
-  'browser_slot',
-  // ⚠️ v1.152.0 新增 `safe_bash`（**常驻**）⇒ 12 项常驻；v1.153.0 更名 `serenity_bash`（硬切）。
-  'serenity_bash',
+  //
+  // 常驻两个：`serenity_bash`（宁静号自身最重要的工具 —— 唯一 ACC 操作入口）、
+  // `browser_slot`（v1.128.0：它的价值在"忘了关浏览器时有人兜底"，而那个场景恰恰是使用者没想到的时候）。
+  'serenity_bash', 'browser_slot',
   // ↓ 条件出现的两个（按注册期的条件钩子判可见性，见各自 `src/tools/*.ts`）
-  //   ⚠️ v1.106.0：原第三个 `acc-diag` **已并入 `dashboard diag`** ⇒ 13 项，条件 2 项。
-  //   🔴 **v1.137.12（2026-11-20，owner 令「工具面删掉即可」）：`reconstruct` 整条删除**
-  //      ⇒ 13 项、条件 **2** 项。判据（三条，⛔ 不是"少一个更干净"）：
-  //      ① **它没有提供 `rebuild` 入口提供不了的东西** —— `cognitive_trajectory` 的 `case 'rebuild'`
-  //         在累计量 ≥ 阈值时**已经机械改道**成换代，而它的 `execute` 也只是调同一个 `queueReconstruct`
-  //         ⇒ 两条路终点同一行代码、连阈值都是同一个常量 ⇒ **可见条件与改道条件恰好同域**，纯冗余。
-  //      ② 与本轨迹自己的裁定冲突：交接提醒（owner 2026-11-17 裁 1.A）**只指名 `rebuild`**，
-  //         理由逐字「**模型不需要第二个动作名**」。
-  //      ③ 它只在超预算时冒出来、没有任何提示解释它是干什么的 ⇒ 模型看到它只会多一次犹豫。
-  //      ⚠️ **删的是工具面，⛔ 不是换代能力**：`queueReconstruct` / turn-stopping 执行点一字未动。
-  //      ⚠️ 连带失效：`makeReconstructWhen` / `supportsActivation`（它们只服务这一个工具）
-  //         ＋ 那个「注册带准入条件」的机制（本插件唯一使用者，至此**零使用者**）。
+  //   ⚠️ v1.106.0 原第三个 `acc-diag` 并入 `dashboard diag`；v1.137.12 删 `reconstruct`；v1.158.0 删 10 个旧工具。
   'im-bridge', 'diagram',
 ] as const
 

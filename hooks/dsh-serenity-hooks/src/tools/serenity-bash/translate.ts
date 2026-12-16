@@ -3,7 +3,7 @@
  * 每条命令只接受声明过的参数形态；未知选项/参数个数不对 ⇒ 整条拒绝（INVALID_ARGS）。
  */
 
-import { SERENITY_BASH_COMMAND_NAMES, SERENITY_BASH_DELEGATE_COMMAND_NAMES } from './registry.js'
+import { SERENITY_BASH_COMMAND_NAMES, SERENITY_BASH_NATIVE_COMMAND_NAMES } from './registry.js'
 import type { SerenityBashCall, SerenityBashFailure } from './parse.js'
 
 export type SerenityBashIr =
@@ -21,7 +21,7 @@ export type SerenityBashIr =
   | { op: 'reveal'; target: string }
   | { op: 'info'; target: string }
   | { op: 'find'; target?: string; pattern: string; maxDepth?: number; absolute: boolean }
-  | { op: 'delegate'; command: string; args: string[] }
+  | { op: 'command'; command: string; args: string[] }
   | { op: 'help'; target?: string }
 
 /** 该 IR 携带的路径操作数（顺序 = 元数据 `pathArgs` 声明顺序；service 用这一个咽喉逐条过守卫） */
@@ -29,7 +29,7 @@ export function pathOperandsOf(ir: SerenityBashIr): string[] {
   switch (ir.op) {
     case 'root':
     case 'help':
-    case 'delegate':
+    case 'command':
       return []
     case 'list':
       return ir.targets.length === 0 ? ['.'] : [...ir.targets]
@@ -135,9 +135,9 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
       },
     }
   }
-  // delegate 命令的参数合法性由 `planDelegate`（service 调用时）判定 —— 这里只交出原始字面量
-  if (SERENITY_BASH_DELEGATE_COMMAND_NAMES.includes(name)) {
-    return { ok: true, ir: { op: 'delegate', command: name, args: [...args] } }
+  // 原生命令的参数合法性由 `planSerenityCommand`（service 调用时）判定 —— 这里只交出原始字面量
+  if (SERENITY_BASH_NATIVE_COMMAND_NAMES.includes(name)) {
+    return { ok: true, ir: { op: 'command', command: name, args: [...args] } }
   }
   switch (name) {
     case 'pwd': {

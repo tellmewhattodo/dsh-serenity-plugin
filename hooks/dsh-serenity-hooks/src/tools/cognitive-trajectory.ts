@@ -1,5 +1,5 @@
 /**
- * trajectory.ts — `cognitive_trajectory` 真实 DSH 工具定义（defineTool）
+ * trajectory.ts — serenity_bash 的 `trajectory` 命令（v1.158.0 起为原生命令；不再注册 `cognitive_trajectory` 工具）
  *
  * v1.33（S142 §32 用户裁决）：由 `logbook` **更名并收敛为 `trajectory`**（v1.34：工具名再硬切为
  * `container_trajectory`，无别名）——cognitive trajectory 是一等概念
@@ -38,14 +38,13 @@
  * 活跃会话跟踪：内存 Map（按 dsh 会话 id 隔离）+ 从 events 恢复（S134）。
  */
 
-import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from 'cordis'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '../kernel/json.js'
+import type { SerenityCapability } from './serenity-bash/capability.js'
 import { join } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { findSerenityRoot } from '../kernel/ccc.js'
-import { agentCwdFor, cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../kernel/ccc-roots.js'
+import { agentCwdFor } from '../kernel/ccc-roots.js'
 import { appendBound, readLastBound, resolveSessionCognitiveTrajectoryLabel, type BindWriteResult } from '../trajectory/bound.js'
 import { addWake, WAKE_CATCH_UP_MS, type WakeEntry } from '../wake/registry.js'
 import { sendToCognitiveTrajectory } from '../wake/scheduler.js'
@@ -347,24 +346,36 @@ function currentBoundDirName(exec: { agent?: { session?: unknown } }, scope: str
   return getActiveSessionInfo(scope)?.dirName ?? null
 }
 
-function renderText(value: unknown): ContentBlock[] {
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-  return [{ type: 'text', text }]
-}
-
 // ── v1.34.1：SEP（Session Extension Protocol）整体废除 ──
 // 原「CCC 注册 session-tool MSM → ACC 在生命周期点 spawn 它」的协议 + 脚本管道已删除
 // （所有者裁决「能落 harness 已有原语，就不要自造协议 + 脚本管道」）。扩展面改为：
 //   · 轨迹挂哪些 skill → SESSION.md frontmatter 声明 + systemPrompt.section（docs/cognitive-trajectory-skill-injection.md）
 //   · 其余扩展 → harness 已有原语（工具/section/配置），不再经 ACC 的钩子通道。
 
+/** `trajectory` 命名的参数（规划器按命令行语法归一后的键；缺省/互斥等校验在各分支与 core 里） */
+export interface TrajectoryArgs {
+  action?: string
+  name?: string
+  uid?: string
+  note?: string
+  desc?: string
+  id?: string
+  issue?: string
+  goal?: string
+  force?: boolean
+  dryRun?: boolean
+  target?: string
+  at?: string
+  message?: string
+  replyRequested?: boolean
+}
+
 /**
- * 创建 cognitive trajectory 工具（原 logbook；v1.33 S142 §32 更名 + 动作收敛）。
- * 闭包捕获插件 ctx（供 use/create/rebuild 等分支使用）。
+ * `trajectory` 能力（原 logbook；v1.33 S142 §32 更名 + 动作收敛；v1.158.0 起是 serenity_bash 的原生命令）。
+ * `run` 的 `env.ctx` 供 use/create/rebuild 等分支取宿主服务。
  */
-export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof defineTool> {
-  return defineTool({
-  name: 'cognitive_trajectory',
+export const TRAJECTORY_CAPABILITY: SerenityCapability = {
+  doc: {
   // 🔴 本描述按 **EAP 五层压缩层级**组织（owner 令 2026-10-16；2026-10-20 二次重写；
   //    2026-10-24 三次重写 = owner 令「用符合 EAP 的自然语言」）。
   //    用**数组 join** 而非一长串 `+`：每个元素 = 一段，段的边界在源码里可见。
@@ -374,7 +385,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
   //       句子自己承担结构；段落顺序仍对应五层（公理/本体/拓扑/动力学/表面）。
   //    🔴 join 分隔符是 `\n\n` 而非空格：自然语言靠**段落**分段，粘成一行会毁掉这一点。
   //    🔴 判据守恒：66 条语义逐条仍在（校验件 = AGENT_SESSIONS/S142 的 prompt-cost11.dev.test.ts）。
-  description: [
+  details: [
     'A cognitive trajectory is a durable body — its SESSION.md — that outlives every conversation carrying it.',
     'The trajectory is the subject and the conversation is only its carrier, so rebuilding the carrier leaves SESSION.md byte for byte identical. A trajectory has no lifecycle: it never completes, closes, or expires, and its age never counts against it — only where it is stored changes, so archiving removes it from the active list without touching its directory. Identity is the code, the fixed `YYYY-MM-DD--<code>[--<desc>]` segment of the directory name, never the summary or the title; create --id chooses it.',
     'What this tool never does: it never deletes a trajectory, never edits the content of SESSION.md, and never schedules recurring work, because that belongs to cro-guide.',
@@ -444,13 +455,12 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
     //    declaration would re-introduce the v1.129.0 defect in reverse: a schema that advertises
     //    a parameter the implementation silently ignores. (D310: 双向都要对.)
   },
-  output: {
-    schema: { type: 'json' },
-    render: (args, value) => renderText(value),
   },
-  async execute(args, exec) {
-    const root = cccRootForExec(exec)
-    if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)
+  async run(rawArgs, env): Promise<JsonValue> {
+    const root = env.root
+    const ctx = env.ctx
+    const exec = env.exec
+    const args = rawArgs as TrajectoryArgs
 
     switch (args.action) {
       case 'list': {
@@ -878,7 +888,6 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
         throw new Error(`Unknown action: ${args.action as string}`)
     }
   },
-  })
 }
 
 /**

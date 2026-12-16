@@ -39,15 +39,17 @@ describe('invariant: 清单与注册工具一致性', () => {
     const CONDITIONAL = ['im-bridge', 'diagram']
     for (const n of cond) expect(CONDITIONAL).toContain(n)
     for (const n of pinned) expect(CONDITIONAL).not.toContain(n)
-    expect(REGISTERED_TOOLS).toContain('container_fs')
-    expect(REGISTERED_TOOLS).toContain('container_admin')
-    expect(REGISTERED_TOOLS).toContain('cognitive_trajectory')
-    expect(REGISTERED_TOOLS).toContain('msm')
-    expect(REGISTERED_TOOLS).toContain('praxis')
-    expect(REGISTERED_TOOLS).toContain('dashboard')
-    expect(REGISTERED_TOOLS).toContain('localstore')
+    // 🔴 v1.158.0（owner 2026-12-16 19:28 令）：ACC 的能力全是 serenity_bash 的原生命令 ⇒
+    //    旧 10 个工具（container_fs / cognitive_trajectory / dashboard / container_git / msm /
+    //    praxis / ontology / serenity-skill-creator / localstore / container_admin）不再注册。
+    expect(pinned).toContain('serenity_bash')
     expect(REGISTERED_TOOLS).toContain('im-bridge')
-    expect(REGISTERED_TOOLS).toContain('serenity-skill-creator')
+    for (const retired of [
+      'container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm',
+      'praxis', 'ontology', 'serenity-skill-creator', 'localstore', 'container_admin',
+    ]) {
+      expect(REGISTERED_TOOLS as readonly string[], `${retired} 是旧工具，不应再注册`).not.toContain(retired)
+    }
     // v1.128.0：browser_slot 必须在**常驻段**（它的价值恰在"使用者没想到的时候"，
     // 条件出现等于不存在）
     expect(pinned).toContain('browser_slot')
@@ -132,7 +134,8 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
 
   it('负控 ①「数错」：description 少一个工具名 ⇒ 必须报（这是 v1.54.0 的真实形态）', () => {
     const f = makeCorrectSurfaces(REGISTERED_TOOLS)
-    const list = REGISTERED_TOOLS.filter((t) => t !== 'serenity-skill-creator').join('/')
+    const omitted = 'serenity_bash'
+    const list = REGISTERED_TOOLS.filter((t) => t !== omitted).join('/')
     writeFileSync(
       f.manifest,
       JSON.stringify({
@@ -142,7 +145,7 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
       }),
     )
     const issues = assertManifestProse(f.manifest, [f.readmeA, f.readmeB])
-    expect(issues.some((i) => i.includes('serenity-skill-creator'))).toBe(true)
+    expect(issues.some((i) => i.includes(omitted))).toBe(true)
     rmSync(f.dir, { recursive: true, force: true })
   })
 

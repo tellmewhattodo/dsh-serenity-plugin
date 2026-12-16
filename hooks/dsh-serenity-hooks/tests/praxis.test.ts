@@ -10,19 +10,22 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@deepseek-ai/dsh-tools', () => ({ defineTool: (o: unknown) => o }))
 vi.mock('@deepseek-ai/dsh-llm', () => ({ createUserMessage: (o: unknown) => o }))
 
-import { praxisTool, PRAXIS_INDEX } from '../src/tools/praxis.js'
+import { PRAXIS_CAPABILITY, PRAXIS_INDEX } from '../src/tools/praxis.js'
 import { ONTOLOGY_CONTENT } from '../src/tools/ontology.js'
 
-describe('praxis（v1.30：eap/neat/cce 三合一；v1.51.5 增 ontology）', () => {
-  it('工具名 = praxis；参数含 section（eap/neat/cce/ontology）', () => {
-    expect(praxisTool).toMatchObject({ name: 'praxis' })
-    const params = (praxisTool as { parameters: Record<string, unknown> }).parameters
+/** v1.158.0：praxis 是 serenity_bash 的原生命令（不再注册 praxis 工具）；纯内容命令，不吃执行环境 */
+const praxis = (args: Record<string, unknown>): Promise<unknown> =>
+  Promise.resolve(PRAXIS_CAPABILITY.run(args, {} as never))
+
+describe('praxis（v1.30：eap/neat/cce 三合一；v1.51.5 增 ontology；v1.158.0 起为原生命令）', () => {
+  it('能力文档：参数含 section（eap/neat/cce/ontology）', () => {
+    const params = PRAXIS_CAPABILITY.doc.parameters ?? {}
     expect(params.section).toBeDefined()
-    expect((params.section as { enum?: string[] }).enum).toEqual(['eap', 'neat', 'cce', 'ontology'])
+    expect(params.section?.enum).toEqual(['eap', 'neat', 'cce', 'ontology'])
   })
 
   it('无 section → 返回目录（索引四框架入口）', async () => {
-    const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({})
+    const v = await praxis({})
     expect(String(v)).toContain('praxis')
     expect(String(v)).toContain('eap')
     expect(String(v)).toContain('neat')
@@ -31,7 +34,7 @@ describe('praxis（v1.30：eap/neat/cce 三合一；v1.51.5 增 ontology）', ()
   })
 
   it('section=eap → 返回 EAP 论文全文（锚点取论文里**真实存在**的章节）', async () => {
-    const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'eap' })
+    const v = await praxis({ section: 'eap' })
     const s = String(v)
     // 🔴 锚点判据（2026-10-15，S142 续 125）：这里钉的必须是**论文里逐字存在**的串。
     //    换全文前的旧断言钉的是 `EAP Cognitive Quality Framework` / `E↑ Explicitness` /
@@ -49,7 +52,7 @@ describe('praxis（v1.30：eap/neat/cce 三合一；v1.51.5 增 ontology）', ()
   })
 
   it('section=eap → 返回的是**论文全文**而非节选（首尾两章都在场）', async () => {
-    const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'eap' })
+    const v = await praxis({ section: 'eap' })
     const s = String(v)
     // 尾章（附录）也在场 ⇒ 证明不是只截了开头的"摘要式"内容
     expect(s).toContain('## Appendix: Toward an Axiomatization of EAP (Optional)')
@@ -59,7 +62,7 @@ describe('praxis（v1.30：eap/neat/cce 三合一；v1.51.5 增 ontology）', ()
   })
 
   it('🆕 第 7 章（通用技能规范：五层压缩层级）在全文里，且位于第 6 章之后、附录之前', async () => {
-    const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'eap' })
+    const v = await praxis({ section: 'eap' })
     const s = String(v)
     // 🔴 **本章不是上游论文的一部分** —— 它是我们在 v1.58.2 按 owner 令补进来的
     //    （上游 `paper/eap-explicit-abstraction-principle.md` 只有 1~6 章 ＋ 附录）。
@@ -80,19 +83,19 @@ describe('praxis（v1.30：eap/neat/cce 三合一；v1.51.5 增 ontology）', ()
   })
 
   it('section=neat → 返回 Neat 协议内容（四铁律/五层）', async () => {
-    const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'neat' })
+    const v = await praxis({ section: 'neat' })
     expect(String(v)).toContain('Neat Design Collaboration Protocol')
     expect(String(v)).toContain('Four Iron Rules')
   })
 
   it('section=cce → 返回 CCE 框架内容（5 约束/H_op）', async () => {
-    const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'cce' })
+    const v = await praxis({ section: 'cce' })
     expect(String(v)).toContain('Cognitive Continuity Engineering')
     expect(String(v)).toContain('H_op')
   })
 
   it('section=ontology → 返回本体论工程方法群（四组判据 + OEPE + 公理）', async () => {
-    const v = await (praxisTool as { execute: (a: unknown) => Promise<unknown> }).execute({ section: 'ontology' })
+    const v = await praxis({ section: 'ontology' })
     const s = String(v)
     expect(s).toContain('Ontology Engineering — Method Family')
     // 四组判据：结构 / 语义提示 / 语义审查 / 运行时合规

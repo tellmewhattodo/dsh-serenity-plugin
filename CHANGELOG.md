@@ -14,6 +14,25 @@
 
 ---
 
+## v1.158.0 — 2026-12-16（**原生命令模型：ACC 能力全部是 `serenity_bash` 的原生命令；工具面只剩 4 个（常驻 2 ＋ 条件 2），旧 10 个工具不再注册；`help <command>` 带能力文档；轨迹白名单 legacy 映射**）
+
+> **一句话**：owner 2026-12-16 19:28 令 ——「我们正式的切换到 serenity_bash，里面的工具不应当是代理而是原生，`serenity_bash` 是宁静号自身最重要的 tool，别的 tool 不是隐藏被代理 而是属于 `serenity_bash`。这是新的思路，按照这个更好的思路 调整代码，修订文档。然后发一版正式版」。本版把 v1.155.0 的「旧工具注册面保留、模型侧恒隐、由 `serenity_bash` 代理调用」整层换掉：10 个旧工具**不再注册**（连工具对象都没有），9 项能力做成 `serenity_bash` 的原生命令（直调能力 `run`，不经工具对象）；插件注册面 = 4 个工具；`help <command>` 携带能力完整说明（原工具 description ＋ 参数表）；轨迹 `tools` 白名单里的旧工具名映射到 `serenity_bash`（存量轨迹不失能）。
+
+- **原生命令分发（`src/tools/serenity-bash/`）**
+  - 新 `capability.ts`：纯类型契约 `SerenityCapability = { doc: { details, parameters? }, run(args, env) }`，`env = { root, exec, ctx }`。
+  - 新 `native.ts`：`SERENITY_CAPABILITIES`（9 个命令 → 能力）；`runCapability()` 直调能力 `run`；`renderCapabilityValue()`（能力值→文本的唯一渲染点，原 9 份 `renderText` 收成一处）；`capabilityHelpText()`（`help <command>` 的正文：details ＋ 参数表）。
+  - `delegate.ts` → `plan.ts`：`planDelegate` → `planSerenityCommand`，`DelegatePlan.tool` → `SerenityCommandPlan.command`（值改为命令名 git/skill/trajectory/admin…）；`service.ts` 异步入口 `runSerenityBashWithDelegates` → `runSerenityBashAsync`；`translate.ts` IR `op:'delegate'` → `'command'`；`registry.ts` `kind:'delegate'` → `'native'`、`SERENITY_BASH_DELEGATE_COMMAND_NAMES` → `SERENITY_BASH_NATIVE_COMMAND_NAMES`；description 改「File commands and the ACC capability commands are all native to serenity_bash — no other ACC tool exists」。
+- **工具面收敛为 4 个**（`src/index.ts`、`kernel/invariant.ts`、`dsh.plugin.json`、`package.json`）：常驻 `serenity_bash` ／ `browser_slot`，条件 `im-bridge` ／ `diagram`（`CONDITIONAL_TOOL_COUNT` 仍 2）。`dashboard` / `praxis` / `ontology` / `container_git` / `msm` / `localstore` / `serenity-skill-creator` / `cognitive_trajectory` / `container_admin` / `container_fs` 十个工具**不再注册**。
+- **9 个能力模块改为导出 `XXX_CAPABILITY`**：`kit`（dashboard）／`praxis` ／`ontology-eng` ／`git` ／`msm` ／`localstore` ／`skill-creator` ／`cognitive-trajectory` ／`container-admin`；原工具 description 与参数表逐字进入 `doc`。
+- **守卫清理**（`src/seams/guards.ts`）：删 `containerFsReplaced` 与 `absorbed` 两个恒隐源、删 `ABSORBED_TOOL_NAMES`、删 `container_fs` 写分支（`WRITE_TOOLS` 不再含它）。`serenity_bash` 恒可见不变。
+- **轨迹白名单兼容**（`src/trajectory/policy/rules.ts`）：`LEGACY_TOOL_NAMES_ABSORBED_BY_SERENITY_BASH` —— 旧工具名（10 个 ＋ 旧 `container_fs`/`safe_bash`）在 `profileToolWhitelist` 里映射到 `serenity_bash`；`msms` 非空自动加 `serenity_bash`。理由：存量 `trajectory.json` 的 `tools` 仍写旧名且不含 `serenity_bash`，不映射则这些轨迹当场失能；代价（白名单放宽到 serenity_bash 全命令面）如实登记，命令级收窄用 `commands`。
+- **模型侧文案同批改**：`seams/system-prompt.ts`（Code Mode 行改 `tools.serenity_bash`；凭据句改 `serenity_bash git commit will refuse`）、`git/service.ts` 回执与错误前缀 `container_git` → `serenity_bash git`、`msm` 目录文案与 MSM 指南、`trajectory-constraint-admin` 手册、`trajectory-self-docs`、`skill-creator` 指南。
+- **文档**：`README.md` / `README.en.md` §4.1 重写为「四个工具（其中两个按条件出现）」＋ 新增 §1.2「开发这套容器的轨迹」实例 ＋ §4.3/§4.4/§7/§9 同步；`docs/serenity-bash-design.md`；`.opencode/skills/` 活文档同步。
+- **测试**：`tests/serenity-bash-delegate.test.ts` → `serenity-bash-native.test.ts`（命令规划＋错例＋守卫＋白名单＋真执行）；`tools-execute-face.test.ts` / `tools-render-face.test.ts` 按新模型重写；`guards` / `register` / `invariant` / `osp-alignment` / `msm-tool` / `container-admin` / `trajectory-tool` / `praxis` / `ontology-tool` / `skill-creator` / `cro-guide` / `trajectory-session` / `trajectory-constraint-tool-surface` / `tool-visibility` / `coverage-gate` / `system-prompt` / `git-ops-remote` 同批改；全量 **284 files / 4432 tests** 绿。变异两靶（去掉 legacy 映射 ⇒ trajectory-constraint-tool-surface 红 1；`runCapability` 置空 ⇒ serenity-bash-native 红 3）。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.157.0 — 2026-12-16（**侧边栏以轨迹为主体：CCC 工作区只列活跃轨迹行；轨迹行右键菜单改为轨迹生命周期动作（置顶/重命名/复制标识/归档/详情）＋ `/serenity/trajectory-action` 与轨迹级置顶；`dsp-develop` 移除 `sys` 并补 9 个一等子命令；README 补 §3.3**）
 
 > **一句话**：owner 2026-12-16 两条令 —— 14:34「专注优化我们的会话栏吧 我希望它以轨迹作为主体而非会话」＋ 16:24「功能应当按照轨迹为中心进行设定」「完整考虑轨迹的生命周期进行设计实现」（＋ 16:4x「这个版本搞完该更README了」）。本版把左侧会话栏变成轨迹主体视图：CCC 工作区只保留活跃轨迹的载体行与空白新会话行；轨迹行的右键菜单与会话动作彻底分开，改为轨迹自己的生命周期动作（查看详情／置顶轨迹／重命名轨迹／复制轨迹标识／归档轨迹），并给服务端补上轨迹级写面（轨迹级置顶文件、`name.md` 改名、单向归档）。
@@ -6901,6 +6920,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.158.0 | 2026-12-16 | **原生命令模型＋工具面 4 个**：ACC 能力全部是 `serenity_bash` 原生命令（`native.ts` 直调能力 `run`，`planSerenityCommand`）；旧 10 个工具不再注册（删 `defineTool` 壳、删 `containerFsReplaced`/`absorbed` 源与 `ABSORBED_TOOL_NAMES`）；`help <command>` 带能力文档＋参数表；`tools` 旧名 → `serenity_bash` legacy 映射；README §4.1 四个工具＋新 §1.2 开发轨迹实例；test **4432**。门禁见正文条目 |
 | v1.157.0 | 2026-12-16 | **侧边栏轨迹主体视图＋轨迹中心动作菜单**：新 `GET /serenity/trajectory-catalog`（CCC 工作区只列活跃轨迹载体行＋空白新会话行，展开文案「其余 N 条轨迹」）；轨迹行右键菜单改轨迹生命周期动作（查看详情/置顶轨迹/重命名轨迹/复制轨迹标识/归档轨迹，新 context-menu target 族 `trajectory`，不渲染会话 hover 槽、禁双击会话改名）；新 `POST /serenity/trajectory-action`＋`AGENT_SESSIONS/.trajectory-pins.json` 轨迹级置顶＋`writeTrajectoryName`(name.md 首行)＋单向归档并清置顶；`serenity-trajectory-changed` 即时刷新；`dsp-develop` 删 `sys` 补 9 个子命令；README §3.3；test **4446**。门禁见正文条目 |
 | v1.156.0 | 2026-12-16 | **注入面瘦身＋serenity_bash 使用摩擦**：`buildContinueText` 缩短（保留五条承重句，pending 时 ~1,130→600 字符）；`serenity_bash <command>` 前缀剥掉；`ls [-l] [path]...` 多操作数＋文件可列；`git status --short`；参考件名后缀分隔符 `" / "`→`","`；CCC 文档 EAP 压缩（home-serenity/home-session SKILL.md＋S142 PROMPT）；ACC 静态提示词块不动；test 4416。门禁见正文条目 |
 | v1.155.0 | 2026-12-16 | **工具面收敛到 `serenity_bash`**（owner A149 定案）：P1 八 delegate 命令（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory）＋ P2 `admin` 命令（container_admin config/msm 12 动作）＋ `msm` 最后吸收；`ABSORBED_TOOL_NAMES` 9 项（＋`containerFsReplaced` ⇒ 10 个旧工具注册面保留、模型侧恒隐）；`im-bridge`/`diagram`/`browser_slot` 保持独立；删 `serenity_bash` 的 `description` 参数；`ls -l`；description 重写（the single entry point，745 chars，上界 ≤800）；提示词与宁静号全套文档改新命令；test **4415**。门禁见正文条目 |

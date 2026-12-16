@@ -42,17 +42,28 @@ vi.mock('../src/tools/msm/service.js', async () => {
   }
 })
 
-import { createContainerAdminTool } from '../src/tools/container-admin.js'
+import { ADMIN_CAPABILITY } from '../src/tools/container-admin.js'
+import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
 import { runMsm } from '../src/tools/msm/service.js'
 import { MANUALS } from '../src/tools/manuals.js'
 
 const mockRunMsm = vi.mocked(runMsm)
 
-/** 工具对象在测试里是 defineTool 的透传形态（工厂返回） */
-const containerAdminTool = createContainerAdminTool({ get: () => undefined } as never) as {
-  name: string
-  parameters: Record<string, { enum?: string[]; [k: string]: unknown }>
-  execute: (a: unknown, e: unknown) => Promise<unknown>
+/**
+ * v1.158.0：`admin` 是 serenity_bash 的原生命令（`container_admin` 工具已不注册）。
+ * 本件直调能力的 `run`；root 仍按工具面口径由 `cccRootForExec` 解析（非 CCC ⇒ 同文案抛错）。
+ */
+const containerAdminTool = {
+  name: 'admin',
+  description: ADMIN_CAPABILITY.doc.details,
+  parameters: ADMIN_CAPABILITY.doc.parameters ?? {},
+  execute: (args: unknown, exec: unknown) => {
+    const root = cccRootForExec(exec as never)
+    if (!root) return Promise.reject(new Error(NO_CCC_FROM_AGENT_CWD))
+    return Promise.resolve(
+      ADMIN_CAPABILITY.run(args as Record<string, unknown>, { root, exec: exec as never, ctx: {} as never }),
+    )
+  },
 }
 
 /** 统一调用入口 */
@@ -78,8 +89,8 @@ function execWith(cwd = tmp): unknown {
 }
 
 describe('container_admin：domain 路由（v1.30 机务舱）', () => {
-  it('工具名 = container_admin；参数含 domain/action/chapter', () => {
-    expect(containerAdminTool).toMatchObject({ name: 'container_admin' })
+  it('能力名 = admin；参数含 domain/action/chapter', () => {
+    expect(containerAdminTool).toMatchObject({ name: 'admin' })
     const params = containerAdminTool.parameters
     expect(params.domain).toBeDefined()
     expect(params.action).toBeDefined()

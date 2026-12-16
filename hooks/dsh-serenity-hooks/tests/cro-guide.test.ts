@@ -35,7 +35,7 @@ import {
   renderCroSampleSnapshot,
 } from '../src/cro/guide.js'
 import { COGNITIVE_TRAJECTORY_ACTIONS } from '../src/trajectory/core.js'
-import { createCognitiveTrajectoryTool } from '../src/tools/cognitive-trajectory.js'
+import { TRAJECTORY_CAPABILITY } from '../src/tools/cognitive-trajectory.js'
 
 /** 按 `a.b.c` 取值（**取不到返回 undefined**，不抛 —— 本测试就是要判"取不取得到"） */
 function getPath(obj: unknown, path: string): unknown {
@@ -59,10 +59,11 @@ describe('CRO 指南: 出口形状（guide 老套路，设计 §8.1）', () => {
     const root = mkdtempSync(join(tmpdir(), 'cro-guide-act-'))
     writeFileSync(join(root, '.serenity'), '')
     try {
-      const tool = createCognitiveTrajectoryTool({} as never) as unknown as {
-        execute: (args: unknown, exec: unknown) => Promise<unknown>
-      }
-      const out = await tool.execute({ action: 'cro-guide' }, { agent: { session: { header: { cwd: root } } } })
+      // v1.158.0：`trajectory` 是 serenity_bash 的原生命令 —— 直接调能力的 `run`
+      const out = await TRAJECTORY_CAPABILITY.run(
+        { action: 'cro-guide' },
+        { root, exec: { agent: { session: { header: { cwd: root } } } } as never, ctx: {} as never },
+      )
       expect(out).toBe(CRO_GUIDE) // 逐字同源（不是另抄一份）
       expect(out as string).toContain(CRO_RULE_FILENAME)
       expect(out as string).toContain(SAMPLE_TEXT) // 样例快照随之到达用户

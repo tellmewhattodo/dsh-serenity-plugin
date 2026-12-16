@@ -88,6 +88,43 @@ rebuild as continuity — so an ordinary trajectory given a WeChat channel becom
 assistant with action, memory and planning all online, without keeping a platform that bloats,
 breaks on its own, and needs a separate place to preserve its memory.
 
+### 1.2 A real example: the trajectory that develops this container
+
+The document you are reading was written by one such trajectory. It has no special status — it lives
+in the same container, its body is a `SESSION.md`, its charter is a `PROMPT.md`, and its write
+permission is mechanically limited to its own directory and `_tmp/`. Its job is just one thing:
+**developing Serenity ACC itself**.
+
+An ordinary working day looks like this:
+
+- **Read its own body first**: `SESSION.md` (goal, boundaries, decision index, current state, open
+  questions for you) plus the handover note the previous carrier left at the top of the log — what was
+  done, what was left unfinished. The conversation is only a rebuildable carrier; after the context
+  is cleared, these two files let it pick up with zero guessing (the trajectory has crossed dozens
+  of rebuilds).
+- **Write decisions so they can be reconstructed**: for every trade-off it records what was decided,
+  why, and which routes were rejected. For example, "`serenity_bash` is Serenity's only ACC operation
+  tool; every other capability is one of its native commands, not a separately registered tool that
+  gets hidden" — the reason and the cost are both in the record, so any later carrier can rebuild the
+  conclusion from it.
+- **Change code and pass the gates**: typecheck, host type reconciliation, full test suite, coverage,
+  build, packed-file audit.
+- **Dev track**: bump `x.y.z-dev.N` → deploy to the local profile → restart `dsh web` → verify with
+  real readings (`accVersion` from `serenity_bash dashboard health`, content check of the installed
+  copy, one real command and its receipt) — "tests are green" is not the same as "the running process
+  is new".
+- **Release track**: only after a topic closes — finalize the version, write the changelog, run every
+  gate, verify installation in a clean docker environment, commit, annotated tag, push to both
+  remotes, `npm publish`, confirm the public install path with `npm install`, restart, accept on the
+  real machine.
+- **Leave a trace**: milestones go into `SESSION.md` (one line plus an evidence pointer), execution
+  details go into the commit message, attempts and failures stay in the process log — whoever takes
+  over can re-take every piece of evidence by following the pointers.
+
+It shows the container is not only for a household assistant: **long-running engineering is itself the
+strictest sample of this container's usage** — what has to survive model swaps, rebuilds and releases
+is not only the task list but judgement itself.
+
 ## 2 Quick start (2 minutes)
 
 Needs Node ≥ 20 (or bun) and a supported DSH release line.
@@ -181,12 +218,16 @@ lose nothing.
 
 ## 4 Tools and command reference
 
-### 4.1 Fourteen tools (two of them conditional)
+### 4.1 Four tools (two of them conditional)
 
-**14 tools** are registered; the model **sees only 4** on its tool surface — `serenity_bash`,
-`browser_slot`, and the conditional `im-bridge` / `diagram`. All other ACC capabilities are called
-through `serenity_bash` commands (§4.3) and are not exposed to the model separately: the model faces
-one bash-style command vocabulary.
+Only **4 tools** are registered: the always-on `serenity_bash` and `browser_slot`, plus the conditional
+`im-bridge` / `diagram`.
+
+Every ACC capability is a **native command of `serenity_bash`** — file operations, instruments, git,
+MSMs, credentials, skills, trajectories and container administration all go through one command entry
+(§4.3). There is no layer of "hidden old tools": nothing else is registered, hidden from the model and
+then proxied by `serenity_bash`. Each command's full documentation is exactly what
+`serenity_bash help <command>` prints.
 
 ### 4.2 What `serenity_bash` is
 
@@ -206,8 +247,8 @@ one bash-style command vocabulary.
 - Whether safe mode is **on** or **off**, `serenity_bash` stays visible and usable; safe mode only
   decides whether native `bash` is hidden
 
-Two-layer help: `serenity_bash help` lists the full table, `serenity_bash help <command>` gives the
-usage of one command.
+Two-layer help: `serenity_bash help` lists the full table, `serenity_bash help <command>` gives one
+command's usage, read/write status and full documentation.
 
 ### 4.3 Command table
 
@@ -218,7 +259,7 @@ pwd  realpath  test  ls [-l] [path]...  tree [-L n]  relpath
 mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 ```
 
-**ACC commands** (hand the command to the matching ACC capability):
+**ACC commands** (native commands of `serenity_bash`):
 
 | Command | What it does |
 |---|---|
@@ -235,9 +276,10 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 **Read-only note**: things like `sort`/`grep`/`awk` do not exist — use `find`, `ls -l`, `info`, or
 the file-read tool when you need them.
 
-### 4.4 Other model-side tools (kept standalone)
+### 4.4 Three tools not merged into `serenity_bash`
 
-Three tools stay outside `serenity_bash` (incompatible with bash syntax, or the output is an image block):
+These three stay registered on their own (incompatible with bash syntax, or the output is an image
+block); `browser_slot` is always on, the other two are conditional:
 
 | Tool | What it does |
 |---|---|
@@ -329,7 +371,9 @@ implementations, with no shell started, so every action can be analyzed, blocked
 With one tool per capability, the model has to choose among a dozen names and parameters; converging
 on one entry means files, trajectories, git, credentials and instruments all share one command
 vocabulary and one set of exit codes. Keeping it always visible means the safe path is not a
-temporary stand-in but a stable workbench: the model walks the same road in either mode.
+temporary stand-in but a stable workbench: the model walks the same road in either mode. And these
+capabilities are its native commands — not other tools registered, hidden, and then proxied by it:
+there is no proxy layer, and one call travels one road.
 
 **Why concentrate all path checks in a "single throat"?**
 Checks scattered across tools always leave one missed. Every command first passes through one parser
@@ -396,9 +440,10 @@ Safe mode is on. That is by design, not a fault: turn the SAFE slider off and na
 `serenity_bash` is available either way.
 
 **Why does the agent's tool list contain only `serenity_bash`?**
-The ACC tool surface converges onto it: file operations, instruments, git, msm, trajectories and the
-rest are all called through `serenity_bash` commands (§4.3); `browser_slot` and the two conditional
-tools (`im-bridge` / `diagram`) stay standalone.
+Only 4 tools are registered: `serenity_bash` and `browser_slot` always on, `im-bridge` / `diagram`
+conditional. Every ACC capability is a native command of `serenity_bash` (§4.3) — not a separately
+registered tool that gets hidden and then proxied: the model faces one bash-style command vocabulary
+and one set of exit codes.
 
 **3081 login is locked out?**
 5 consecutive failures lock it for 15 minutes, then exponential backoff. Wait it out, or check the

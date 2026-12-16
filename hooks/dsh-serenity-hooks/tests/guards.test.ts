@@ -9,7 +9,6 @@ import {
   getHostScheduleHiddenDiagnostics,
   computeVisibilitySources,
   ALWAYS_DENY_TOOLS,
-  ABSORBED_TOOL_NAMES,
   shellToolNameFor,
   SAFE_MODE_SHELL_TOOL_NAMES,
 } from '../src/seams/guards.js'
@@ -188,16 +187,16 @@ describe('guards: decideGuard 纯决策', () => {
 
   it('container_fs 只读子命令（exists/list/tree）→ 黑名单不拦（对齐 read 语义）', () => {
     // 用户实测：container_fs exists REPOSITORIES/arsenal 被误拦（v1.19.0 后修复）
-    const d = decideGuard(base({ toolName: 'container_fs', action: 'exists', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' }))
+    const d = decideGuard(base({ toolName: 'serenity_bash', action: 'exists', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' }))
     expect(d.kind).toBe('allow')
-    expect(decideGuard(base({ toolName: 'container_fs', action: 'list', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/' })).kind).toBe('allow')
-    expect(decideGuard(base({ toolName: 'container_fs', action: 'tree', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' })).kind).toBe('allow')
-    expect(decideGuard(base({ toolName: 'container_fs', action: 'info', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' })).kind).toBe('allow')
+    expect(decideGuard(base({ toolName: 'serenity_bash', action: 'list', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/' })).kind).toBe('allow')
+    expect(decideGuard(base({ toolName: 'serenity_bash', action: 'tree', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' })).kind).toBe('allow')
+    expect(decideGuard(base({ toolName: 'serenity_bash', action: 'info', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' })).kind).toBe('allow')
   })
 
   it('container_fs 写子命令（mkdir/rm/mv/cp/touch）→ 黑名单仍拦', () => {
     for (const action of ['mkdir', 'rm', 'mv', 'cp', 'touch']) {
-      const d = decideGuard(base({ toolName: 'container_fs', action, blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal/x' }))
+      const d = decideGuard(base({ toolName: 'serenity_bash', action, blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal/x' }))
       expect(d.kind).toBe('deny')
       expect(d.deny).toContain('blacklist')
     }
@@ -206,19 +205,19 @@ describe('guards: decideGuard 纯决策', () => {
   it('🔴 append 退役后**不再**是写类子命令（它现在根本不可执行 ⇒ 不必也不该留在写清单里）', () => {
     // 判据：写清单里没有 append —— 与 service.ts 的 CC_FS_ACTIONS 同步
     //   若哪天有人"顺手"把 append 加回写清单而没加回动作表，本用例会变红。
-    const d = decideGuard(base({ toolName: 'container_fs', action: 'append', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal/x' }))
+    const d = decideGuard(base({ toolName: 'serenity_bash', action: 'append', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal/x' }))
     expect(d.kind).toBe('allow')
   })
 
   it('container_fs 无 action（参数缺失）→ 不按写类拦截（保守 allow，越界仍拦）', () => {
-    expect(decideGuard(base({ toolName: 'container_fs', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' })).kind).toBe('allow')
+    expect(decideGuard(base({ toolName: 'serenity_bash', blacklist: rules('REPOSITORIES/'), pathArg: 'REPOSITORIES/arsenal' })).kind).toBe('allow')
     // 越界检查不受影响
-    expect(decideGuard(base({ toolName: 'container_fs', pathArg: '../escape' })).kind).toBe('deny')
+    expect(decideGuard(base({ toolName: 'serenity_bash', pathArg: '../escape' })).kind).toBe('deny')
   })
 
   it('container_fs 治理文件保护：写子命令写 .serenity → deny；只读子命令 → allow', () => {
-    expect(decideGuard(base({ toolName: 'container_fs', action: 'touch', pathArg: '.serenity' })).kind).toBe('deny')
-    expect(decideGuard(base({ toolName: 'container_fs', action: 'exists', pathArg: '.serenity' })).kind).toBe('allow')
+    expect(decideGuard(base({ toolName: 'serenity_bash', action: 'touch', pathArg: '.serenity' })).kind).toBe('deny')
+    expect(decideGuard(base({ toolName: 'serenity_bash', action: 'exists', pathArg: '.serenity' })).kind).toBe('allow')
   })
 
   // ── v1.26.3 数据面守卫：localstore.json 凭据文件任何工具不可读（S142 用户指令）──
@@ -234,14 +233,14 @@ describe('guards: decideGuard 纯决策', () => {
   it('grep/glob/container_fs 只读子命令 localstore.json → deny（数据面不看工具读写性）', () => {
     expect(decideGuard(base({ toolName: 'grep', pathArg: 'localstore.json' })).kind).toBe('deny')
     expect(decideGuard(base({ toolName: 'glob', pathArg: 'localstore.json' })).kind).toBe('deny')
-    expect(decideGuard(base({ toolName: 'container_fs', action: 'info', pathArg: 'localstore.json' })).kind).toBe('deny')
+    expect(decideGuard(base({ toolName: 'serenity_bash', action: 'info', pathArg: 'localstore.json' })).kind).toBe('deny')
     // 嵌套目录同名文件不误伤（凭据文件只在根）
     expect(decideGuard(base({ toolName: 'read', pathArg: 'docs/localstore.json' })).kind).toBe('allow')
   })
 
   it('写工具 localstore.json → deny（写入同样阻断——凭据文件不可由 agent 改写）', () => {
     expect(decideGuard(base({ toolName: 'write', pathArg: 'localstore.json' })).kind).toBe('deny')
-    expect(decideGuard(base({ toolName: 'container_fs', action: 'touch', pathArg: 'localstore.json' })).kind).toBe('deny')
+    expect(decideGuard(base({ toolName: 'serenity_bash', action: 'touch', pathArg: 'localstore.json' })).kind).toBe('deny')
   })
 
   it('凭据文件守卫先于黑名单/读保护（localstore.json 恒 deny 无论 blacklist）', () => {
@@ -598,8 +597,8 @@ describe('guards: 轨迹约束 工具白名单（F4b ⑧）', () => {
     }
   })
 
-  it('msms 非空 → msm 通道自动可用', () => {
-    expect(decideGuard(base({ root: dir, toolName: 'msm', trajectoryConstraint: QA })).kind).toBe('allow')
+  it('msms 非空 → serenity_bash 自动可用（msm 命令走它）', () => {
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', trajectoryConstraint: QA })).kind).toBe('allow')
   })
 
   it('白名单外工具 → deny（拒绝信息不泄漏白名单外工具名）', () => {
@@ -643,8 +642,8 @@ describe('guards: 轨迹约束 工具白名单（F4b ⑧）', () => {
       expect(REGISTERED_TOOLS as readonly string[], `${t} 不该出现在本插件的工具表里`).not.toContain(t)
     }
     // ② 正控：本插件的工具**确实**在表里（证明 ① 不是"表是空的"这种假通过）
-    expect(REGISTERED_TOOLS as readonly string[]).toContain('container_fs')
-    expect(REGISTERED_TOOLS as readonly string[]).toContain('cognitive_trajectory')
+    expect(REGISTERED_TOOLS as readonly string[]).toContain('serenity_bash')
+    expect(REGISTERED_TOOLS as readonly string[]).toContain('browser_slot')
     // ③ 调用面与 schema 面必须同向：通过 decideGuard 直接问平台工具 —— 白名单不含它，
     //    所以**调用面会拒**。⚠️ 这是已知的两面差异（schema 可见但调不动），如实钉出来：
     //    修法属"宿主级配置"层面（不给那条轨迹子代理），不在本插件的白名单里做。
@@ -745,25 +744,25 @@ describe('guards: 轨迹约束 工具白名单（F4b ⑧）', () => {
       })).kind).toBe('allow')
     })
 
-    it('container_fs 的**写动作**受管、只读动作不受管', () => {
-      // ⚠️ 夹具必须把 `container_fs` 放进 tools —— 否则命中的是**工具白名单**那条拒绝，
+    it('serenity_bash 的**写命令**受管、只读命令不受管', () => {
+      // ⚠️ 夹具必须把 `serenity_bash` 放进 tools —— 否则命中的是**工具白名单**那条拒绝，
       //    而不是写路径这条 ⇒ 用例会"绿得不明所以"（判据打在错的那一维上）。
-      const withFs = profile({ tools: ['read', 'container_fs'], writes: [OWN] })
+      const withFs = profile({ tools: ['read', 'serenity_bash'], writes: [OWN] })
       const deny = decideGuard(base({
-        root: dir, toolName: 'container_fs', action: 'rm', pathArg: 'docs/a.md', trajectoryConstraint: withFs,
+        root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: 'docs/a.md', trajectoryConstraint: withFs,
       }))
       expect(deny.kind).toBe('deny')
       expect(deny.deny).toContain('write scope') // 拒绝来自写路径这条，不是工具白名单
       const allow = decideGuard(base({
-        root: dir, toolName: 'container_fs', action: 'list', pathArg: 'docs', trajectoryConstraint: withFs,
+        root: dir, toolName: 'serenity_bash', action: 'list', pathArg: 'docs', trajectoryConstraint: withFs,
       }))
       expect(allow.kind).toBe('allow')
     })
   })
 
-  it('约束面 tools 空（纯 MSM 轨迹）→ 仅 msm 可用', () => {
+  it('约束面 tools 空（纯 MSM 轨迹）→ 仅 serenity_bash 可用（msm 是它的命令）', () => {
     const pure = profile({ dirName: '2026-10-19--pure--t', code: 'pure', msms: ['cognitive-qa'], tools: [] })
-    expect(decideGuard(base({ root: dir, toolName: 'msm', trajectoryConstraint: pure })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', trajectoryConstraint: pure })).kind).toBe('allow')
     expect(decideGuard(base({ root: dir, toolName: 'read', trajectoryConstraint: pure })).kind).toBe('deny')
   })
 
@@ -807,8 +806,8 @@ describe('guards: 轨迹约束 工具白名单——真实形态（S142 微信 m
     systemPromptFile: '.opencode/skiff/my-role.md',
   })
 
-  it('真实形态：白名单内工具全放行（read/web_search/cognitive_trajectory/msm）', () => {
-    for (const tool of ['read', 'grep', 'glob', 'web_search', 'cognitive_trajectory', 'msm']) {
+  it('真实形态：白名单内工具全放行（read/web_search/serenity_bash —— 旧名 cognitive_trajectory/msm 映射到它）', () => {
+    for (const tool of ['read', 'grep', 'glob', 'web_search', 'serenity_bash']) {
       expect(decideGuard(base({ root: dir, toolName: tool, trajectoryConstraint: ZC })).kind, `tool ${tool} 应 allow`).toBe('allow')
     }
   })
@@ -821,15 +820,15 @@ describe('guards: 轨迹约束 工具白名单——真实形态（S142 微信 m
     }
   })
 
-  it('msms 非空 → msm 工具本身放行（profileToolWhitelist msm 通道）', () => {
-    // 关键回归：即使 tools 不含 msm，msms 非空也必须放行 msm（profileToolWhitelist 自动加 msm）
+  it('msms 非空 → serenity_bash 放行（profileToolWhitelist 自动加 serenity_bash）', () => {
+    // 关键回归：即使 tools 不含 serenity_bash，msms 非空也必须放行它（MSM 通道走 serenity_bash msm）
     const zcReadOnly = profile({
       dirName: '2026-10-19--my-role--weixin2',
       code: 'my-role',
       msms: ZC_MSMS,
       tools: ['read'],
     })
-    expect(decideGuard(base({ root: dir, toolName: 'msm', trajectoryConstraint: zcReadOnly })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', trajectoryConstraint: zcReadOnly })).kind).toBe('allow')
   })
 
   it('v1.30.2 回归：模型把 MSM 名当直接工具调 → 明确指引经 msm()（非泛化"未授权"）', () => {
@@ -863,29 +862,29 @@ describe('guards: MSM 注册表写保护（需求⑤b——写 deny 读 allow，
   it('write/edit 直写 cccName 聚合档 → deny（ACC-managed）', () => {
     expect(decideGuard(base({ root: dir, toolName: 'write', pathArg: aggRel })).kind).toBe('deny')
     expect(decideGuard(base({ root: dir, toolName: 'edit', pathArg: aggRel })).kind).toBe('deny')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'touch', pathArg: aggRel })).kind).toBe('deny')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'mv', pathArg: aggRel })).kind).toBe('deny')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'touch', pathArg: aggRel })).kind).toBe('deny')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'mv', pathArg: aggRel })).kind).toBe('deny')
   })
 
   it('root 级 mech-registry.json 写 → allow（review P1：废弃形态不再保护——永不被读的文件保护=死锁，可删可迁移）', () => {
     expect(decideGuard(base({ root: dir, toolName: 'write', pathArg: 'mech-registry.json' })).kind).toBe('allow')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: 'mech-registry.json' })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: 'mech-registry.json' })).kind).toBe('allow')
   })
 
   it('聚合档 references/ 祖先目录写 → deny（review P2-2：rm -r references/ 会绕过文件级保护删掉注册表）', () => {
     // references/ 目录本身
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: '.opencode/skills/test/references/' })).kind).toBe('deny')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'mv', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: '.opencode/skills/test/references/' })).kind).toBe('deny')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'mv', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
     // 共享父目录不误伤（.opencode/skills 属所有 skill——删它不属于本 CCC 专属保护）
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: '.opencode/skills/test' })).kind).toBe('allow')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: '.opencode/skills' })).kind).toBe('allow')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: '.opencode' })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: '.opencode/skills/test' })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: '.opencode/skills' })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: '.opencode' })).kind).toBe('allow')
   })
 
   it('读工具读注册表 → allow（注册表需被读——output-guard/trajectory-constraint-admin 建 MSM 词表；读 deny 只用于凭据）', () => {
     expect(decideGuard(base({ root: dir, toolName: 'read', pathArg: aggRel })).kind).toBe('allow')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'info', pathArg: aggRel })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'info', pathArg: aggRel })).kind).toBe('allow')
     expect(decideGuard(base({ root: dir, toolName: 'grep', pathArg: aggRel })).kind).toBe('allow')
   })
 
@@ -903,15 +902,15 @@ describe('guards: MSM 注册表写保护（需求⑤b——写 deny 读 allow，
     const sibling = '.opencode/skills/test/references/msm-writing-standards.md'
     expect(decideGuard(base({ root: dir, toolName: 'write', pathArg: sibling })).kind).toBe('allow')
     expect(decideGuard(base({ root: dir, toolName: 'edit', pathArg: sibling })).kind).toBe('allow')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'touch', pathArg: sibling })).kind).toBe('allow')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: sibling })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'touch', pathArg: sibling })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: sibling })).kind).toBe('allow')
     // 子树深层（references/sub/x.md）同样放行——只目录节点本身受保护
     expect(decideGuard(base({ root: dir, toolName: 'write', pathArg: '.opencode/skills/test/references/sub/x.md' })).kind).toBe('allow')
   })
 
   it('references/ 目录节点本身 rm -r/mv → deny（review P1-1 收窄后仍防删目录绕过）', () => {
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'rm', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
-    expect(decideGuard(base({ root: dir, toolName: 'container_fs', action: 'mv', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'rm', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
+    expect(decideGuard(base({ root: dir, toolName: 'serenity_bash', action: 'mv', pathArg: '.opencode/skills/test/references' })).kind).toBe('deny')
   })
 
   it('cccName 非 test 的 CCC（.serenity=other）→ 只保护自己的聚合档，test 聚合档对其不保护', () => {
@@ -966,12 +965,7 @@ describe('guards: CCC 内屏蔽宿主自带定时器工具（源 = computeVisibi
   })
 })
 
-describe('guards: v1.152.0 safe_bash 代替 container_fs / v1.153.0 更名 serenity_bash（owner 2026-12-16 令）', () => {
-  it('container_fs 恒隐：安全模式开/关都在 deny 里（CCC 内）', () => {
-    expect(denyOf('containerFsReplaced', dir)).toEqual(['container_fs'])
-    expect(denyOf('containerFsReplaced', dir)).toContain('container_fs')
-  })
-
+describe('guards: serenity_bash 恒可见 ＋ 旧工具不再注册（v1.152~v1.153 ＋ v1.158.0 owner 2026-12-16 令）', () => {
   it('serenity_bash 恒可见：安全模式开/关都不被任何来源 deny（2026-12-16 19:06 owner 令）', () => {
     writeFileSync(join(dir, '.serenity-safe-on'), 'on')
     for (const s of computeVisibilitySources('s-test', dir)) expect(s.deny).not.toContain('serenity_bash')
@@ -979,31 +973,17 @@ describe('guards: v1.152.0 safe_bash 代替 container_fs / v1.153.0 更名 seren
     for (const s of computeVisibilitySources('s-test', dir)) expect(s.deny).not.toContain('serenity_bash')
   })
 
-  it('安全模式开/关都不影响 container_fs 的恒隐（与 safeMode 源解耦）', () => {
-    writeFileSync(join(dir, '.serenity-safe-on'), 'on')
-    expect(denyOf('alwaysDeny', dir)).not.toContain('container_fs')
-    expect(denyOf('containerFsReplaced', dir)).toEqual(['container_fs'])
-    expect(denyOf('safeMode', dir)).not.toContain('container_fs')
-  })
-})
-
-describe('guards: v1.155.0 吸收 —— 被 serenity_bash 命令取代的旧工具模型侧恒隐', () => {
-  it('absorbed 源 deny = 全部被吸收工具（安全模式开/关都一样）', () => {
-    expect([...denyOf('absorbed', dir)].sort()).toEqual([...ABSORBED_TOOL_NAMES].sort())
-    expect(ABSORBED_TOOL_NAMES).toContain('cognitive_trajectory')
-    expect(ABSORBED_TOOL_NAMES).toContain('container_git')
-    expect(ABSORBED_TOOL_NAMES).toContain('container_admin')
-    writeFileSync(join(dir, '.serenity-safe-on'), 'on')
-    expect([...denyOf('absorbed', dir)].sort()).toEqual([...ABSORBED_TOOL_NAMES].sort())
-    rmSync(join(dir, '.serenity-safe-on'))
-  })
-
-  it('msm 已吸收（最后一个）；im-bridge / diagram / browser_slot 不吸收（保持独立工具）', () => {
-    expect(ABSORBED_TOOL_NAMES as readonly string[]).toContain('msm')
-    expect(denyOf('absorbed', dir)).toContain('msm')
-    expect(denyOf('absorbed', dir)).not.toContain('im-bridge')
-    expect(denyOf('absorbed', dir)).not.toContain('diagram')
-    expect(denyOf('absorbed', dir)).not.toContain('browser_slot')
-    expect(denyOf('absorbed', dir)).not.toContain('serenity_bash')
+  it('v1.158.0：旧 10 个工具不再注册 ⇒ 不再需要任何恒隐源（containerFsReplaced / absorbed 已删）', () => {
+    for (const retired of [
+      'container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm',
+      'praxis', 'ontology', 'serenity-skill-creator', 'localstore', 'container_admin',
+    ]) {
+      expect(REGISTERED_TOOLS as readonly string[], `${retired} 不应再在工具表里`).not.toContain(retired)
+    }
+    const ids = computeVisibilitySources('s-test', dir).map((s) => s.id)
+    expect(ids).not.toContain('containerFsReplaced')
+    expect(ids).not.toContain('absorbed')
+    // 正控：可见性源本身还在（防"表空了导致两个 not.toContain 恒绿"）
+    expect(ids).toContain('alwaysDeny')
   })
 })

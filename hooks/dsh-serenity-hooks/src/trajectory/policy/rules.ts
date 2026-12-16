@@ -30,6 +30,33 @@ export const TRAJECTORY_CONSTRAINT_HINT =
   'systemPromptFile hot-reloads by mtime; the rest of trajectory-constraint.json is re-read every turn'
 
 /**
+ * 旧工具名 → `serenity_bash` 的兼容映射（v1.158.0）。
+ *
+ * 为什么必须有（R↓）：v1.158.0 起 ACC 的每项能力都是 `serenity_bash` 的原生命令，旧 10 个工具**不再注册**
+ * （`container_fs` / `cognitive_trajectory` / `dashboard` / `container_git` / `msm` / `praxis` /
+ * `ontology` / `serenity-skill-creator` / `localstore` / `container_admin`）—— 而存量轨迹的
+ * `trajectory.json` 里 `tools` 白名单还写着这些旧名，且**不含** `serenity_bash`。
+ * 若照名直判，白名单会把 `serenity_bash` 判成"不在白名单"而 deny ⇒ 这些轨迹当场失能（星火/小汪就是这种）。
+ *
+ * 判据：旧名出现在白名单里 = 这条轨迹本来就要那项 ACC 能力 ⇒ 映射到收容它的 `serenity_bash`。
+ * ⚠️ 代价如实登记：这把白名单**放宽**到整个 serenity_bash 命令面（旧白名单表达不了命令粒度）。
+ * 能力粒度的收窄由 `commands` 字段承载（v1.154.0）；`msms` 名单门（`profileMsmWhitelist`）不受影响。
+ */
+export const LEGACY_TOOL_NAMES_ABSORBED_BY_SERENITY_BASH: readonly string[] = [
+  'container_fs',
+  'cognitive_trajectory',
+  'dashboard',
+  'container_git',
+  'msm',
+  'praxis',
+  'ontology',
+  'serenity-skill-creator',
+  'localstore',
+  'container_admin',
+  'safe_bash',
+]
+
+/**
  * 该轨迹会话**可见**的工具面（tools ∪ `msm`）。
  *
  * 🔴 **返回值 `null` 有专门含义（D181，owner 2026-10-20 裁「不写当然不收窄」）**：
@@ -43,9 +70,10 @@ export const TRAJECTORY_CONSTRAINT_HINT =
  * ⛔ **调用方不许把 `null` 当空集处理** —— 那正是 S196 被锁死的形态（D179(b)）。
  * 判据是**字段在不在**，不是数组空不空。
  *
- * 🔴 `msm` 为什么自动加入：`msms` 非空意味着这个轨迹 **有 MSM 通道**，
- * 而 MSM 的唯一合法调用入口是 `msm` 工具（单入口纪律）——不给它 `msm` 就等于
+ * 🔴 `msms` 非空 ⇒ 自动加入 `serenity_bash`：`msms` 非空意味着这个轨迹 **有 MSM 通道**，
+ * 而 MSM 的唯一合法调用入口是 `serenity_bash msm` ——不给它 `serenity_bash` 就等于
  * 声明了一堆调不动的能力。⚠️ 这是**并集**，不是覆盖：`tools` 里显式写的照旧生效。
+ * 🔴 旧工具名（v1.158.0 前的白名单）经 {@link LEGACY_TOOL_NAMES_ABSORBED_BY_SERENITY_BASH} 映射到 `serenity_bash`。
  *
  * @returns 白名单集合；**`null` = 不收窄**（调用方须显式判 `null`）
  */
@@ -54,8 +82,10 @@ export function profileToolWhitelist(profile: TrajectoryConstraint | null | unde
   // 🔴 D181：`tools` 缺省**且** `msms` 缺省 ⇒ 这条轨迹没打算限制工具面
   if (profile.tools === undefined && profile.msms === undefined) return null
   const out = new Set<string>()
-  for (const t of profile.tools ?? []) out.add(t)
-  if ((profile.msms?.length ?? 0) > 0) out.add('msm')
+  for (const t of profile.tools ?? []) {
+    out.add(LEGACY_TOOL_NAMES_ABSORBED_BY_SERENITY_BASH.includes(t) ? 'serenity_bash' : t)
+  }
+  if ((profile.msms?.length ?? 0) > 0) out.add('serenity_bash')
   return out
 }
 

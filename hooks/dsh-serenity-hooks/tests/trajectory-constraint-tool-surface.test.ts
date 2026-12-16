@@ -98,18 +98,20 @@ describe('轨迹约束提示词：不抄清单（清单的真相源在模型手�
 })
 
 describe('轨迹约束面：白名单自身仍是对的（这与提示词是否枚举无关）', () => {
-  it('msm 通道是派生的：msms 非空 ⇒ 白名单自动含 msm', () => {
-    expect(profileToolWhitelist(profile(['read'], ['anysearch'])).has('msm')).toBe(true)
+  it('msm 通道是派生的：msms 非空 ⇒ 白名单自动含 serenity_bash（v1.158.0 起 MSM 走它的 msm 命令）', () => {
+    expect(profileToolWhitelist(profile(['read'], ['anysearch'])).has('serenity_bash')).toBe(true)
   })
 
-  it('msms 为空 ⇒ 白名单不含 msm（不凭空多给一个通道）', () => {
-    expect(profileToolWhitelist(profile(['read', 'grep'], [])).has('msm')).toBe(false)
+  it('msms 为空 ⇒ 白名单不含 serenity_bash（不凭空多给一个通道）', () => {
+    expect(profileToolWhitelist(profile(['read', 'grep'], [])).has('serenity_bash')).toBe(false)
   })
 
-  it('tools 逐项进入白名单（不与 msms 混淆）', () => {
+  it('tools 逐项进入白名单；旧形工具名（v1.158.0 前的名单）映射到收容它的 serenity_bash', () => {
     const w = profileToolWhitelist(profile(['read', 'cognitive_trajectory'], []))
     expect(w.has('read')).toBe(true)
-    expect(w.has('cognitive_trajectory')).toBe(true)
+    // v1.158.0：cognitive_trajectory 不再注册 ⇒ 映射到 serenity_bash（否则既有轨迹会被白名单锁死）
+    expect(w.has('cognitive_trajectory')).toBe(false)
+    expect(w.has('serenity_bash')).toBe(true)
     expect(w.has('msm')).toBe(false)
   })
 })
