@@ -395,7 +395,7 @@ export function createCognitiveTrajectoryTool(ctx: Context): ReturnType<typeof d
     // 🔴 2026-12-06 删：原先这里有一句 `Required and optional parameters are stated on each parameter
     //    below; read those rather than this description.` —— 它是**纯指针**（109 chars 只为说"别读这里"），
     //    而 schema 本身就把参数列在下面；说完这句反而多占一段。
-    'Two rules of conduct, not operations. create and send-now both cost real work and must serve a human intent, so call create only when the user asked for a new line of work or confirmed one — never to tidy up and never to pre-provision what nobody requested; when in doubt, ask. That is etiquette with a cost rather than a mechanical gate. And to describe yourself rather than operate: your own charter in PROMPT.md, a resident declaration through resident.serves in trajectory.json, and self-restriction by tool and model whitelists all live in container_admin config docs trajectory-self — read that chapter before changing any file in your own directory.',
+    'Two rules of conduct, not operations. create and send-now both cost real work and must serve a human intent, so call create only when the user asked for a new line of work or confirmed one — never to tidy up and never to pre-provision what nobody requested; when in doubt, ask. That is etiquette with a cost rather than a mechanical gate. And to describe yourself rather than operate: your own charter in PROMPT.md, a resident declaration through resident.serves in trajectory.json, and self-restriction by tool and model whitelists all live in serenity_bash admin config docs trajectory-self — read that chapter before changing any file in your own directory.',
   ].join('\n\n'),
   parameters: {
     action: {

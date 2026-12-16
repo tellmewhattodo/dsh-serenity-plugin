@@ -431,7 +431,7 @@ describe('trajectory-session: createTrajectoryAgent（preset 挂载 + 约束面�
     expect(injected).toContain('Cognitive trajectory: nomanifest')
     expect(injected, '不得枚举工具清单（真相源 = 本轮 tool schema）').not.toContain('grep')
     expect(injected, '不得枚举 MSM 清单（真相源 = msm() 目录）').not.toContain('m1')
-    expect(injected).toContain('msm()')
+    expect(injected).toContain('serenity_bash msm')
     unregisterTrajectorySession(ref.sessionId)
   })
 

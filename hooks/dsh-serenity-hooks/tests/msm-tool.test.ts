@@ -274,7 +274,7 @@ describe('msm：未精确命中 ⇒ 模糊候选（suggestMsm）', () => {
     //       ② 给出一个**可照做的下一步**（缩短片段 / 无参看目录）。
     expect(text).toContain('No MSM matches "zzz-nothing" (3 registered across 2 skills).')
     expect(text).toContain('Try a shorter fragment')
-    expect(text).toContain('msm() for counts by skill')
+    expect(text).toContain('serenity_bash msm for counts by skill')
     // 反向钉：**不得**再出现全量目录的分组行（那正是被砍掉的噪音）
     expect(text).not.toContain('home-a: 2 MSM')
   })

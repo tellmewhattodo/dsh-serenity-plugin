@@ -94,6 +94,8 @@ my-container/
 
 ● = **按条件出现**。条件不满足时**根本注册都不给它**（AI 连看都看不到，也不占上下文）：`im-bridge` 要有已启用的 IM 通道；`diagram` 是实验性功能，**默认关**，开关在设置面板「工具」组。
 
+> 🔴 **v1.155.0 起：ACC 工具面收敛到 `serenity_bash`。** 上表除 `serenity_bash` / `browser_slot` / `im-bridge` / `diagram` 外的 10 个工具（`container_fs`、`cognitive_trajectory`、`dashboard`、`container_git`、`msm`、`praxis`、`ontology`、`serenity-skill-creator`、`localstore`、`container_admin`）仍是注册面，但**在模型工具面恒隐**（`absorbed` / `containerFsReplaced` 两个可见性源）；模型改用 `serenity_bash` 的命令调用它们（如 `serenity_bash dashboard health`、`serenity_bash git status`、`serenity_bash msm <name> [args...]`、`serenity_bash admin config docs`、`serenity_bash trajectory send-now …`；`help` 列全表，`help <command>` 给用法）。
+
 > 🔴 **`reconstruct` 已于 2026-11-20 删除**（v1.137.12）：它的能力**全部**由 `cognitive_trajectory` 的 `rebuild` 承担 ——
 > 累计用量超阈值时 `rebuild` 会**机械改道**成换代（另开新会话 ＋ 归档旧的）。两条路终点本来就是同一段代码，
 > 留着第二个动作名只会让模型多一次犹豫。**换代能力一字未动，只是不再有第二个入口。**
@@ -149,7 +151,7 @@ my-container/
 连续失败 5 次锁 15 分钟起（指数退避）。等锁过期，或检查账号的验证码绑定状态。
 
 **上下文快满了怎么办？**
-先让 AI 把进度写回 `SESSION.md`，再按提示做原地重建（`cognitive_trajectory rebuild`）——**载体换掉，轨迹不动**，不用手动开新会话。
+先让 AI 把进度写回 `SESSION.md`，再按提示做原地重建（`serenity_bash trajectory rebuild`）——**载体换掉，轨迹不动**，不用手动开新会话。
 
 **怎么从手机 / 别的编辑器接进来？**
 走宿主官方 ACP：`dsh --profile acp` 起服务，用任一 ACP 客户端连。认证与暴露范围由你那一侧的隧道 / 反代 / Access 决定，插件不发放 key。
@@ -164,7 +166,7 @@ my-container/
 会，跟回复走同一条记录通道，事件里用 `source` 区分。
 
 **轨迹声明、定时唤醒、CRO 怎么配？**
-本文不展开，各归其位：**声明面**（`trajectory.json` 能写什么、缺省是什么）在标准 §3.0.1；**工具自带手册**是 `container_admin config docs trajectory-self`（描述自己）与 `config docs trajectory-constraint`（限制自己）；**CRO 编写指南**是 `cognitive_trajectory cro-guide`。
+本文不展开，各归其位：**声明面**（`trajectory.json` 能写什么、缺省是什么）在标准 §3.0.1；**工具自带手册**是 `serenity_bash admin config docs trajectory-self`（描述自己）与 `serenity_bash admin config docs trajectory-constraint`（限制自己）；**CRO 编写指南**是 `serenity_bash trajectory cro-guide`。
 
 ## 6 延伸阅读
 

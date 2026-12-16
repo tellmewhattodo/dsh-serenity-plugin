@@ -221,7 +221,7 @@ describe('fs-ops：mech-registry 保护的两种命中与"无 cccName 不保护"
     const aggDir = seedRegistry('test')
     const out = run('rm', { path: '.opencode/skills/test/references/mech-registry.json' }) as string
     expect(out).toContain('refusing to directly modify mech-registry.json')
-    expect(out).toContain('container_admin msm register/deregister')
+    expect(out).toContain('serenity_bash admin msm register/deregister')
     expect(existsSync(join(aggDir, 'mech-registry.json'))).toBe(true)
   })
 

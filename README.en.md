@@ -101,6 +101,16 @@ list — it cannot see it and cannot call it. The switch belongs to the human si
 cannot even see it, and it costs no context): `im-bridge` needs an enabled IM channel; `diagram` is
 experimental and **off by default** (toggle in the settings panel's "Tools" group).
 
+> 🔴 **Since v1.155.0 the ACC tool surface converges onto `serenity_bash`.** Every tool in the table
+> above except `serenity_bash` / `browser_slot` / `im-bridge` / `diagram` (that is: `container_fs`,
+> `cognitive_trajectory`, `dashboard`, `container_git`, `msm`, `praxis`, `ontology`,
+> `serenity-skill-creator`, `localstore`, `container_admin`) stays **registered** but is **hidden from
+> the model's tool surface** (visibility sources `absorbed` / `containerFsReplaced`); the model calls
+> them through `serenity_bash` commands (e.g. `serenity_bash dashboard health`,
+> `serenity_bash git status`, `serenity_bash msm <name> [args...]`,
+> `serenity_bash admin config docs`, `serenity_bash trajectory send-now …`; `help` lists every
+> command, `help <command>` gives usage).
+
 > 🔴 **`reconstruct` was removed on 2026-11-20** (v1.137.12): its capability is **entirely** carried by
 > `cognitive_trajectory`'s `rebuild` — once cumulative usage crosses the threshold, `rebuild` is
 > **mechanically rerouted** into a carrier replacement (new session + archive the old one). Both paths
@@ -198,9 +208,9 @@ Yes, through the same recording channel as replies, with `source` distinguishing
 **How do I configure trajectory declarations, scheduled wakes, and CRO?**
 Not here — each lives where it belongs: the **declaration surface** (what `trajectory.json` accepts
 and what the defaults are) is §3.0.1 of the standard; the **tool's own manual** is
-`container_admin config docs trajectory-self` (describing yourself) and
-`config docs trajectory-constraint` (restricting yourself); the **CRO authoring guide** is
-`cognitive_trajectory cro-guide`.
+`serenity_bash admin config docs trajectory-self` (describing yourself) and
+`serenity_bash admin config docs trajectory-constraint` (restricting yourself); the **CRO authoring guide** is
+`serenity_bash trajectory cro-guide`.
 
 ## 6 Further reading
 

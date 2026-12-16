@@ -14,6 +14,31 @@
 
 ---
 
+## v1.155.0 — 2026-12-16（**工具面收敛到 `serenity_bash`：P1 八命令 ＋ P2 `admin` 命令与 `msm` 最后吸收 ＋ description 参数删除 ＋ `ls -l` ＋ 宁静号全套说明改新命令**）
+
+> **一句话**：owner 2026-12-16 定案（A149 六答）：把 ACC 的其它工具吸收进 `serenity_bash` 的 bash 语义入口——「统一 bash 语汇」优先、旧工具直接删、`msm` 最后做并与独立工具先共存一版、`diagram`/`browser_slot` 保持独立、`im-bridge` 不吸收。本版一次交付：P1 八个 delegate 命令（dashboard／praxis／ontology／git／msm／localstore／skill／trajectory）、P2 `admin` 命令（container_admin 的 config／msm 两域）、**`msm` 最后吸收**（独立 `msm` 工具模型侧恒隐）；被吸收的 10 个旧工具**注册面保留、模型侧恒隐**（`container_fs` 由 `containerFsReplaced`，其余 9 个由 `absorbed`）。同时删掉 `serenity_bash` 的 `description` 参数（owner 令「节省注意力」）、`ls` 支持 `-l`、模型侧提示词与宁静号 skill 文档全部改新命令写法。
+
+- **P1：8 个 delegate 命令（dev 轨 v1.155.0-dev.2 落地验收）**
+  - `src/tools/serenity-bash/registry.ts`：命令表加 8 条 `kind:'delegate'` 命令（dashboard / praxis / ontology / git / msm / localstore / skill / trajectory）＋ `writeSubcommands` ＋ `SERENITY_BASH_DELEGATE_COMMAND_NAMES`／`SERENITY_BASH_WRITE_ACTIONS`（复合适配 `<命令> <子命令>`）。
+  - `src/tools/serenity-bash/delegate.ts`（新建）：`planDelegate(command, args)` 把 shell 字面量映射到目标工具参数（未知子命令／未声明 flag 一律 `INVALID_ARGS`）；写动作带 `guardPaths`。
+  - `src/tools/serenity-bash/translate.ts`：`delegate` IR；`pathOperandsOf` 对 delegate 返回 `[]`。
+  - `src/tools/serenity-bash/service.ts`：同步 `runSerenityBash` 拆 `preflight`／`executeFs`，新增异步入口 `runSerenityBashWithDelegates`；写动作对 `guardPaths` 逐条过同一个 `checkPath`（action = `<命令> <子命令>`）。命令级白名单 `commands` 对 delegate 同样生效。
+  - `src/tools/serenity-bash/index.ts`：`serenityBashTool` 改工厂 `createSerenityBashTool(ctx)`，delegate 在本进程内直接调目标工具 `execute` ＋ `output.render`。
+  - `src/tools/serenity-bash/service.ts`（文件命令）：`ls [-l]` 长格式（类型位／大小／mtime／名字，数据取自 `runCcFs` 的 `FileInfo`）。
+  - `src/seams/guards.ts`：可见性源 `p1Absorbed`（恒隐 7 个：dashboard/praxis/ontology/container_git/localstore/serenity-skill-creator/cognitive_trajectory；`msm` 当时共存不隐）。
+  - 模型侧提示文案里的旧工具名同批改新命令（`seams/system-prompt.ts`、`trajectory/policy/rules.ts`、lifecycle/session/scheduler/bound/reconstruct/rebuild/rule-contract/cognitive-trajectory）。
+- **P2：`admin` 命令（container_admin 吸收）＋ `msm` 最后吸收**
+  - `registry.ts`：新 `admin <config|msm> <action> [flags]` 命令（`writeSubcommands: ['msm register','msm deregister']`）；`serenityBashToolDescription()` 重写为「the single entry point for ACC operations … File commands map onto container_fs; the other commands delegate to ACC tools」（实测 745 chars；测试上界 700→800）。
+  - `delegate.ts`：`admin` 映射两域 12 动作——`config`（docs/view/guide/validate/apply/list，`--chapter`／位置参数 chapter）与 `msm`（register/deregister/check/guide/catalog/ccc-config；register 必须 `--path/--category/--description`，`--path` 进 `guardPaths`）；未声明 flag 拒绝。
+  - `index.ts`：delegate 表加 `createContainerAdminTool`；`guards.ts`：`P1_ABSORBED_TOOL_NAMES` → `ABSORBED_TOOL_NAMES`（9 个：原 7 ＋ container_admin ＋ msm），源 id `p1Absorbed` → `absorbed`；MSM 名 deny 文案与 registry 写保护提示改 `serenity_bash msm` ／ `serenity_bash admin msm`。
+  - ⛔ 不吸收：`im-bridge`（owner 明令）／`diagram`／`browser_slot`（Q3 保持独立）。
+- **`serenity_bash` 删掉 `description` 参数**（owner 2026-12-16 令「删掉 description 支持吧，节省一些注意力」）：schema 只留 `command`。
+- **文案与文档**：`README.md` ／ `README.en.md` 加 v1.155.0 收敛说明并换旧命令；`docs/serenity-bash-design.md` 加 admin 行＋P2 定案；`seams/system-prompt.ts` identityBlock 的 MSM 行改 `serenity_bash msm`；`src` 内各提示文案同批改；`.opencode/skills/` 全部 SKILL.md/references 的调用入口改 `serenity_bash …`（历史陈述按 D61 保留）。
+- **测试**：`tests/serenity-bash-delegate.test.ts`（8 命令映射＋admin 4 条＋写守卫）；`tests/guards.test.ts`（absorbed 9 项）；`serenity-bash.test.ts`（description 上界 ≤800）；system-prompt／osp-alignment／msm-tool／trajectory-session／trajectory-constraint-tool-surface／manuals／container-admin／msm-admin／acc-extras／fs-ops-guards／trajectory-constraint-admin 同批改；全量 **4415 tests / 281 files** 绿。
+- 门禁读数见 S142 LOG。
+
+---
+
 ## v1.154.0 — 2026-12-16（**Phase 0：命令级白名单 `commands` ＋ 命令元数据表（`pathArgs` / write 派生）＋ 两层 help**）
 
 > **一句话**：owner 2026-12-16 回 Q2「同意」：合并其它工具进 bash 语法面前先把三件机制补上——① 轨迹 `trajectory.json` 命令级白名单 `commands`（三态同 `tools`，缺省不收窄 / `[]` = 除 `help` 外全拒 / 非空 = 只列出）；越权 ⇒ `COMMAND_DENIED` 退出码 126，`help` 恒可用。② `serenity-bash` 命令元数据表加 `pathArgs`，写判定从 `write` 元数据派生（`isSerenityBashWriteCommand`，守卫不再持第二份名单）；`runSerenityBash` 的路径守卫收敛成**单一咽喉**（`pathOperandsOf(ir)` 逐条 `checkPath`，action = 命令名）。③ 两层 help：description 只列命令名，用法进 `help <command>`；实测 description **907 → 666 chars**（−27%，16 行 → 1 行），测试钉 ≤700。
@@ -6843,6 +6868,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.155.0 | 2026-12-16 | **工具面收敛到 `serenity_bash`**（owner A149 定案）：P1 八 delegate 命令（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory）＋ P2 `admin` 命令（container_admin config/msm 12 动作）＋ `msm` 最后吸收；`ABSORBED_TOOL_NAMES` 9 项（＋`containerFsReplaced` ⇒ 10 个旧工具注册面保留、模型侧恒隐）；`im-bridge`/`diagram`/`browser_slot` 保持独立；删 `serenity_bash` 的 `description` 参数；`ls -l`；description 重写（the single entry point，745 chars，上界 ≤800）；提示词与宁静号全套文档改新命令；test **4415**。门禁见正文条目 |
 | v1.154.0 | 2026-12-16 | **Phase 0：命令级白名单＋元数据表＋两层 help**。① `trajectory.json` `commands` 白名单（三态同 `tools`；越权 `COMMAND_DENIED` 126，`help` 恒可用；`container_admin validate` 查未知命令名、`list` 加 `commands` 列）；② `serenity-bash` 命令元数据加 `pathArgs`，写判定改由 `write` 派生（`guards.ts` 不再持第二份名单），service 路径守卫收敛单一咽喉（`pathOperandsOf`）；③ 两层 help：description 只列命令名（907→666 chars，−27%），用法进 `help <command>`。变异三靶红 2 / 5 / 18；test 4388。门禁见正文条目 |
 | v1.153.0 | 2026-12-16 | **safe_bash 更名 serenity_bash（硬切，无别名）**：owner 2026-12-16 令——实质是「Serenity 的 bash 语法入口」，`safe_` 把「仅安全模式可见」的策略写成了永久身份。目录 `src/tools/safe-bash/`→`serenity-bash/`；`safeBashTool`/`SAFE_BASH_*`/`runSafeBash`/`parseSafeBash`/`renderSafeBashOutcome`/`SafeBash*`→`serenity*`；错误前缀 `safe_bash:`→`serenity_bash:`；`guards.ts` 源 id `safeBash`→`serenityBash`（安全模式关 deny `serenity_bash`）、`WRITE_TOOLS`/`isWriteTool`；`REGISTERED_TOOLS`/`contributes.tools`/两份 description/两份 README；测试 `serenity-bash.test.ts`＋`tools-execute-face`＋`guards`；设计稿 `docs/serenity-bash-design.md`。语义不变（description 首句仍 limited / sandboxed / not real bash）。门禁见正文条目 |
 | v1.152.0 | 2026-12-16 | **safe_bash 接线：代替 container_fs**（14 个工具，常驻 12）：注册 `safeBashTool` + `REGISTERED_TOOLS`/`contributes.tools`/两份 description/README；`guards.ts` 新源 `containerFsReplaced`（`container_fs` 恒隐）与 `safeBash`（安全模式关时隐 `safe_bash`，开时 bash 被 hide ⇒ 开=safe_bash/关=原生 bash）；CCC 会话调 `agent.ctx.systemPrompt.suppressRuntimeContext()`（幂等，agent scope）撤掉 runtime-context 的可选条目（required 的 `working-directory:current` 保留）；`host/contract.ts` systemPrompt callSites + `seams/context`。门禁见正文条目 |

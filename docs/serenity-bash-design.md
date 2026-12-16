@@ -1,4 +1,4 @@
-# serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名；v1.154.0 Phase 0；v1.155.0 P1 吸收）
+# serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名；v1.154.0 Phase 0；v1.155.0 P1＋P2 吸收）
 
 > 状态（2026-12-16 01:2x）：v1 代码与测试已落盘并通过门禁；v1.151.1 真机验收过后**已接线注册**：`src/index.ts` 注册 `serenityBashTool`、`kernel/invariant.ts` `REGISTERED_TOOLS`、`dsh.plugin.json` `contributes.tools`、两份 README 与描述面（14 个工具，常驻 12）。
 > 🔴 更名（v1.153.0，owner 2026-12-16 令）：`safe_bash` → `serenity_bash`，硬切无别名；目录 `src/tools/serenity-bash/`，本稿随同改名。
@@ -58,9 +58,12 @@
 | `localstore <list\|get\|set\|unset\|show\|doc> [name] [value] [--scope credential\|config]` | `localstore` | `set`／`unset` |
 | `skill <guide\|create\|check\|review\|index\|status> [name]` | `serenity-skill-creator` | `create`（guardPaths=[`.opencode/skills/<name>`]） |
 | `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident> [...]` | `cognitive_trajectory` | `create`／`use`／`archive`／`rebuild`／`send-now`／`send-later` |
+| `admin <config\|msm> <action> [args...] [flags]` | `container_admin` | `msm register`／`msm deregister`（register 的 `--path` 进 guardPaths） |
+
+**v1.155.0 P2 定案（owner 2026-12-16）**：只再吸收 `container_admin`（`admin` 命令）与 `msm`（独立 `msm` 工具下线 —— **最后**做，因 msm 坏了会卡住维护本身）；`im-bridge`、`diagram`、`browser_slot` **不吸收**，保持独立工具。`ABSORBED_TOOL_NAMES`（guards.ts）列全部 9 个模型侧恒隐工具（dashboard/praxis/ontology/container_git/localstore/serenity-skill-creator/cognitive_trajectory/container_admin/msm；container_fs 由 containerFsReplaced 单独恒隐）。
 
 - 执行链：`translateCall` 对 delegate 命令产出 `{ op: 'delegate', command, args }`（不做参数校验）→ `runSerenityBashWithDelegates`（**异步入口**）调 `planDelegate`（失败 ⇒ `INVALID_ARGS` exit 2）→ 写动作按 action=`<命令> <子命令>` 对 `guardPaths` 逐条过同一个 `checkPath` → 注入的执行器在本进程内调目标工具的 `execute` 并用它自己的 `output.render` 投影成文本 → stdout。
-- 注册面保留但**模型侧恒隐**：`guards.ts` 的 `p1Absorbed` 源 deny 7 个被吸收工具（`dashboard`/`praxis`/`ontology`/`container_git`/`localstore`/`serenity-skill-creator`/`cognitive_trajectory`）；`msm` 不在表内。delegate 调用不经注册表/可见性，直接调目标工具的 `execute`。
+- 注册面保留但**模型侧恒隐**：`guards.ts` 的 `absorbed` 源 deny 全部被吸收工具（`ABSORBED_TOOL_NAMES`，含 `container_admin` 与 `msm`；`container_fs` 另由 `containerFsReplaced` 恒隐）；`im-bridge`/`diagram`/`browser_slot` 不在表内。delegate 调用不经注册表/可见性，直接调目标工具的 `execute`。
 - 同步 `runSerenityBash` 只跑内建文件命令；遇 delegate IR 返回 exit 1 并指明需异步入口（测试与误用都有明确回执）。
 - 模型侧提示文案里的旧工具名同批改成新命令（`seams/cognitive-trajectory-lifecycle.ts` 交接提醒、`trajectory/session.ts`、`wake/scheduler.ts`、`trajectory/{bound,reconstruct,rebuild}.ts`、`cro/rule-contract.ts`、`tools/cognitive-trajectory.ts` 的内部指引）。
 

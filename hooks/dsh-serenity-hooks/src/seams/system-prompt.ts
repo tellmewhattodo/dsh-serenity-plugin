@@ -154,8 +154,8 @@ export function identityBlock(root: string): string {
     "and planks may be replaced, but the ship and the trajectory's body (SESSION.md) endure.",
     '',
     'CCC-internal file operations use paths relative to the CCC root. Root and absolute',
-    'SESSION.md paths are identifiers, not tool arguments. Registered MSMs: msm() with no',
-    'arguments lists them, msm("<name>") runs one.',
+    'SESSION.md paths are identifiers, not tool arguments. Registered MSMs: `serenity_bash msm`',
+    'lists them, `serenity_bash msm <name> [args...]` runs one.',
     '',
   ].join('\n')
 }

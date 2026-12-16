@@ -163,7 +163,7 @@ const PROMPT_INJECTION = `── 我的章程怎么进来：追加（缺省）�
  */
 const CONSTRAINT_POINTER = `── 想限制自己（白名单 / 模型 / 纪律参与项）──
 
-  schema、双白名单、纪律参与项的完整说明 → container_admin config docs trajectory-constraint`
+  schema、双白名单、纪律参与项的完整说明 → serenity_bash admin config docs trajectory-constraint`
 
 /**
  * 怎么验证自己写对了 —— 判据比描述重要（本仓一贯口径：能机械判就不靠读文档）。
@@ -173,9 +173,9 @@ const VERIFY = `── 写完之后怎么验（别只看文档，要能机械判
   章程生效了吗    改 PROMPT.md 后**在同一会话里**看下一轮的系统提示词段是否变化（保存即生效）
   注入模式生效了吗 改 trajectory.json 的 prompt 段后，**同一会话下一轮**：replace 下四块消失、
                   我的章程紧跟身份块；⛔ 不需要重启（这两者都是每轮现读）
-  我声明了什么    container_admin config list  —— 逐轨迹列出 model/tools/msms/writes 的**生效值**；
+  我声明了什么    serenity_bash admin config list  —— 逐轨迹列出 model/tools/msms/writes 的**生效值**；
                   没写的字段印 \`(unchanged)\` / \`(unrestricted)\`，不是伪装成某个默认值
-  配置合法吗      container_admin config validate  —— msms 均已注册 / model 在可用表里
+  配置合法吗      serenity_bash admin config validate  —— msms 均已注册 / model 在可用表里
   常驻被看见了吗  cognitive_trajectory action=resident —— 我出现在名单里，且 serves 可读
 
   ⚠️ 以上四项都是**读取当前真实状态**，不是"保存成功"的回执。保存成功 ≠ 生效（本仓反复踩过）。`

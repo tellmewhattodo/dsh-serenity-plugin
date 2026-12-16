@@ -9,7 +9,7 @@ import {
   getHostScheduleHiddenDiagnostics,
   computeVisibilitySources,
   ALWAYS_DENY_TOOLS,
-  P1_ABSORBED_TOOL_NAMES,
+  ABSORBED_TOOL_NAMES,
   shellToolNameFor,
   SAFE_MODE_SHELL_TOOL_NAMES,
 } from '../src/seams/guards.js'
@@ -840,7 +840,7 @@ describe('guards: 轨迹约束 工具白名单——真实形态（S142 微信 m
       expect(d.kind, `直接调 ${msmName} 应 deny`).toBe('deny')
       // 明确说这是 MSM + 给调用法（可行动规避指引），不说泛化的"not allowed in this 轨迹约束 trajectory"
       expect(d.deny, `deny 消息应含 ${msmName} 与 msm() 指引`).toContain(msmName)
-      expect(d.deny).toContain('msm("')
+      expect(d.deny).toContain('serenity_bash msm')
       expect(d.deny).toContain('not a direct tool')
       expect(d.deny).not.toContain('not allowed in this 轨迹约束 trajectory')
     }
@@ -987,20 +987,23 @@ describe('guards: v1.152.0 safe_bash 代替 container_fs / v1.153.0 更名 seren
   })
 })
 
-describe('guards: v1.155.0 P1 吸收 —— 被 serenity_bash 命令取代的旧工具模型侧恒隐', () => {
-  it('p1Absorbed 源 deny = 7 个被吸收工具（安全模式开/关都一样）', () => {
-    expect([...denyOf('p1Absorbed', dir)].sort()).toEqual([...P1_ABSORBED_TOOL_NAMES].sort())
-    expect(P1_ABSORBED_TOOL_NAMES).toContain('cognitive_trajectory')
-    expect(P1_ABSORBED_TOOL_NAMES).toContain('container_git')
+describe('guards: v1.155.0 吸收 —— 被 serenity_bash 命令取代的旧工具模型侧恒隐', () => {
+  it('absorbed 源 deny = 全部被吸收工具（安全模式开/关都一样）', () => {
+    expect([...denyOf('absorbed', dir)].sort()).toEqual([...ABSORBED_TOOL_NAMES].sort())
+    expect(ABSORBED_TOOL_NAMES).toContain('cognitive_trajectory')
+    expect(ABSORBED_TOOL_NAMES).toContain('container_git')
+    expect(ABSORBED_TOOL_NAMES).toContain('container_admin')
     writeFileSync(join(dir, '.serenity-safe-on'), 'on')
-    expect([...denyOf('p1Absorbed', dir)].sort()).toEqual([...P1_ABSORBED_TOOL_NAMES].sort())
+    expect([...denyOf('absorbed', dir)].sort()).toEqual([...ABSORBED_TOOL_NAMES].sort())
     rmSync(join(dir, '.serenity-safe-on'))
   })
 
-  it('msm 不在此表（owner Q5 共存：独立工具与 serenity_bash msm 都可用）', () => {
-    expect(P1_ABSORBED_TOOL_NAMES as readonly string[]).not.toContain('msm')
-    expect(denyOf('p1Absorbed', dir)).not.toContain('msm')
-    expect(denyOf('p1Absorbed', dir)).not.toContain('serenity_bash')
-    expect(denyOf('p1Absorbed', dir)).not.toContain('container_admin')
+  it('msm 已吸收（最后一个）；im-bridge / diagram / browser_slot 不吸收（保持独立工具）', () => {
+    expect(ABSORBED_TOOL_NAMES as readonly string[]).toContain('msm')
+    expect(denyOf('absorbed', dir)).toContain('msm')
+    expect(denyOf('absorbed', dir)).not.toContain('im-bridge')
+    expect(denyOf('absorbed', dir)).not.toContain('diagram')
+    expect(denyOf('absorbed', dir)).not.toContain('browser_slot')
+    expect(denyOf('absorbed', dir)).not.toContain('serenity_bash')
   })
 })

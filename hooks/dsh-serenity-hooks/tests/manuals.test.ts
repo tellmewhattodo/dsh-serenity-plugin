@@ -61,9 +61,9 @@ describe('统一手册体系：登记表自身的完整性', () => {
      *   这是**刻意**的双写：宁可多一处机械同步，也不要一个指向不存在的门的指针（D179 同族）。
      */
     const KNOWN_ENTRIES = [
-      'container_admin msm guide',
-      'cognitive_trajectory cro-guide',
-      'serenity-skill-creator guide',
+      'serenity_bash admin msm guide',
+      'serenity_bash trajectory cro-guide',
+      'serenity_bash skill guide',
     ]
     const natives = MANUALS.filter((m) => m.carrier.kind === 'native')
     expect(natives.length, 'native 形态一份都没有 —— 三份游离手册应当都在这条路径上').toBeGreaterThan(0)

@@ -93,7 +93,7 @@ function viewConfigSummary(root: string): JsonValue {
     cccRoot: root,
     sections: Object.keys(cfg),
     values: toJson(cfg),
-    note: 'This is a **current-value summary** (only keys with values are shown; long values truncated). How to fill each section, and what a wrong value does ⇒ container_admin config docs config',
+    note: 'This is a **current-value summary** (only keys with values are shown; long values truncated). How to fill each section, and what a wrong value does ⇒ serenity_bash admin config docs config',
   }
 }
 
@@ -169,7 +169,7 @@ export function createContainerAdminTool(ctx: Context) {
       //    ⇒ 两端都要有指针；只从一端发，从另一端进来的人照样看不到。
       'IM BRIDGE: how to send / configure routes / look up the other party\'s channel user id — ' +
       'send / send-file / users / status / contacts + the three-step route recipe ⇒ config docs im-bridge. ' +
-      'Execution of registered MSMs belongs to the msm tool; this tool manages the container.',
+      'Execution of registered MSMs belongs to `serenity_bash msm <name> [args...]`; this tool manages the container.',
     parameters: {
       domain: {
         type: 'string',
@@ -234,7 +234,7 @@ export function createContainerAdminTool(ctx: Context) {
             const found = findManual(chapter)
             if (found === null) {
               throw new Error(
-                `container_admin config docs: unknown chapter "${chapter}". ` +
+                `admin config docs: unknown chapter "${chapter}". ` +
                   `Available: ${DOCS_CHAPTERS.map((c) => c.id).join(' | ')} (omit the chapter for the index)`,
               )
             }
@@ -250,7 +250,7 @@ export function createContainerAdminTool(ctx: Context) {
           case '': {
             return {
               config: viewConfigSummary(root),
-              docs: 'Full configuration reference (how to fill each section, what a wrong value does) → container_admin config docs config',
+              docs: 'Full configuration reference (how to fill each section, what a wrong value does) → serenity_bash admin config docs config',
             }
           }
           // ── 原 role 域四动作（并入本域） ──
@@ -260,7 +260,7 @@ export function createContainerAdminTool(ctx: Context) {
           case 'apply': return applyTrajectoryConstraint(root)
           case 'list': return listTrajectoryConstraintSummary(root)
           default:
-            throw new Error(`container_admin config requires action: docs | view | guide | validate | apply | list`)
+              throw new Error(`admin config requires action: docs | view | guide | validate | apply | list`)
         }
       }
 
@@ -268,7 +268,7 @@ export function createContainerAdminTool(ctx: Context) {
       if (domain === 'msm') {
         const mgmtActions: string[] = ['register', 'deregister', 'check', 'guide', 'catalog', 'ccc-config']
         if (!mgmtActions.includes(action)) {
-          throw new Error(`container_admin msm requires action: ${mgmtActions.join(' | ')} (execution goes through the msm tool)`)
+          throw new Error(`admin msm requires action: ${mgmtActions.join(' | ')} (execution: serenity_bash msm <name> [args...])`)
         }
         // 同步执行（register/deregister 走 git 精提交；check/guide/catalog/ccc-config 纯读）
         const out = runMsm(root, {
@@ -287,7 +287,7 @@ export function createContainerAdminTool(ctx: Context) {
         return out
       }
 
-      throw new Error(`container_admin requires domain: ${DOMAIN_NAMES.join(' | ')}`)
+        throw new Error(`admin requires domain: ${DOMAIN_NAMES.join(' | ')}`)
     },
   })
 }

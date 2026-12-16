@@ -49,7 +49,7 @@ function plan(script: string): { ok: true; plan: DelegatePlan } | { ok: false; m
 
 // ── 1. 规划器：shell 字面量 → 目标工具参数 ────────────────────────────────────
 
-describe('planDelegate：8 个命令的映射', () => {
+describe('planDelegate：9 个命令的映射', () => {
   it('dashboard / praxis（缺省动作与未知枚举）', () => {
     expect(plan('dashboard')).toEqual({ ok: true, plan: { tool: 'dashboard', args: { action: 'health' }, guardPaths: [], subcommand: 'health' } })
     expect(plan('dashboard diag')).toEqual({ ok: true, plan: { tool: 'dashboard', args: { action: 'diag' }, guardPaths: [], subcommand: 'diag' } })
@@ -179,6 +179,72 @@ describe('planDelegate：8 个命令的映射', () => {
     })
     expect(plan('trajectory nope')).toEqual({ ok: false, message: expect.stringContaining('unknown subcommand') })
   })
+
+  it('admin：config 域（缺省 view / docs <chapter> / 未知动作拒）', () => {
+    expect(plan('admin config')).toEqual({
+      ok: true,
+      plan: { tool: 'container_admin', args: { domain: 'config', action: 'view' }, guardPaths: [], subcommand: 'config view' },
+    })
+    expect(plan('admin config docs config')).toEqual({
+      ok: true,
+      plan: {
+        tool: 'container_admin',
+        args: { domain: 'config', action: 'docs', chapter: 'config' },
+        guardPaths: [],
+        subcommand: 'config docs',
+      },
+    })
+    expect(plan('admin config validate')).toEqual({
+      ok: true,
+      plan: { tool: 'container_admin', args: { domain: 'config', action: 'validate' }, guardPaths: [], subcommand: 'config validate' },
+    })
+    expect(plan('admin config nope')).toEqual({ ok: false, message: expect.stringContaining('unknown action') })
+    expect(plan('admin config view --name x')).toEqual({ ok: false, message: expect.stringContaining('not supported here') })
+    expect(plan('admin nope config')).toEqual({ ok: false, message: expect.stringContaining('unknown domain') })
+  })
+
+  it('admin：msm 域（只读 vs register/deregister 写动作 ＋ register 的 path 进 guardPaths）', () => {
+    expect(plan('admin msm check')).toEqual({
+      ok: true,
+      plan: { tool: 'container_admin', args: { domain: 'msm', action: 'check' }, guardPaths: [], subcommand: 'msm check' },
+    })
+    expect(plan('admin msm register demo --path .opencode/skills/a/scripts/x.ts --category mech --description one')).toEqual({
+      ok: true,
+      plan: {
+        tool: 'container_admin',
+        args: {
+          domain: 'msm',
+          action: 'register',
+          name: 'demo',
+          path: '.opencode/skills/a/scripts/x.ts',
+          category: 'mech',
+          description: 'one',
+        },
+        writeAction: 'admin msm register',
+        guardPaths: ['.opencode/skills/a/scripts/x.ts'],
+        subcommand: 'msm register',
+      },
+    })
+    expect(plan('admin msm deregister demo')).toEqual({
+      ok: true,
+      plan: {
+        tool: 'container_admin',
+        args: { domain: 'msm', action: 'deregister', name: 'demo' },
+        writeAction: 'admin msm deregister',
+        guardPaths: [],
+        subcommand: 'msm deregister',
+      },
+    })
+    expect(plan('admin msm register demo --path x.ts --category mech')).toEqual({
+      ok: false,
+      message: expect.stringContaining('required'),
+    })
+    expect(plan('admin msm deregister')).toEqual({ ok: false, message: expect.stringContaining('<name> is required') })
+    expect(plan('admin msm register demo --pth x.ts')).toEqual({
+      ok: false,
+      message: expect.stringContaining('unsupported option'),
+    })
+  })
 })
 
 // ── 2. 执行入口：委派 / 错误 / 守卫 / 白名单 ──────────────────────────────────
@@ -239,6 +305,15 @@ describe('runSerenityBashWithDelegates', () => {
     expect(o.exitCode).toBe(126)
     expect(o.stderr).toMatch(/blacklist blocked/i)
   })
+
+  it('写动作逐路径守卫：admin msm register 的 --path 过黑名单（越界拒）', async () => {
+    const o = await runAsync(
+      'admin msm register demo --path locked/x.ts --category mech --description one',
+      { blacklist: [{ pattern: 'locked/' }] },
+    )
+    expect(o.exitCode).toBe(126)
+    expect(o.stderr).toMatch(/blacklist blocked/i)
+  })
 })
 
 // ── 3. 工具工厂：真的把命令委派给真实 ACC 工具（不经注册表） ─────────────────
@@ -275,5 +350,14 @@ describe('createSerenityBashTool：delegate 真执行', () => {
     const res = await tool.execute({ command: 'localstore get KEY --scope nope' }, execIn(root))
     expect(res.exitCode).toBe(2)
     expect(res.stderr).toContain('INVALID_ARGS')
+  })
+
+  it('`admin config docs` ⇒ 真实 container_admin 工具执行，stdout 是手册目录 JSON', async () => {
+    const tool = createSerenityBashTool({} as never) as unknown as {
+      execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
+    }
+    const res = await tool.execute({ command: 'admin config docs' }, execIn(root))
+    expect(res.exitCode).toBe(0)
+    expect(res.stdout).toContain('"chapters"')
   })
 })

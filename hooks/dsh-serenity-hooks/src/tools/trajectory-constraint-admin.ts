@@ -37,7 +37,7 @@ That is the whole rule. No role table, no name registry: put the file there and 
 becomes a 轨迹约束; delete it and it goes back to being an ordinary trajectory (takes effect at once).
 
 ⚠️ **本章只讲"限制自己"。** 想写章程（PROMPT.md）或声明常驻（resident）?
-   → \`container_admin config docs trajectory-self\`（那是**所有轨迹**都用得上的自述手册）。
+   → \`serenity_bash admin config docs trajectory-self\`（那是**所有轨迹**都用得上的自述手册）。
 
   AGENT_SESSIONS/<YYYY-MM-DD--<code>--<desc>>/
     ├─ SESSION.md      ← its persistent body (this IS the workspace — nothing is auto-created)
@@ -80,7 +80,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
      ⇒ 不收窄任何工具面（见下方"两个默认"）。⛔ **不要**为了"空着"而写 \`"tools": []\` —— 那是全隐藏。
 
   🔴🔴 **register/deregister 按 \`msms\` 判，不按"文件在不在"判**（2026-11-19 修正，此前是实现与文档不符）：
-     · **没写 \`msms\`** ⇒ 不收窄 ⇒ **\`container_admin msm register/deregister\` 放行**
+     · **没写 \`msms\`** ⇒ 不收窄 ⇒ **\`serenity_bash admin msm register/deregister\` 放行**
        （此前它对**任何**带该文件的轨迹恒拒 —— 于是"只写 resident"这个本文件推荐的写法，
         静默附带了『注册权没了』这个代价，而文档一个字没提。butler 三次实测报出来的。）
      · **写了 \`msms\`（含显式 \`[]\`）** ⇒ 那条轨迹的 MSM 能力面已被声明收窄 ⇒ **拒**（原语义保留）。
@@ -144,10 +144,10 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
 ── Operating it ──
   Everything is read live: saving \`${TRAJECTORY_CONSTRAINT_FILENAME}\` takes effect on the next turn, no restart.
     (The prompt FILE hot-reloads by mtime; the JSON itself is re-read every turn.)
-  After editing, run container_admin config apply for an explicit validation + confirmation pass.
+  After editing, run serenity_bash admin config apply for an explicit validation + confirmation pass.
   Skill loading is always available to 轨迹约束 sessions (skills are not whitelisted — they are read-only knowledge).
 
-  写完之后怎么验 → container_admin config docs trajectory-self 的「写完之后怎么验」段（同一套判据，不复制）。`
+  写完之后怎么验 → serenity_bash admin config docs trajectory-self 的「写完之后怎么验」段（同一套判据，不复制）。`
 
 /** 校验当前 CCC 的 轨迹约束面：msms 均已注册 ／ 提示词非空 */
 export function validateTrajectoryConstraint(root: string): JsonValue {
@@ -266,7 +266,7 @@ export function applyTrajectoryConstraint(root: string): JsonValue {
       cccRoot: root,
       constraintCount: profiles.length,
       issues: validation.issues,
-      hint: 'fix the issues above, then run container_admin config apply again',
+      hint: 'fix the issues above, then run serenity_bash admin config apply again',
     }
   }
   return {

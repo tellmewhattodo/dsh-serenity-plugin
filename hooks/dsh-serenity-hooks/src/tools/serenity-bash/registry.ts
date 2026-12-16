@@ -48,6 +48,8 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'localstore', usage: 'localstore <list|get|set|unset|show|doc> [name] [value] [--scope credential|config]', summary: 'credential / config store (localstore.json)', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['set', 'unset'] },
   { name: 'skill', usage: 'skill <guide|create|check|review|index|status> [name]', summary: 'serenity-skill creator', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['create'] },
   { name: 'trajectory', usage: 'trajectory <list|show|create|use|rebuild|archive|uid|send-now|send-later|cro-guide|resident> [...]', summary: 'cognitive trajectory lifecycle and delivery', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['create', 'use', 'archive', 'rebuild', 'send-now', 'send-later'] },
+  // ── v1.155.0-dev.3 起：P2 吸收（container_admin → admin 命令；msm/im-bridge 不在此轮） ──
+  { name: 'admin', usage: 'admin <config|msm> <action> [args...] [--chapter C] [--name N] [--path P] [--category C] [--description D] [--skill S] [--flags JSON] [--usage U]', summary: 'CCC administration: config (docs/view/guide/validate/apply/list) / msm registry (register/deregister/check/guide/catalog/ccc-config)', write: false, pathArgs: [], kind: 'delegate', writeSubcommands: ['msm register', 'msm deregister'] },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]
 
@@ -92,12 +94,17 @@ export function serenityBashHelpFor(name: string): string | null {
   return `${spec.usage} — ${spec.summary}\n${writeText}`
 }
 
-/** 工具 description：声明支持的命令范围（生成，不手写）；v1.154.0 起只列命令名，用法交给 `help <command>` */
+/**
+ * 工具 description：声明支持的命令范围（生成，不手写）；v1.154.0 起只列命令名，用法交给 `help <command>`。
+ * v1.155.0（P1＋P2 吸收）：ACC 的工具面收敛到这一个入口 —— 文件命令映射 container_fs，
+ * 其余命令 delegate 到 ACC 工具（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin）。
+ */
 export function serenityBashToolDescription(): string {
-  return 'Run one command in a limited, sandboxed bash-like shell confined to the CCC root. '
-    + 'Only the declared command set is supported: no pipes, redirections, command/process substitution, variables, '
-    + 'globbing, assignments, control flow, or multiple commands — anything outside the set is rejected. '
+  return 'Run one command in a limited, sandboxed bash-like shell confined to the CCC root — the single entry point for ACC operations. '
+    + 'Only the declared command set is supported: no pipes, redirections, substitution, variables, '
+    + 'globbing, assignments, control flow, or multiple commands. '
     + 'Relative paths resolve against the CCC root (the only cwd); escaping the root is blocked. '
-    + 'Returns stdout/stderr text like the bash tool; a non-zero exit is reported as `[exit code: N]`. '
+    + 'File commands map onto container_fs; the other commands delegate to ACC tools. '
+    + 'Returns stdout/stderr text like bash; a non-zero exit is reported as `[exit code: N]`. '
     + `Commands: ${SERENITY_BASH_COMMANDS.map((c) => c.name).join(', ')} (run \`help <command>\` for usage).`
 }

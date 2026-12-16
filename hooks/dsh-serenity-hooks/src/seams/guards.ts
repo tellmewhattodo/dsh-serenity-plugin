@@ -162,7 +162,7 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
     // ⚠️ `msms` 现在可能是 `undefined`（D181：字段缺省 = 不收窄）⇒ 必须先兜空
     if ((profile.msms ?? []).includes(toolName)) {
       return {
-        deny: `"${toolName}" is a registered MSM, not a direct tool in this trajectory — call it through the msm tool: msm("${toolName}", ["<args>"]) (pass "--help" or inspect=true for usage)`,
+        deny: `"${toolName}" is a registered MSM, not a direct tool in this trajectory — run it through serenity_bash: serenity_bash msm ${toolName} <args> (or serenity_bash msm --help ${toolName} for usage)`,
         kind: 'deny',
       }
     }
@@ -239,8 +239,8 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
         const isFile = rel.endsWith('/mech-registry.json')
         return {
           deny: isFile
-            ? `mech-registry.json is ACC-managed (${rel}) — use container_admin msm register/deregister instead of writing it directly`
-            : `"${rel}" is an ancestor of the ACC-managed mech-registry.json — removing/moving it would destroy the registry; the registry is managed by container_admin msm register/deregister`,
+            ? `mech-registry.json is ACC-managed (${rel}) — use serenity_bash admin msm register/deregister instead of writing it directly`
+            : `"${rel}" is an ancestor of the ACC-managed mech-registry.json — removing/moving it would destroy the registry; the registry is managed by serenity_bash admin msm register/deregister`,
           kind: 'deny',
         }
       }
@@ -412,9 +412,9 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
     }),
   )
 
-  // ⑩ v1.155.0（P1 吸收）：被 serenity_bash 命令吸收的旧工具在模型侧恒隐（与安全模式开关无关）。
-  //    注册面保留（delegate 仍由它们执行）；msm 不在表内（owner Q5 共存）。
-  out.push(sourceOf('p1Absorbed', () => ({ deny: [...P1_ABSORBED_TOOL_NAMES] })))
+  // ⑩ v1.155.0（P1 吸收）／v1.155.0（P2 container_admin ＋ msm 最后）：被 serenity_bash 命令吸收的旧工具在模型侧恒隐
+  //    （与安全模式开关无关）。注册面保留（delegate 仍由它们执行）；msm 在表末（owner：最后一个吸收）。
+  out.push(sourceOf('absorbed', () => ({ deny: [...ABSORBED_TOOL_NAMES] })))
 
   return out
 }
@@ -572,11 +572,11 @@ export const ALWAYS_DENY_TOOLS = [
 ] as const
 
 /**
- * v1.155.0（P1 吸收，owner 2026-12-16 令「P1 都搞定」）：被 `serenity_bash` 命令吸收的旧工具**模型侧恒隐**。
- * 注册面保留（`src/index.ts` 仍注册它们）——`serenity_bash` 的 delegate 命令在本进程内直接调用它们的 `execute`；
- * `msm` **不在此表**（owner Q5：msm 共存，独立 `msm` 工具与 `msm` 命令都可用）。
+ * v1.155.0（P1 吸收）／v1.155.0（P2：container_admin ＋ msm 最后）：被 `serenity_bash` 命令吸收的旧工具**模型侧恒隐**。
+ * 注册面保留（`src/index.ts` 仍注册它们）——`serenity_bash` 的 delegate 命令在本进程内直接调用它们的 `execute`。
+ * ⛔ `im-bridge` / `diagram` / `browser_slot` 不吸收（owner 2026-12-16 定：保持独立工具）。
  */
-export const P1_ABSORBED_TOOL_NAMES = [
+export const ABSORBED_TOOL_NAMES = [
   'dashboard',
   'praxis',
   'ontology',
@@ -584,6 +584,8 @@ export const P1_ABSORBED_TOOL_NAMES = [
   'localstore',
   'serenity-skill-creator',
   'cognitive_trajectory',
+  'container_admin',
+  'msm',
 ] as const
 
 /**

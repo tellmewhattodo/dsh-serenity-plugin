@@ -43,7 +43,7 @@ export function createImBridgeTool() {
       + 'Not every channel supports every action (e.g. send-file may return ACTION_UNSUPPORTED). '
       + 'user accepts a configured alias or a raw channel user id. '
       // 🔴 D178：指针必须从"使用者实际打开的那个工具"发出 —— 配路由的人先打开的是本工具。
-      + 'Docs: container_admin config docs im-bridge (how to add a route, where the other party\'s id comes from). '
+      + 'Docs: serenity_bash admin config docs im-bridge (how to add a route, where the other party\'s id comes from). '
       + 'Failures return a stable code plus a remediation hint.',
     parameters: {
       channel: { type: 'string', description: `IM channel id (e.g. "weixin"); available: ${imChannelIds().join(', ') || '(none)'}` , required: true },

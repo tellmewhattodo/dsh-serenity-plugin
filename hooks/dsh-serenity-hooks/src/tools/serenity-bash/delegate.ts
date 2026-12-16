@@ -6,7 +6,7 @@
 import { parseArgs } from './translate.js'
 
 export interface DelegatePlan {
-  /** 目标 ACC 工具名（dashboard / praxis / ontology / container_git / msm / localstore / serenity-skill-creator / cognitive_trajectory） */
+  /** 目标 ACC 工具名（dashboard / praxis / ontology / container_git / msm / localstore / serenity-skill-creator / cognitive_trajectory / container_admin） */
   readonly tool: string
   readonly args: Record<string, unknown>
   /** 写动作守卫 key（`<命令> <子命令>`）；只读或没有写守卫 → undefined */
@@ -43,6 +43,15 @@ const GIT_ACTIONS = ['status', 'log', 'diff', 'commit', 'push', 'pull'] as const
 const LOCALSTORE_ACTIONS = ['list', 'get', 'set', 'unset', 'show', 'doc'] as const
 const SKILL_ACTIONS = ['guide', 'create', 'check', 'review', 'index', 'status'] as const
 const TRAJECTORY_ACTIONS = ['list', 'show', 'create', 'use', 'rebuild', 'archive', 'uid', 'send-now', 'send-later', 'cro-guide', 'resident'] as const
+const ADMIN_DOMAINS = ['config', 'msm'] as const
+const ADMIN_CONFIG_ACTIONS = ['docs', 'view', 'guide', 'validate', 'apply', 'list'] as const
+const ADMIN_MSM_ACTIONS = ['register', 'deregister', 'check', 'guide', 'catalog', 'ccc-config'] as const
+
+/** 该 flags 里有没有未声明的选项名（未声明的拼写错误不能被静默忽略） */
+function unexpectedFlag(flags: Map<string, string | true>, allowed: readonly string[]): string | null {
+  for (const k of flags.keys()) if (!allowed.includes(k)) return k
+  return null
+}
 
 export function planDelegate(command: string, args: string[]): DelegatePlanOutcome {
   switch (command) {
@@ -314,6 +323,91 @@ export function planDelegate(command: string, args: string[]): DelegatePlanOutco
           subcommand: sub,
         },
       }
+    }
+    // ── admin（v1.155.0-dev.3，P2 吸收：container_admin → admin 命令） ─────────
+    case 'admin': {
+      if (args.length === 0) return invalid('admin: usage: admin <config|msm> <action> [args...]')
+      const domain = args[0]
+      if (domain === undefined) return invalid('admin: usage: admin <config|msm> <action> [args...]')
+      if (!(ADMIN_DOMAINS as readonly string[]).includes(domain)) {
+        return invalid(`admin: unknown domain: ${domain} (config|msm)`)
+      }
+      const p = parseArgs(args.slice(1), {
+        value: ['--chapter', '--name', '--path', '--category', '--description', '--skill', '--flags', '--usage'],
+      })
+      if (typeof p === 'string') return invalid(`admin: ${p}`)
+      const [rawAction, ...rest] = p.positional
+      if (domain === 'config') {
+        const bad = unexpectedFlag(p.flags, ['--chapter'])
+        if (bad !== null) return invalid(`admin config: option ${bad} is not supported here`)
+        const action = rawAction ?? 'view'
+        if (!(ADMIN_CONFIG_ACTIONS as readonly string[]).includes(action)) {
+          return invalid(`admin config: unknown action: ${action} (docs|view|guide|validate|apply|list)`)
+        }
+        const a: Record<string, unknown> = { domain: 'config', action }
+        if (action === 'docs') {
+          if (rest.length > 1) return invalid('admin config docs: usage: admin config docs [chapter]')
+          const chapter = strFlag(p.flags, '--chapter') ?? rest[0]
+          if (chapter !== undefined) a.chapter = chapter
+        } else if (rest.length > 0) {
+          return invalid(`admin config ${action}: takes no positional arguments`)
+        }
+        return {
+          ok: true,
+          plan: { tool: 'container_admin', args: a, guardPaths: [], subcommand: `config ${action}` },
+        }
+      }
+      // domain === 'msm'
+      const bad = unexpectedFlag(p.flags, ['--name', '--path', '--category', '--description', '--skill', '--flags', '--usage'])
+      if (bad !== null) return invalid(`admin msm: option ${bad} is not supported here`)
+      const action = rawAction
+      if (action === undefined) {
+        return invalid('admin msm: usage: admin msm <register|deregister|check|guide|catalog|ccc-config> [name]')
+      }
+      if (!(ADMIN_MSM_ACTIONS as readonly string[]).includes(action)) {
+        return invalid(`admin msm: unknown action: ${action} (register|deregister|check|guide|catalog|ccc-config)`)
+      }
+      const a: Record<string, unknown> = { domain: 'msm', action }
+      const name = strFlag(p.flags, '--name') ?? rest[0]
+      if (action === 'register' || action === 'deregister') {
+        if (rest.length > 1) return invalid(`admin msm ${action}: too many positional arguments`)
+        if (name === undefined) return invalid(`admin msm ${action}: <name> is required (or --name)`)
+        a.name = name
+        const setIf = (key: string, v: string | undefined): void => { if (v !== undefined) a[key] = v }
+        setIf('path', strFlag(p.flags, '--path'))
+        setIf('category', strFlag(p.flags, '--category'))
+        setIf('description', strFlag(p.flags, '--description'))
+        setIf('skill', strFlag(p.flags, '--skill'))
+        setIf('flags', strFlag(p.flags, '--flags'))
+        setIf('usage', strFlag(p.flags, '--usage'))
+        if (action === 'register') {
+          if (a.path === undefined || a.category === undefined || a.description === undefined) {
+            return invalid('admin msm register: --path, --category and --description are required')
+          }
+          return {
+            ok: true,
+            plan: {
+              tool: 'container_admin',
+              args: a,
+              writeAction: 'admin msm register',
+              guardPaths: [a.path as string],
+              subcommand: 'msm register',
+            },
+          }
+        }
+        return {
+          ok: true,
+          plan: {
+            tool: 'container_admin',
+            args: a,
+            writeAction: 'admin msm deregister',
+            guardPaths: [],
+            subcommand: 'msm deregister',
+          },
+        }
+      }
+      if (rest.length > 0) return invalid(`admin msm ${action}: takes no positional arguments`)
+      return { ok: true, plan: { tool: 'container_admin', args: a, guardPaths: [], subcommand: `msm ${action}` } }
     }
     default:
       return invalid(`unknown delegated command: ${command}`)

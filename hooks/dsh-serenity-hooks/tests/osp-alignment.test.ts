@@ -295,8 +295,8 @@ describe('osp 对齐：身份块（工具清单 v1.124.0 已删；MSM 块 2026-1
     // 把 **MSM**（CCC 注册的另一层）指到 **ACC 内置工具清单**标题下 ⇒ 指错对象，属干扰。
     // 🔴 v1.135.0（2026-11-15）：措辞再变（`msm() with no arguments lists them`）——
     //    **判据不变**：MSM 发现入口必须写在身份块里。⛔ 判措辞字面 = 每改一次文案就红一次。
-    expect(block).toContain('msm() with no')
-    expect(block).toContain('msm("<name>") runs one')
+    expect(block).toContain('serenity_bash msm')
+    expect(block).toContain('`serenity_bash msm <name> [args...]` runs one')
     expect(block).not.toContain('(see the "Serenity Tools" heading below)')
   })
 
@@ -321,7 +321,7 @@ describe('osp 对齐：身份块（工具清单 v1.124.0 已删；MSM 块 2026-1
     // 归属钉：唯一 tool schema 覆盖不到的那一条，必须在 tool 自述里
     const { msmTool } = await import('../src/tools/msm/index.js')
     const desc = (msmTool as unknown as { description: string }).description
-    expect(desc).toContain('container_admin msm register|deregister|check')
+    expect(desc).toContain('serenity_bash admin msm register|deregister|check')
     expect(desc).toContain('never edit mech-registry.json directly')
   })
 })

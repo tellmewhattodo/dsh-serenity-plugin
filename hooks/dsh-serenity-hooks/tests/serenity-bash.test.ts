@@ -139,6 +139,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       localstore: ['list'],
       skill: ['status'],
       trajectory: ['list'],
+      admin: ['config', 'view'],
     }
     expect(Object.keys(VALID).sort()).toEqual([...SERENITY_BASH_COMMAND_NAMES].sort())
     for (const [name, args] of Object.entries(VALID)) {
@@ -487,8 +488,9 @@ describe('serenity-bash 两层 help（v1.154.0）', () => {
 
   it('description 只列命令名（用法交给 help <command>）且长度有上界', () => {
     const desc = serenityBashToolDescription()
-    // 2026-12-16 实测：v1.152/1.153 的 description = 907 chars（15 条用法平铺）；两层 help 后 ≤ 700
-    expect(desc.length).toBeLessThanOrEqual(700)
+    // 2026-12-16 实测：v1.152/1.153 = 907 chars（15 条用法平铺）→ v1.154.0 两层 help = 666
+    // → v1.155.0（P1＋P2 吸收，24 条命令只列名字，加「ACC 工具单一入口」一句）实测 745；上界 800
+    expect(desc.length).toBeLessThanOrEqual(800)
     expect(desc).toContain('help <command>')
     for (const c of SERENITY_BASH_COMMANDS) expect(desc).toContain(c.name)
   })
@@ -519,6 +521,7 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     localstore: ['list'],
     skill: ['status'],
     trajectory: ['list'],
+    admin: ['config', 'view'],
   }
 
   function operandCountFromSpec(spec: (typeof SERENITY_BASH_COMMANDS)[number], args: string[]): number {

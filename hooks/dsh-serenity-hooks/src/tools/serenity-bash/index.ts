@@ -29,6 +29,7 @@ import { msmTool } from '../msm/index.js'
 import { localstoreTool } from '../localstore/index.js'
 import { createSkillCreatorTool } from '../skill-creator.js'
 import { createCognitiveTrajectoryTool } from '../cognitive-trajectory.js'
+import { createContainerAdminTool } from '../container-admin.js'
 
 function renderText(value: unknown): ContentBlock[] {
   return [{ type: 'text', text: renderSerenityBashOutcome(value as SerenityBashOutcome) }]
@@ -52,6 +53,7 @@ function createDelegateTools(ctx: Context): ReadonlyMap<string, DelegateTool> {
     localstoreTool as unknown as DelegateTool,
     createSkillCreatorTool() as unknown as DelegateTool,
     createCognitiveTrajectoryTool(ctx) as unknown as DelegateTool,
+    createContainerAdminTool(ctx) as unknown as DelegateTool,
   ]
   return new Map(tools.map((t) => [t.name, t]))
 }

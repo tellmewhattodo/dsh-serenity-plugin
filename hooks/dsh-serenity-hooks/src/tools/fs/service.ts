@@ -171,11 +171,11 @@ function assertNotProtectedRegistry(root: string, absPath: string, targetLabel: 
   if (hit === null) return
   if (hit.hit === 'file') {
     throw new Error(
-      `container-fs: refusing to directly modify mech-registry.json — use container_admin msm register/deregister instead`,
+      `container-fs: refusing to directly modify mech-registry.json — use serenity_bash admin msm register/deregister instead`,
     )
   }
   throw new Error(
-    `container-fs: refusing to ${/rm|delete|remove/i.test(targetLabel) ? 'remove' : 'move'} "${rel}" — it is an ancestor of the ACC-managed mech-registry.json (${protectedRegistryTargets(root)?.fileRel}); the registry is managed by container_admin msm register/deregister`,
+    `container-fs: refusing to ${/rm|delete|remove/i.test(targetLabel) ? 'remove' : 'move'} "${rel}" — it is an ancestor of the ACC-managed mech-registry.json (${protectedRegistryTargets(root)?.fileRel}); the registry is managed by serenity_bash admin msm register/deregister`,
   )
 }
 

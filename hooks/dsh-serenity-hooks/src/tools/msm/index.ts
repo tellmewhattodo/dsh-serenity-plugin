@@ -112,7 +112,7 @@ function suggestMsm(root: string, query: string, limit = 5): string {
     const skills = new Set(entries.map((e) => e.skill ?? 'uncategorized'))
     return (
       `No MSM matches "${query}" (${entries.length} registered across ${skills.size} skills).\n` +
-      `Try a shorter fragment, e.g. msm("${query.slice(0, 3)}"), or msm() for counts by skill.`
+      `Try a shorter fragment, e.g. serenity_bash msm ${query.slice(0, 3)}, or serenity_bash msm for counts by skill.`
     )
   }
   const lines = hits.map((e) => {
@@ -172,7 +172,7 @@ export const msmTool = defineTool({
     // 🔴 2026-12-05：这句原先只写在系统提示词的 `Serenity MSM` 块里，而那块已被删除
     //    （owner：tool description 已经交代了用法）⇒ **它必须搬到这里**，否则
     //    「注册表由 ACC 管、别手改」这条约束会随那块一起消失（零信号）。
-    'The registry itself is managed by container_admin msm register|deregister|check — never edit mech-registry.json directly.',
+    'The registry itself is managed by `serenity_bash admin msm register|deregister|check` — never edit mech-registry.json directly.',
   parameters: {
     name: {
       type: 'string',
@@ -228,7 +228,7 @@ export const msmTool = defineTool({
         return (
           `MSMs allowed for this trajectory (declared \`msms\` whitelist, ${allowed.length} entr${allowed.length === 1 ? 'y' : 'ies'}):\n`
           + allowed.join('\n')
-          + '\n  ⇒ This is a NARROWED view, not the full registry. Run `msm()` without a whitelist declared to see everything.'
+          + '\n  ⇒ This is a NARROWED view, not the full registry. Run `serenity_bash msm` without a whitelist declared to see everything.'
         )
       }
       return buildMsmIndex(root)

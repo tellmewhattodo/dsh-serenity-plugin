@@ -70,7 +70,7 @@ describe('msm: guide + 协议 flag + path-arg', () => {
     expect(MSM_ACTIONS).toContain('catalog')
     const r = runMsm(dir, { action: 'catalog' }) as { catalog: string }
     // 指路：告诉调用方正文在哪一章
-    expect(r.catalog).toContain('container_admin config docs catalog')
+    expect(r.catalog).toContain('serenity_bash admin config docs catalog')
     expect(r.catalog).toContain('正文已统一')
     // 🔴 反向钉：**不再返回正文**（这是"一个内容一个入口"的核心判据）
     expect(r.catalog).not.toContain('ACC Usage Catalog')

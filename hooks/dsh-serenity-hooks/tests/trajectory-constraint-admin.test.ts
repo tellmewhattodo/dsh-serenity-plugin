@@ -117,7 +117,7 @@ describe('轨迹约束角色逻辑（trajectory-constraint-admin.ts——v1.30 �
     // ⑧ 生效机制（热读、不重启）
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('takes effect on the next turn, no restart')
     // 🔴 2026-10-19：`role` 域并入 `config` ⇒ 教程必须指向新域名
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('container_admin config apply')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('serenity_bash admin config apply')
     expect(TRAJECTORY_CONSTRAINT_GUIDE).not.toContain('container_admin role apply')
 
     // 🔴 负向钉（2026-10-19）：3099 调试问答面**已整条退役**（v1.73.0）
