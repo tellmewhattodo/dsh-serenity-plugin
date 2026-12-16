@@ -897,6 +897,29 @@ export function buildContinueText(sessionId: string, turn: number | null, pendin
 }
 
 /**
+ * 续跑正文（**subagent 专用**，设计 §8.2）。
+ *
+ * 与轨迹版共用"自动自报 + 动作事实 + 副作用核对"骨架，但结尾不同：
+ * 主 agent 只读子会话的**最终回复**，所以要求把结果写进最终回复；⛔ 全文不提 SESSION.md（子会话没有轨迹）。
+ */
+export function buildSubagentContinueText(sessionId: string, turn: number | null, pendingTools: string[]): string {
+  const lines: string[] = []
+  lines.push('[ACC automatic · subagent continuation] Nobody scheduled this; the system is recovering automatically.')
+  lines.push('The previous process exited before this turn finished (turn aborted). Continuing now.')
+  lines.push(`Session: ${sessionId}${turn === null ? '' : ` ／ interrupted turn: ${turn}`}`)
+  if (pendingTools.length > 0) {
+    lines.push('')
+    lines.push(
+      `⚠️ Called with no result when the interruption happened (side effects unknown — they may already have run): ${formatPendingTools(pendingTools)}`,
+    )
+    lines.push('   ⇒ Verify whether they took effect before redoing them. Do not replay that whole interrupted turn.')
+  }
+  lines.push('')
+  lines.push('Please finish the unfinished work from that turn, and write the result into your final reply — your parent only sees that final reply.')
+  return lines.join('\n')
+}
+
+/**
  * 把一个 agent 唤醒（注入一条续跑消息）。
  *
  * 两条路径（与 `wake/scheduler.ts` 的 `sendToCognitiveTrajectory` 同源判据）：
@@ -911,10 +934,11 @@ export function createResumeOne(deps: {
   agents: { get?: (id: string) => unknown } | undefined
   sessionController: { resolveAgent?: (id: string) => Promise<{ agent?: unknown; error?: string }> } | undefined
   makeMessage: (text: string) => unknown
+  /** 拿到 agent 之后再选正文（轨迹版 / subagent 版）；缺省 = `buildContinueText`。 */
+  textFor?: (agent: unknown, hit: { sessionId: string; turn: number | null; pendingTools: string[] }) => string
 }): (hit: { sessionId: string; turn: number | null; pendingTools: string[] }) => Promise<ResumeOutcome> {
   return async (hit) => {
     const { sessionId } = hit
-    const text = buildContinueText(sessionId, hit.turn, hit.pendingTools)
 
     let agent: unknown
     let how: string
@@ -942,6 +966,9 @@ export function createResumeOne(deps: {
         return { sessionId, ok: false, error: `冷载入失败: ${err instanceof Error ? err.message : String(err)}` }
       }
     }
+    const text = deps.textFor
+      ? deps.textFor(agent, hit)
+      : buildContinueText(sessionId, hit.turn, hit.pendingTools)
 
     // ③ 注入：steer 优先（当场进当前轮），失败退回 followup（排队，不丢）
     const a = agent as { steer?: (m: unknown) => void; followup?: (m: unknown) => void; status?: string }

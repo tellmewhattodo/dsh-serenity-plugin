@@ -133,8 +133,8 @@ export function accIdentityText(
  * ⚠️ 原文案含「+ cheap-worker 模型」；该注入已于 2026-09-16 删除（§0e-G），
  *    且 cheap-worker 本身已于 2026-10-28 整条下线 ⇒ 此处订正（散文级残留已无对应实现）。
  * 完整身份（ACC 5 块 + CCE + Constraints + EAP + SKILL 全文 + Session 块）由**系统提示词层**
- * （systemPrompt.section，每轮 prompt 装配自动注入，含 subagent）承担——对话消息流/压缩重注入
- * 不再重复注入同一内容（token 双倍浪费，见 S134 注入方案梳理）。
+ * （systemPrompt.section，每轮 prompt 装配自动注入）承担——对话消息流/压缩重注入不再重复注入同一内容
+ * （token 双倍浪费，见 S134 注入方案梳理）；2026-12-16 起压缩后也不再重注入（身份永远在系统提示词里）。
  *
  * 🔴 **DII M2 · 注入点 #1**（2026-11-04）：改成走 `Injection` 声明层。
  * 六个轴里**新增的是 `form:'instructions'` 与 `origin:'acc'`** —— 这两格以前只活在注释里。

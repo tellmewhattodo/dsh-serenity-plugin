@@ -80,6 +80,7 @@ import { isTrajectoryConstrained, readTrajectoryConstraintAt } from '../trajecto
 import { shellToolNameFor } from './guards.js'
 import { createTrajectoryPromptReader, trajectoryPromptBlock } from '../trajectory/prompt.js'
 import { planPromptInjection, type RawPromptInjection } from '../trajectory/prompt-injection.js'
+import { isSubagentSession } from '../trajectory/user-quotes.js'
 
 /** 读取 persona 彩蛋配置（plugin 全局；未配置 → mode='' 彩蛋关闭） */
 function readPersonaSettings(): { mode: string; overrideText: string } {
@@ -249,6 +250,27 @@ export function soulBlock(): string {
   ].join('\n')
 }
 
+export function subagentBlock(): string {
+  return [
+    '=== Serenity subagent ===',
+    '',
+    'You are a one-shot task agent: a trajectory (through its carrier session) launched you to',
+    'get one concrete piece of work done. Put the result in your final reply — the parent sees',
+    'only that reply, never your process, tool output, or reasoning.',
+    '',
+    '- The task is in your first message. Finish it, and state what you did with evidence',
+    '  (paths, line numbers, readings). If blocked, say what blocked it and what you tried.',
+    "- Your runtime is the trajectory's: the same CCC root (cwd), the same tools minus the",
+    '  subagent family and the trajectory-lifecycle commands, the same guards, safe mode and',
+    '  credential boundaries as the parent.',
+    '- You are not the trajectory: do not write SESSION.md or LOG files; do not create, bind,',
+    '  archive or rebuild trajectories; do not send messages to other trajectories.',
+    '- Never delegate again: you cannot start subagents and cannot message anyone.',
+    "- Your context is managed by the host's native compaction (it folds on its own); keep",
+    '  durable intermediate results in files under the CCC and give their paths.',
+  ].join('\n')
+}
+
 // 🔴 原 `creedBlock()` 函数体已删（判据见上）。⛔ 别把它复活 —— 内容已全部有家。
 
 // ── 🔴 **`toolsBlock` 已于 2026-12-05 整体删除**（owner：「msm 的使用方法 tool 已经交代了，可以考虑干掉」）──
@@ -294,7 +316,12 @@ export function cceBlock(): string {
     '',
   ].join('\n')
 }
-export function principlesBlock(root: string, omitMsmPrinciples = false): string {
+export function principlesBlock(
+  root: string,
+  omitMsmPrinciples = false,
+  opts: { subagent?: boolean } = {},
+): string {
+  const subagent = opts.subagent === true
   const lines = [
     '',
     '=== Serenity Principles ===',
@@ -302,10 +329,16 @@ export function principlesBlock(root: string, omitMsmPrinciples = false): string
     'thought, and from cognition any work can be built. The world contains no errors —',
     'only insufficient cognition. A setback is a gap to be filled, not a fault to be',
     'hidden; not-knowing is a state to be repaired, and reporting it is the first repair.',
-    '',
-    'A session is the rebuildable carrier of a cognitive trajectory. SESSION.md is that',
-    'trajectory' + String.fromCharCode(39) + 's persistent body — the conversation is a temporary work copy.',
-    'Identity belongs to the trajectory, not to any session.',
+  ]
+  if (!subagent) {
+    lines.push(
+      '',
+      'A session is the rebuildable carrier of a cognitive trajectory. SESSION.md is that',
+      'trajectory' + String.fromCharCode(39) + 's persistent body — the conversation is a temporary work copy.',
+      'Identity belongs to the trajectory, not to any session.',
+    )
+  }
+  lines.push(
     '',
     /**
      * 🔴 **2026-12-05（owner 令「同意C 执行」）**：原 `=== Serenity Operator Creed ===` 块
@@ -351,7 +384,7 @@ export function principlesBlock(root: string, omitMsmPrinciples = false): string
     'we owe: not a disclaimer but a reason; not a request for permission but the act; not',
     '"I cannot" but what stands in the way and what we do instead.',
     '',
-  ]
+  )
   if (!omitMsmPrinciples) {
     lines.push(
       'Machinery before improvisation: use a registered Mech before hand-rolling; an MSM',
@@ -365,7 +398,13 @@ export function principlesBlock(root: string, omitMsmPrinciples = false): string
     '  • File access — read/edit/write/grep/glob are confined to Root; paths outside Root are rejected (RR5)',
     '  • Shell — use msm by default. Note: bash may be disabled',
     '  • Subagent — copies ALL parent constraints: file boundary, shell rules, session rules (no bypass)',
-    '  • Session-first — before starting multi-step work, propose an existing or new AGENT_SESSIONS entry; wait for user "use" or "使用" to confirm',
+  )
+  if (!subagent) {
+    lines.push(
+      '  • Session-first — before starting multi-step work, propose an existing or new AGENT_SESSIONS entry; wait for user "use" or "使用" to confirm',
+    )
+  }
+  lines.push(
     '',
     'Style: plain text. Do not use emoji to mark status, to soften an error, or to decorate',
     'a file or an answer — say it in words.',
@@ -756,6 +795,27 @@ export function serenitySystemPrompt(
   return parts.join('\n\n')
 }
 
+/** subagent 会话专用装配：不含 Metaphor/CCE/persona/humor/entry skill/Session/轨迹提示词。 */
+export function subagentSystemPrompt(
+  root: string,
+  scope: string = DEFAULT_SESSION_SCOPE,
+  sessionId?: string,
+): string {
+  const parts: string[] = [
+    soulBlock(),
+    identityBlock(root),
+    subagentBlock(),
+    principlesBlock(root, false, { subagent: true }),
+    eapBlock(),
+  ]
+  const wr = readWorkRegisterSettings()
+  const wrBlock = workRegisterBlock(wr.enabled)
+  if (wrBlock !== '') parts.push(wrBlock)
+  const state = [safeModeBlock(root), localstoreBlock(root)].filter((b) => b !== '').join('\n')
+  if (state) parts.push(state)
+  return parts.join('\n\n')
+}
+
 /**
  * 解析该轨迹的**注入判决**（每次装配现读；坏设定只告警一次，不阻断装配）。
  *
@@ -881,13 +941,15 @@ export function registerEntrySkillSectionGlobal(ctx: Context): void {
         //
         // ⚠️ 兼容期：`PROMPT.md` 不存在时，轨迹约束的旧 `systemPromptFile` 仍由
         // `trajectory/session.ts` 自己的 section 追加（见那里的说明）——存量 CCC 不会静默失去章程。
-        const base = serenitySystemPrompt(
-          root,
-          scope,
-          boundDirNameFor(context.agent?.session),
-          // D287 脱口秀块的随机种子 —— 用会话 id ⇒ 同会话永远同段、换会话才换
-          (context.agent?.session as { id?: string } | undefined)?.id,
-        )
+        const sessionId = (context.agent?.session as { id?: string } | undefined)?.id
+        const base = isSubagentSession(context.agent?.session)
+          ? subagentSystemPrompt(root, scope, sessionId)
+          : serenitySystemPrompt(
+              root,
+              scope,
+              boundDirNameFor(context.agent?.session),
+              sessionId,
+            )
         const codeLine = codeModeAdaptationLine(ctx, context.scope)
         return codeLine ? `${base}\n${codeLine}` : base
       },
@@ -924,13 +986,15 @@ export function registerEntrySkillSection(agent: Agent, root: string): boolean {
       text: (context) => {
         // 🔴 T2（2026-10-19）：这里原先也有 `if (isTrajectoryConstrained(...)) return ''` 的防御性旁路，
         // 与全局版一起**删除** —— 装配只剩一条路径（理由见全局版的同段注释）。
-        const base = serenitySystemPrompt(
-          root,
-          scope,
-          boundDirNameFor(agent.session),
-          // D287 脱口秀块的随机种子（同上：会话 id）
-          (agent.session as { id?: string }).id,
-        )
+        const sessionId = (agent.session as { id?: string }).id
+        const base = isSubagentSession(agent.session)
+          ? subagentSystemPrompt(root, scope, sessionId)
+          : serenitySystemPrompt(
+              root,
+              scope,
+              boundDirNameFor(agent.session),
+              sessionId,
+            )
         const codeLine = codeModeAdaptationLine(agent.ctx, context.scope)
         return codeLine ? `${base}\n${codeLine}` : base
       },

@@ -23,7 +23,6 @@ import { registerSkillMsmNotice } from './seams/msm-skill-notice.js'
 import { registerContext } from './seams/context.js'
 import { registerEntrySkillSectionGlobal } from './seams/system-prompt.js'
 import { registerTrajectoryNameHint } from './seams/trajectory-name-hint.js'
-import { registerCompactRetention } from './seams/compact.js'
 import { registerBoundSessionNoCompaction } from './seams/no-compaction.js'
 import { registerStatusApi, resolveWorkspace } from './surface/http.js'
 import { registerVoyageApi } from './surface/voyage/page.js'
@@ -168,8 +167,6 @@ export interface Config {
   keeperThreshold?: number
   /** 注册 ACC 上下文注入（session-start + prompt-submit） */
   context?: boolean
-  /** 注册压缩保留（compaction/end 后重注入 ACC 身份） */
-  compactRetention?: boolean
   /** 注册 HTTP 状态接口（WebUI 停靠栏） */
   api?: boolean
   /** 身份注入时并入 CCC 入口 skill 内容（0 = 不注入） */
@@ -270,7 +267,6 @@ export const Config = z.object({
   keeper: z.boolean().default(true),
   keeperThreshold: z.number().default(150),
   context: z.boolean().default(true),
-  compactRetention: z.boolean().default(true),
   api: z.boolean().default(true),
   entrySkillMaxChars: z.number().default(30000),
   env: z.boolean().default(true),
@@ -396,9 +392,6 @@ export function apply(ctx: Context, config: Config): void {
   registerEntrySkillSectionGlobal(ctx)
   // 轨迹命名提示：绑定的轨迹没有 name.md 时，经 additionalContexts 在工具结果后提醒它起名
   registerTrajectoryNameHint(ctx)
-  if (config.compactRetention) {
-    registerCompactRetention(ctx, { configPaths: config.serenityConfigPaths, entrySkillMaxChars: config.entrySkillMaxChars })
-  }
   // 绑定轨迹的会话由 ACC rebuild 接管，宿主 compaction-basic 不得再自动压一次。
   // 手动 /compact 仍走 compactNow，保留为人明确要求的逃生口。
   registerBoundSessionNoCompaction(ctx)

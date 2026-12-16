@@ -24,6 +24,7 @@ import { serenityBashToolDescription } from './registry.js'
 import { runCapability, renderCapabilityValue } from './native.js'
 import { capabilityMediaImageOf } from './capability.js'
 import { renderImageBlock } from '../attachment-image.js'
+import { isSubagentSession } from '../../trajectory/user-quotes.js'
 
 function renderText(value: unknown): ContentBlock[] {
   const outcome = value as SerenityBashOutcome
@@ -53,9 +54,11 @@ export function createSerenityBashTool(ctx: Context) {
       const root = cccRootForExec(exec)
       if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)
       const sessionId = (exec as { agent?: { session?: { id?: string } } }).agent?.session?.id
+      // 2026-12-16：subagent 子会话不得用 trajectory 命令（见 service.ts preflight）
+      const subagent = isSubagentSession((exec as { agent?: { session?: unknown } }).agent?.session)
       const outcome = await runSerenityBashAsync(
         args.command,
-        { root, ...(sessionId === undefined ? {} : { sessionId }) },
+        { root, ...(sessionId === undefined ? {} : { sessionId }), subagent },
         async (plan) => {
           const value = await runCapability(plan.command, plan.args, { root, exec, ctx })
           return { text: renderCapabilityValue(value), image: capabilityMediaImageOf(value) }

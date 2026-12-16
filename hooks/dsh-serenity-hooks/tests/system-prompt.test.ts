@@ -7,6 +7,8 @@ import {
   registerEntrySkillSectionGlobal,
   registerEntrySkillSection,
   serenitySystemPrompt,
+  subagentSystemPrompt,
+  subagentBlock,
   identityBlock,
   soulBlock,
   cceBlock,
@@ -845,5 +847,84 @@ describe('v1.23.1 persona 彩蛋（装配替换，SERENITY_HOOKS_CONFIG 注入�
     // ③ 负控：persona 覆盖时 Style 段整块不走 ⇒ 本约束也随之不在（符合设计，非缺陷）
     const omitted = principlesBlock(dir, true)
     expect(omitted).toContain('Code comments:')
+  })
+})
+
+describe('system-prompt: subagent 专用装配（2026-12-16 owner 令）', () => {
+  it('subagentBlock 返回专用角色块（不带首尾空行）', () => {
+    const block = subagentBlock()
+    expect(block.startsWith('=== Serenity subagent ===')).toBe(true)
+    expect(block.endsWith('give their paths.')).toBe(true)
+    expect(block).toContain('one-shot task agent')
+  })
+
+  it('subagentSystemPrompt：含 Soul/ACC/subagent/Principles/EAP；不含 Metaphor/CCE/载体段/session-first/入口 skill', () => {
+    setupCccWithSkill('other-serenity')
+    const text = subagentSystemPrompt(dir)
+    expect(text).toContain('=== Serenity Soul ===')
+    expect(text).toContain('=== Serenity subagent ===')
+    expect(text).toContain('=== Serenity ACC ===')
+    expect(text).toContain('=== Serenity Principles ===')
+    expect(text).toContain('=== Serenity EAP ===')
+    expect(text).not.toContain('=== Serenity Metaphor ===')
+    expect(text).not.toContain('=== Serenity CCE ===')
+    const flat = text.replace(/\s+/g, ' ')
+    expect(flat).not.toContain('SESSION.md is that trajectory\'s persistent body')
+    expect(flat).not.toContain('Identity belongs to the trajectory')
+    expect(flat).not.toContain('propose an existing or new AGENT_SESSIONS entry')
+    expect(text).not.toContain('顶层入口原文内容')
+    expect(text).not.toContain('# CCC 入口技能')
+  })
+
+  it('主 serenitySystemPrompt 仍含 Metaphor/CCE 与载体段（主会话不受影响）', () => {
+    setupCccWithSkill('other-serenity')
+    const text = serenitySystemPrompt(dir)
+    expect(text).toContain('=== Serenity Metaphor ===')
+    expect(text).toContain('=== Serenity CCE ===')
+    expect(text).toContain('rebuildable carrier of a cognitive trajectory')
+    expect(text).not.toContain('=== Serenity subagent ===')
+  })
+
+  it('全局 section 回调按会话身份分流：header.origin=subagent ⇒ subagent 装配', () => {
+    let captured: { text: (c: unknown) => string } | null = null
+    const fakeCtx = {
+      systemPrompt: {
+        section: (section: { text: (c: unknown) => string }) => {
+          captured = section
+        },
+      },
+    }
+    registerEntrySkillSectionGlobal(fakeCtx as never)
+    setupCccWithSkill('other-serenity')
+    const subText = captured!.text({
+      agent: { session: { id: 'sp-global-sub-1', header: { cwd: dir, origin: 'subagent' } } },
+    })
+    expect(subText).toContain('=== Serenity subagent ===')
+    expect(subText).not.toContain('=== Serenity Metaphor ===')
+    const mainText = captured!.text({
+      agent: { session: { id: 'sp-global-main-1', header: { cwd: dir } } },
+    })
+    expect(mainText).toContain('=== Serenity Metaphor ===')
+    expect(mainText).not.toContain('=== Serenity subagent ===')
+  })
+
+  it('scoped registerEntrySkillSection 回调按会话身份分流：subagent 会话拿到 subagent 装配', () => {
+    setupCccWithSkill('other-serenity')
+    let captured: { text: (c: unknown) => string } | null = null
+    const agent = {
+      session: { id: 'sp-scoped-sub-1', header: { cwd: dir, origin: 'subagent' } },
+      ctx: {
+        systemPrompt: {
+          section: (s: { text: (c: unknown) => string }) => {
+            captured = s
+          },
+        },
+        tools: undefined,
+      },
+    }
+    expect(registerEntrySkillSection(agent as never, dir)).toBe(true)
+    const text = captured!.text({})
+    expect(text).toContain('=== Serenity subagent ===')
+    expect(text).not.toContain('=== Serenity Metaphor ===')
   })
 })

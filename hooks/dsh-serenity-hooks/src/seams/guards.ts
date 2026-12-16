@@ -27,6 +27,7 @@ import { isImWiredTrajectory } from '../im/channels.js'
 import { REGISTERED_TOOLS, CONDITIONAL_TOOL_COUNT } from '../kernel/invariant.js'
 import { isSerenityBashWriteCommand } from '../tools/serenity-bash/registry.js'
 import { isoLocal } from '../kernel/time.js'
+import { isSubagentSession } from '../trajectory/user-quotes.js'
 import {
   applyVisibilityDecision,
   collectVisibilityDecision,
@@ -53,6 +54,11 @@ export interface GuardInput {
    * 也不可能出现"守卫的判据与 schema 收窄的判据不一致"。
    */
   trajectoryConstraint?: TrajectoryConstraint | null
+  /**
+   * 该会话是不是 subagent 子会话（`isSubagentSession` 唯一判据的消费值）。
+   * `undefined` = 旧调用/纯函数测试不传 ⇒ 不做 subagent 面判定（默认行为不变）。
+   */
+  isSubagent?: boolean
 }
 
 /** 写类工具名（黑名单/治理文件只拦这些；读工具只做路径越界检查——对齐 osp） */
@@ -136,6 +142,15 @@ interface GuardDecisionResult {
  */
 export function decideGuard(input: GuardInput): GuardDecisionResult {
   const { root, toolName, safeModeOn, blacklist, pathArg, action } = input
+
+  // 0a) subagent 面（owner 2026-12-16 令）：
+  //   主 agent 只能「启动 subagent 与等待」；子会话不得再委派或对外通信。
+  if (input.isSubagent === true && (SUBAGENT_FAMILY_TOOL_NAMES as readonly string[]).includes(toolName)) {
+    return { kind: 'deny', deny: 'subagent surface: a subagent cannot start other subagents or message anyone' }
+  }
+  if (input.isSubagent === false && (MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS as readonly string[]).includes(toolName)) {
+    return { kind: 'deny', deny: 'subagent surface: in a CCC a main agent may only start a subagent and wait for its result' }
+  }
 
   // 0) 轨迹约束 约束（2026-10-19 重做）：会话绑定的轨迹有 `trajectory-constraint.json` ⇒ 工具必须 ∈ 白名单。
   //
@@ -277,7 +292,8 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
  */
 export function syncToolVisibility(agent: Agent, root: string | null): void {
   const sessionId = (agent.session as { id?: string }).id ?? 'global'
-  const sources = computeVisibilitySources(sessionId, root)
+  const isSubagent = isSubagentSession(agent.session)
+  const sources = computeVisibilitySources(sessionId, root, { isSubagent })
   const decision = collectVisibilityDecision(sources)
 
   if (root !== null && decision.hasError) {
@@ -305,7 +321,11 @@ export function syncToolVisibility(agent: Agent, root: string | null): void {
  * 每条来源**自己负责自己的失败**：抛错就 catch 在这里，转成 `ok:false + error`。
  * ⛔ 绝不让一个来源的异常冒泡 —— 那会让另外五源一起失效（正是合并最容易犯的错）。
  */
-export function computeVisibilitySources(sessionId: string, root: string | null): VisibilitySource[] {
+export function computeVisibilitySources(
+  sessionId: string,
+  root: string | null,
+  opts: { isSubagent?: boolean } = {},
+): VisibilitySource[] {
   const out: VisibilitySource[] = []
 
   // ① 非 CCC ⇒ 隐藏全部 ACC 工具（两档：含条件工具 / 只常驻段）
@@ -320,7 +340,7 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
 
   // 非 CCC 时其余五源都没有意义（没有 CCC 就没有配置可读）⇒ 显式记空
   if (root === null) {
-    for (const id of ['safeMode', 'imBridge', 'hostSchedule', 'trajectoryConstraint'] as const) {
+    for (const id of ['safeMode', 'imBridge', 'hostSchedule', 'trajectoryConstraint', 'subagentSurface'] as const) {
       out.push({ id, deny: [], ok: false })
     }
     return out
@@ -396,6 +416,16 @@ export function computeVisibilitySources(sessionId: string, root: string | null)
   //
   // ⑨ v1.158.0（owner 2026-12-16 19:28 令）：旧 10 个工具（含 container_fs 与被吸收者）**已不注册**
   //    ⇒ 不再需要 `containerFsReplaced` / `absorbed` 两个恒隐源 —— 它们的能力就是 serenity_bash 的原生命令。
+
+  // ⑩ subagent 面（owner 2026-12-16 22:12 令）：主 agent 留 `subagent` ＋ `wait_agent`；
+  //    其余五个（含全部对外通信与查询）在 CCC 内对主 agent 隐藏；子会话隐藏整个家族。
+  out.push(
+    sourceOf('subagentSurface', () =>
+      opts.isSubagent === true
+        ? { deny: [...SUBAGENT_FAMILY_TOOL_NAMES] }
+        : { deny: [...MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS] },
+    ),
+  )
 
   return out
 }
@@ -492,17 +522,21 @@ const SAFE_MODE_DENY_TOOLS: readonly string[] = [shellToolNameFor()]
 /**
  * **CCC 内恒隐表** —— 只要会话在 CCC 目录内就隐藏，**与安全模式开关无关**。
  *
- * ## 判据（owner 2026-11-06 令）
+ * ## 判据（owner 2026-11-06 令，subagent 那一条已被 2026-12-16 令取代）
  *
- * > 「subagent 一套 tool 常开，安全模式开关只影响 bash 开关，剩余的都是只要在 CCC 目录就关」
- *
- * 三句话对应三张表，本表是第三句的落点：
+ * > 「安全模式开关只影响 bash 开关……剩余的都是只要在 CCC 目录就关」
  *
  * | 范围 | 表 | 何时生效 |
  * |---|---|---|
- * | subagent 一族（`subagent` / `subagent_fork` / `send_message` / `list_agents` / `interrupt_agent` / `list_subagent_models`） | **不入任何表** | 常开 |
+ * | subagent 一族 | `subagentSurface` 源（**本表仍不含它们**） | CCC 内按会话身份：主 agent 藏 {@link MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS}，子会话藏 {@link SUBAGENT_FAMILY_TOOL_NAMES} |
  * | shell | {@link SAFE_MODE_DENY_TOOLS} | 只随安全模式开关 |
  * | 其余（本表 ＋ {@link HOST_SCHEDULE_TOOL_NAMES}） | 本表 | 只要在 CCC 内 |
+ *
+ * 🔴 **2026-12-16 22:12 owner 重新定义 subagent 能力**：主 agent 只留「启动 subagent 与等待」
+ *    （`subagent` ＋ `wait_agent`），砍掉 `subagent_fork`/`send_message`/`list_agents`/
+ *    `list_subagent_models`/`interrupt_agent`；子会话不能再委派、通信或对外。
+ *    旧令「subagent 一套 tool 常开」的前提被这条取代 ⇒ 它们不再"不入任何表"，
+ *    改由 {@link computeVisibilitySources} 的 `subagentSurface` 源按身份隐藏。
  *
  * ## 🔴 判据变更记录（D184：必须说出原前提被谁取代）
  *
@@ -550,6 +584,32 @@ export const ALWAYS_DENY_TOOLS = [
   'exit_plan_mode',
   'plugin_manager',
   'working_directory',
+] as const
+
+/**
+ * 宿主 subagent 一族工具全集（owner 2026-12-16 22:12 令）。
+ * 子会话里整族禁用：不能再启动子代理、不能给任何人发消息、不能查代理清单。
+ */
+export const SUBAGENT_FAMILY_TOOL_NAMES = [
+  'subagent',
+  'subagent_fork',
+  'send_message',
+  'list_agents',
+  'list_subagent_models',
+  'interrupt_agent',
+  'wait_agent',
+] as const
+
+/**
+ * 主 agent 在 CCC 内被隐藏的 subagent 工具 = 家族 − {`subagent`, `wait_agent`}。
+ * 主 agent 只保留「启动 subagent 与等待其返回结果」这一对。
+ */
+export const MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS = [
+  'subagent_fork',
+  'send_message',
+  'list_agents',
+  'list_subagent_models',
+  'interrupt_agent',
 ] as const
 
 /**
@@ -824,9 +884,11 @@ export function registerGuards(ctx: Context, opts: GuardRegistration = {}): void
     const pathArg = extractPathArg(exec)
     const action = extractAction(exec)
     const sessionId = (exec as { agent?: { session?: { id?: string } } } | undefined)?.agent?.session?.id
+    const session = (exec as { agent?: { session?: unknown } } | undefined)?.agent?.session
+    const isSubagent = isSubagentSession(session)
     // 轨迹约束面（**判据的唯一入口**在 profile.ts；此处只消费结果）
     const trajectoryConstraint = trajectoryConstraintForSession(root, sessionId)
-    return decideGuard({ root, toolName: exec.name, safeModeOn, blacklist, pathArg, action, trajectoryConstraint })
+    return decideGuard({ root, toolName: exec.name, safeModeOn, blacklist, pathArg, action, trajectoryConstraint, isSubagent })
   }
 
   // 瀑布：deny 短路执行

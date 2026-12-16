@@ -12,6 +12,9 @@
  *
  * 手动 `/compact` 走 `compactNow`，故意不拦：它是人明确要求的逃生口。
  *
+ * ⚠️ subagent 子会话不是任何轨迹的载体（`isBoundToTrajectory` 判 false）⇒ 它**不**被拦，
+ * 走宿主原生自动压缩（owner 2026-12-16 subagent 能力定义 §10；钉在 no-compaction.test）。
+ *
  * 🔴 `compactPressure` 在宿主是私有方法（类型面看不见它）。此处按运行时形状探测；
  * 宿主若改名/移除，日志会告警，而 pressure／context-overflow 两条入口仍被拦。
  */

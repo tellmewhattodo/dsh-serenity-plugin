@@ -578,7 +578,7 @@ export const HOST_EVENTS: readonly HostEventContract[] = [
   { name: 'agent/status', site: 'trajectory-session.ts, cro-turns.ts, seams/no-compaction.ts', impact: '等待空闲逻辑失效 / CRO「在跑」表恒空', required: false },
   { name: 'agent/inbox/inserted', site: 'seams/bootstrap.ts', impact: 'fake-initial-turns 注入失效', required: false },
   { name: 'agent/disposed', site: 'seams/lifecycle.ts', impact: 'per-会话内存态不清理（长跑泄漏）', required: false },
-  { name: 'session/event', site: 'seams/compact.ts, seams/bootstrap.ts', impact: '压缩后重注入/晋升状态失效', required: false },
+  { name: 'session/event', site: 'seams/bootstrap.ts', impact: '晋升状态失效', required: false },
   { name: 'session/created', site: 'weixin-bridge.ts', impact: '定时器/桥同步失效', required: false },
   { name: 'session/disposed', site: 'seams/lifecycle.ts', impact: 'per-会话内存态不清理（长跑泄漏）', required: false },
   { name: 'settings/document-updated', site: 'opencode-provider.ts, deepseek-vision-patch.ts（ns 过滤复评）', impact: 'opencode 路由 / 多模态补丁热改不再自愈（自动配置仍覆盖首次）', required: false },

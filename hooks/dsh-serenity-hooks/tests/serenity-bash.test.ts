@@ -549,6 +549,26 @@ describe('serenity-bash 命令级白名单（v1.154.0，owner Q2）', () => {
   })
 })
 
+describe('serenity-bash subagent 面（owner 2026-12-16 22:12：subagent 不得碰轨迹）', () => {
+  it('subagent 会话的 trajectory 命令整条拒（COMMAND_DENIED，退出码 126）', () => {
+    for (const cmd of ['trajectory list', 'trajectory show S142', 'trajectory rebuild', 'trajectory send-now S142 hi']) {
+      const o = run(cmd, { subagent: true })
+      expect(o.exitCode, `「${cmd}」应被拒`).toBe(126)
+      expect(o.stderr).toContain('COMMAND_DENIED')
+    }
+  })
+
+  it('subagent 的其它命令照常可用（同工具面）', () => {
+    expect(run('ls docs', { subagent: true }).exitCode).toBe(0)
+    expect(run('help', { subagent: true }).exitCode).toBe(0)
+  })
+
+  it('主会话（subagent 缺省 false）不受此禁令影响（反向钉）', () => {
+    const o = run('trajectory list', { subagent: false })
+    expect(o.exitCode).not.toBe(126)
+  })
+})
+
 describe('serenity-bash 两层 help（v1.154.0）', () => {
   it('help <command> 给出该命令的用法与读写属性', () => {
     const o = run('help ls')

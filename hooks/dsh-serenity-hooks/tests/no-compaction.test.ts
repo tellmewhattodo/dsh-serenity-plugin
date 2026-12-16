@@ -190,4 +190,20 @@ describe('绑定轨迹的会话不自动压缩', () => {
       }
     })
   })
+
+  it('subagent 会话（owner 2026-12-16）：不被拦截，走宿主原生压缩', async () => {
+    await withTempCcc(async (t) => {
+      bind(t, '2026-01-01--S001--test', 'sess-main')
+      const { engine, fire } = setup()
+      const sub = {
+        session: { id: 'sess-sub', header: { cwd: t.path, origin: 'subagent', delegationDepth: 1 } },
+      }
+      await fire('agent/created', { agent: sub })
+      const signal = new AbortController().signal
+      expect(await engine.compactIfNeeded(sub, 'pressure', signal)).toEqual({ kind: 'if-needed' })
+      expect(await engine.compactPressure(sub, {}, signal, true)).toEqual({ kind: 'pressure' })
+      expect(engine.ifNeededCalls).toHaveLength(1)
+      expect(engine.pressureCalls).toHaveLength(1)
+    })
+  })
 })

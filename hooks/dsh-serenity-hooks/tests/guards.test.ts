@@ -9,8 +9,11 @@ import {
   getHostScheduleHiddenDiagnostics,
   computeVisibilitySources,
   ALWAYS_DENY_TOOLS,
+  SUBAGENT_FAMILY_TOOL_NAMES,
+  MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS,
   shellToolNameFor,
   SAFE_MODE_SHELL_TOOL_NAMES,
+  type GuardInput,
 } from '../src/seams/guards.js'
 import { REGISTERED_TOOLS, CONDITIONAL_TOOL_COUNT } from '../src/kernel/invariant.js'
 import { registerImChannel, __resetImChannelsForTest } from '../src/im/channels.js'
@@ -496,12 +499,11 @@ describe('guards: 常驻拒绝表（源 = computeVisibilitySources.alwaysDeny，
     expect(denyOf('alwaysDeny', dir)).toEqual([...ALWAYS_DENY_TOOLS].sort())
   })
 
-  it('🔴 subagent 一族**不在**本表（owner 2026-11-06 令：常开）', () => {
-    // 为什么单独钉：owner 的原话是「subagent 一套 tool 常开」——
-    // 若有人把它们挪进本表，功能会**静默消失**（工具从 schema 移除，模型根本看不见），
-    // 而所有"藏住了"的用例照样绿。这条是唯一能抓住它的。
+  it('🔴 subagent 一族仍**不在**本表（改由 subagentSurface 源按会话身份隐藏，owner 2026-12-16 令）', () => {
+    // 本表与安全模式无关、CCC 内一律生效；subagent 面要按主/子会话区分，
+    // 放进本表会把主 agent 的 subagent / wait_agent 也一起藏掉。
     const deny = denyOf('alwaysDeny', dir)
-    for (const name of ['subagent', 'subagent_fork', 'send_message', 'list_agents', 'interrupt_agent', 'list_subagent_models']) {
+    for (const name of SUBAGENT_FAMILY_TOOL_NAMES) {
       expect(deny).not.toContain(name)
     }
   })
@@ -526,6 +528,68 @@ describe('guards: 常驻拒绝表（源 = computeVisibilitySources.alwaysDeny，
     expect(denyOf('nonCcc', null)).not.toContain('ask_user_question')
     // 正控：插件确实退让了（藏的是自己的全表）
     expect(denyOf('nonCcc', null).length).toBeGreaterThan(0)
+  })
+})
+
+describe('guards: subagent 面（源 = computeVisibilitySources.subagentSurface，owner 2026-12-16 令）', () => {
+  function surface(root: string | null, opts?: { isSubagent?: boolean }) {
+    const s = computeVisibilitySources('s', root, opts).find((x) => x.id === 'subagentSurface')
+    if (!s) throw new Error('没有 subagentSurface 这个来源')
+    return s
+  }
+
+  it('子会话 ⇒ deny 含整个 subagent 家族', () => {
+    const s = surface(dir, { isSubagent: true })
+    expect(s.ok).toBe(true)
+    expect([...s.deny].sort()).toEqual([...SUBAGENT_FAMILY_TOOL_NAMES].sort())
+  })
+
+  it('主会话 ⇒ deny 含被砍的 5 个，且**不含** subagent / wait_agent', () => {
+    const s = surface(dir, { isSubagent: false })
+    expect(s.ok).toBe(true)
+    expect([...s.deny].sort()).toEqual([...MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS].sort())
+    for (const kept of ['subagent', 'wait_agent']) expect(s.deny).not.toContain(kept)
+    for (const cut of ['subagent_fork', 'send_message', 'list_agents', 'list_subagent_models', 'interrupt_agent']) {
+      expect(s.deny).toContain(cut)
+    }
+  })
+
+  it('第三参缺省 ⇒ 按主 agent（旧调用兼容）', () => {
+    expect([...surface(dir).deny].sort()).toEqual([...MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS].sort())
+  })
+
+  it('非 CCC（root=null）⇒ 本源 ok=false、空 deny（与其他源同规格）', () => {
+    const s = surface(null, { isSubagent: true })
+    expect(s.ok).toBe(false)
+    expect([...s.deny]).toEqual([])
+  })
+})
+
+describe('guards: subagent 面执行口拒绝（decideGuard.isSubagent）', () => {
+  it('子会话调 subagent ⇒ deny', () => {
+    const d = decideGuard(base({ root: dir, toolName: 'subagent', isSubagent: true }))
+    expect(d.kind).toBe('deny')
+    expect(d.deny).toContain('subagent surface: a subagent cannot start other subagents or message anyone')
+  })
+
+  it('子会话调 send_message ⇒ deny', () => {
+    const d = decideGuard(base({ root: dir, toolName: 'send_message', isSubagent: true }))
+    expect(d.kind).toBe('deny')
+  })
+
+  it('主会话调 send_message ⇒ deny（只允许启动与等待）', () => {
+    const d = decideGuard(base({ root: dir, toolName: 'send_message', isSubagent: false }))
+    expect(d.kind).toBe('deny')
+    expect(d.deny).toContain('subagent surface: in a CCC a main agent may only start a subagent and wait for its result')
+  })
+
+  it('主会话调 subagent / wait_agent ⇒ allow', () => {
+    expect(decideGuard(base({ root: dir, toolName: 'subagent', isSubagent: false })).kind).toBe('allow')
+    expect(decideGuard(base({ root: dir, toolName: 'wait_agent', isSubagent: false })).kind).toBe('allow')
+  })
+
+  it('isSubagent 缺省 ⇒ 不判（旧纯函数调用行为不变）', () => {
+    expect(decideGuard(base({ root: dir, toolName: 'send_message' })).kind).toBe('allow')
   })
 })
 

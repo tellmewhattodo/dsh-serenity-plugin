@@ -27,6 +27,7 @@ import { randomBytes } from 'node:crypto'
 
 import {
   buildContinueText,
+  buildSubagentContinueText,
   createResumeOne,
   detectInterruptedEnd,
   detectUnclosedTurn,
@@ -815,6 +816,51 @@ describe('buildContinueText（续跑正文）', () => {
   })
 })
 
+describe('buildSubagentContinueText（subagent 专用续跑正文，设计 §8.2 / I4）', () => {
+  it('🔴 首行自报 subagent 自动续跑', () => {
+    const t = buildSubagentContinueText('session-sub', 3, [])
+    expect(t.split('\n')[0]).toContain('subagent continuation')
+    expect(t.split('\n')[0]).toContain('Nobody scheduled this')
+    expect(t).toContain('Session: session-sub')
+    expect(t).toContain('interrupted turn: 3')
+  })
+
+  it('🔴 全文不得出现 SESSION.md（子会话没有轨迹）；轨迹版仍含它（正反对读）', () => {
+    const sub = buildSubagentContinueText('session-sub-2', 1, [])
+    const main = buildContinueText('session-main', 1, [])
+    expect(sub).not.toContain('SESSION.md')
+    expect(main).toContain('SESSION.md')
+    expect(sub).toContain('subagent continuation')
+    expect(main).not.toContain('subagent continuation')
+  })
+
+  it('🔴 要求把结果写进最终回复（父只读最终回复）', () => {
+    const t = buildSubagentContinueText('session-sub-3', 2, [])
+    expect(t).toContain('final reply')
+    expect(t).toMatch(/parent only sees that final reply/)
+  })
+
+  it('有未完成调用 ⇒ 同一份副作用警告与禁止整段重放', () => {
+    const t = buildSubagentContinueText('session-sub-4', 5, ['edit', 'im-bridge'])
+    expect(t).toContain('edit, im-bridge')
+    expect(t).toContain('side effects unknown')
+    expect(t).toContain('may already have run')
+    expect(t).toContain('Do not replay that whole interrupted turn')
+  })
+
+  it('无未完成调用 ⇒ 不提副作用核对；turn=null ⇒ 不印 interrupted turn', () => {
+    const t = buildSubagentContinueText('session-sub-5', null, [])
+    expect(t).not.toContain('side effects unknown')
+    expect(t).toContain('Session: session-sub-5')
+    expect(t).not.toContain('interrupted turn')
+  })
+
+  it('正文不含版本号', () => {
+    const t = buildSubagentContinueText('session-sub-6', 1, [])
+    expect(t).not.toMatch(/v?\d+\.\d+\.\d+/)
+  })
+})
+
 describe('createResumeOne（逐条注入）', () => {
   function fakeAgent(behaviour: { steerThrows?: boolean; status?: string } = {}) {
     const calls: string[] = []
@@ -911,5 +957,23 @@ describe('createResumeOne（逐条注入）', () => {
     const out = await one({ sessionId: 'cold-3', turn: 6, pendingTools: [] })
     expect(out.ok).toBe(false)
     expect(out.error).toContain('not found')
+  })
+
+  it('🔴 textFor 在拿到 agent 之后才被调（冷会话也能按身份选正文）', async () => {
+    const { agent, calls } = fakeAgent({ status: 'idle' })
+    let seenAgent: unknown
+    const one = createResumeOne({
+      agents: { get: () => undefined },
+      sessionController: { resolveAgent: async () => ({ agent }) },
+      makeMessage: (text) => ({ text }),
+      textFor: (a) => {
+        seenAgent = a
+        return 'SUBAGENT-TEXT'
+      },
+    })
+    const out = await one({ sessionId: 'cold-4', turn: 7, pendingTools: [] })
+    expect(out.ok).toBe(true)
+    expect(seenAgent).toBe(agent)
+    expect(calls[0]).toContain('SUBAGENT-TEXT')
   })
 })

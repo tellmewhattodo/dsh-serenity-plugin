@@ -39,7 +39,14 @@ import { markNotified, noticeKindFor, shouldNotify } from '../cro/failure-notice
 import type { NoticeKind } from '../cro/failure-notice.js'
 import { listRunningSessionIds, runningCarriersOf, runningSessionIdsWithHostStatus } from '../cro/turns.js'
 import { appendCroWakeLog } from '../cro/log.js'
-import { createResumeOne, projectDirNameForCwd, scanInterruptedSessions } from '../trajectory/interrupted.js'
+import {
+  buildContinueText,
+  buildSubagentContinueText,
+  createResumeOne,
+  projectDirNameForCwd,
+  scanInterruptedSessions,
+} from '../trajectory/interrupted.js'
+import { isSubagentSession } from '../trajectory/user-quotes.js'
 import { hostAgents, hostService, hostSessions } from '../host/access.js'
 import { registerDisposer } from '../host/effect.js'
 import { readSimpleSettings } from '../surface/settings.js'
@@ -1438,6 +1445,22 @@ export function __resetSafetyNetDedupeForTest(): void {
   safetyNetLastInject.clear()
 }
 
+type SubagentVerdict = 'subagent' | 'trajectory' | 'unknown'
+
+/** 只有 `.header` 在场才能判；不在场 ⇒ unknown（退回轨迹版并留记号）。 */
+function sessionKindOf(value: unknown): SubagentVerdict {
+  if (value === null || typeof value !== 'object') return 'unknown'
+  const header = (value as { header?: unknown }).header
+  if (header === null || typeof header !== 'object') return 'unknown'
+  return isSubagentSession(value) ? 'subagent' : 'trajectory'
+}
+
+function agentSessionKindOf(agent: unknown): SubagentVerdict {
+  if (agent === null || typeof agent !== 'object') return 'unknown'
+  const fromSession = sessionKindOf((agent as { session?: unknown }).session)
+  return fromSession !== 'unknown' ? fromSession : sessionKindOf(agent)
+}
+
 async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]): Promise<void> {
   // 🔴 **A106：本拍编号 —— 必须先取，且要分清是哪一种拍**
   //
@@ -1508,9 +1531,19 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
       return
     }
 
+    /** textFor 在 resolveAgent 之后才被调用；用 Map 把判定带回日志行（失败路径缺省 unknown）。 */
+    const kindByHit = new Map<string, SubagentVerdict>()
     const resumeOne = createResumeOne({
       agents,
       sessionController: sc,
+      textFor: (agent, hit) => {
+        const fromHost = sessionKindOf(hostSessions(ctx)?.get?.(hit.sessionId))
+        const kind = fromHost !== 'unknown' ? fromHost : agentSessionKindOf(agent)
+        kindByHit.set(hit.sessionId, kind)
+        return kind === 'subagent'
+          ? buildSubagentContinueText(hit.sessionId, hit.turn, hit.pendingTools)
+          : buildContinueText(hit.sessionId, hit.turn, hit.pendingTools)
+      },
       // 🔴 **DII M2 · 注入点 #14**（2026-11-04）：工厂里改走 `toMessage(makeInjection(...))`。
       //    ⚠️ **通道不在这里选** —— 本工厂只负责"造消息"，真正选 steer/followup 的是
       //    `createResumeOne` 内部（它有"steer 优先、失败退回 followup"的逻辑）。
@@ -1543,8 +1576,11 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
         }
         const out = await resumeOne(hit)
         if (out.ok) safetyNetLastInject.set(hit.sessionId, { at: Date.now(), turn: hit.turn })
+        const kind = kindByHit.get(hit.sessionId) ?? 'unknown'
+        const kindNote =
+          kind === 'subagent' ? '（subagent 会话）' : kind === 'unknown' ? '（subagent 判定不可得）' : ''
         log.push(
-          `· ${root}: 中断兜底 ${hit.sessionId}（turn ${hit.turn ?? '?'}）→ ` +
+          `· ${root}: 中断兜底 ${hit.sessionId}（turn ${hit.turn ?? '?'}）${kindNote}→ ` +
             (out.ok ? `已注入（${out.how ?? '?'}）` : `未注入：${out.error ?? '未知'}`),
         )
       } catch (err) {

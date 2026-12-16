@@ -1,8 +1,8 @@
 # 轨迹的 subagent 能力 — 定义 v1（草案，待 owner 审阅）
 
 - 日期：2026-12-16
-- 状态：**定义草案（未实现）**——等 owner 审阅后按它实现
-- 需求来源：owner 2026-12-16 22:12 口述（逐字要点见 §0）
+- 状态：**定义 v1 已获批（2026-12-16 22:23），按它实现中**——已定结论见 §14
+- 需求来源：owner 2026-12-16 22:12 口述（逐字要点见 §0）；owner 22:23 五条批复见 §14
 
 ---
 
@@ -65,7 +65,7 @@
 
 ## 4. 身份与运行环境（运行时共享身份）
 
-1. **同一 CCC root**：subagent 的 cwd 继承主 agent（实测 = `/home/yh/home/home-serenity`）；
+1. **同一 CCC root**：subagent 的 cwd 继承主 agent（实测 = 该会话的 CCC 根）；
    路径守卫、写白名单、凭据硬名单、治理文件保护、黑名单、symlink 逃逸——与主 agent 走**同一咽喉**。
 2. **同一安全模式与容器状态**：安全模式是容器级开关；它看到的工具面与主 agent 一致（除 §6.2 的专属禁令）。
 3. **同一容器身份**：系统提示词里仍是同一个 `=== Serenity ACC ===`（ACC 版本 ／ CCC 名 ／ 根路径）
@@ -251,13 +251,36 @@ web_search/skill/…）。实测 subagent 现有 23 个工具 = 主 agent 28 个
 
 ---
 
-## 13. 待 owner 确认（5 条，各有默认）
+## 13. 待 owner 确认（5 条，各有默认）——已于 2026-12-16 22:23 全部批复，见 §14
 
-1. **§5 的块裁剪表**：保留 Soul ／ ACC 身份 ／ Principles ／ EAP ／ Work Register ／ Safe Mode ／ Localstore；
-   去掉 Metaphor ／ CCE ／ home-serenity 入口 skill。—— **默认：按此表**。
-2. **`subagent_fork`**（继承主上下文启动）留还是砍？—— **默认：砍**（只留干净的 `subagent`）。
-3. **主 agent 的等待形态**：留 `wait_agent`，还是只靠完成通知？—— **默认：留 `wait_agent`**；
-   `send_message`／`list_agents`／`list_subagent_models` 一律隐。
-4. **subagent 的 `trajectory` 命令**：整条禁，还是只禁写动词、放行只读（`list`／`show`）？—— **默认：整条禁**。
-5. **compaction 后的 ACC 身份重注入**（`seams/compact.ts` 的 `accMessage`）对 subagent 保留还是去掉？
-   —— **默认：保留**（一段很短的身份锚，压缩后身份不丢）。
+## 14. owner 批复与落地（2026-12-16 22:23）
+
+owner 逐条批复：
+
+| # | 批复 | 落地 |
+|---|---|---|
+| 1 | 同意 §5 块裁剪表 | subagent 装配按 §5 表：保留 Soul／ACC 身份／Principles（去轨迹句）／EAP／Work Register／Safe Mode／Localstore ＋ `=== Serenity subagent ===`；去 Metaphor／CCE／entry skill／轨迹章程／会话锚点／装饰 |
+| 2 | **砍 `subagent_fork`** | 主 agent 可见：`subagent`、`wait_agent`；`subagent_fork` 及 `send_message`／`list_agents`／`list_subagent_models`／`interrupt_agent` 在 CCC 内一律隐＋执行口拒 |
+| 3 | 保留 `wait_agent` | 同 #2 |
+| 4 | **`trajectory` 整条禁**（含读动词） | `serenity-bash/service.ts` preflight：subagent 会话的 `trajectory` 命令 ⇒ `COMMAND_DENIED` 126 |
+| 5 | owner 质疑：「身份在系统提示词里，应该不需要重新注入（主与 subagent 都不需要）」⇒ **采纳：删掉整个 compact 保留缝** | `src/seams/compact.ts` 删除；`config.compactRetention` 删除；对应测试删除；`host/contract.ts` 与 `host/type-contract.ts` 的指针同批改 |
+
+**第 5 条的判据（为什么删而不留）**：
+
+- 身份来自**系统提示词**（`systemPrompt.section`，每请求重算；宿主的 `dsh-compaction` 文档逐字：
+  「The agent loop rebuilds current system instructions before the next model attempt」）。
+  压缩只折叠**对话历史**（``surfaceOp:replace``），不碰系统提示词 ⇒ 身份不可能因压缩丢失。
+- 旧 `seams/compact.ts` 是 S134 之前「ACC 身份=对话历史里的一条消息」时代的遗留，被缩水成
+  `compaction/end` 后补一条 4 行 `[ACC] …` 横幅。它自己的注释已写明「压缩无需恢复完整身份」，
+  剩下唯一名义作用是「对话流里留可追溯标记」——**没有任何消费方**：`hasAccBanner` 读的是原始
+  日志（原始横幅阴影后仍在日志里，`snapshotEvents()` 照读）。
+- ⇒ 留着是纯噪声（每次压缩多一条注入消息、多一份要维护的宿主事件契约）。**删**。
+
+实现落点（文件级）：
+
+- 提示词：`src/seams/system-prompt.ts`（`subagentBlock`／`subagentSystemPrompt`／`principlesBlock(…, {subagent:true})`／两处 section 注册点按 `isSubagentSession` 分流）
+- 工具面：`src/seams/guards.ts`（`SUBAGENT_FAMILY_TOOL_NAMES`／`MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS`／`computeVisibilitySources(…, {isSubagent})`／`decideGuard` 执行口拒）
+- `trajectory` 禁：`src/tools/serenity-bash/{index,service}.ts`（`SerenityBashRunOptions.subagent`）
+- 恢复正文：`src/trajectory/interrupted.ts`（`buildSubagentContinueText`）＋ `src/wake/scheduler.ts`（命中分流）
+- 压缩：`src/seams/no-compaction.ts`（判据天然放行 subagent）＋测试钉；`src/seams/compact.ts` 删除
+- 判据单一真相源：`isSubagentSession`（`src/trajectory/user-quotes.ts`）

@@ -1727,9 +1727,14 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     sent: string[],
     runningIds: string[] = [],
     hostRunningId: string | null = null,
+    opts: { agentHeader?: Record<string, unknown>; loadedSessionHeader?: Record<string, unknown> } = {},
   ): unknown {
     const agent = {
-      session: { id: INTERRUPTED_ID, append: () => {} },
+      session: {
+        id: INTERRUPTED_ID,
+        append: () => {},
+        ...(opts.agentHeader === undefined ? {} : { header: opts.agentHeader }),
+      },
       followup: (m: { content: Array<{ text?: string }> }) => { sent.push(m.content[0]?.text ?? '') },
     }
     // 🔴 **A105 改判（2026-10-23）：排除判据从「live」改为「在跑」，夹具必须跟着换语义。**
@@ -1747,6 +1752,12 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
         { id: 'sess-for-discovery', header: { cwd: root } },
         ...(hostRunningId === null ? [] : [{ id: hostRunningId, header: { cwd: root } }]),
       ],
+      ...(opts.loadedSessionHeader === undefined
+        ? {}
+        : {
+            get: (id: string) =>
+              id === INTERRUPTED_ID ? { id, header: opts.loadedSessionHeader } : undefined,
+          }),
     }
     return {
       sessions,
@@ -1933,5 +1944,90 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
       /启动首拍|刚启动窗口|常规 tick/,
     )
     expect(sent, '无靶时不该注入任何东西').toHaveLength(0)
+  }, 30_000)
+
+  /**
+   * 🔴🔴 设计 §8.2 / I4：subagent 会话收**专用**续跑正文（不提 SESSION.md），
+   * 轨迹会话仍收轨迹版 —— 正反对读。
+   *
+   * 判定必须覆盖重启后冷会话：`sessions.get` 缺席时只能从 `resolveAgent` 返回的
+   * `agent.session.header` 判 ⇒ 本用例刻意不提供 `sessions.get`。
+   */
+  it('🔴 冷会话 subagent ⇒ 注入 subagent 版正文且不含 SESSION.md', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(
+      safetyCtx(sent, [], null, { agentHeader: { cwd: root, origin: 'subagent' } }) as never,
+    )
+    await waitFor(() => sent.length > 0, 20_000)
+    expect(sent, '被打断的 subagent 必须被注入一次续跑').toHaveLength(1)
+    expect(sent[0]).toContain('subagent continuation')
+    expect(sent[0], 'subagent 没有轨迹，不得出现 SESSION.md').not.toContain('SESSION.md')
+    expect(sent[0]).not.toContain('interrupted-continuation')
+    await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('中断兜底')), 20_000)
+    const line = (wakeSchedulerState().lastTickLog ?? []).find((l) => l.includes(INTERRUPTED_ID))
+    expect(line).toContain('（subagent 会话）')
+  }, 30_000)
+
+  it('🔴 已载入会话按 sessions.get 的 header 判 subagent', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(
+      safetyCtx(sent, [], null, { loadedSessionHeader: { cwd: root, origin: 'subagent' } }) as never,
+    )
+    await waitFor(() => sent.length > 0, 20_000)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('subagent continuation')
+    expect(sent[0]).not.toContain('SESSION.md')
+  }, 30_000)
+
+  it('🔴 轨迹会话（header 在场但非 subagent）仍收轨迹版正文', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(safetyCtx(sent, [], null, { agentHeader: { cwd: root } }) as never)
+    await waitFor(() => sent.length > 0, 20_000)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('interrupted-continuation')
+    expect(sent[0]).toContain('SESSION.md')
+    expect(sent[0]).not.toContain('subagent continuation')
+  }, 30_000)
+
+  it('🔴 取不到身份 ⇒ 退回轨迹版正文，日志行标「subagent 判定不可得」', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(safetyCtx(sent) as never)
+    await waitFor(() => sent.length > 0, 20_000)
+    expect(sent[0]).toContain('interrupted-continuation')
+    await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('中断兜底')), 20_000)
+    const line = (wakeSchedulerState().lastTickLog ?? []).find((l) => l.includes(INTERRUPTED_ID))
+    expect(line).toContain('（subagent 判定不可得）')
   }, 30_000)
 })

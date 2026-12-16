@@ -325,7 +325,9 @@ type _EvTurnStopping = Expect<Extends<
 /**
  * `session/event`：**位置参数**（`session, event`），非 payload 对象。
  * dsp 读 `session.header.cwd`（按 CCC root 路由 tracker）与 `session.id`（关联 agent）；
- * `seams/compact.ts:50` 另读 `event.type === 'compaction/end'` 与 `event.data.error`（失败不重注入）。
+ * `seams/bootstrap.ts` 读 `event.type === 'compaction/end'` 推进晋升 epoch。
+ * ⚠️ `data.error` 的原消费方 `seams/compact.ts` 已于 2026-12-16 删除（身份在系统提示词，
+ *    压缩不需要重注入）——断言保留为宿主形状闸门（见文件末的变异控制记录）。
  */
 type _EvSessionEventSession = Expect<Extends<
   Parameters<Events['session/event']>[0],

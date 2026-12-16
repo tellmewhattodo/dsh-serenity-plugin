@@ -42,6 +42,8 @@ export interface SerenityBashRunOptions {
   blacklist?: BlacklistRule[]
   trajectoryConstraint?: TrajectoryConstraint | null
   sessionId?: string
+  /** 调用会话是 subagent 子会话（owner 2026-12-16：subagent 不得碰 trajectory 命令） */
+  subagent?: boolean
 }
 
 /** 原生命令执行器：把一条已规划好的命令交给能力执行，返回给模型看的文本与可选图片（index.ts 注入） */
@@ -254,6 +256,17 @@ function preflight(
   const allowedCommands = trajectoryConstraint?.commands
   if (allowedCommands !== undefined && !allowedCommands.includes(commandName)) {
     return { refused: fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126) }
+  }
+
+  // 2026-12-16（owner 令，subagent 能力定义 §6）：subagent 不得代表轨迹做任何事 ——
+  // trajectory 整条命令对它禁用（含读动词：它用不上，少一条口径少一处漂）。
+  if (options.subagent === true && commandName === 'trajectory') {
+    return {
+      refused: fail(
+        'COMMAND_DENIED: a subagent cannot use the trajectory command — trajectory lifecycle and cross-trajectory messages belong to the parent trajectory',
+        126,
+      ),
+    }
   }
 
   // pwd = 虚拟 cwd（固定 = CCC 根）

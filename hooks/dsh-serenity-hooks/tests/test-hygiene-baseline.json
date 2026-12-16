@@ -17,8 +17,6 @@
     "browser-slot-windows.test.ts",
     "carrier-log.test.ts",
     "ccc-roots.test.ts",
-    "compact-branches.test.ts",
-    "compact.test.ts",
     "config-ops.test.ts",
     "container-admin.test.ts",
     "container-status-degradation.test.ts",
