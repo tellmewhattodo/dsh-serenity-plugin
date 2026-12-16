@@ -1876,6 +1876,12 @@ function cmdVersion(): void {
   console.log(`package.json      ${v.pkg}`)
   console.log(`dsh.plugin.json   ${v.plugin}`)
   console.log(`CHANGELOG.md      ${v.changelog ?? '(无条目)'}`)
+  // 🔴 开发轨（owner 2026-12-16 令）：`-dev.N` 版本只在本地构建/装机用，不进 CHANGELOG ⇒ 不做三处一致与索引核对。
+  if (/-dev\.\d+$/.test(v.pkg)) {
+    if (v.pkg === v.plugin) console.log('✓ dev 版本（package.json 与 dsh.plugin.json 一致；CHANGELOG 只在发布轨定稿）')
+    else console.log('⚠️ dev 版本号漂移：package.json ≠ dsh.plugin.json')
+    return
+  }
   const drift = new Set([v.pkg, v.plugin, v.changelog])
   if (drift.size > 1) console.log('⚠️ 版本漂移！三处不一致（ACC_VERSION 从 package.json 派生）')
   else console.log('✓ 版本一致')
@@ -2030,14 +2036,15 @@ function runTrajectoryTestFile(testPath: string, cwd: string): void {
 }
 
 function cmdBump(version?: string): void {
-  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) fail('bump 需要版本号: dsp-develop bump <x.y.z>')
+  if (!version || !/^\d+\.\d+\.\d+(-dev\.\d+)?$/.test(version)) fail('bump 需要版本号: dsp-develop bump <x.y.z[-dev.N]>')
   for (const f of ['package.json', 'dsh.plugin.json']) {
     const p = join(HOOKS_DIR, f)
     const j = readJson(p)
     j.version = version
     writeFileSync(p, JSON.stringify(j, null, 2) + '\n', 'utf-8')
   }
-  console.log(`[dsp-develop] ✓ version → ${version}（package.json + dsh.plugin.json；CHANGELOG 需手动补条目）`)
+  const dev = /-dev\.\d+$/.test(version)
+  console.log(`[dsp-develop] ✓ version → ${version}（package.json + dsh.plugin.json；${dev ? 'dev 版不写 CHANGELOG（发布轨再定稿）' : 'CHANGELOG 需手动补条目'}）`)
 }
 
 /**
