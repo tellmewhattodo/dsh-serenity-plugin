@@ -851,71 +851,59 @@ export interface ResumeOutcome {
 }
 
 /**
+ * 「有 call 无 result」的副作用警告（**只在真有pending 调用时才印**）。
+ *
+ * 中断时可能有工具调用只落了 call、没有 result，它们的副作用**未知**（可能已写文件 /
+ * 已发消息）。模型若把那一轮整段重放，就会**重复执行**。这段是护栏，不是客套。
+ *
+ * 🔴 本块会被注入进提示词 ⇒ `pendingTools` 一律经 {@link formatPendingTools} 折叠，
+ * ⛔ 不许裸 `join(', ')`（那样一个乱轮就能塞进上百个名字）。
+ */
+function pendingToolLines(pendingTools: string[]): string[] {
+  if (pendingTools.length === 0) return []
+  return [
+    `⚠️ Called with no result at the interruption (side effects unknown — they may already have run): ${formatPendingTools(pendingTools)}`,
+    '   ⇒ Verify whether they took effect before redoing them. Do not replay that whole interrupted turn.',
+  ]
+}
+
+/**
  * 续跑正文（**简单、稳定、不含版本号**）。
  *
- * 判据（为什么这么短）：本动作的用途是**把被打断的会话推回工作状态**，
- * 不是替它重述任务 —— 被打断那一轮的上下文就在它自己的日志里。
- * ⇒ 正文只做三件事：① 说明发生了什么；② 提示**先核对副作用**；③ 让它接着做。
+ * 2026-12-17 owner 令（截图报障）：这段被每轮注入当「指令」读，太长了 —— 这个场景下
+ * 上下文一点没丢，「只需要一句简单的 continue」。⇒ 压成「抬头一行 ＋ 一句指令 ＋
+ * 按需的副作用块」，删掉三处散文（"系统在自动恢复"、"请判断这是哪种没跑完"的铺陈、
+ * "手工停止的轮次不会被续跑"）。
  *
- * 🔴 **为什么要写"先核对副作用"**：中断时可能有「有 call 无 result」的工具调用，
- * 它们的副作用**未知**（可能已写文件 / 已发消息）。若模型把那一轮整段重放，
- * 会**重复执行**。这句话是给模型的护栏，不是客套。
- *
- * 🔴 **本正文会被注入进提示词** ⇒ `pendingTools` 一律经 {@link formatPendingTools} 折叠，
- * ⛔ 不许裸 `join(', ')`（那样一个乱轮就能塞进上百个名字）。
+ * 🔴 **抬头必须自报身份**（2026-11-04 owner 报障：外部用户收到它后花了一整轮反查来源）——
+ *   自动行为要能被一眼认出是自动的，⛔ 不能只留祈使句；`nobody scheduled this` 就是那句自报。
+ * 🔴 **`grants no authorization` 不许删**（2026-11-10 platform-9047：那一轮其实正常结束、
+ *   在等 owner 拍板，模型却读成「有活没干完」⇒ 差点自我授权对外发布）。
  */
 export function buildContinueText(sessionId: string, turn: number | null, pendingTools: string[]): string {
   const lines: string[] = []
-  /**
-   * 🔴🔴 **2026-11-04（owner 报障）：首行必须自报身份 —— 这是 ACC 自动发的，不是人安排的。**
-   *
-   * 修前首行是「上一条进程在本轮完成前退出，该轮已被中止。现在继续。」——
-   * **完全看不出是谁在说话**。实测代价：外部用户收到它后问「这个续跑的消息你知道来源哪里吗」,
-   * 并且**用了一整轮去反查**（查 live 会话、查唤醒表、查 CRO 才确认是 harness 自己发的）。
-   *
-   * ⇒ 判据：**自动行为必须能被一眼认出是自动的**。人在看到一个祈使句（"请接着完成…"）时
-   *   默认会以为**有人**在安排工作；不写清来源，就是在制造"我以为有人在派活"。
-   *   这是 D262 的同族：报错／通知要能指回"谁触发的、怎么关"。
-   */
-  lines.push('[ACC automatic · interrupted-continuation] Nobody scheduled this; the system is recovering automatically.')
-  lines.push('The previous process exited before this turn finished (turn aborted). Continuing now.')
-  lines.push(`Session: ${sessionId}${turn === null ? '' : ` ／ interrupted turn: ${turn}`}`)
-  if (pendingTools.length > 0) {
-    lines.push('')
-    lines.push(
-      `⚠️ Called with no result when the interruption happened (side effects unknown — they may already have run): ${formatPendingTools(pendingTools)}`,
-    )
-    lines.push('   ⇒ Verify whether they took effect before redoing them. Do not replay that whole interrupted turn.')
-  }
-  lines.push('')
-  lines.push('Please finish the unfinished work from that turn, then record progress in this trajectory\'s SESSION.md.')
-  lines.push('')
-  lines.push('First decide which kind of "unfinished" this is: cut off midway => carry on; ended normally and waiting for the owner to decide => not unfinished work — this message grants no authorization. Restate the pending decision and wait.')
-  lines.push('')
-  lines.push('(ACC interruption backstop; a turn you stopped by hand is **not** resumed by it.)')
+  lines.push(
+    `[ACC automatic · interrupted-continuation] continue — nobody scheduled this; session ${sessionId}${turn === null ? '' : ` ／ interrupted turn: ${turn}`}`,
+  )
+  lines.push(...pendingToolLines(pendingTools))
+  lines.push('Finish the in-flight work, then note progress in SESSION.md.')
+  lines.push('If that turn had actually ended and was waiting for the owner, restate the pending decision and wait: this message grants no authorization.')
   return lines.join('\n')
 }
 
 /**
  * 续跑正文（**subagent 专用**，设计 §8.2）。
  *
- * 与轨迹版共用"自动自报 + 动作事实 + 副作用核对"骨架，但结尾不同：
+ * 与轨迹版共用「抬头＋按需副作用块」骨架，但结尾不同：
  * 主 agent 只读子会话的**最终回复**，所以要求把结果写进最终回复；⛔ 全文不提 SESSION.md（子会话没有轨迹）。
  */
 export function buildSubagentContinueText(sessionId: string, turn: number | null, pendingTools: string[]): string {
   const lines: string[] = []
-  lines.push('[ACC automatic · subagent continuation] Nobody scheduled this; the system is recovering automatically.')
-  lines.push('The previous process exited before this turn finished (turn aborted). Continuing now.')
-  lines.push(`Session: ${sessionId}${turn === null ? '' : ` ／ interrupted turn: ${turn}`}`)
-  if (pendingTools.length > 0) {
-    lines.push('')
-    lines.push(
-      `⚠️ Called with no result when the interruption happened (side effects unknown — they may already have run): ${formatPendingTools(pendingTools)}`,
-    )
-    lines.push('   ⇒ Verify whether they took effect before redoing them. Do not replay that whole interrupted turn.')
-  }
-  lines.push('')
-  lines.push('Please finish the unfinished work from that turn, and write the result into your final reply — your parent only sees that final reply.')
+  lines.push(
+    `[ACC automatic · subagent continuation] continue — nobody scheduled this; session ${sessionId}${turn === null ? '' : ` ／ interrupted turn: ${turn}`}`,
+  )
+  lines.push(...pendingToolLines(pendingTools))
+  lines.push('Finish the in-flight work and put the result into your final reply — your parent only sees that final reply.')
   return lines.join('\n')
 }
 

@@ -190,8 +190,8 @@ web_search/skill/…）。实测 subagent 现有 23 个工具 = 主 agent 28 个
 
 - `wake/scheduler.ts` `runInterruptedSafetyNet`（每 tick）→ `trajectory/interrupted.ts`
   `scanInterruptedSessions(projectDir)` **按目录扫全部会话，不按 origin 排除** ⇒ **会扫到 subagent 会话**；
-- 但它注入的是**轨迹版续跑正文**（`buildContinueText`，逐字含「record progress in this trajectory's
-  SESSION.md」）⇒ 对 subagent 是错位指令；
+- 但它注入的是**轨迹版续跑正文**（`buildContinueText`，含 SESSION.md 记账指令
+  「note progress in SESSION.md」）⇒ 对 subagent 是错位指令；
 - 另：重启后宿主是否还认「父在等子」的子会话（冷恢复子会话受 subagent routing 管）——**待真机实测**。
 
 ### 8.2 定义

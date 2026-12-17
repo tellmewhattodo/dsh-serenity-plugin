@@ -707,12 +707,18 @@ describe('buildContinueText（续跑正文）', () => {
     const t = buildContinueText('session-a', 1, [])
     const firstLine = t.split('\n')[0]
     expect(firstLine, '首行必须标明自动身份').toContain('ACC automatic')
-    expect(firstLine, '首行必须说明不是人安排的').toMatch(/Nobody scheduled this/)
+    expect(firstLine, '首行必须说明不是人安排的').toMatch(/nobody scheduled this/i)
   })
 
-  it('🔴 必须说明「手工停止的轮次不会被续跑」（给读者一个可行动的事实）', () => {
+  /**
+   * 🔴 2026-12-17 owner 令：「这个场景下其实什么都没丢，只需要一句简单的 continue 就行」。
+   *
+   * 本条钉住的是**长度本身**（上一版 ~620 字符被 owner 判太长）。⛔ 别把它删成
+   * 「怎么改都行」—— 精简是 owner 的裁决，退回去就是重犯。
+   */
+  it('🔴 无 pending 调用时正文足够短（精简是 owner 的裁决）', () => {
     const t = buildContinueText('session-b', 1, [])
-    expect(t).toMatch(/stopped by hand is \*\*not\*\* resumed/)
+    expect(t.length, `实际 ${t.length} 字符：正文又写长了`).toBeLessThanOrEqual(400)
   })
 
   it('无未完成调用 ⇒ 不提副作用核对（不制造无谓警告）', () => {
@@ -749,10 +755,9 @@ describe('buildContinueText（续跑正文）', () => {
    * ⚠️ 这三条是**补的**：改文案前原有用例全绿（它们只钉了身份、副作用与折叠），
    * 说明没有任何用例钉住"等拍板算不算未完成" —— 那正是最贵的一格。
    */
-  it('🔴🔴 必须区分「干到一半被掐」与「正常结束在等拍板」', () => {
+  it('🔴🔴 必须保留「正常结束在等拍板」这一支（判据句被精简不许丢）', () => {
     const t = buildContinueText('session-w', 4, [])
-    expect(t).toMatch(/cut off midway/)
-    expect(t).toMatch(/waiting for the owner to decide/)
+    expect(t).toMatch(/had actually ended and was waiting for the owner/)
   })
 
   it('🔴🔴 必须明写「本条消息不构成任何授权」（防自我授权）', () => {
@@ -762,8 +767,7 @@ describe('buildContinueText（续跑正文）', () => {
 
   it('🔴 反向钉：这句话**不许**出现在开头（先给事实，再给判断条件）', () => {
     const t = buildContinueText('session-u', 2, [])
-    const head = t.split('\n').slice(0, 3).join('\n')
-    expect(head).not.toContain('grants no authorization')
+    expect(t.split('\n')[0]).not.toContain('grants no authorization')
   })
 
   /**
@@ -820,8 +824,8 @@ describe('buildSubagentContinueText（subagent 专用续跑正文，设计 §8.2
   it('🔴 首行自报 subagent 自动续跑', () => {
     const t = buildSubagentContinueText('session-sub', 3, [])
     expect(t.split('\n')[0]).toContain('subagent continuation')
-    expect(t.split('\n')[0]).toContain('Nobody scheduled this')
-    expect(t).toContain('Session: session-sub')
+    expect(t.split('\n')[0]).toMatch(/nobody scheduled this/i)
+    expect(t).toContain('session-sub')
     expect(t).toContain('interrupted turn: 3')
   })
 
@@ -851,7 +855,7 @@ describe('buildSubagentContinueText（subagent 专用续跑正文，设计 §8.2
   it('无未完成调用 ⇒ 不提副作用核对；turn=null ⇒ 不印 interrupted turn', () => {
     const t = buildSubagentContinueText('session-sub-5', null, [])
     expect(t).not.toContain('side effects unknown')
-    expect(t).toContain('Session: session-sub-5')
+    expect(t).toContain('session-sub-5')
     expect(t).not.toContain('interrupted turn')
   })
 
