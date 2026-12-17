@@ -54,18 +54,24 @@ export type TranslateOutcome =
 interface ParsedArgs {
   flags: Map<string, string | true>
   positional: string[]
+  /** 可重复选项的全部取值（按出现顺序；`--k v` 与 `--k=v` 都收） */
+  repeated: Map<string, string[]>
 }
 
 interface FlagSpec {
   bool?: readonly string[]
   value?: readonly string[]
+  /** 可重复取值（同 value，但每次出现累加；不进 bool） */
+  repeat?: readonly string[]
 }
 
 /** 解析选项与位置参数：支持 `--` 终止符、`--k=v`、以及单横线短 bool 的合并（`-rf`） */
 export function parseArgs(args: string[], spec: FlagSpec = {}): ParsedArgs | string {
   const boolFlags = spec.bool ?? []
   const valueFlags = spec.value ?? []
+  const repeatFlags = spec.repeat ?? []
   const flags = new Map<string, string | true>()
+  const repeated = new Map<string, string[]>()
   const positional: string[] = []
   let ended = false
   for (let i = 0; i < args.length; i += 1) {
@@ -92,6 +98,22 @@ export function parseArgs(args: string[], spec: FlagSpec = {}): ParsedArgs | str
         i += 1
         continue
       }
+      if (repeatFlags.includes(name)) {
+        let value: string
+        if (inline !== undefined) {
+          value = inline
+        } else {
+          const next = args[i + 1]
+          if (next === undefined) return `option ${name} requires a value`
+          value = next
+          i += 1
+        }
+        const list = repeated.get(name) ?? []
+        list.push(value)
+        repeated.set(name, list)
+        flags.set(name, value)
+        continue
+      }
       // 合并短 bool：-rf ⇒ -r -f（每个字符都得是已声明短选项）
       if (!a.startsWith('--') && a.length > 2) {
         const chars = [...a.slice(1)]
@@ -104,7 +126,7 @@ export function parseArgs(args: string[], spec: FlagSpec = {}): ParsedArgs | str
     }
     positional.push(a)
   }
-  return { flags, positional }
+  return { flags, positional, repeated }
 }
 
 function badArgs(message: string): TranslateOutcome {

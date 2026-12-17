@@ -390,3 +390,86 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     expect(res.stdout).toContain('"chapters"')
   })
 })
+
+// ── 4. browser（2026-12-17：browser_slot 并入 serenity_bash 的原生命令） ──────
+
+describe('planSerenityCommand：browser', () => {
+  it('缺省动作/槽位层：list、acquire（--slot、--wait 布尔）', () => {
+    expect(plan('browser list')).toEqual({
+      ok: true,
+      plan: { command: 'browser', args: { action: 'list' }, guardPaths: [], subcommand: 'list' },
+    })
+    expect(plan('browser acquire --slot b2 --wait')).toEqual({
+      ok: true,
+      plan: { command: 'browser', args: { action: 'acquire', slot: 'b2', wait: true }, guardPaths: [], subcommand: 'acquire' },
+    })
+  })
+
+  it('--hold-for 映射到 holdFor（数字），--reason 字符串', () => {
+    expect(plan('browser hold --slot b1 --hold-for 60 --reason top-up')).toEqual({
+      ok: true,
+      plan: { command: 'browser', args: { action: 'hold', slot: 'b1', holdFor: 60, reason: 'top-up' }, guardPaths: [], subcommand: 'hold' },
+    })
+  })
+
+  it('坐标与文案旗标都是字符串；可重复旗标累加成数组', () => {
+    expect(plan('browser click --slot b1 --xy 10,20 --text Sign')).toEqual({
+      ok: true,
+      plan: { command: 'browser', args: { action: 'click', slot: 'b1', xy: '10,20', text: 'Sign' }, guardPaths: [], subcommand: 'click' },
+    })
+    expect(plan('browser ext --slot b1 --name foo --earg a=1 --earg b=2')).toEqual({
+      ok: true,
+      plan: { command: 'browser', args: { action: 'ext', slot: 'b1', name: 'foo', earg: ['a=1', 'b=2'] }, guardPaths: [], subcommand: 'ext' },
+    })
+    expect(plan('browser upload --slot b1 --ref e12 --file a.png --file b.png')).toEqual({
+      ok: true,
+      plan: { command: 'browser', args: { action: 'upload', slot: 'b1', ref: 'e12', file: ['a.png', 'b.png'] }, guardPaths: [], subcommand: 'upload' },
+    })
+    expect(plan('browser ax --slot b1 --visual')).toEqual({
+      ok: true,
+      plan: { command: 'browser', args: { action: 'ax', slot: 'b1', visual: true }, guardPaths: [], subcommand: 'ax' },
+    })
+  })
+
+  it('拒绝：缺 action / 未知 action / 未知选项 / 多余位置参数 / 数字旗标非数', () => {
+    expect(plan('browser')).toEqual({ ok: false, message: expect.stringContaining('missing <action>') })
+    expect(plan('browser nope')).toEqual({ ok: false, message: expect.stringContaining('unknown action') })
+    expect(plan('browser list --pth x')).toEqual({ ok: false, message: expect.stringContaining('unsupported option') })
+    expect(plan('browser list extra')).toEqual({ ok: false, message: expect.stringContaining('unexpected extra argument') })
+    expect(plan('browser press --slot b1 --times abc')).toEqual({ ok: false, message: expect.stringContaining('must be a number') })
+  })
+})
+
+describe('browser：轨迹 commands 白名单细粒度（`browser <action>`）', () => {
+  const profile = (commands: string[]) =>
+    ({ tools: ['serenity_bash'], commands }) as unknown as SerenityBashRunOptions['trajectoryConstraint']
+
+  it('条目 `browser shot` ⇒ 只放行 shot，其它动作 COMMAND_DENIED 126', async () => {
+    const tcProfile = profile(['browser shot'])
+    const ok = await runAsync('browser shot --slot b1', { trajectoryConstraint: tcProfile }, async () => 'shot ok')
+    expect(ok.exitCode).toBe(0)
+    const denied = await runAsync('browser list', { trajectoryConstraint: tcProfile })
+    expect(denied.exitCode).toBe(126)
+    expect(denied.stderr).toContain('COMMAND_DENIED')
+  })
+
+  it('条目 `browser` ⇒ 整条命令放行（全动作）', async () => {
+    const tcProfile = profile(['browser'])
+    expect((await runAsync('browser list', { trajectoryConstraint: tcProfile })).exitCode).toBe(0)
+    expect((await runAsync('browser doctor', { trajectoryConstraint: tcProfile })).exitCode).toBe(0)
+  })
+
+  it('同一机制对其它原生命令同样生效（`git status` 条目 ⇒ git log 被拒）', async () => {
+    const tcProfile = profile(['git status'])
+    expect((await runAsync('git status --short', { trajectoryConstraint: tcProfile })).exitCode).toBe(0)
+    const denied = await runAsync('git log', { trajectoryConstraint: tcProfile })
+    expect(denied.exitCode).toBe(126)
+    expect(denied.stderr).toContain('COMMAND_DENIED')
+  })
+
+  it('help 恒可用（不在白名单里也放行）', async () => {
+    const o = await runAsync('help browser', { trajectoryConstraint: profile(['browser shot']) })
+    expect(o.exitCode).toBe(0)
+    expect(o.stdout).toContain('Browser slot manager')
+  })
+})

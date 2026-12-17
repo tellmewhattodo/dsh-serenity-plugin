@@ -28,7 +28,7 @@ import { readFileSync } from 'node:fs'
 function renderShotReceipt(r: { rel: string; via: string; ms: number; rescued: boolean }): string {
   if (r.rescued) {
     return (
-      `[browser_slot] shot → ${r.rel} [via headless-rescue, ${r.ms}ms]\n` +
+      `[browser] shot → ${r.rel} [via headless-rescue, ${r.ms}ms]\n` +
       `⚠️ RESCUED, NOT THE ORIGINAL PAGE — the headed window could not produce a frame ` +
       `(screen locked / window occluded), so a separate headless browser opened the same URL and shot that. ` +
       `⇒ Same address, but **different session state**: no login, no scroll position, no form input, ` +
@@ -39,7 +39,7 @@ function renderShotReceipt(r: { rel: string; via: string; ms: number; rescued: b
     r.via === 'default'
       ? ''
       : ` (⚠️ NON-STANDARD PATH — window was likely locked/occluded; pixels may differ from a normal capture)`
-  return `[browser_slot] shot → ${r.rel} [via ${r.via}, ${r.ms}ms]${warn}`
+  return `[browser] shot → ${r.rel} [via ${r.via}, ${r.ms}ms]${warn}`
 }
 
 describe('补拍回执契约（⛔ 不许静默冒充原页面截图）', () => {

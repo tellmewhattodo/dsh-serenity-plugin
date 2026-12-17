@@ -124,24 +124,24 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
     // 白名单内的不得出现在 deny 里
     expect(deny).not.toContain('read')
     expect(deny).not.toContain('grep')
-    // 白名单外的必须出现（抽两个在册的常驻工具；v1.158.0 后注册面只剩 serenity_bash / browser_slot / im-bridge）
-    expect(deny).toContain('browser_slot')
+    // 白名单外的必须出现（v1.158.0 后注册面只剩 serenity_bash / im-bridge；im-bridge 另由 imBridge 源 deny）
+    expect(deny).toContain('im-bridge')
     expect(deny).toContain('serenity_bash')
   })
 
   it('🔴 改配置 ⇒ deny 清单当场跟着变（热加载的核心判据，不重启不重建）', () => {
     const { agent, calls } = fakeAgent(SESSION)
     syncToolVisibility(agent, root)
-    expect(calls[0]).toContain('browser_slot') // 初始：未授权 ⇒ 被 deny
+    expect(calls[0]).toContain('serenity_bash') // 初始：未授权 ⇒ 被 deny
 
     // 只改磁盘上的 `trajectory-constraint.json`，**不重启、不重建会话、不重新注册**
-    writeTools([...ALLOWED, 'browser_slot'])
+    writeTools([...ALLOWED, 'serenity_bash'])
     syncToolVisibility(agent, root) // 下一次 pre-step
 
     expect(calls.length, '配置变了却没有重新发 restrict —— 这就是"不热加载"').toBe(2)
-    expect(calls[1], '新授权的工具仍被 deny').not.toContain('browser_slot')
-    // 且本来就没授权的仍在 deny 里（不是"全清空"）
-    expect(calls[1]).toContain('serenity_bash')
+    expect(calls[1], '新授权的工具仍被 deny').not.toContain('serenity_bash')
+    // 且不是"全清空"（im-bridge 仍由 imBridge 源 deny）
+    expect(calls[1]).toContain('im-bridge')
   })
 
   it('幂等：配置没变 ⇒ 不重复发 restrict（deny 相同就跳过）', () => {
@@ -154,15 +154,15 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
 
   it('撤销授权 ⇒ 重新 deny（两个方向都钉，防只做"放开"不做"收回"）', () => {
     const { agent, calls } = fakeAgent(SESSION)
-    syncToolVisibility(agent, root) // 初始不含 browser_slot
+    syncToolVisibility(agent, root) // 初始不含 serenity_bash
     // 先放开
-    writeTools([...ALLOWED, 'browser_slot'])
+    writeTools([...ALLOWED, 'serenity_bash'])
     syncToolVisibility(agent, root)
-    expect(calls.at(-1)).not.toContain('browser_slot')
+    expect(calls.at(-1)).not.toContain('serenity_bash')
     // 再收回
     writeTools(ALLOWED)
     syncToolVisibility(agent, root)
-    expect(calls.at(-1), '收回授权后仍可见 —— 只做放开不做收回').toContain('browser_slot')
+    expect(calls.at(-1), '收回授权后仍可见 —— 只做放开不做收回').toContain('serenity_bash')
   })
 
   it('🔴 删掉 `trajectory-constraint.json` ⇒ 这条轨迹不再是 轨迹约束 ⇒ **既有约束被撤销**', () => {
@@ -172,7 +172,7 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
     expect(calls.length, '前置：先真发过一次 restrict').toBe(1)
     // 🔴 方案 C：诊断真相源已迁到统一表（`getToolVisibilityDiagnostics`）。
     //    这里判"该会话当前确实被收窄了"，而不是去问旧 Map 的键。
-    expect(getToolVisibilityDiagnostics().denyByKey[SESSION] ?? []).toContain('browser_slot')
+    expect(getToolVisibilityDiagnostics().denyByKey[SESSION] ?? []).toContain('serenity_bash')
 
     // 🔴 owner 语义：目录下有没有 `trajectory-constraint.json` **就是**全部判据 ⇒ 删文件 = 撤销约束
     unlinkSync(profilePath)
@@ -180,8 +180,8 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
 
     // ① 旧 restrict 必须被 dispose（⛔ 只是 `return` 会把隐藏永久留在这个会话上）
     expect(probe.disposed, '删掉 trajectory-constraint.json 后旧 restrict 未被撤销 —— 工具面永久收窄在一条普通轨迹上').toBe(1)
-    // ② 收窄面里不得再有轨迹约束带来的那部分（`browser_slot` 不再被 deny）
-    expect((getToolVisibilityDiagnostics().denyByKey[SESSION] ?? []).includes('browser_slot')).toBe(false)
+    // ② 收窄面里不得再有轨迹约束带来的那部分（`serenity_bash` 不再被 deny）
+    expect((getToolVisibilityDiagnostics().denyByKey[SESSION] ?? []).includes('serenity_bash')).toBe(false)
     // ③ 后续再同步仍幂等（已回到新目标态 ⇒ 不再发射）
     const before = calls.length
     syncToolVisibility(agent, root)
@@ -191,7 +191,7 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
     // ④ 反向可逆性：把 `trajectory-constraint.json` 放回去 ⇒ 约束**重新生效**（撤销不是单向闩锁）
     writeTools(ALLOWED)
     syncToolVisibility(agent, root)
-    expect((getToolVisibilityDiagnostics().denyByKey[SESSION] ?? []).includes('browser_slot')).toBe(true)
+    expect((getToolVisibilityDiagnostics().denyByKey[SESSION] ?? []).includes('serenity_bash')).toBe(true)
   })
 
   it('🔴 非轨迹约束会话 ⇒ 该**源**不贡献 deny（合并后不再能"数发射次数"）', () => {

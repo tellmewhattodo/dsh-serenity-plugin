@@ -32,7 +32,7 @@ import {
   type SlotLease,
   type SlotProcReading,
 } from '../src/browser/state.js'
-import { createBrowserSlotTool } from '../src/tools/browser-slot/index.js'
+import { BROWSER_CAPABILITY } from '../src/tools/browser-slot/index.js'
 
 const MIN = 60_000
 const NOW = 1_700_000_000_000
@@ -119,7 +119,7 @@ describe('forceReapText：告知必须能让人行动', () => {
     expect(t).toContain('profile dir is kept')
     expect(t).toContain('without re-login')
     // ③ 下次怎么避免
-    expect(t).toContain('browser_slot hold')
+    expect(t).toContain('browser hold')
     // ③ 怎么继续
     expect(t).toContain('acquire')
   })
@@ -135,7 +135,7 @@ describe('hold 上限', () => {
   })
 })
 
-describe('🔴 schema 层的键名冲突（本版真实翻过车）', () => {
+describe('🔴 参数键名冲突（本版真实翻过车；现为 doc 参数表）', () => {
   /**
    * 2026-11-24 实况：`hold` 初版把保活分钟数声明成 `for`，而 `wait` 早就占用了 `for`
    * （前缀字符串）。同一个 schema 对象里**两次声明同名键 ⇒ 后者覆盖前者** ⇒
@@ -143,12 +143,11 @@ describe('🔴 schema 层的键名冲突（本版真实翻过车）', () => {
    *
    * ⚠️ 为什么上面那些用例一条都没抓到：它们全是**纯函数**用例，从不构造工具。
    * 这正是本仓那条旧判据的现场 —— 「`defineTool` 创建即编译 ⇒ 必须有一条能构造出来的用例」。
+   * 2026-12-17：browser_slot 并入 serenity_bash 后参数表是 `doc.parameters`（帮助文档），
+   * 键名仍是能力读的 args 键；命令行旗标 `--hold-for` 不撞 `--for`。
    */
   function props(): Record<string, { type?: string }> {
-    const tool = createBrowserSlotTool({} as never) as unknown as {
-      parameters: { properties?: Record<string, { type?: string }> }
-    }
-    return tool.parameters.properties ?? {}
+    return BROWSER_CAPABILITY.doc.parameters ?? {}
   }
 
   it('保活键名是 `holdFor`（number），而 `for` 仍属 wait（string）', () => {
@@ -161,7 +160,7 @@ describe('🔴 schema 层的键名冲突（本版真实翻过车）', () => {
 
   it('告知文案教的旗标必须是真能用的那个（⛔ 不教 `--for`）', () => {
     const t = forceReapText(3, 34, 1)
-    expect(t).toContain('--holdFor')
+    expect(t).toContain('--hold-for')
     expect(t).not.toMatch(/--for\s*<分钟>/)
   })
 })

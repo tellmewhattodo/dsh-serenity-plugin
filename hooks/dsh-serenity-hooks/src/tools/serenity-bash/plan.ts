@@ -5,6 +5,8 @@
  */
 
 import { parseArgs } from './translate.js'
+import { SERENITY_BASH_COMMAND_NAMES } from './registry.js'
+import { SLOT_ACTIONS } from '../../browser/actions.js'
 
 export interface SerenityCommandPlan {
   /** 原生命令名（与 `native.ts` 的 SERENITY_CAPABILITIES 键同名） */
@@ -47,6 +49,56 @@ const TRAJECTORY_ACTIONS = ['list', 'show', 'create', 'use', 'rebuild', 'archive
 const ADMIN_DOMAINS = ['config', 'msm'] as const
 const ADMIN_CONFIG_ACTIONS = ['docs', 'view', 'guide', 'validate', 'apply', 'list'] as const
 const ADMIN_MSM_ACTIONS = ['register', 'deregister', 'check', 'guide', 'catalog', 'ccc-config'] as const
+
+// `browser <action>` 的选项表（2026-12-17，browser_slot 并入 serenity_bash）
+const BROWSER_BOOL_FLAGS = ['--wait', '--visual', '--all', '--accept'] as const
+const BROWSER_VALUE_FLAGS = [
+  '--slot', '--reason', '--url', '--target', '--match', '--js', '--out', '--name',
+  '--text', '--xy', '--script', '--ref', '--value', '--key', '--to', '--for', '--from', '--prompt',
+] as const
+const BROWSER_NUMBER_FLAGS = ['--hold-for', '--scale', '--max', '--timeout', '--times', '--delta', '--steps', '--limit'] as const
+const BROWSER_REPEAT_FLAGS = ['--earg', '--file'] as const
+
+/** 命令行旗标 → 能力读的参数键（只有 `--hold-for` 与旧参数键不同名） */
+function browserArgKey(flag: string): string {
+  return flag === '--hold-for' ? 'holdFor' : flag.slice(2)
+}
+
+/**
+ * 校验 `trajectory.json` 的 `commands` 白名单条目：命令名，或原生命令的 `<命令> <子命令>`。
+ * 返回 null = 合法；否则返回一句人话（调用方拼上"commands \"<条目>\""）。
+ */
+export function checkCommandWhitelistEntry(entry: string): string | null {
+  const parts = entry.trim().split(/\s+/)
+  const name = parts[0] ?? ''
+  if (name === '') return 'is empty'
+  if (!SERENITY_BASH_COMMAND_NAMES.includes(name)) return 'is not a serenity_bash command (see `help`)'
+  if (parts.length === 1) return null
+  const sub = parts.slice(1).join(' ')
+  const known = knownSubcommandsOf(name)
+  if (known === null) return name === 'msm' ? null : `"${name}" takes no subcommands`
+  return known.includes(sub) ? null : `subcommand "${sub}" is not a valid subcommand of ${name}`
+}
+
+/** 该原生命令的合法子命令串；null = 没有固定清单（msm 任意名 / 文件命令无子命令） */
+function knownSubcommandsOf(command: string): readonly string[] | null {
+  switch (command) {
+    case 'dashboard': return DASHBOARD_ACTIONS
+    case 'praxis': return PRAXIS_SECTIONS
+    case 'ontology': return ONTOLOGY_COMMANDS
+    case 'git': return GIT_ACTIONS
+    case 'localstore': return LOCALSTORE_ACTIONS
+    case 'skill': return SKILL_ACTIONS
+    case 'trajectory': return TRAJECTORY_ACTIONS
+    case 'browser': return SLOT_ACTIONS
+    case 'admin':
+      return [
+        ...ADMIN_CONFIG_ACTIONS.map((a) => `config ${a}`),
+        ...ADMIN_MSM_ACTIONS.map((a) => `msm ${a}`),
+      ]
+    default: return null
+  }
+}
 
 /** 该 flags 里有没有未声明的选项名（未声明的拼写错误不能被静默忽略） */
 function unexpectedFlag(flags: Map<string, string | true>, allowed: readonly string[]): string | null {
@@ -431,6 +483,41 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       const name = strFlag(p.flags, '--name')
       if (name !== undefined) a.name = name
       return { ok: true, plan: { command: 'diagram', args: a, guardPaths: [], subcommand: '(draw)' } }
+    }
+    // ── browser（2026-12-17：browser_slot 并入 serenity_bash 的原生命令） ───────
+    case 'browser': {
+      const p = parseArgs(args, {
+        bool: [...BROWSER_BOOL_FLAGS],
+        value: [...BROWSER_VALUE_FLAGS, ...BROWSER_NUMBER_FLAGS],
+        repeat: [...BROWSER_REPEAT_FLAGS],
+      })
+      if (typeof p === 'string') return invalid(`browser: ${p}`)
+      const [action, ...extra] = p.positional
+      if (action === undefined) return invalid(`browser: missing <action> (${SLOT_ACTIONS.join('|')})`)
+      if (!(SLOT_ACTIONS as readonly string[]).includes(action)) {
+        return invalid(`browser: unknown action: ${action} (${SLOT_ACTIONS.join('|')})`)
+      }
+      if (extra.length > 0) return invalid(`browser ${action}: unexpected extra argument: ${extra[0]!}`)
+      const a: Record<string, unknown> = { action }
+      for (const f of BROWSER_BOOL_FLAGS) {
+        if (p.flags.has(f)) a[browserArgKey(f)] = true
+      }
+      for (const f of BROWSER_VALUE_FLAGS) {
+        const v = strFlag(p.flags, f)
+        if (v !== undefined) a[browserArgKey(f)] = v
+      }
+      for (const f of BROWSER_NUMBER_FLAGS) {
+        const raw = strFlag(p.flags, f)
+        if (raw === undefined) continue
+        const n = Number(raw)
+        if (!Number.isFinite(n)) return invalid(`browser ${action}: ${f} must be a number (got: ${raw})`)
+        a[browserArgKey(f)] = n
+      }
+      for (const f of BROWSER_REPEAT_FLAGS) {
+        const list = p.repeated.get(f)
+        if (list !== undefined && list.length > 0) a[browserArgKey(f)] = list
+      }
+      return { ok: true, plan: { command: 'browser', args: a, guardPaths: [], subcommand: action } }
     }
     default:
       return invalid(`unknown native command: ${command}`)

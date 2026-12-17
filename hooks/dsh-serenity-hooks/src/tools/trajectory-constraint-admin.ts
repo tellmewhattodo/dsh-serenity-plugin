@@ -20,7 +20,7 @@ import { listTrajectoryConstraints, TRAJECTORY_CONSTRAINT_FILENAME } from '../tr
 import { TRAJECTORY_FILENAME, TRAJECTORY_LEGACY_FILENAMES } from '../trajectory/policy/files.js'
 import { hasTrajectoryPrompt, TRAJECTORY_PROMPT_FILENAME } from '../trajectory/prompt.js'
 import { loadMsmEntries } from './msm/service.js'
-import { SERENITY_BASH_COMMAND_NAMES } from './serenity-bash/registry.js'
+import { checkCommandWhitelistEntry } from './serenity-bash/plan.js'
 
 /**
  * 轨迹约束 定义教程：**只讲「限制面」**（约束面 / 双白名单 / 纪律参与项 / 路由）。
@@ -103,8 +103,8 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
 
   🔴🔴 **管辖范围（2026-11-17 限定，此前这句话说得太满）**：
      \`tools\` 只管辖**本插件（ACC）贡献的工具**（v1.158.0 起注册面 3 个：
-     \`serenity_bash\` 常驻（唯一 ACC 操作入口，其余能力包括 diagram 都是它的原生命令）／\`browser_slot\` 常驻；
-     \`im-bridge\` 按条件出现）。
+      \`serenity_bash\` 常驻（唯一 ACC 操作入口，其余能力包括 diagram／browser 都是它的原生命令）；
+      \`im-bridge\` 按条件出现）。
      **宿主平台自带的工具恒可用、不受这份声明约束** —— 例：\`read\`/\`write\`/\`grep\`/\`glob\` 这类基础工具、
      \`todo_write\`、目标类（\`create_goal\`/\`get_goal\`/\`update_goal\`）、\`present\`、
      子代理类（\`subagent\`/\`subagent_fork\`/\`list_agents\`/\`interrupt_agent\`/\`send_message\`）、
@@ -132,6 +132,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   - **不写** ⇒ 不收窄（全部命令可用）
   - \`"commands": []\` ⇒ 除恒可用的 \`help\` 外全拒
   - \`"commands": ["ls","tree",...]\` ⇒ 只允许列出的 \`serenity_bash\` 命令；越权 ⇒ stderr \`COMMAND_DENIED\`（退出码 126）
+  - 条目也可细到原生命令的子动作：\`"commands": ["browser shot", "browser list"]\` ⇒ 只放行那两个动作（写整条 \`"browser"\` = 放行全部动作；两者命中任一即可）
   - 只在给了 \`serenity_bash\` 工具的前提下有意义（没给工具本来就看不见它）
   - 合法命令名以 \`help\` 的同一张表为准（本处不抄第二份清单）
 
@@ -201,9 +202,8 @@ export function validateTrajectoryConstraint(root: string): JsonValue {
     }
     // 命令级白名单（v1.154.0）：命令名拼错 ⇒ 那条配置永远匹配不上 ⇒ 点名（静默不生效比报错更坏）
     for (const c of p.commands ?? []) {
-      if (!SERENITY_BASH_COMMAND_NAMES.includes(c)) {
-         issues.push(`trajectory "${p.code}": commands "${c}" is not a serenity_bash command (see \`help\`)`)
-      }
+      const problem = checkCommandWhitelistEntry(c)
+      if (problem !== null) issues.push(`trajectory "${p.code}": commands "${c}" ${problem}`)
     }
     // 🔴 2026-10-28（cheap-worker 下线）：此处原有「`p.model` 必须在 `cheap-worker.models` 白名单内」
     //   一条校验 —— 白名单随工具一起删除 ⇒ **它失去了判据来源**。

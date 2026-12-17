@@ -52,6 +52,7 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'trajectory', usage: 'trajectory <list|show|create|use|rebuild|archive|uid|send-now|send-later|cro-guide|resident> [...]', summary: 'cognitive trajectory lifecycle and delivery', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['create', 'use', 'archive', 'rebuild', 'send-now', 'send-later'] },
   { name: 'admin', usage: 'admin <config|msm> <action> [args...] [--chapter C] [--name N] [--path P] [--category C] [--description D] [--skill S] [--flags JSON] [--usage U]', summary: 'CCC administration: config (docs/view/guide/validate/apply/list) / msm registry (register/deregister/check/guide/catalog/ccc-config)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['msm register', 'msm deregister'] },
   { name: 'diagram', usage: "diagram '<source>' [--width N] [--name X]", summary: 'draw a diagram (tag-format source) and show it in the conversation', write: false, pathArgs: [], kind: 'native' },
+  { name: 'browser', usage: 'browser <action> [--slot b1] [--flag value] ...', summary: 'browser slot manager and page control (30 actions: slots / pages / extensions; run `help browser`)', write: false, pathArgs: [], kind: 'native' },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]
 
@@ -112,7 +113,7 @@ export function serenityBashToolDescription(): string {
     + 'globbing, assignments, control flow, or multiple commands. '
     + 'Relative paths resolve against the CCC root (the only cwd); escaping the root is blocked. '
     + 'All commands are native to serenity_bash; no other ACC tool exists. '
-    + 'Returns stdout/stderr text like bash; a non-zero exit is reported as `[exit code: N]`. '
+    + 'Returns bash-like stdout/stderr; a non-zero exit is reported as `[exit code: N]`. '
     + 'Write the command itself — do not prefix it with `serenity_bash`. '
     + `Commands: ${SERENITY_BASH_COMMANDS.map((c) => c.name).join(', ')} (run \`help <command>\` for usage).`
 }

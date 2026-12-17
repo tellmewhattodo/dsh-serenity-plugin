@@ -51,9 +51,9 @@ describe('invariant: 清单与注册工具一致性', () => {
     ]) {
       expect(REGISTERED_TOOLS as readonly string[], `${retired} 是旧工具，不应再注册`).not.toContain(retired)
     }
-    // v1.128.0：browser_slot 必须在**常驻段**（它的价值恰在"使用者没想到的时候"，
-    // 条件出现等于不存在）
-    expect(pinned).toContain('browser_slot')
+    // 2026-12-17：browser_slot 并入 serenity_bash（`browser` 原生命令）⇒ 不得再出现在注册表里
+    //    （正控 = serenity_bash 在 pinned，见上）
+    expect(REGISTERED_TOOLS as readonly string[]).not.toContain('browser_slot')
     // 🔴 v1.137.12：`reconstruct` 工具面已删除 ⇒ 反向钉：它**不得**再出现在清单或条件段里。
     //    这条防的是"删了工具忘了改清单"与"清单改回来了工具却不在"两个方向。
     expect(REGISTERED_TOOLS as readonly string[]).not.toContain('reconstruct')
@@ -108,7 +108,8 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
     )
     writeFileSync(pkgJson, JSON.stringify({ description: `工作区：${n} 个工具（${list}）` }))
     // 标题里的中文数随工具数走（2026-10-28：cheap-worker 下线后 14→13，写死即假绿）
-    const cn = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
+    // 🔴 与 `invariant.ts` 的 cnNumberOf 同口径：带量词「个」时 2 读「两」不是「二」
+    const cn = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十']
     const countCn = n <= 10 ? cn[n] : n < 20 ? `十${cn[n - 10]}` : `二十${n === 20 ? '' : cn[n - 20]}`
     const heading = `### 4.1 ${countCn}个工具（其中${condCn}个按条件出现）\n\n| 工具 |\n|---|\n`
     writeFileSync(readmeA, `## 3\n\n${heading}`)
@@ -170,7 +171,7 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
   it('负控 ③「标题没跟上」：README §4.1 的中文数少一个 ⇒ 必须报（错值按当前工具数推）', () => {
     const f = makeCorrectSurfaces(REGISTERED_TOOLS)
     // 正确的标题由 makeCorrectSurfaces 生成；这里用**另一个**中文数（少一个）覆盖它
-    const cn = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
+    const cn = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十']
     const n = REGISTERED_TOOLS.length
     const toCn = (k: number): string => (k <= 10 ? cn[k]! : k < 20 ? `十${cn[k - 10]!}` : `二十${cn[k - 20] ?? ''}`)
     const wrongHeading = toCn(n - 1)
@@ -183,10 +184,10 @@ describe('invariant: 声明面散文被钉住（v1.56.2）', () => {
 
   it('负控 ④ 清单与 REGISTERED_TOOLS 不同长 ⇒ 必须报', () => {
     const f = makeCorrectSurfaces(REGISTERED_TOOLS)
-    const short = REGISTERED_TOOLS.slice(0, 2)
+    const short = REGISTERED_TOOLS.slice(0, REGISTERED_TOOLS.length - 1)
     writeFileSync(
       f.manifest,
-      JSON.stringify({ id: 'x', description: `2 个工具（${short.join('/')}）`, contributes: { tools: [...short] } }),
+      JSON.stringify({ id: 'x', description: `${short.length} 个工具（${short.join('/')}）`, contributes: { tools: [...short] } }),
     )
     const issues = assertManifestProse(f.manifest, [f.readmeA, f.readmeB])
     expect(issues.some((i) => i.includes('同长'))).toBe(true)

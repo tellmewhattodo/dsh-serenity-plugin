@@ -255,13 +255,13 @@ export function nudgeText(
   policy: SlotPolicy,
 ): string {
   const head = `[slot-watchman] slot ${slotLabel(slot)} (port ${slotPort(slot)}) needs your action.`
-  const rel = `  You hold it — **release as soon as you are done**: \`browser_slot release ${slotLabel(slot)}\``
+  const rel = `  You hold it — **release as soon as you are done**: \`browser release --slot ${slotLabel(slot)}\``
   if (state === 'orphaned') {
     return (
       `${head}\n` +
       `  What: the Chrome process for this slot is gone.\n` +
       `  ⚠️ If you still need it, further calls will fail — it will NOT recover by itself.\n` +
-      `  ⇒ Do this: \`browser_slot release ${slotLabel(slot)}\` to hand it back, then \`acquire\` a fresh slot.\n` +
+      `  ⇒ Do this: \`browser release --slot ${slotLabel(slot)}\` to hand it back, then \`browser acquire\` a fresh slot.\n` +
       `${rel}`
     )
   }
@@ -335,7 +335,7 @@ export function forceReapText(
     `[slot-watchman] slot ${slotLabel(slot)} was **force-reclaimed** (idle ${idleMin}m, nudged ${nudges}x before).\n` +
     `  · Your browser is closed. **The profile dir is kept** ⇒ login sessions survive; re-acquire without re-login.\n` +
     `  · If this was a false kill (long download, slow query), hold it next time:\n` +
-    `      \`browser_slot hold --slot ${slotLabel(slot)} --reason "<what you are doing>" --holdFor <minutes>\`\n` +
+    `      \`browser hold --slot ${slotLabel(slot)} --hold-for <minutes> --reason "<what you are doing>"\`\n` +
     `  · To continue: just \`acquire\` again.\n` +
     `  Why me: the idle threshold is ${Math.round(policy.idleKillMs / 60_000)}m — `
     + `a browser actually doing work does not go silent that long.`

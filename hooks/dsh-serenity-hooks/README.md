@@ -166,11 +166,11 @@ my-container/
 
 ## 4 工具与命令参考
 
-### 4.1 三个工具（其中一个按条件出现）
+### 4.1 两个工具（其中一个按条件出现）
 
-注册面只有 **3 个工具**：常驻的 `serenity_bash` 与 `browser_slot`，以及按条件出现的 `im-bridge`。
+注册面只有 **2 个工具**：常驻的 `serenity_bash`，以及按条件出现的 `im-bridge`。
 
-ACC 的能力**全部是 `serenity_bash` 的原生命令**——文件操作、仪表、git、MSM、凭据、技能、轨迹、容器管理
+ACC 的能力**全部是 `serenity_bash` 的原生命令**——文件操作、仪表、git、MSM、凭据、技能、轨迹、容器管理、浏览器
 都经同一个命令入口调用（§4.3）。没有「被隐藏的旧工具」这回事：不存在另外注册、模型侧藏起来、
 再由 `serenity_bash` 代理调用的一层；每条命令的完整说明就是 `help <command>` 打出来的那份。
 
@@ -211,24 +211,27 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | 认知轨迹：建／看／切换／原地重建／归档／**未来某刻唤醒**（`send-later`）／**即时递话**（`send-now`） |
 | `admin <config\|msm> <action>` | 机务舱：`config`（说明目录／轨迹约束／当前配置）＋ `msm`（注册表管理） |
 | `diagram '<source>' [--width N] [--name X]` | 标签源码 → 图，进程内光栅化并贴进对话（不起浏览器、不落文件） |
+| `browser <action> [--slot b1] [--flag value]` | 浏览器槽位管理器（最多 20 个独立 Chrome）＋ 页面操作＋扩展：`acquire`/`release`/`list` 等槽位动作与 `open`/`goto`/`ax`/`shot`/`click` 等页面动作；`help browser` 列全 30 个动作。槽位有归属、有状态；忘了归还时看守会提醒占用它的会话 |
 
 **只读清单**：`sort`/`grep`/`awk` 一类不存在——需要时用 `find`、`ls -l`、`info` 或读文件工具。
 
-### 4.4 不并入 `serenity_bash` 的两个工具
+### 4.4 不并入 `serenity_bash` 的工具
 
-以下两个工具保持独立注册（与 bash 语法不兼容）；其中 `browser_slot` 常驻，`im-bridge` 按条件：
+只有 `im-bridge` 保持独立注册（与 bash 语法不兼容，且按条件出现）：
 
 | 工具 | 能做什么 |
 |---|---|
-| `browser_slot` | 浏览器槽位管理器（最多 20 个独立 Chrome）：`acquire` / `list` / `release` ＋ 19 个页面动作。槽位有归属、有状态；忘了归还时看守会提醒占用它的会话 |
 | `im-bridge`（按条件） | 给联系人发消息（微信／飞书）：文本、文件、联系人、通道状态。要有已启用的 IM 通道才注册 |
+
+（`browser_slot` 已并入 `serenity_bash`，命令名 `browser`；旧工具名不再注册。）
 
 按条件出现的工具：条件不满足时根本不注册（AI 看不到，也不占上下文）。
 
 ### 4.5 轨迹级约束动作
 
 `trajectory.json` 里可以给一条轨迹收窄权限：`tools`（工具白名单）与**命令级** `commands`
-（`serenity_bash` 的命令白名单，三态同 `tools`：缺省不收窄／`[]` 除 `help` 外全拒／非空只列出）；
+（`serenity_bash` 的命令白名单，三态同 `tools`：缺省不收窄／`[]` 除 `help` 外全拒／非空只列出；
+条目还可细到原生命令的子动作，如 `"browser shot"`，写整条 `"browser"` = 放行它的全部动作）；
 越权调用 ⇒ `COMMAND_DENIED`（退出码 126），`help` 恒可用。
 `admin config validate` 会查未知命令名，`admin config list` 摘要含 `commands` 列。
 
@@ -353,7 +356,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 安全模式开着。这是设计，不是故障：关掉胶囊里的 SAFE 滑块，原生 `bash` 回来；`serenity_bash` 无论开关都在。
 
 **AI 的工具清单里为什么只有 `serenity_bash`？**
-注册面就 3 个工具：`serenity_bash` 常驻，`browser_slot` 常驻，`im-bridge` 按条件出现。
+注册面就 2 个工具：`serenity_bash` 常驻，`im-bridge` 按条件出现。
 ACC 的每项能力都是 `serenity_bash` 的原生命令（§4.3）——不是「另外注册后被隐藏、再由它代理」：
 模型只面对一套 bash 式命令语汇与一套退出码。
 

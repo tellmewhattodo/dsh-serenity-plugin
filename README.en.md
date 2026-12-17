@@ -218,13 +218,13 @@ lose nothing.
 
 ## 4 Tools and command reference
 
-### 4.1 Three tools (one of them conditional)
+### 4.1 Two tools (one of them conditional)
 
-Only **3 tools** are registered: the always-on `serenity_bash` and `browser_slot`, plus the conditional
+Only **2 tools** are registered: the always-on `serenity_bash`, plus the conditional
 `im-bridge`.
 
 Every ACC capability is a **native command of `serenity_bash`** — file operations, instruments, git,
-MSMs, credentials, skills, trajectories and container administration all go through one command entry
+MSMs, credentials, skills, trajectories, container administration and the browser all go through one command entry
 (§4.3). There is no layer of "hidden old tools": nothing else is registered, hidden from the model and
 then proxied by `serenity_bash`. Each command's full documentation is exactly what
 `help <command>` prints.
@@ -273,19 +273,20 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | cognitive trajectory: create / show / switch / in-place rebuild / archive / **wake at a future instant** (`send-later`) / **deliver right now** (`send-now`) |
 | `admin <config\|msm> <action>` | the maintenance bay: `config` (manual index / trajectory constraint / current values) + `msm` (registry management) |
 | `diagram '<source>' [--width N] [--name X]` | tag source → diagram, rasterized in-process and shown in the conversation (no browser, no file) |
+| `browser <action> [--slot b1] [--flag value]` | browser slot manager (up to 20 independent Chromes) + page control + extensions: slot actions (`acquire`/`release`/`list`…) and page actions (`open`/`goto`/`ax`/`shot`/`click`…); `help browser` lists all 30 actions. Slots carry ownership and state; if you forget to release one, the watchman nudges the session holding it |
 
 **Read-only note**: things like `sort`/`grep`/`awk` do not exist — use `find`, `ls -l`, `info`, or
 the file-read tool when you need them.
 
-### 4.4 Two tools not merged into `serenity_bash`
+### 4.4 The tool not merged into `serenity_bash`
 
-These two stay registered on their own (incompatible with bash syntax); `browser_slot` is always on,
-`im-bridge` is conditional:
+Only `im-bridge` stays registered on its own (incompatible with bash syntax, and conditional):
 
 | Tool | What it does |
 |---|---|
-| `browser_slot` | browser slot manager (up to 20 independent Chromes): `acquire` / `list` / `release` plus 19 page actions. Slots carry ownership and state; if you forget to release one, the watchman nudges the session holding it |
 | `im-bridge` (conditional) | send messages to contacts (WeChat / Feishu): text, files, contacts, channel status. Registered only when an IM channel is enabled |
+
+(`browser_slot` was merged into `serenity_bash` as the `browser` command; that tool name is no longer registered.)
 
 Conditional tools are not registered at all when their condition is unmet (the agent cannot see them,
 and they cost no context).
@@ -294,7 +295,9 @@ and they cost no context).
 
 `trajectory.json` can narrow a trajectory's permissions: `tools` (tool allow-list) and the
 **command-level** `commands` (the `serenity_bash` command allow-list; same three states as `tools`:
-absent = no narrowing / `[]` = refuse everything except `help` / non-empty = only those listed).
+absent = no narrowing / `[]` = refuse everything except `help` / non-empty = only those listed;
+an entry may also narrow a native command to one sub-action, e.g. `"browser shot"`, while a bare
+`"browser"` allows all of its actions).
 Out-of-bounds calls ⇒ `COMMAND_DENIED` (exit code 126); `help` is always available.
 `admin config validate` checks unknown command names, and
 `admin config list` includes a `commands` column in its summary.
@@ -447,7 +450,7 @@ Safe mode is on. That is by design, not a fault: turn the SAFE slider off and na
 `serenity_bash` is available either way.
 
 **Why does the agent's tool list contain only `serenity_bash`?**
-Only 3 tools are registered: `serenity_bash` and `browser_slot` always on, `im-bridge`
+Only 2 tools are registered: `serenity_bash` always on, `im-bridge`
 conditional. Every ACC capability is a native command of `serenity_bash` (§4.3) — not a separately
 registered tool that gets hidden and then proxied: the model faces one bash-style command vocabulary
 and one set of exit codes.

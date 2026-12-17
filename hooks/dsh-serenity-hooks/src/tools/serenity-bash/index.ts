@@ -6,7 +6,7 @@
  * v1.155.0-dev（owner 2026-12-16 令）：删掉 `description` 参数（省注意力；只留 `command` 一个必填参数）。
  * v1.158.0（owner 2026-12-16 19:28 令，**当前模型**）：ACC 的能力是它的**原生命令**，不是被隐藏的别的工具 ——
  *   执行走 `runSerenityBashAsync` ＋ `native.ts`（直接调各能力的 `run`，不经工具对象）；
- *   插件只注册 3 个工具（serenity_bash / browser_slot / im-bridge）；diagram 是 serenity_bash 的常驻原生命令。
+ *   插件只注册 2 个工具（serenity_bash / im-bridge〔条件〕）；diagram／browser 都是 serenity_bash 的常驻原生命令。
  * 注册在 src/index.ts 的 config.tools 块；工具名同时登记在 kernel/invariant.ts 与 dsh.plugin.json。
  */
 

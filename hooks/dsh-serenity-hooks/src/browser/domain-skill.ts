@@ -448,7 +448,7 @@ export function snippetTail(cccRoot: string, urlOrHost: string): string {
       )
     }
     lines.push(
-      `  用法：读一份说明书里对它的说明，再自己决定要不要 \`browser_slot eval --js "<片段内容>"\`。\n` +
+      `  用法：读一份说明书里对它的说明，再自己决定要不要 \`browser eval --slot b1 --js "<片段内容>"\`。\n` +
         `  ⛔ 片段**不会自动执行** —— 它只是文本。`,
     )
     return lines.join('\n') + '\n'
@@ -635,4 +635,3 @@ export function domainSkillPrompt(cccRoot: string): string {
     return ''
   }
 }
-

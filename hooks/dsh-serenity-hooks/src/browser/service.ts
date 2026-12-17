@@ -102,83 +102,9 @@ import { pruneAx, refToBackendId, type AxLine } from './ax.js'
 import { explainWaitTimeout, parseWaitSpec, type WaitSpec } from './wait-spec.js'
 import { judgeHit, renderHit, type HitVerdict } from './hit-test.js'
 
-/**
- * 动作枚举（对外暴露的唯一清单）
- *
- * 🔴 v1.129.0（owner 2026-11-10 令「所有浏览器能力都集中到这个 browser_slot」）：
- *    **前 6 个管槽位，后 9 个管页面，最后 2 个管扩展** —— 三组各归一层，⛔ 不混。
- *
- *    分组不是装饰：它们失效的面完全不同（槽位层看进程/端口，页面层看 CDP，
- *    扩展层看子进程）。一个读数在哪个组里，决定了它坏了该往哪儿查。
- *
- * ⚠️ 页面组**必须带 `--slot`**（⛔ 不用裸端口）：槽位号是循环复用的，
- *    裸端口会让「这是谁的浏览器」变成一个隐含状态。
- *    先例 `browser` MSM 收 `--port=` —— 那正是它和槽位体系断开的那个口子。
- */
-export const SLOT_ACTIONS = [
-  // ① 槽位层
-  'acquire',
-  'release',
-  'list',
-  'status',
-  'reap',
-  'hold',
-  'doctor',
-  // ② 页面层（CDP）—— 全部要求 --slot
-  'targets',
-  'open',
-  'goto',
-  'eval',
-  'text',
-  'html',
-  'shot',
-  'reload',
-  'close',
-  'click',
-  // ②b 高阶页面动作（v1.130.0：键盘/填值/滚动/等待/拖拽/AX/上传/下载/dialog）
-  'ax',
-  'press',
-  'type',
-  'fill',
-  'scroll',
-  'wait',
-  'drag',
-  'upload',
-  'downloads',
-  'dialog',
-  // ②c v1.139.12：元素级放大取证（owner 2026-11-30「验证码要图片放大」＋「要指定到具体的内容 dom」）
-  'zoom',
-  // ③ 扩展层
-  'ext-list',
-  'ext',
-] as const
-export type SlotAction = (typeof SLOT_ACTIONS)[number]
-
-/** 哪些动作需要 `--slot`（页面层 + ext 需要，槽位层不需要） */
-export const ACTIONS_NEED_SLOT: ReadonlySet<SlotAction> = new Set<SlotAction>([
-  'targets',
-  'open',
-  'goto',
-  'eval',
-  'text',
-  'html',
-  'shot',
-  'reload',
-  'close',
-  'click',
-  'ax',
-  'press',
-  'type',
-  'fill',
-  'scroll',
-  'wait',
-  'drag',
-  'upload',
-  'downloads',
-  'dialog',
-  'zoom',
-  'ext',
-])
+// 动作清单搬进 `browser/actions.ts`（plan.ts 也要校验 —— 不带 CDP 依赖）；此处重导出保持旧导入路径可用
+export { SLOT_ACTIONS, ACTIONS_NEED_SLOT } from './actions.js'
+export type { SlotAction } from './actions.js'
 
 /** 一次采样缓存（进程内）：CPU 是增量读数，必须有上一次才成立 */
 const sampleCache = new Map<number, ProcSample>()
@@ -351,7 +277,7 @@ export async function acquireSlot(input: AcquireInput): Promise<AcquireResult> {
       reused: false,
       detail:
         `All 20 slots are taken, ⛔ refusing to lease another.\n` +
-        `  ⇒ See who holds them: \`browser_slot list\`; hand one back with \`release <slot>\`.\n` +
+        `  ⇒ See who holds them: \`browser list\`; hand one back with \`browser release --slot <b1..b20>\`.\n` +
         `  ⚠️ A full house is usually not "high demand" but **someone forgot to release** — look at the largest idleMin row.`,
     }
   }
@@ -361,7 +287,7 @@ export async function acquireSlot(input: AcquireInput): Promise<AcquireResult> {
       slot: -picked,
       state: 'leased',
       reused: false,
-      detail: `Slot ${slotLabel(-picked)} is taken (⛔ not preempting). Use \`browser_slot list\` to see the owner, or omit --slot to let the system pick.`,
+      detail: `Slot ${slotLabel(-picked)} is taken (⛔ not preempting). Use \`browser list\` to see the owner, or omit --slot to let the system pick.`,
     }
   }
 
@@ -394,7 +320,7 @@ export async function acquireSlot(input: AcquireInput): Promise<AcquireResult> {
     reused: false,
     detail:
       `${launched.detail}\n` +
-      `🔴 **You must hand it back**: \`browser_slot release ${slotLabel(n)}\`\n` +
+      `🔴 **You must hand it back**: \`browser release --slot ${slotLabel(n)}\`\n` +
       `  If you forget, the watchman will nudge you once it sits idle — by then you may have moved on.`,
   }
 }
@@ -519,7 +445,7 @@ async function ensureRunning(
       detail:
         `Slot ${slotLabel(n)} is in **launch backoff** (${Math.ceil(wait / 1000)}s left).\n` +
         `  🔴 Cause: this slot failed to start repeatedly. ⇒ Retrying pays a full re-check again (seconds) and **is indistinguishable in the readings**.\n` +
-        `  ⇒ Find the root cause first: \`browser_slot doctor\` for pidDrift and log paths; or use another slot.`,
+        `  ⇒ Find the root cause first: \`browser doctor\` for pidDrift and log paths; or use another slot.`,
     }
   }
   const launched = await launchSlotWithPolicy(n)
@@ -637,7 +563,7 @@ export function releaseSlot(
       ok: false,
       detail:
         `Slot ${slotLabel(target)} is not yours (owner: ${lease.trajectory || lease.sessionId || 'unknown'}).\n` +
-        `  ⛔ Not releasing on someone else's behalf — they may be using it. If you are sure it is abandoned, use \`browser_slot reap <slot>\` (watchman action, records a reason).`,
+        `  ⛔ Not releasing on someone else's behalf — they may be using it. If you are sure it is abandoned, use \`browser reap --slot <slot>\` (watchman action, records a reason).`,
       released: false,
     }
   }
@@ -993,14 +919,14 @@ export function assertSlotOwned(root: string, slot: number, sessionId: string): 
   const lease = readLedger().leases[String(slot)]
   if (!lease) {
     throw new Error(
-      `Slot ${slotLabel(slot)} is not leased right now ⇒ \`browser_slot acquire\` one first.\n` +
+      `Slot ${slotLabel(slot)} is not leased right now ⇒ \`browser acquire\` one first.\n` +
         `  ⛔ Not auto-leasing for you: lease-and-forget is exactly the shape of the 2026-11-09 36-hour power incident.`,
     )
   }
   if (sessionId === '' || lease.sessionId !== sessionId) {
     throw new Error(
       `Slot ${slotLabel(slot)} is not yours (owner ${lease.sessionId || '(none)'}) ⇒ refusing the operation.\n` +
-        `  ⇒ Find your own with \`browser_slot list\`; to open a new one use \`browser_slot acquire\`.\n` +
+        `  ⇒ Find your own with \`browser list\`; to open a new one use \`browser acquire\`.\n` +
         `  ⚠️ A hard refusal is deliberate: allowing it would make "who drives whose browser" unanswerable.`,
     )
   }
@@ -1032,7 +958,7 @@ export async function resolveTarget(
   if (!opts.target && !opts.match) {
     throw new Error(
       `⛔ needs --target=<targetId> or --match=<URL or title substring>.\n` +
-        `  ⇒ Run \`browser_slot targets --slot b1\` to see what is there, or just pass --match=example.com`,
+        `  ⇒ Run \`browser targets --slot b1\` to see what is there, or just pass --match=example.com`,
     )
   }
   // 身份直通：⛔ 不去列 targets（少一次 CDP 往返，也避免"列的时候恰好变了"）
@@ -1333,7 +1259,7 @@ export async function slotShot(
   const url = await pageUrl(slot, targetId)
   if (url === '') {
     throw new Error(
-      '[browser_slot] shot 原页面取不到帧，且读不到它的当前地址 ⇒ 无法补拍。' +
+      '[browser] shot 原页面取不到帧，且读不到它的当前地址 ⇒ 无法补拍。' +
         '（锁屏时最常见；解锁屏幕或换一个能读地址的目标）',
     )
   }
@@ -1341,7 +1267,7 @@ export async function slotShot(
   const res = await headlessShot(url)
   if (res.data === '') {
     throw new Error(
-      `[browser_slot] shot 原页面取不到帧（锁屏/遮挡），补拍也失败：${res.error ?? '未知原因'}。` +
+      `[browser] shot 原页面取不到帧（锁屏/遮挡），补拍也失败：${res.error ?? '未知原因'}。` +
         `这不是超时问题——该档在窗口不可见时不提交帧。`,
     )
   }
@@ -1395,7 +1321,7 @@ export function needBackendId(args: Record<string, unknown>): number {
   const ref = typeof args.ref === 'string' ? args.ref : ''
   if (!ref) {
     throw new Error(
-      `⛔ needs --ref=<eNNN> (run \`browser_slot ax\` to get a ref first).\n` +
+      `⛔ needs --ref=<eNNN> (run \`browser ax --slot b1\` to get a ref first).\n` +
         `  ⇒ A ref comes from an accessibility-tree snapshot; ⛔ it is not a DOM selector or CSS path.`,
     );
   }

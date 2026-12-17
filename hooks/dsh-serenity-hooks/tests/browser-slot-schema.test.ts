@@ -1,5 +1,9 @@
 /**
- * browser-slot-schema.test.ts — `browser_slot` 的 **schema ↔ 实际读取** 必须一一对上。
+ * browser-slot-schema.test.ts — `browser` 命令的 **参数表 ↔ 实际读取** 必须一一对上。
+ *
+ * 2026-12-17：browser_slot 并入 serenity_bash（原生命令 `browser`）后，参数不再进宿主 schema，
+ * 而是 `doc.parameters`（`help browser` 打印给模型看的那份）。判据本身不变 ——
+ * 「读而没说 = 半个功能」：模型唯一能读到参数名的地方就是这份参数表。
  *
  * 🔴 这条判据来自一个已经发生的静默失效（v1.129.0 ~ v1.129.2，D310）：
  *    `run()` 读 9 个参数，而 `parameters` 只声明了 4 个。JS 忽略多余字段 ⇒
@@ -71,8 +75,8 @@ function stripComments(s: string): string {
  *      按"只扫 run 的函数体"处理（到第一个顶层 `}` 为止）。
  */
 function readParams(): string[] {
-  const start = text.indexOf('async function run(')
-  expect(start, '找不到 async function run( —— 锚变了，先修抽取器').toBeGreaterThan(-1)
+  const start = text.indexOf('async function runBrowserAction(')
+  expect(start, '找不到 async function runBrowserAction( —— 锚变了，先修抽取器').toBeGreaterThan(-1)
   // 截到 run() 结束：从 start 往后找第一个"行首是 }"的位置（本文件 run() 是顶层函数）
   const tail = text.slice(start)
   const endMatch = /\n}\n/.exec(tail)
@@ -96,8 +100,8 @@ function readParams(): string[] {
  * ⚠️ 这一格刻意**窄**：只认"同名同参"，⛔ 不做"传进去的可能是别的参数"的推断。
  */
 function runFormals(): string[] {
-  const start = text.indexOf('async function run(')
-  expect(start, '找不到 async function run( —— 锚变了').toBeGreaterThan(-1)
+  const start = text.indexOf('async function runBrowserAction(')
+  expect(start, '找不到 async function runBrowserAction( —— 锚变了').toBeGreaterThan(-1)
   const open = text.indexOf('(', start)
   // 参数表到第一个深度归零的 `)` 为止（这里都是简单形参，不含嵌套括号）
   const close = text.indexOf(')', open)
@@ -117,7 +121,7 @@ function runFormals(): string[] {
  *    这里要抓的恰恰是"在别处被解出来再传进来"的那几个。
  */
 function readOutsideRun(): string[] {
-  const runStart = text.indexOf('async function run(')
+  const runStart = text.indexOf('async function runBrowserAction(')
   const runEnd = runStart + (/\n}\n/.exec(text.slice(runStart))?.index ?? text.length)
   const outside = text.slice(0, runStart) + text.slice(runEnd)
   // 🔴 **必须剥注释**：这一片的注释里满是 `args.x` 这类举例（J3 就是钉这个的负控制）。
@@ -129,7 +133,7 @@ function readOutsideRun(): string[] {
   return [...names]
 }
 
-describe('browser_slot: schema 与实际读取必须对上', () => {
+describe('browser: 参数表（doc.parameters）与实际读取必须对上', () => {
   const declared = declaredParams()
   const formals = runFormals()
   const helperRead = ['earg'] // extArgs() 里读；J0b 会去核对它真的存在

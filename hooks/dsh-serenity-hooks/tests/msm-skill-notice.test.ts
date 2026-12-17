@@ -77,7 +77,7 @@ describe('面 C 接线：注册与工具域', () => {
 
   it('非 skill 工具 ⇒ 原样放行（⛔ 零干预）', async () => {
     const { fire } = reg()
-    for (const name of ['msm', 'read', 'browser_slot', undefined]) {
+    for (const name of ['msm', 'read', 'browser', undefined]) {
       const out = await fire({ name, arguments: { name: 'home-esp32' } }, {})
       expect(out, String(name)).toEqual({ kind: 'result', content: [{ type: 'text', text: 'ok' }] })
     }

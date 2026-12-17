@@ -280,7 +280,7 @@ export async function clickAt(
       throw new Error(
         `⛔ 点击超时（${msg}），且本次**没有捕获到任何弹窗**。\n` +
           `  ⇒ 页面可能被同步脚本卡住（死循环 / 大计算 / 已存在的弹窗不是本连接触发的）。\n` +
-          `  ⇒ 出路：\`browser_slot dialog\` 试一次救场；不行就 \`close\` 掉这个 tab 重来。\n` +
+          `  ⇒ 出路：\`browser dialog --slot b1\` 试一次救场；不行就 \`browser close --slot b1\` 掉这个 tab 重来。\n` +
           `  ⚠️ 自动弹窗处理**只对本连接期间新出现的弹窗**生效。`,
       )
     }
@@ -385,7 +385,7 @@ export async function screenshot(
     return { via: r.via, ms: Date.now() - started }
   } catch (e) {
     throw new Error(
-      `[browser_slot] shot ${String((e as Error)?.message ?? e)} —— ` +
+      `[browser] shot ${String((e as Error)?.message ?? e)} —— ` +
         `这不是超时设得小，是页面没有可取的帧。解锁屏幕或改用无头实例取证。`,
     )
   } finally {
@@ -1158,7 +1158,7 @@ export const FILL_FN = `function (value) {
   const el = this;
   const tag = (el.tagName || '').toLowerCase();
   if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'file') {
-    return { ok: false, tag, readBack: '', why: 'input[type=file] 不能用设值 —— 用 browser_slot upload（走 DOM.setFileInputFiles）' };
+    return { ok: false, tag, readBack: '', why: 'input[type=file] 不能用设值 —— 用 browser upload --slot b1 --ref <eNNN> --file <path>（走 DOM.setFileInputFiles）' };
   }
   if (el.isContentEditable) {
     el.focus();

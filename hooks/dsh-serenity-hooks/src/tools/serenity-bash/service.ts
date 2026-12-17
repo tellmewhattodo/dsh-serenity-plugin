@@ -214,6 +214,13 @@ interface PreparedRun {
   checkPath: (value: string, action: string) => SerenityBashOutcome | string
 }
 
+/** 原生命令规划出的子命令串（`commands` 白名单细粒度匹配用）；不可规划或无子命令 ⇒ undefined */
+function plannedSubcommand(ir: SerenityBashIr): string | undefined {
+  if (ir.op !== 'command') return undefined
+  const planned = planSerenityCommand(ir.command, ir.args)
+  return planned.ok ? planned.plan.subcommand : undefined
+}
+
 /** 校验、白名单与守卫闭包（同步与异步两个入口共用；无副作用） */
 function preflight(
   script: string,
@@ -252,10 +259,15 @@ function preflight(
     ?? (options.sessionId === undefined ? null : trajectoryConstraintForSession(root, options.sessionId))
 
   // v1.154.0（owner Q2）：轨迹命令级白名单（`commands`）—— 字段缺省 = 不收窄；显式 [] = 除 help 外全拒。
+  // 2026-12-17 owner 令「轨迹权限控制要支持按 commands 控制」：条目可细到子动作（如 `browser shot`），
+  // 命中任一即可 —— 整条命令名，或 `${call.name} ${规划出的 subcommand}`。
   const commandName = call.name
   const allowedCommands = trajectoryConstraint?.commands
   if (allowedCommands !== undefined && !allowedCommands.includes(commandName)) {
-    return { refused: fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126) }
+    const sub = plannedSubcommand(ir)
+    if (sub === undefined || !allowedCommands.includes(`${commandName} ${sub}`)) {
+      return { refused: fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126) }
+    }
   }
 
   // 2026-12-16（owner 令，subagent 能力定义 §6）：subagent 不得代表轨迹做任何事 ——

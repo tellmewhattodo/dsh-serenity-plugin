@@ -1,6 +1,7 @@
 # serenity_bash 设计稿（v1 · 有限翻译器）— 已接线（v1.152.0；v1.153.0 更名；v1.154.0 Phase 0；v1.155.0 P1＋P2 吸收；v1.158.0 原生命令模型）
 
 > 状态（2026-12-16 19:5x）：**当前模型 = v1.158.0 原生命令模型**（owner 2026-12-16 19:28 令：「serenity_bash 是宁静号自身最重要的 tool，别的 tool 不是隐藏被代理 而是属于 serenity_bash」）。工具面共 **4 个注册工具**：常驻 `serenity_bash`、`browser_slot`，按条件出现 `im-bridge`、`diagram`。旧 10 个工具（`container_fs` / `cognitive_trajectory` / `dashboard` / `container_git` / `msm` / `praxis` / `ontology` / `serenity-skill-creator` / `localstore` / `container_admin`）**不再注册**（不是隐藏、不是被代理——不存在工具对象）；它们的能力是 `serenity_bash` 的**原生命令**。详见 §3.2 与 §13。
+> 更新（2026-12-17，owner 裁「browser_slot 搬进去」）：工具面收敛为 **2 个注册工具**——常驻 `serenity_bash` ＋ 条件 `im-bridge`；`diagram`（12-16）与 `browser`（12-17，原名 `browser_slot`）都是 `serenity_bash` 的原生命令。`trajectory.json` 的 `commands` 白名单支持细到子动作（如 `"browser shot"`）。
 > 历史状态（2026-12-16 01:2x）：v1 代码与测试已落盘并通过门禁；v1.151.1 真机验收过后**已接线注册**：`src/index.ts` 注册 `serenityBashTool`、`kernel/invariant.ts` `REGISTERED_TOOLS`、`dsh.plugin.json` `contributes.tools`、两份 README 与描述面（当时 14 个工具，常驻 12——v1.158.0 已改为 4 个注册工具、常驻 2、条件 2，本节读数仅存史）。
 > 🔴 更名（v1.153.0，owner 2026-12-16 令）：`safe_bash` → `serenity_bash`，硬切无别名；目录 `src/tools/serenity-bash/`，本稿随同改名。
 > 一句话：**输入像 bash，语义是我们自己的有限集**（owner：「我们只是像，但不是」）。

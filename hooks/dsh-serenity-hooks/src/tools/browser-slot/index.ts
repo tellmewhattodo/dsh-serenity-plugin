@@ -1,5 +1,5 @@
 /**
- * tools/browser-slot/index.ts — browser_slot 工具（ACC 级浏览器槽位管理器）
+ * tools/browser-slot/index.ts — 浏览器的 `browser` 原生命令（ACC 级浏览器槽位管理器）
  *
  * owner 2026-11-09 令（原话）：
  *   「通过 msm 通道获得另外两个宁静号的浏览器操作完整实现，然后各取所长，开始实现 ACC 级的
@@ -8,17 +8,18 @@
  *     会话注入消息提醒它管好自己的浏览器，槽位是否已经被会话正在使用要有状态，每个会话用完要
  *     自觉退出占用」
  *
- * 本工具接的就是这条令。它是 **ACC 级**（进插件本体、随 npm 发布），
- * ⛔ 不是 CCC 的某个 skill —— 因为"浏览器进程属于谁"和"哪个会话忘了关"是**跨 CCC 的**问题。
+ * 它是 **ACC 级**（进插件本体、随 npm 发布），⛔ 不是 CCC 的某个 skill ——
+ * 因为"浏览器进程属于谁"和"哪个会话忘了关"是**跨 CCC 的**问题。
+ *
+ * 🔴 2026-12-17 owner 裁（原话「browser_slot 搬进去」）：它不再是独立工具，
+ *    而是 `serenity_bash` 的原生命令 `browser`（`browser <action> [--slot b1] [--flags]`）。
+ *    `browser_slot` 这个工具名已从注册面消失（不是隐藏、不是代理）。
  */
 
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { Context } from 'cordis'
-import { cccRootForExec, listCccs, NO_CCC_FROM_AGENT_CWD } from '../../kernel/ccc-roots.js'
+import { listCccs } from '../../kernel/ccc-roots.js'
 import { sendToCognitiveTrajectory } from '../../wake/scheduler.js'
 import {
-  SLOT_ACTIONS,
   acquireSlot,
   doctorSlots,
   listSlots,
@@ -55,10 +56,9 @@ import {
   waitSlotReady,
   needBackendId,
   resolveUploadPath,
-  downloadDirFor,
-  type SlotAction,
   type SlotView,
 } from '../../browser/service.js'
+import { SLOT_ACTIONS, type SlotAction } from '../../browser/actions.js'
 import { MAX_SLOTS, slotLabel, slotPort } from '../../browser/state.js'
 import { EXT_DIR_REL } from '../../browser/extend.js'
 import { normalizeSlotId } from '../../browser/process.js'
@@ -66,35 +66,10 @@ import { refToBackendId, renderAx } from '../../browser/ax.js'
 import { parseXY, xyFormHint } from '../../browser/coords.js'
 import { renderHit } from '../../browser/hit-test.js'
 import { loadDomainSkill, loadSkillInjection, recordVisit, domainSkillPrompt, readVisits, hasDomainSkill, snippetTail } from '../../browser/domain-skill.js'
-import { resolveAttachmentImage, renderImageBlock, type AttachmentImage } from '../attachment-image.js'
+import { resolveAttachmentImage } from '../attachment-image.js'
+import type { CapabilityMedia, SerenityCapability } from '../serenity-bash/capability.js'
 import { readFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
-
-/**
- * `shot` 的返回值：**文字回执 ＋ 可选图片块**（owner 2026-12-15：「改进 shot 让它支持直接
- * 返回图片，省去多一次的读取」）。
- *
- * 🔴 形状与 `diagram` 的工具返回值同构（`image` 是 durable 附件引用、`imageSkip` 是没贴成的
- *    原因）—— 因为宿主的两条契约是同一条：`execute` 里 async 存字节 ⇒ **纯 JSON** 返回；
- *    `output.render` 里**同步**拼成 `{type:'image', attachment}`。见 `tools/attachment-image.ts`。
- *
- * ⚠️ 只有 `shot` 走这个形状（其它动作仍是裸字符串）⇒ `render` 里按「是不是带 `text` 的对象」分流。
- */
-export type ShotToolOut = {
-  text: string
-  image: AttachmentImage | null
-  imageSkip: string | null
-}
-
-function isShotOut(value: unknown): value is ShotToolOut {
-  return typeof value === 'object' && value !== null && typeof (value as { text?: unknown }).text === 'string'
-}
-
-function renderText(value: unknown): ContentBlock[] {
-  if (isShotOut(value)) return renderImageBlock(value.text, value.image)
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-  return [{ type: 'text', text }]
-}
 
 const STATE_GLYPH: Record<string, string> = {  free: '·',
   leased: '✓',
@@ -147,7 +122,7 @@ function needSlot(args: Record<string, unknown>): number {
   if (n === 0) {
     throw new Error(
       `⛔ needs --slot <b1..b20> (got ${JSON.stringify(args.slot)}).\n` +
-        `  ⇒ Page actions must name the slot: run \`browser_slot list\` to see which one you hold.`,
+        `  ⇒ Page actions must name the slot: run \`browser list\` to see which one you hold.`,
     )
   }
   return n
@@ -260,23 +235,23 @@ async function attachShotImage(
   root: string,
   rel: string,
   text: string,
-): Promise<ShotToolOut> {
-  const out: ShotToolOut = { text, image: null, imageSkip: null }
+): Promise<CapabilityMedia> {
   let png: Uint8Array
   try {
     png = readFileSync(resolve(root, rel))
-  } catch (err) {
-    return { ...out, imageSkip: `截图已落盘但读不回来：${String((err as Error)?.message ?? err)}` }
+  } catch {
+    // 读不回来 ⇒ 不附图，但文字回执照样给（它已含路径）
+    return { __media: 'image', text, image: null }
   }
-  const { image, imageSkip } = await resolveAttachmentImage(ctx, exec, png, basename(rel), {
+  const { image } = await resolveAttachmentImage(ctx, exec, png, basename(rel), {
     fallbackDir: null,
     resolveRoot: () => null,
   })
-  return { text, image, imageSkip }
+  return { __media: 'image', text, image }
 }
 
 /** 动作实现 */
-async function run(
+async function runBrowserAction(
   ctx: Context,
   root: string,
   sessionId: string,
@@ -284,7 +259,7 @@ async function run(
   action: SlotAction,
   args: Record<string, unknown>,
   exec: unknown,
-): Promise<string | ShotToolOut> {
+): Promise<string | CapabilityMedia> {
   switch (action) {
     case 'acquire': {
       const want = typeof args.slot === 'string' ? normalizeSlotId(args.slot) : 0
@@ -317,7 +292,7 @@ async function run(
       if (n === 0) return '⛔ hold needs --slot <b1..b20>'
       const mins = num(args.holdFor)
       if (mins === undefined) {
-        return '⛔ hold needs --holdFor=<minutes> (e.g. --holdFor 60). No permanent hold — that would defeat idle reclaim.'
+        return '⛔ hold needs --hold-for=<minutes> (e.g. --hold-for 60). No permanent hold — that would defeat idle reclaim.'
       }
       const reason = typeof args.reason === 'string' ? args.reason : ''
       const r = holdSlot(root, sessionId, n, mins, reason)
@@ -348,7 +323,7 @@ async function run(
       if (bad.length > 0) {
         lines.push('')
         lines.push('🔴 The watchman notifies the OWNING session; if the owner is gone, reap it:')
-        for (const v of bad) lines.push(`  browser_slot reap --slot ${v.label}`)
+        for (const v of bad) lines.push(`  browser reap --slot ${v.label}`)
       }
       lines.push('')
       lines.push('usage: acquire (auto-picks, or --slot) · release (always when done) · status --slot b1')
@@ -380,7 +355,7 @@ async function run(
       const list = await slotTargets(root, n, sessionId)
       if (list.length === 0) return `no targets on ${slotLabel(n)} (port ${slotPort(n)})`
       return (
-        `[browser_slot] ${list.length} target(s) on ${slotLabel(n)} (port ${slotPort(n)})\n` +
+        `[browser] ${list.length} target(s) on ${slotLabel(n)} (port ${slotPort(n)})\n` +
         list
           .map(
             (t: { type: string; id: string; title: string; url: string }) =>
@@ -394,7 +369,7 @@ async function run(
       const url = str(args.url)
       if (!url) return '⛔ needs --url=<address>'
       const id = await slotOpen(root, n, sessionId, url)
-      return `[browser_slot] targetId=${id}` + domainSkillTail(root, url, sessionId, n)
+      return `[browser] targetId=${id}` + domainSkillTail(root, url, sessionId, n)
     }
     case 'goto': {
       // 🔴 2026-11-24 实测代价：一次只报一个缺参 ⇒ 调用方要猜两轮才拼对
@@ -421,7 +396,7 @@ async function run(
       const destUrl = url as string
       const tgt = target ?? (await needTarget(root, slotN, sessionId, args))
       await slotGoto(root, slotN, sessionId, tgt, destUrl)
-      return `[browser_slot] navigate ${tgt} → ${destUrl}` + domainSkillTail(root, destUrl, sessionId, slotN)
+      return `[browser] navigate ${tgt} → ${destUrl}` + domainSkillTail(root, destUrl, sessionId, slotN)
     }
     case 'eval': {
       const n = needSlot(args)
@@ -452,7 +427,7 @@ async function run(
       let text: string
       if (r.rescued) {
         text = (
-          `[browser_slot] shot → ${r.rel} [via headless-rescue, ${r.ms}ms]\n` +
+          `[browser] shot → ${r.rel} [via headless-rescue, ${r.ms}ms]\n` +
           `⚠️ RESCUED, NOT THE ORIGINAL PAGE — the headed window could not produce a frame ` +
           `(screen locked / window occluded), so a separate headless browser opened the same URL and shot that. ` +
           `⇒ Same address, but **different session state**: no login, no scroll position, no form input, ` +
@@ -463,7 +438,7 @@ async function run(
           r.via === 'default'
             ? ''
             : ` (⚠️ NON-STANDARD PATH — window was likely locked/occluded; pixels may differ from a normal capture)`
-        text = `[browser_slot] shot → ${r.rel} [via ${r.via}, ${r.ms}ms]${warn}`
+        text = `[browser] shot → ${r.rel} [via ${r.via}, ${r.ms}ms]${warn}`
       }
       return await attachShotImage(ctx, exec, root, r.rel, text)
     }
@@ -471,7 +446,7 @@ async function run(
       const n = needSlot(args)
       const target = await needTarget(root, n, sessionId, args)
       const state = await slotReload(root, n, sessionId, target, str(args.script))
-      return `[browser_slot] reload done (readyState=${state || '?'})`
+      return `[browser] reload done (readyState=${state || '?'})`
     }
     case 'click': {
       const n = needSlot(args)
@@ -493,7 +468,7 @@ async function run(
       const what = xy
         ? `@${xy.x},${xy.y}`
         : `<${picked.tag}> "${picked.text.slice(0, 60)}" @${picked.x},${picked.y}`
-      const base = `[browser_slot] clicked ${what}｜hit: ${renderHit(hit)}`;
+      const base = `[browser] clicked ${what}｜hit: ${renderHit(hit)}`;
       // 🔴 自动处理掉的弹窗必须报出来（⛔ 静默替你点了「取消」是另一种欺骗）
       if (dialogs.length === 0) return base
       const seen = dialogs
@@ -511,13 +486,13 @@ async function run(
       const { lines, total } = await slotAx(root, n, sessionId, target, num(args.limit) ?? 200, { includeVisual })
       if (lines.length === 0) {
         return (
-          `[browser_slot] ax — no ${includeVisual ? 'elements' : 'interactive elements'} in the a11y tree (target=${target}).\n` +
+          `[browser] ax — no ${includeVisual ? 'elements' : 'interactive elements'} in the a11y tree (target=${target}).\n` +
             `  ⇒ maybe not rendered yet (wait first), or the page is genuinely static text (use text).` +
             (includeVisual ? '' : `\n  ⇒ To find non-interactive targets for \`zoom\` (e.g. a captcha <img>), add --visual.`)
         )
       }
       const kind = includeVisual ? 'element(s) incl. visual-only' : 'interactive element(s)'
-      return `[browser_slot] ax — ${lines.length} ${kind} (of ${total}; ref stays stable across snapshots)\n${renderAx(lines, total)}`;
+      return `[browser] ax — ${lines.length} ${kind} (of ${total}; ref stays stable across snapshots)\n${renderAx(lines, total)}`;
     }
     case 'press': {
       const n = needSlot(args)
@@ -526,7 +501,7 @@ async function run(
       if (!k) return '⛔ needs --key=<key> (e.g. Enter / Escape / Control+A / Meta+Shift+Enter)';
       const { stroke, sent } = await slotPress(root, n, sessionId, target, k, num(args.times) ?? 1);
       return (
-        `[browser_slot] press ${stroke.key} (code=${stroke.code}, modifiers=${stroke.modifiers}) × ${sent}\n` +
+        `[browser] press ${stroke.key} (code=${stroke.code}, modifiers=${stroke.modifiers}) × ${sent}\n` +
           `  ⚠️ This only reports keys SENT, ⛔ not that the UI responded — re-read with ax / eval.`
       );
     }
@@ -536,7 +511,7 @@ async function run(
       const text = typeof args.text === 'string' ? args.text : undefined;
       if (text === undefined || text === '') return '⛔ needs --text=<exact text> (acts on current focus; use fill to set a value)';
       await slotType(root, n, sessionId, target, text);
-      return `[browser_slot] type ${JSON.stringify(text.slice(0, 40))} (inserted ${[...text].length} chars; ⛔ no change event — blur triggers it)`;
+      return `[browser] type ${JSON.stringify(text.slice(0, 40))} (inserted ${[...text].length} chars; ⛔ no change event — blur triggers it)`;
     }
     case 'fill': {
       const n = needSlot(args)
@@ -549,7 +524,7 @@ async function run(
       // 🔴 只报读回来的值：设值没有可靠成功信号
       const same = r.readBack === value;
       return (
-        `[browser_slot] fill <${r.tag}> read-back=${JSON.stringify(r.readBack.slice(0, 80))}` +
+        `[browser] fill <${r.tag}> read-back=${JSON.stringify(r.readBack.slice(0, 80))}` +
           (same ? '  ✓ matches the value given' : '  ⚠️ does NOT match — the control may reformat or reject it')
       );
     }
@@ -567,7 +542,7 @@ async function run(
         via === 'wheel'
           ? '(real wheel event)'
           : `(⚠️ fell back to JS scroll — ${why ?? ''}; NO wheel event was emitted, so wheel-triggered lazy loading will not start)`;
-      return `[browser_slot] scroll → scrollY ${scrolledY > 0 ? '+' : ''}${scrolledY}px ${viaLine}`;
+      return `[browser] scroll → scrollY ${scrolledY > 0 ? '+' : ''}${scrolledY}px ${viaLine}`;
     }
     case 'wait': {
       const n = needSlot(args)
@@ -575,7 +550,7 @@ async function run(
       const forRaw = str(args.for);
       if (!forRaw) return '⛔ needs --for=<selector:…|text:…|url:…|gone:…|js:…> (prefix required)';
       const { spec, waitedMs } = await slotWait(root, n, sessionId, target, forRaw, num(args.timeout) ?? 15_000);
-      return `[browser_slot] wait ${spec.kind} satisfied (waited ${waitedMs}ms)`;
+      return `[browser] wait ${spec.kind} satisfied (waited ${waitedMs}ms)`;
     }
     case 'drag': {
       const n = needSlot(args);
@@ -585,7 +560,7 @@ async function run(
       if (!from || !to) return `⛔ needs --from and --to (all three coordinate forms accepted):\n${xyFormHint('from')}${xyFormHint('to')}\n  get a ref via ax, then measure coords with scroll/eval`;
       const steps = num(args.steps) ?? 12;
       await slotDrag(root, n, sessionId, target, from, to, steps);
-      return `[browser_slot] drag ${from.x},${from.y} → ${to.x},${to.y} (${steps} steps; ⛔ this does not report success)`;
+      return `[browser] drag ${from.x},${from.y} → ${to.x},${to.y} (${steps} steps; ⛔ this does not report success)`;
     }
     case 'upload': {
       const n = needSlot(args);
@@ -596,7 +571,7 @@ async function run(
       const abs = list.filter((x): x is string => typeof x === 'string' && x !== '').map((f) => resolveUploadPath(root, f));
       if (abs.length === 0) return '⛔ no usable path in --file';
       const r = await slotUpload(root, n, sessionId, target, id, abs);
-      return `[browser_slot] upload ${r.files.length} file(s) → ref ${str(args.ref) ?? ''}\n  ${r.files.map((f) => f.replace(root + '/', '')).join('\n  ')}`;
+      return `[browser] upload ${r.files.length} file(s) → ref ${str(args.ref) ?? ''}\n  ${r.files.map((f) => f.replace(root + '/', '')).join('\n  ')}`;
     }
     case 'downloads': {
       const n = needSlot(args);
@@ -604,7 +579,7 @@ async function run(
       const { dir, files } = await slotDownloads(root, n, sessionId, target);
       const body = files.length === 0 ? '(directory is empty)' : files.map((f) => `  ${f.name}  ${Math.round(f.bytes / 1024)} KB`).join('\n');
       return (
-        `[browser_slot] download capture dir: ${dir}\n${body}\n` +
+        `[browser] download capture dir: ${dir}\n${body}\n` +
           `  ⇒ trigger a download with click (links with download attr are refused) or eval; then call downloads again to see new files.\n` +
           `  ⚠️ The dir is never auto-cleaned — cleaning it destroys evidence.`
       );
@@ -625,7 +600,7 @@ async function run(
       })
       // 🔴 回执必须把「这是原图还是插值」说清 —— "放大了" ≠ "信息变多了"。
       const lines = [
-        `[browser_slot] zoom → ${r.rel} [via ${r.via}, scale ${r.scale}]`,
+        `[browser] zoom → ${r.rel} [via ${r.via}, scale ${r.scale}]`,
         `  source: natural ${r.natural.w}×${r.natural.h} / shown ${r.shown.w}×${r.shown.h} → out ${r.out.w}×${r.out.h}`,
       ]
       if (r.interpolated) {
@@ -647,9 +622,9 @@ async function run(
       const target = await needTarget(root, n, sessionId, args);
       const accept = args.accept === true;
       const r = await slotDialog(root, n, sessionId, target, accept, str(args.prompt));
-      if (!r.hadDialog) return '[browser_slot] dialog — no dialog open right now (normal, not an error)';
+      if (!r.hadDialog) return '[browser] dialog — no dialog open right now (normal, not an error)';
       return (
-        `[browser_slot] dialog ${r.type || '(unknown)'}: ${JSON.stringify(r.message.slice(0, 120))}\n` +
+        `[browser] dialog ${r.type || '(unknown)'}: ${JSON.stringify(r.message.slice(0, 120))}\n` +
           `  ${r.accepted ? '✓ accepted (OK)' : '✓ dismissed (Cancel)'}`
       );
     }
@@ -659,7 +634,7 @@ async function run(
       // --all 时不需要点名 target（全关）；否则按同一套 --target/--match 规则解析
       const target = all ? '' : await needTarget(root, n, sessionId, args)
       const closed = await slotClose(root, n, sessionId, target, all)
-      return `[browser_slot] closed ${closed.join(', ')}`
+      return `[browser] closed ${closed.join(', ')}`
     }
     // ── ③ 扩展层 ─────────────────────────────────────────────────
     case 'ext-list': {
@@ -675,7 +650,7 @@ async function run(
       return (
         `browser extensions in this CCC: ${exts.length} (<CCC root>/${EXT_DIR_REL}/):\n` +
         exts.map((e: { name: string }) => `  · ${e.name}`).join('\n') +
-        `\n\ncall: browser_slot ext --slot b1 --name <name> [--earg key=value … (repeatable)]`
+        `\n\ncall: browser ext --slot b1 --name <name> [--earg key=value … (repeatable)]`
       )
     }
     case 'ext': {
@@ -689,13 +664,13 @@ async function run(
   }
 }
 
-export function createBrowserSlotTool(ctx: Context) {
-  return defineTool({
-    name: 'browser_slot',
-    description:
-      'Browser slot manager (ACC-level, max 20 Chrome slots). Each slot = one isolated Chrome process with its own profile dir, fixed resolution, and a CDP port (9301+). ' +
+/** `browser` 原生命令的能力本体：`doc` 供 `help browser`，`run` 由 `native.ts` 直接调 */
+export const BROWSER_CAPABILITY: SerenityCapability = {
+  doc: {
+    details:
+      'Browser slot manager (`serenity_bash` command `browser`; ACC-level, max 20 Chrome slots). Each slot = one isolated Chrome process with its own profile dir, fixed resolution, and a CDP port (9301+). ' +
       'Slots carry state: free / leased / stale (idle too long, CPU or memory over threshold, lease expired) / orphaned (process died). ' +
-      'Actions: acquire (lease a slot; reuses your existing lease instead of leasing a second one) / release (REQUIRED when done — a background watchman nudges you if you forget, and **force-reclaims after ~30 min of silence**) / list (all slots + occupancy) / status --slot <bN> / hold --slot <bN> --holdFor <minutes> [--reason] (keep-alive: the idle reclaim skips a held slot; use it before long downloads or slow queries — no permanent hold) / reap --slot <bN> (force-reclaim an abandoned slot, records a reason) / doctor (self-check, read-only). ' +
+      'Actions: acquire (lease a slot; reuses your existing lease instead of leasing a second one) / release (REQUIRED when done — a background watchman nudges you if you forget, and **force-reclaims after ~30 min of silence**) / list (all slots + occupancy) / status --slot <bN> / hold --slot <bN> --hold-for <minutes> [--reason] (keep-alive: the idle reclaim skips a held slot; use it before long downloads or slow queries — no permanent hold) / reap --slot <bN> (force-reclaim an abandoned slot, records a reason) / doctor (self-check, read-only). ' +
       'PAGE: targets / open / goto / eval / text / html / shot / reload / close / click (text or xy, real mouse events). ' +
       // 🔴 2026-12-06：ZOOM 那段原先 652 chars，大半是**设计理由**（"bigger 不等于 more information"、
       //    验证码 100×40 vs 400×160 的例子）。理由属知识，⛔ 不属每次调用都要付费的 schema；
@@ -714,10 +689,9 @@ export function createBrowserSlotTool(ctx: Context) {
       slot: { type: 'string', description: 'Slot label for status/release/reap (b1..b20, or 1..20); for acquire = request a specific slot (omit = auto-pick a free one)' },
       wait: { type: 'boolean', description: 'acquire: wait until the CDP endpoint actually answers (2 consecutive probes) before returning. Default false (returns once the process is spawned).' },
       reason: { type: 'string', description: 'reap / hold: why this slot is being force-reclaimed, or why it must stay alive (recorded).' },
-      // 🔴 键名必须是 `holdFor`，⛔ 不能叫 `for` —— `wait` 已经占用了 `for`（前缀字符串），
-      //    同一个 schema 对象里两次声明同名键 ⇒ **后者覆盖前者**，`hold --for` 会静默拿到 wait 的
-      //    字符串 schema ⇒ 数字被当成非法值。TS1117 只在 typecheck 里报，单测不构造工具就看不见。
-      holdFor: { type: 'number', description: 'hold: keep-alive minutes (max 240). Use before a long download / slow query, or the idle guard will force-reclaim the slot after ~30 min of silence. No permanent hold — renew it instead.' },
+      // 🔴 参数键是 `holdFor`，命令行旗标是 `--hold-for`；⛔ 不能接受 `--for` 充数 —— `--for` 是 wait 的前缀
+      //    条件（字符串），hold 拿到空值会静默变成"没给保活分钟数"。
+      holdFor: { type: 'number', description: 'hold (flag --hold-for): keep-alive minutes (max 240). Use before a long download / slow query, or the idle guard will force-reclaim the slot after ~30 min of silence. No permanent hold — renew it instead.' },
       // ── 页面层（v1.129.0 搬入）与扩展层的参数 ─────────────────────
       //
       // 🔴🔴 **这 7 个参数曾长期缺失**（v1.129.0 ~ v1.129.2）：`run()` 一直在读它们，
@@ -748,32 +722,8 @@ export function createBrowserSlotTool(ctx: Context) {
       earg: { type: 'array', items: { type: 'string' }, description: 'ext: repeatable key=value pairs passed to the extension as strings (e.g. ["city=Suzhou"])' },
       timeout: { type: 'number', description: 'eval: evaluate timeout in milliseconds' },
       text: { type: 'string', description: 'click: visible-text SUBSTRING of the element to click (matched against rendered text + value + aria-label + title). Refuses when 0 or >1 elements match, or the single hit is disabled/zero-size/pointer-events:none — never guesses, because a wrong click has already happened' },
-      // 🔴 坐标三种形态都声明（2026-11-13 事故）：只收 string 会逼模型把两个数字序列化进字符串，
-      //    它更自然的写法是裸两个数字 ⇒ 参数 JSON 直接坏在解析阶段（MALFORMED_RESPONSE），工具一次没跑。
-      // 🔴🔴 对象那一支的形状是**试出来的，不是想出来的**（D326），四种写法只有一种能用：
-      //    ① `{ type:'object', additionalProperties:true }` ⇒ 任何对象都命中 ⇒ 非数字分量也放行
-      //    ② `{ enum:[{}] }`（想表达"任意对象"）            ⇒ **恒不命中**（枚举匹配只认标量）⇒ 对象形态整体被拒
-      //    ③ `{ …properties, required:['x','y'] }`（分支级必填）⇒ **最低档宿主编译失败**
-      //       （`oneOf` 的子分支不允许 `required`，报 "is not supported by the value schema DSL"）
-      //       ⚠️ 这一条最险：`defineTool` 在**创建时**就编译 ⇒ 抛错 = **整个 browser_slot 在真机上不存在**，
-      //       而单测只要不构造工具就照样全绿。⇒ 本文件必须有一条"工具能构造出来"的用例兜底（见 S1）。
-      //    ④ ✅ 采纳：`type:'object' + properties{x,y 各带 required:true} + additionalProperties:false`
-      //       ⇒ 三种形态**各自恰好命中一支**；非数字分量 / 缺分量 / 多余键**照旧被拒**。
-      //    ⇒ 判据：**收得宽 ≠ 判得松**。放宽的是「形态」，收紧的是「分量」——两层分工写清：
-      //      schema 管**形状**，`parseXY` 管**内容**（分量个数、有限数、非负）。谁都不越界。
-      xy: {
-        oneOf: [
-          { type: 'string', description: '"x,y" (comma or space separated)' },
-          { type: 'array', items: { type: 'number' }, description: '[x, y]' },
-          {
-            type: 'object',
-            properties: { x: { type: 'number', required: true, description: 'viewport x' }, y: { type: 'number', required: true, description: 'viewport y' } },
-            additionalProperties: false,
-            description: '{x, y}',
-          },
-        ],
-        description: 'click / scroll: viewport coordinates as "x,y" | [x,y] | {x,y}. ⛔ Not a slot or element id — pass `ref` for provenance',
-      },
+      // 🔴 命令行只有字符串一种形态：`--xy "1428,76"`（`parseXY` 仍管内容校验：分量个数、有限数、非负）
+      xy: { type: 'string', description: 'click / scroll: viewport coordinates as "x,y" (comma or space separated). ⛔ Not a slot or element id — pass `ref` for provenance' },
       script: { type: 'string', description: 'reload: a script to run after the reload completes' },
       ref: { type: 'string', description: 'fill / scroll / upload: the element ref from \`ax\` (e.g. e12345 = an AX backendDOMNodeId). ⛔ NOT a CSS selector — refs are identities and re-snapshot when stale' },
       value: { type: 'string', description: 'fill: the value to set (empty string allowed). Drives the native value setter + input/change so controlled components (React/Vue) see it. Receipt reports the READ-BACK value, not "success"' },
@@ -782,42 +732,25 @@ export function createBrowserSlotTool(ctx: Context) {
       to: { type: 'string', description: 'scroll: "top" | "bottom" (whole-page jump). Otherwise give ref or xy plus optional delta' },
       delta: { type: 'number', description: 'scroll: wheel deltaY in px (default 600; negative scrolls up)' },
       for: { type: 'string', description: 'wait: REQUIRED PREFIX — selector:<css> | text:<substring> | url:<substring> | gone:<css> | js:<expr>. A bare value is refused because "which form" would be a guess' },
-      from: {
-        // 三支互斥的理由同 `xy`（四种写法的实测结论见上面那段；⛔ 别把 required 提到分支级）
-        oneOf: [
-          { type: 'string', description: '"x,y"' },
-          { type: 'array', items: { type: 'number' }, description: '[x, y]' },
-          {
-            type: 'object',
-            properties: { x: { type: 'number', required: true }, y: { type: 'number', required: true } },
-            additionalProperties: false,
-            description: '{x, y}',
-          },
-        ],
-        description: 'drag: start point in viewport coords (three forms, same as xy)',
-      },
+      from: { type: 'string', description: 'drag: start point in viewport coords as "x,y" (same form as xy)' },
       steps: { type: 'number', description: 'drag: number of intermediate mouseMoved steps (default 12; sortablejs needs a real move sequence)' },
       file: { type: 'array', items: { type: 'string' }, description: 'upload: repeatable path INSIDE the CCC root. Paths outside are refused, as are missing files (DOM.setFileInputFiles silently succeeds on them)' },
       accept: { type: 'boolean', description: 'dialog: accept (OK) instead of the default dismiss (Cancel). Default is dismiss because "OK" often means delete/pay/publish' },
       prompt: { type: 'string', description: 'dialog: text to type into a prompt() dialog (only meaningful with accept)' },
       limit: { type: 'number', description: 'ax: max interactive rows to return (default 200)' },
     },
-    output: {
-      schema: { type: 'json' },
-      render: (_args, value) => renderText(value),
-    },
-    async execute(args, exec) {
-      const root = cccRootForExec(exec)
-      if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)
-      const sessionId = (exec.agent?.session?.id ?? '') as string
-      // 🔴 归属用 `header.cwd` 反查 CCC 内的轨迹目录名。
-      //    ⛔ 不用 `session.title`（宿主 Session 类型上没有这个字段，typecheck 会红）；
-      //    ⛔ 也不新造"当前轨迹"环境变量（本仓已有判据：AGENT_SESSIONS/.current 是全局的、不可靠）。
-      const trajectory = trajectoryNameFromCwd(root, (exec.agent?.session?.header?.cwd ?? '') as string)
-      const action = args.action as SlotAction
-      return await run(ctx, root, sessionId, trajectory, action, args as Record<string, unknown>, exec)
-    },
-  })
+  },
+  async run(args, env) {
+    const root = env.root
+    const exec = env.exec
+    const sessionId = (exec.agent?.session?.id ?? '') as string
+    // 🔴 归属用 `header.cwd` 反查 CCC 内的轨迹目录名。
+    //    ⛔ 不用 `session.title`（宿主 Session 类型上没有这个字段，typecheck 会红）；
+    //    ⛔ 也不新造"当前轨迹"环境变量（本仓已有判据：AGENT_SESSIONS/.current 是全局的、不可靠）。
+    const trajectory = trajectoryNameFromCwd(root, (exec.agent?.session?.header?.cwd ?? '') as string)
+    const action = args.action as SlotAction
+    return await runBrowserAction(env.ctx, root, sessionId, trajectory, action, args as Record<string, unknown>, exec)
+  },
 }
 
 /**

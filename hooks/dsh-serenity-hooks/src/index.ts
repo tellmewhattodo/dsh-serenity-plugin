@@ -4,8 +4,8 @@
  * 形态（DSH 官方 native hook 约定）：name / inject / Config / apply，无 default export。
  *
  * 能力：
- *   1. 真实 DSH 工具注册（v1.158.0 起 3 个）：serenity_bash（唯一 ACC 操作入口，其余能力都是它的原生命令）、
- *      browser_slot、im-bridge（条件）
+ *   1. 真实 DSH 工具注册（v1.158.0 起 2 个工具）：serenity_bash（唯一 ACC 操作入口，其余能力都是它的原生命令）、
+ *      im-bridge（条件）
  *   2. 拦截缝机械约束：tools/pre-execute + ctx.tools.guard（安全模式/黑名单/路径守卫）
  *
  * 加载：~/.dsh/config.yaml 加 insert 行（免改 DSH 源码），插件包装入 DSH node_modules。
@@ -61,7 +61,7 @@ import { createSerenityBashTool } from './tools/serenity-bash/index.js'
 // v1.128.0（owner 2026-11-09 令）：ACC 级浏览器槽位管理器。**放在 ACC 而不是某个 skill 里**，
 // 因为"浏览器进程属于谁 / 哪个会话忘了关"是跨 CCC 的问题 —— 而忘了关浏览器的代价
 // （整机功耗异常、风扇长转）是**容器级**的，不是某条轨迹的。
-import { createBrowserSlotTool, registerSlotWatchman } from './tools/browser-slot/index.js'
+import { registerSlotWatchman } from './tools/browser-slot/index.js'
 // §0L（S142 2026-09-19）：绑定载体迁到宿主存储域——装载期开域 + 注入句柄 + 一次性迁移
 import { openBindingDomain, bindingStore } from './host/storage-domain.js'
 import { setBindingStore } from './trajectory/bound.js'
@@ -372,14 +372,13 @@ export function apply(ctx: Context, config: Config): void {
   })()
   if (config.tools) {
     // v1.158.0（owner 2026-12-16 19:28 令）：ACC 的能力全都是 serenity_bash 的原生命令
-    // （文件操作 ＋ dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin）——
-    // 这里不再注册任何「被隐藏、被代理」的旧工具：注册面 = 3 个（常驻 2 ＋ 条件 1）。
+    // （文件操作 ＋ dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin/diagram/browser）——
+    // 这里不再注册任何「被隐藏、被代理」的旧工具：注册面 = 2 个（常驻 1 ＋ 条件 1）。
     ctx.tools.register(createSerenityBashTool(ctx))
     // v1.31.0：IM 消息发送（条件可见——本 CCC 未配置任何 IM 通道时由 guards 移除）
     ctx.tools.register(createImBridgeTool())
-    // v1.128.0：浏览器槽位管理器（owner 2026-11-09 令，见该文件头部原话）
-    ctx.tools.register(createBrowserSlotTool(ctx))
-    // 常驻 2 个（serenity_bash / browser_slot）在上；条件 1 个（im-bridge）在下。
+    // 🔴 2026-12-17 owner 裁「browser_slot 搬进去」：浏览器能力是 serenity_bash 的 `browser` 原生命令，
+    //    不再是独立注册的工具（工具名 browser_slot 已从注册面消失）。
   }
   if (config.guards) {
     registerGuards(ctx, { configPaths: config.serenityConfigPaths })
