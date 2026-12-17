@@ -14,6 +14,19 @@
 
 ---
 
+## v1.161.1 — 2026-12-17（**修「都慢／会话卡在载入历史…」：判活探针不再每条绑定全扫 865 个 project 目录；SESSION.md 不再整读**）
+
+> **一句话**：owner 2026-12-17 12:43 截图「这个变得很慢且会卡住」，续问「都慢 修好吧」——不是单条长会话，是每个会话都慢。根因在插件侧的同步读盘：`hostAliveProbe` 的磁盘维每条绑定全扫 `DSH_HOME/sessions` 下**全部** project 目录（现场 865 个），`parseSessionMd` 每条轨迹整读一遍 SESSION.md；一个带几百条轨迹的 CCC × 每 tick ⇒ 事件循环被卡住，任何请求都排队。
+
+- **判活探针加作用域**（`src/trajectory/alive.ts` `hostAliveProbe(ctx, root?)`）：给了 `root` 就只查该 CCC 自己的 project 目录（`projectDirNameForCwd(root)` → 新的 `hasSessionLogInProject`），不给退回旧的全盘扫（缺省语义不变）。所有调用点补传 `root`：`wake/scheduler.ts` 5 处、`im/inbound-event.ts`、`surface/http.ts` 2 处、`surface/status.ts` `getStatus` 的 `alive(id, root)` 包裹。
+- **新判据**（`src/trajectory/cleanup.ts` `hasSessionLogInProject(sessionRoot, projectDir, sessionId)`）：只看该 project 目录（O(1)）；裸 id / `skiff-*` 归一化、fail-closed 方向均与 `hasSessionLogById` 一致。
+- **`parseSessionMd` 不读正文**（`src/trajectory/core.ts`）：改 `statSync(filePath).isFile()`（旧实现每条轨迹整读 SESSION.md 再丢掉内容）。
+- **测试**：新 `tests/trajectory-alive-scope.test.ts`（2 条：只在别的 project 有日志 ⇒ 给了 root 不认；本 CCC 自己的 project 有 ⇒ 认）；`tests/session-cleanup.test.ts` +4（`hasSessionLogInProject` 正反向、fail-closed、形状守卫）；`wake-registry.test.ts` 夹具的会话日志落到 `projectDirNameForCwd(root)`（旧夹具写死 `--home-yh-home-home-serenity--`，新作用域下读不到）；`trajectory-tool.test.ts` 的 cleanup 桩补 `hasSessionLogInProject`；全量 **289 files / 4459 tests** 绿。变异：把作用域分支关掉 ⇒ `trajectory-alive-scope` 红 1（已还原）。
+- **代价**：给了 root 后不再认「日志在别的 project 目录里」的载体（载体会话的 cwd 就是它的 CCC 根 ⇒ 正常不会发生）；没给 root 的旧入口保持全扫语义。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.161.0 — 2026-12-17（**侧边栏改为「行＝会话＋可选轨迹字段」：`serenityTrajectory/catalog` 流替代 30s 轮询／就绪门／右键「创建并绑定轨迹」／删 DOM 装饰；手动排序下新会话不再沉底；中断续跑注入精简成一行 continue**）
 
 > **一句话**：owner 2026-12-17 三令 —— 09:0x 批「用 typert remote stream 传轨迹数据；行＝会话，轨迹由会话创建并绑定」；11:16 报「侧栏排序：按会话创建时间倒序／rebuild 更换会话载体时会排在最后一个」；11:38 截图「这个注入精简一些，这个场景下其实什么都没丢，只需要一句简单的 continue 就行」。
@@ -7000,6 +7013,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.161.1 | 2026-12-17 | **修「都慢／卡在载入历史」**：`hostAliveProbe(ctx, root)` 只查该 CCC 的 project 目录（新 `hasSessionLogInProject`，替代每条绑定全扫 865 个 project 目录）；`parseSessionMd` 改 `statSync().isFile()` 不整读 SESSION.md；全调用点补传 root；test **4459**。门禁见正文条目 |
 | v1.161.0 | 2026-12-17 | **侧边栏「行＝会话＋可选轨迹字段」**：新 `serenityTrajectory/catalog` typert remote stream（baseline／update／ready 帧，写动作 notify＋30s 巡检，变了才发）；`createAndBind` 动作（建目录＋`claimBinding`，持久化层会话头回落）；客户端就绪门 `SessionListSkeleton`、删 CCC 载体过滤（I1）、轨迹行两行 44px、右键创建并绑定弹层、删 DOM 装饰 `trajectory-sidebar.ts`；`reconcileManualOrder` 新成员不再沉底（A153）；中断续跑注入精简成一行 continue（保留 `nobody scheduled this`／`grants no authorization`／SESSION.md／按需副作用块）；test **4453**。门禁见正文条目 |
 | v1.160.0 | 2026-12-17 | **系统提示词授权轨迹自建/改进 MSM 与 skill**：`principlesBlock` 在 `Machinery before improvisation` 段下方加 7 行授权段（`The machinery is ours to build…`：四条入口＋两条判据指针），同 `omitMsmPrinciples` 开关并加 `!subagent` 门；测试 +1 用例＋主/子对照断言，变异靶红 1；`dsp-develop gate` 一条命令跑 10 步门禁，`push-tag` 竞态重试；test **4469**。门禁见正文条目 |
 | v1.159.1 | 2026-12-16 | **轨迹的 subagent 能力＋praxis 宿主层豁免**：subagent 专用提示词块／工具面分流（`subagentSurface`：子隐 7、主隐 4 留 `subagent`+`wait_agent`+`list_agents`）／恢复正文／`trajectory` 对子 126／删 compact 重注入缝（子走原生压缩）；`subagent:identity` 动态注入在 CCC 内遮掉；`seams/uncapped-result-restore.ts`（prepend 最外层复原 praxis 全文）；`identityBlock` 入口说明；test **4465**。门禁见正文条目 |

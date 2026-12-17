@@ -204,9 +204,9 @@ interface SessionEntry {
  * 那条"正文绝不能用方括号小写 x"的老纪律随之解除（但它仍是无害的好习惯）。
  */
 function parseSessionMd(filePath: string): SessionStatus {
+  // 2026-12-17：只判存在（stat），不读正文 —— 旧写法对每条轨迹整读一遍 SESSION.md 再丢掉内容。
   try {
-    readFileSync(filePath, 'utf-8')
-    return { hasSessionMd: true }
+    return { hasSessionMd: statSync(filePath).isFile() }
   } catch {
     return { hasSessionMd: false }
   }

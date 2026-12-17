@@ -44,12 +44,6 @@ import { __setSimpleSourceForTest, defaultSimpleSettings } from '../src/surface/
 const HOUR = 3_600_000
 const DIR_NAME = '2026-09-13--S999--wake-target--auto'
 
-/**
- * 会话日志的项目目录名（`hasSessionLogById` 会遍历 sessions root 下**所有**项目目录，
- * 所以这里的取值不重要，只要是一个目录名即可；用真形态让夹具长得像真的）。
- */
-const PROJECT_SLUG = '--home-yh-home-home-serenity--'
-
 let root: string
 /** 临时 `DSH_HOME`：把"会话日志在磁盘上"这一维关进沙箱，绝不读本机真实会话 */
 let dshHome: string
@@ -114,7 +108,9 @@ function writeSessionLog(sessionId: string): void {
   //    是为了可读，真实 id 是 `session-<uuid>`（那样归一化是恒等的）。
   //    ⇒ 这里照约定补齐前缀，让夹具长得像真会话目录，而不是绕开判据。
   const dirName = sessionId.startsWith('session-') ? sessionId : `session-${sessionId}`
-  const dir = join(dshHome, 'sessions', PROJECT_SLUG, dirName)
+  // 2026-12-17：判活探针给了 root 就只看该 CCC 自己的 project 目录（`hasSessionLogInProject`）
+  // ⇒ 夹具必须放在**实现会去读的那个目录名**（`projectDirNameForCwd(root)`，root 是临时目录）。
+  const dir = join(dshHome, 'sessions', projectDirNameForCwd(root), dirName)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'session.v4.jsonl.zstd'), '', 'utf-8')
 }

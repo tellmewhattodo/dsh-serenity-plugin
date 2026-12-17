@@ -364,7 +364,7 @@ export interface TrajectoryCatalogEntry {
 }
 
 export function describeActiveTrajectories(root: string, ctx: Context): TrajectoryCatalogEntry[] {
-  const alive = hostAliveProbe(ctx)
+  const alive = hostAliveProbe(ctx, root)
   const pins = new Set(readTrajectoryPins(root))
   const wakesByDir = new Map<string, string[]>()
   let wakeOk = true
@@ -476,7 +476,7 @@ async function createAndBindTrajectory(
     sessionsDir,
     created.dirName,
     { sessionId, at: Date.now(), action: 'create', note: 'created and bound from the sidebar' },
-    { alive: hostAliveProbe(ctx) },
+    { alive: hostAliveProbe(ctx, root) },
   )
   if (!claimed.ok) {
     try {

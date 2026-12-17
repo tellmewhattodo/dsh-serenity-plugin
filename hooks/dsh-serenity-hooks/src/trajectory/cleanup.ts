@@ -236,6 +236,35 @@ export function hasSessionLogById(sessionRoot: string, sessionId: string): boole
   return sessionLogBytesById(sessionRoot, sessionId) !== null
 }
 
+/**
+ * 只在**指定 project 目录**里找这条会话的日志（同 {@link hasSessionLogById} 的语义，但 O(1)）。
+ *
+ * 2026-12-17（owner 报「都慢」）：旧判据扫 sessions root 下**全部** project 目录（本机 865 个）——
+ * 每条绑定一次全扫，ccc 里有几百条轨迹 × 每个 tick 一次 ⇒ 事件循环被同步读盘卡死。
+ * 载体会话的 cwd 就是它那条轨迹的 CCC 根 ⇒ project 目录可由 root 直接推导，只查这一个。
+ *
+ * fail-closed 方向同 {@link hasSessionLogById}：root 不存在 ⇒ true（换 DSH_HOME 别把绑定判死）。
+ * @param sessionRoot - DSH sessions root
+ * @param projectDir - project 目录名（`--<ccc path slug>--`，见 `projectDirNameForCwd`）
+ * @param sessionId - 会话目录名或裸 id
+ * @returns 该 project 下有日志 ⇒ true
+ */
+export function hasSessionLogInProject(sessionRoot: string, projectDir: string, sessionId: string): boolean {
+  if (!existsSync(sessionRoot)) return true
+  if (sessionId === '' || projectDir === '') return false
+  const candidates = sessionId.startsWith('session-')
+    ? [sessionId]
+    : [sessionId, `session-${sessionId}`]
+  for (const dirName of candidates) {
+    try {
+      if (findSessionLog(join(sessionRoot, projectDir, dirName)) !== null) return true
+    } catch {
+      return true // 读盘失败 ⇒ 保守判活（同 hasSessionLogById 的方向）
+    }
+  }
+  return false
+}
+
 /** 便捷：默认 N 天前为 cutoff（供 API/调用方） */
 export function cutoffDaysAgo(days: number, nowMs = Date.now()): number {
   return nowMs - days * DAY_MS

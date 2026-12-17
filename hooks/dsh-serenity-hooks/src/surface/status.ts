@@ -150,7 +150,7 @@ interface SerenityStatus {  root: string | null
 export function getStatus(
   cwd: string,
   configPaths: string[] = DEFAULT_SERENITY_CONFIG_PATHS,
-  alive?: (sessionId: string) => boolean,
+  alive?: (sessionId: string, root?: string) => boolean,
 ): SerenityStatus {
   const root = cccRootForCwd(cwd)
   const restrict = getRestrictDiagnostics()
@@ -172,7 +172,7 @@ export function getStatus(
     // 🔴 面板数据源：**复用**轨迹层的判据（含 `_` 跳过），不在这里自己扫目录
     // 2026-12-13：`alive` 探针只在调用方给了才传 —— 缺省时 carrierAlive 全 null（未知），
     // ⛔ 不是 false。见 listActiveTrajectories 头注。
-    trajectories: listActiveTrajectories(root, alive),
+    trajectories: listActiveTrajectories(root, alive === undefined ? undefined : (id) => alive(id, root)),
     skills: listSkillSummaries(root),
     restrict,
   }

@@ -37,7 +37,7 @@ vi.mock('@deepseek-ai/dsh-llm', () => ({ createUserMessage: (o: unknown) => o })
 // 桩 ①（理由见文件头）：宿主会话日志面在测试里不可为真 ⇒ 打成可控开关
 vi.mock('../src/trajectory/cleanup.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/trajectory/cleanup.js')>()
-  return { ...actual, hasSessionLogById: vi.fn(() => true) }
+  return { ...actual, hasSessionLogById: vi.fn(() => true), hasSessionLogInProject: vi.fn(() => true) }
 })
 
 import { TRAJECTORY_CAPABILITY } from '../src/tools/cognitive-trajectory.js'

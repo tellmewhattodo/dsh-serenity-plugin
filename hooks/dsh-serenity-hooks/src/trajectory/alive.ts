@@ -45,7 +45,8 @@
  */
 
 import { hostAgents, hostService } from '../host/access.js'
-import { hasSessionLogById, sessionsRootDir } from './cleanup.js'
+import { hasSessionLogById, hasSessionLogInProject, sessionsRootDir } from './cleanup.js'
+import { projectDirNameForCwd } from './interrupted.js'
 
 /**
  * 判活所需的三个事实（**纯数据**，由调用方去宿主/磁盘取）。
@@ -106,12 +107,15 @@ function archivedIdsOf(ctx: unknown): Set<string> {
  *    调度器是每 tick 新建一个探针（见 `wake/scheduler.ts`），故实际窗口 ≤1 tick。
  *
  * @param ctx 插件上下文（取 `agents` 与 `workspaceRegistry`）
+ * @param root 该轨迹所属的 CCC 根（**强烈建议传**）：给了就只查它自己的 project 目录
+ *   （`--<ccc slug>--`，O(1)）；不给则退回扫 sessions root 下全部 project 目录（本机 865 个，
+ *   每条绑定一次全扫 —— 2026-12-17 owner 报「都慢」的根因之一，见 cleanup.ts 的注释）
  * @returns 探针；**永不抛**
  */
-export function hostAliveProbe(ctx: unknown): (sessionId: string) => boolean {
+export function hostAliveProbe(ctx: unknown, root?: string): (sessionId: string, rootHint?: string) => boolean {
   let archived: Set<string> | undefined
   const archivedOnce = (): Set<string> => (archived ??= archivedIdsOf(ctx))
-  return (sessionId: string): boolean => {
+  return (sessionId: string, rootHint?: string): boolean => {
     if (typeof sessionId !== 'string' || sessionId === '') return false
     if (archivedOnce().has(sessionId)) return false
     try {
@@ -119,7 +123,11 @@ export function hostAliveProbe(ctx: unknown): (sessionId: string) => boolean {
     } catch {
       /* 取不到 ⇒ 交给日志判据 */
     }
+    const effectiveRoot = rootHint ?? root
     try {
+      if (effectiveRoot !== undefined && effectiveRoot !== '') {
+        return hasSessionLogInProject(sessionsRootDir(), projectDirNameForCwd(effectiveRoot), sessionId)
+      }
       return hasSessionLogById(sessionsRootDir(), sessionId)
     } catch {
       // 磁盘读失败 ⇒ **保守判活**（与 `hasSessionLogById` 的 fail-closed 同向：

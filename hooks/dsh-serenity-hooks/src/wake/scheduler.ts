@@ -244,7 +244,7 @@ async function acquireWakeAgent(
   // 🔴 2026-10-20（owner 裁决）：**必须传探针**。缺省语义是"文件在就算绑定"，
   //    而归档只加 id、日志不动 ⇒ 已归档会话会被当成可用载体，CRO 每个 tick 都去
   //    `resolveAgent` 一条使用者早已收起来的会话，且**没有退出条件**。
-  const ids = listBoundSessionIds(root, dirName, hostAliveProbe(ctx))
+  const ids = listBoundSessionIds(root, dirName, hostAliveProbe(ctx, root))
   for (const id of ids) {
     const live = agents?.get?.(id) as Agent | undefined
     if (live) return { agent: live, how: `live(bound ${id})` }
@@ -482,7 +482,7 @@ export async function sendToCognitiveTrajectory(
       //  · `never`    ⇒ 从未有过 ⇒ 允许自建（owner 认这是正当用例）
       //  · `occupied` ⇒ 有过，但那个会话现在不在 ⇒ **禁止自建**，如实报错
       //  · `live`     ⇒ 此刻有效（`acqired.noBinding` 与它矛盾 = 读数打架，同样不建）
-      const carrier = carrierState(root, t.dirName, hostAliveProbe(ctx))
+      const carrier = carrierState(root, t.dirName, hostAliveProbe(ctx, root))
       if (carrier.state !== 'never') {
         const why =
           carrier.state === 'occupied'
@@ -704,7 +704,7 @@ export async function createAndBindTarget(
       // 🔴 **必须传宿主存活探针**：不传 ⇒ `claimBinding` 沿用"文件在就算占用"的旧语义
       //    （保守拒绝）⇒ 换代在旧载体仍活着时**必然**被判 `TRAJECTORY_OCCUPIED`
       //    ⇒ 新会话建出来了却没绑上，而回执只显示一句 `⚠️ 绑定写入失败`。
-      alive: hostAliveProbe(ctx),
+      alive: hostAliveProbe(ctx, root),
     },
   )
   // ③b′ 🔴 **先插继续锚点（`next-step`），再投开场白（`next-turn`）** —— owner 2026-11-10 报障。
@@ -1004,7 +1004,7 @@ async function deliverCroWake(
    * 那些不是"没载体"，建新载体解决不了且可能制造第二条。
    */
   if ('error' in acquired && acquired.noBinding === true) {
-    const carrier = carrierState(root, dirName, hostAliveProbe(ctx))
+    const carrier = carrierState(root, dirName, hostAliveProbe(ctx, root))
     if (carrier.state === 'never') {
       const created = await createAndBindTarget(ctx, root, dirName)
       if (!('error' in created)) {
@@ -1179,7 +1179,7 @@ async function runCroPhase(ctx: unknown, root: string, registry: WakeEntry[], lo
       }
       // 🔴 2026-10-20（owner 裁决）：CRO 快照同样**必须**带探针 —— 否则已归档会话
       //    会作为候选载体进 `boundSessionIds`，CRO 的"有载体在跑"判断随之失真。
-      const bound = listBoundSessionIds(root, dirName, hostAliveProbe(ctx))
+      const bound = listBoundSessionIds(root, dirName, hostAliveProbe(ctx, root))
       // 🔴 `running ≠ live`（设计 §3.2）：running 来自 `cro-turns` 的事件夹取 + TTL 兜底
       // 🔴🔴 2026-12-16（同中断兜底缺陷）：`TURN_TTL_MS` 到期 ≠ 不在跑 —— 长轮（>30 分钟）之后
       //    那张表里就没有它，CRO 于是读到「不在跑」⇒ 可能多排一次唤起。并上宿主自己的

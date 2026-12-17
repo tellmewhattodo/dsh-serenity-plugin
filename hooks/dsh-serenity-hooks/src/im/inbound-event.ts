@@ -288,7 +288,7 @@ function carrierSessionIdForIm(ctx: Context, root: string, code: string): string
     // 🔴 **必须传探针**：绑定文件里可能还写着一条已被归档的会话
     //    （`reconstruct` 换代后槽位会改写，但手工归档 / 崩溃残留不会）⇒ 不传探针等于
     //    把"文件在就算绑定"那个已在别处修掉的漏洞在这里再开一次（见 `listBoundSessionIds` 的注释）。
-    const bound = listBoundSessionIds(root, dirName, hostAliveProbe(ctx))
+    const bound = listBoundSessionIds(root, dirName, hostAliveProbe(ctx, root))
     return bound.length > 0 ? (bound[0] as string) : derived
   } catch {
     // 取不到绑定事实（宿主服务缺失 / 磁盘抖动）⇒ 退回派生值：

@@ -11,6 +11,7 @@ import {
   cutoffDaysAgo,
   findSessionLog,
   hasSessionLogById,
+  hasSessionLogInProject,
   performCleanup,
   sessionLogArtifacts,
   sessionLogBytesById,
@@ -249,5 +250,37 @@ describe('session-cleanup: sessionLogBytesById / hasSessionLogById（§0y）', (
     const ghostRoot = join(root, '根本没有这个目录')
     expect(hasSessionLogById(ghostRoot, 'session-anything')).toBe(true)
     expect(hasSessionLogById(ghostRoot, 'whatever')).toBe(true)
+  })
+})
+
+/**
+ * 2026-12-17（owner 报「都慢」）：判活探针的磁盘维原本每条绑定全扫 sessions root 下全部 project
+ * 目录（现场 865 个）。新的判据 `hasSessionLogInProject` 只查该 CCC 自己的 project 目录。
+ */
+describe('session-cleanup: hasSessionLogInProject（作用域判据，2026-12-17）', () => {
+  const SLUG = '--home-yh-home-home-serenity--'
+
+  it('该 project 下有日志 ⇒ true；别的 project 下有、这个没有 ⇒ false（⛔ 不是全盘扫）', () => {
+    makeSession(root, SLUG, 'session-abc', 1000)
+    makeSession(root, '--other--', 'session-xyz', 1000)
+    expect(hasSessionLogInProject(root, SLUG, 'session-abc')).toBe(true)
+    expect(hasSessionLogInProject(root, SLUG, 'session-xyz')).toBe(false)
+  })
+
+  it('裸 id（无 session- 前缀）与 skiff 形态同 hasSessionLogById 的约定', () => {
+    makeSession(root, SLUG, 'session-abc', 1000)
+    makeSession(root, SLUG, 'skiff-weixin-x', 1000)
+    expect(hasSessionLogInProject(root, SLUG, 'abc')).toBe(true)
+    expect(hasSessionLogInProject(root, SLUG, 'skiff-weixin-x')).toBe(true)
+    expect(hasSessionLogInProject(root, SLUG, 'skiff-weixin-y')).toBe(false)
+  })
+
+  it('🔴 fail-closed：sessions root 不存在 ⇒ true（同 hasSessionLogById）', () => {
+    expect(hasSessionLogInProject(join(root, '不存在'), SLUG, 'session-anything')).toBe(true)
+  })
+
+  it('空 sessionId / 空 projectDir ⇒ false（形状守卫，不抛）', () => {
+    expect(hasSessionLogInProject(root, SLUG, '')).toBe(false)
+    expect(hasSessionLogInProject(root, '', 'session-abc')).toBe(false)
   })
 })
