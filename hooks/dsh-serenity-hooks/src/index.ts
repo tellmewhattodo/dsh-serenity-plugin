@@ -39,6 +39,7 @@ import { hostContractReport, summarizeHostContract } from './host/contract.js'
 import { readDshVersion } from './surface/status.js'
 import { registerSettingsSection } from './surface/settings.js'
 import { registerGateway } from './gateway/server.js'
+import { SerenityTrajectoryProbe } from './probes/typert-stream-probe.js'
 import { registerRebuildTurnHook } from './trajectory/rebuild.js'
 import { registerReconstructTurnHook } from './trajectory/reconstruct.js'
 import { migrateLegacyLocalstore, globalConfigPath } from './kernel/config.js'
@@ -447,6 +448,9 @@ export function apply(ctx: Context, config: Config): void {
   // enabled 读 DSH settings 开关，host/port/accounts 读全局文件，不依赖具体 CCC；
   // 旧 CCC localstore 配置在首个 agent/session-start 时一次性迁移）
   registerGateway(ctx)
+  // 探针（临时）：typert remote stream 可行性 — 服务端 namespace `serenityTrajectory` 的
+  // `catalog` 流。结论落进设计稿后随探针文件一并删除。
+  ctx.plugin(SerenityTrajectoryProbe)
   // v1.22.4 定稿：cognitive_trajectory rebuild（原 session_rebuild）排队 → agent/turn-stopping 时执行真正清空（复用旧会话原地重来）
   registerRebuildTurnHook(ctx)
   // 🆕 v1.121.0：reconstruct 的换代执行点（与 rebuild 同形：**无 pending 零开销**）

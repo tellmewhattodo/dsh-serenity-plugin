@@ -78,8 +78,10 @@ function mockCtx() {
   // v1.30.8（review F-08）：宿主 Context 有 ctx.effect（rc.1 全量使用，如 core/tools/src/index.ts:943）
   // ——替身必须保真，否则 lifecycle 装配在测试里被误判为"缺失"（E-01 同族：替身不镜像宿主）。
   const effect = vi.fn(() => () => {})
-  const ctx = { tools: { register, guard }, on, effect } as any
-  return { ctx, register, guard, on, effect, disposers }
+  // 宿主 Context 的 cordis 插件注册面（探针服务经它装配）
+  const plugin = vi.fn(() => () => {})
+  const ctx = { tools: { register, guard }, on, effect, plugin } as any
+  return { ctx, register, guard, on, effect, plugin, disposers }
 }
 
 /** 该替身上被注册过的工具名（按注册顺序） */

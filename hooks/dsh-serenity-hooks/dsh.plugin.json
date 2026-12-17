@@ -1,6 +1,6 @@
 {
   "id": "dsh-serenity-hooks",
-  "version": "1.160.0",
+  "version": "1.160.1-dev.1",
   "main": "lib/index.js",
   "description": "宁静号 ACC harness（Native Cordis 插件）：给 DSH 装一个「AI 工作区」——3 个工具（serenity_bash 是宁静号自身最重要的唯一 ACC 操作入口：文件操作与 dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin/diagram 都是它的原生命令；browser_slot 常驻；im-bridge 按条件出现）+ 机械约束（安全模式/工作区围墙/密钥守卫）+ 认知轨迹日志与原地重建 + 网页登录入口/IM 桥/认知轨迹唤醒注册表 + 浏览器槽位管理（≤20 个独立 profile 的 Chrome 槽位，带占用归属与异常时向所属会话反向注入提醒）。轨迹声明 = 轨迹目录下的 trajectory.json（约束面 + 旧标识 uid + CRO 机器绑定 cro.host；旧名 trajectory-constraint.json / skiff.json 仍在读取族里）；轨迹提示词 = 轨迹目录下的 PROMPT.md（一条轨迹「是谁、按什么章程工作」，所有轨迹通用，追加在容器层与质量层之后，不替换它们）。左侧会话列表由本插件 vendored 的官方 ui-workspace client 半接管（v1.151.0 起；官方行 disabled）。适配 DSH 0.3.0-rc.2（仅此一档；0.3.0-rc.1 与 0.2.x 兼容已放弃，deepseek-ai/deepseek-harness）。",
   "engines": {
