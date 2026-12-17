@@ -25,6 +25,7 @@ import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
 import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
+import { trajectorySubtitleOf } from '../../trajectory-row-text.ts'
 import css from './Rows.module.css'
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
@@ -545,7 +546,6 @@ export function SessionNodeItem({
 >) {
   const { getTriggerProps } = useContextMenu()
   const row = node
-  const title = displayTitle(node, t)
   const selected = node.id === currentId
   const statuses = sessionStatuses(node, t)
   const primaryStatus = statuses[0]
@@ -553,6 +553,9 @@ export function SessionNodeItem({
   // 轨迹行：右键菜单目标从宿主的 `session` 族切到 `trajectory` 族（v1.157.0-dev.2）。
   // 轨迹有自己的生命周期（唯一状态变化 = 归档），会话的读态/分叉/应用内打开对它没有意义。
   const trajectory = node.trajectory
+  // 行＝会话 ＋ 可选轨迹字段：轨迹行第一行显示轨迹名，第二行显示编号／唤醒／仍不同的宿主标题。
+  const title = trajectory === undefined ? displayTitle(node, t) : trajectory.name
+  const subtitle = trajectory === undefined ? null : trajectorySubtitleOf(trajectory, node.title, now)
   const menuTarget: ContextMenuTarget = trajectory === undefined
     ? { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } }
     : {
@@ -610,6 +613,7 @@ export function SessionNodeItem({
       className={clsx(
         css.sessionRow, selected && css.selected, menuOpen && css.menuOpen,
         row.archived && css.archived,
+        subtitle !== null && css.sessionRowTwoLine,
         drag?.marker === 'before' && css.dropBefore, drag?.marker === 'after' && css.dropAfter,
       )}
       role="treeitem"
@@ -665,14 +669,34 @@ export function SessionNodeItem({
           ? <SessionStatusDots statuses={statuses} />
           : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))}
       </span>
-      <MarqueeText
-        ref={titleRef}
-        className={css.title}
-        onMouseDown={armRename}
-        onDoubleClick={row.blank || !renamable || trajectory !== undefined ? undefined : requestRename}
-      >
-        {title}
-      </MarqueeText>
+      {subtitle === null
+        ? (
+          <MarqueeText
+            ref={titleRef}
+            className={css.title}
+            onMouseDown={armRename}
+            onDoubleClick={row.blank || !renamable || trajectory !== undefined ? undefined : requestRename}
+          >
+            {title}
+          </MarqueeText>
+        )
+        : (
+          <div className={css.rowText}>
+            <MarqueeText
+              ref={titleRef}
+              className={css.title}
+              onMouseDown={armRename}
+              onDoubleClick={undefined}
+            >
+              {title}
+            </MarqueeText>
+            <span className={css.rowSubtitle}>
+              {subtitle.code !== null && <span className={css.rowSubtitleCode}>{subtitle.code}</span>}
+              {subtitle.code !== null && subtitle.text !== null && <span aria-hidden="true"> · </span>}
+              {subtitle.text !== null && <span>{subtitle.text}</span>}
+            </span>
+          </div>
+        )}
       {/* Blank rows have no first prompt, so neither trailing details nor
           actions for existing content are available. */}
       {!row.blank && (

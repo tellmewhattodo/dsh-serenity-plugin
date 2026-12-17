@@ -361,14 +361,12 @@ function groupByWorkspace(
   const accounted = new Set<SessionId>()
   for (const workspace of workspaces) {
     const members: SessionSummary[] = []
-    const carriers = trajectoryRows?.get(workspace.workspaceId as string)
     for (const id of workspace.sessionIds) {
       const summary = list.byId[id]
       if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
       accounted.add(id)
       if (!sessionVisible(summary, current, archived, archivedFilter)) continue
-      // CCC 工作区 = 轨迹主体视图：只保留活跃轨迹的载体行与空白新会话行（非轨迹会话不占位）
-      if (carriers !== undefined && !carriers.has(id) && !summary.blank) continue
+      // 行＝会话：CCC 工作区的非轨迹会话照常占位（轨迹只是行上的可选字段，见 I1）
       members.push(summary)
     }
     // The archived-only view lists archives, not the Workspace inventory, so

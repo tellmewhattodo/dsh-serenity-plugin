@@ -49,6 +49,7 @@ import {
   type SessionArchiveConfirmInjected, type SessionArchiveConfirmRequest,
   type RenameSessionInjected, type RowToast, type RowToastInjected, type RowToastState, type SessionRenameDialogInjected,
   type WorkspaceActionRequest, type SessionIdInjected, type WorkspaceBrowserInjected, type WorkspacePickerInjected,
+  type CreateTrajectoryDialogInjected, type CreateTrajectoryRequest,
 } from './contract/slots.ts'
 import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './shortcuts.ts'
 import { UiWorkspaceService } from './navigation.ts'
@@ -60,16 +61,24 @@ import { registerSessionMenus } from './session-actions/context-menus.tsx'
 import { registerTrajectoryMenus } from './session-actions/trajectory-menus.ts'
 import { PinSessionRowButton } from './session-actions/PinSession.tsx'
 import { SessionRenameDialog } from './session-actions/RenameSession.tsx'
+import { CreateTrajectoryDialog } from './session-actions/CreateTrajectoryDialog.tsx'
 import { RowActionToast } from './session-actions/RowActionToast.tsx'
 import { registerToasts } from './toast/register.ts'
 import { WorkspacePicker, WorkspacePickerFactory } from './WorkspacePicker.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type WorkspaceKey } from './locales.ts'
+import {
+  createTrajectoryCatalogRuntime, EMPTY_TRAJECTORY_CATALOG_STATE, type TrajectoryCatalogState,
+} from '../trajectory-catalog-stream.ts'
+import { createTrajectoryPanel, registerTrajectoryMenu, type SidebarTrajectory } from '../trajectory-panel.ts'
+import { postCreateAndBindTrajectory } from './trajectory-actions.ts'
+import type { TrajectoryCatalogEntry } from './trajectory-catalog.ts'
 
 export type { StartSessionOptions, UiWorkspace } from './navigation.ts'
 export type {
   DirectoryFlowOwnerProps, DirectoryFlowSlotName, DirectoryPickingHooks, DirectoryPickingInjected,
   MenuOpenState, RowToast, SessionDragType, SessionRenameTarget, SessionRowOwnerProps, UseMenuOpenState, WorkspaceBrowserInjected,
   SessionRowScheduleOwnerProps,
+  CreateTrajectoryRequest, CreateTrajectoryDialogInjected,
   WorkspaceBrowserProps,
   WorkspacePickerInjected, WorkspacePickerInput, WorkspacePickerProps,
 } from './contract/slots.ts'
@@ -138,6 +147,59 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 
 /** Dictionary namespace owned by this plugin. */
 const NS = 'workspace'
+
+/**
+ * 手写 `TypertRemoteContribution`（gateway 源模式现场造的描述符等价物）。
+ * 探针实测：三个 strict 形状的 codec 只要 `mode === 'strict'` 就过 `validateContribution`；
+ * 参数名必须是纯标识符（gateway 从 `Function.prototype.toString` 解析参数表）。
+ */
+const STRICT_ANY = {
+  mode: 'strict' as const,
+  typeSymbol: 'x',
+  create: () => ({ parse: (value: unknown) => value }),
+}
+
+const TRAJECTORY_CATALOG_CONTRIBUTION = {
+  package: '@shgroup/dsh-serenity-hooks',
+  descriptors: [
+    {
+      id: '@shgroup/dsh-serenity-hooks#serenityTrajectory/catalog',
+      service: 'serenityTrajectory',
+      namespace: 'serenityTrajectory',
+      method: 'catalog',
+      mode: 'stream' as const,
+      invocation: { kind: 'direct' as const },
+      parameters: [{ name: 'request', wire: 'request', source: 'json' as const, codec: STRICT_ANY }],
+      cancellation: { parameter: 'signal' as const },
+      result: STRICT_ANY,
+    },
+  ],
+}
+
+interface TrajectoryCatalogNamespace {
+  catalog: (request: unknown, signal?: AbortSignal) => AsyncIterable<unknown>
+}
+
+/** 条目 → 详情面板的一条轨迹（面板要非空载体 id；无载体的条目面板永远够不着）。 */
+function sidebarTrajectoryOf(entry: TrajectoryCatalogEntry): SidebarTrajectory | null {
+  const carrierSessionId = entry.carrierSessionId
+  if (carrierSessionId === null || carrierSessionId === '') return null
+  return {
+    code: entry.code,
+    name: entry.name,
+    dirName: entry.dirName,
+    carrierSessionId,
+    carrierAlive: entry.carrierAlive,
+    ageDays: entry.ageDays,
+    hasSessionMd: entry.hasSessionMd,
+    ...(entry.nextWakeAt === undefined ? {} : { nextWakeAt: entry.nextWakeAt }),
+    ...(entry.pendingWakes === undefined ? {} : { pendingWakes: entry.pendingWakes }),
+    ...(entry.cro === undefined ? {} : { cro: entry.cro }),
+    ...(entry.hasPrompt === undefined ? {} : { hasPrompt: entry.hasPrompt }),
+    ...(entry.resident === undefined ? {} : { resident: entry.resident }),
+    ...(entry.model === undefined ? {} : { model: entry.model }),
+  }
+}
 
 /**
  * Required services (cordis fiber inject). The target slots are declared by
@@ -314,6 +376,84 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     settleSessionRename: shortcutControls.closeRename,
     renameSession,
   })
+  // 轨迹清单流：一条常开的 `serenityTrajectory/catalog` 流（取代旧的 30s 轮询与刷新事件）。
+  // 只读状态放 snapshot store：侧边栏钩子 `useTrajectoryCatalog` 读它，就绪门读它的 `ready`。
+  const trajectoryCatalogStore = createSnapshotStore<TrajectoryCatalogState>(EMPTY_TRAJECTORY_CATALOG_STATE)
+  const trajectoryCatalogRuntime = createTrajectoryCatalogRuntime({
+    mount: async () => await (ctx.remote as unknown as {
+      $mount: (contribution: unknown) => Promise<() => Promise<void>>
+    }).$mount(TRAJECTORY_CATALOG_CONTRIBUTION),
+    // `ctx.remote.serenityTrajectory` 属性访问要求本 fiber 声明注入该服务，而它只在 `$mount`
+    // 之后才存在 ⇒ 用不查注入的 `ctx.get` 取命名空间（探针实测的约束 3）。
+    openStream: (request, signal) => {
+      const namespace = ctx.get('remote.serenityTrajectory') as unknown as TrajectoryCatalogNamespace | undefined
+      if (namespace === undefined || typeof namespace.catalog !== 'function') {
+        throw new Error('remote.serenityTrajectory 未挂载')
+      }
+      return namespace.catalog(request, signal)
+    },
+    readWorkspaces: () => workspaces.list.getSnapshot().items.map(row => ({ workspaceId: row.workspaceId, path: row.path })),
+    subscribeWorkspaces: listener => workspaces.list.subscribe(listener),
+    readState: () => trajectoryCatalogStore.getSnapshot(),
+    publish: (state) => { trajectoryCatalogStore.set(state) },
+  })
+  ctx.effect(() => {
+    trajectoryCatalogRuntime.start()
+    return () => { trajectoryCatalogRuntime.stop() }
+  }, 'ui-workspace: trajectory catalog stream')
+  // 轨迹详情面板 ＋ 轨迹行右键「查看轨迹详情」：数据取自流快照（不再是第二套 HTTP 轮询）。
+  ctx.effect(() => {
+    const panel = createTrajectoryPanel()
+    const stop = registerTrajectoryMenu(
+      ctx.contextMenus as never,
+      (carrierSessionId) => {
+        for (const catalog of trajectoryCatalogStore.getSnapshot().catalogs.values()) {
+          if (catalog.root === null) continue
+          const entry = catalog.trajectories.find(row => row.carrierSessionId === carrierSessionId)
+          if (entry !== undefined) {
+            const resolved = sidebarTrajectoryOf(entry)
+            if (resolved !== null) return resolved
+          }
+        }
+        return null
+      },
+      (trajectory) => { panel.show(trajectory) },
+    )
+    return () => {
+      stop()
+      panel.dispose()
+    }
+  }, 'ui-workspace: trajectory detail panel')
+  // 「创建并绑定轨迹」：普通会话行（`session` 族）多出的一项；只有该会话所在工作区是 CCC
+  // 且轨迹清单已到（root 非空）时才贡献 —— 写成功后由流推回一帧，同一行当场变轨迹行。
+  const createTrajectoryRequest = createSnapshotStore<CreateTrajectoryRequest | null>(null)
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'session.createTrajectory', target: 'session', order: 350,
+    observe: () => [workspaces.list, trajectoryCatalogStore],
+    resolve: (target) => {
+      const workspace = workspaces.list.getSnapshot().items.find(row => row.sessionIds.includes(target.sessionId))
+      if (workspace === undefined) return []
+      const root = trajectoryCatalogStore.getSnapshot().catalogs.get(workspace.workspaceId)?.root ?? null
+      if (root === null) return []
+      return [{
+        id: 'createTrajectory',
+        label: ctx.locale.bind(NS)('menu.createTrajectory'),
+        icon: { key: 'workspace.fork' },
+        run: () => { createTrajectoryRequest.set({ sessionId: target.sessionId, root, displayTitle: target.displayTitle }) },
+      }]
+    },
+  }), 'ui-workspace: create trajectory menu')
+  const createTrajectoryInjected = (): CreateTrajectoryDialogInjected => ({
+    hooks: { createTrajectoryRequest },
+    settleCreateTrajectory: () => { createTrajectoryRequest.set(null) },
+    createTrajectory: async (request, desc) => {
+      await postCreateAndBindTrajectory({
+        root: request.root,
+        sessionId: request.sessionId,
+        ...(desc === '' ? {} : { desc }),
+      })
+    },
+  })
   const toastActions = {
     undoArchive: unarchiveSession,
     showArchived: () => { viewInstance.actions.setArchivedFilter('show') },
@@ -409,7 +549,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     closeAddWorkspace: shortcutControls.closeAdd,
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
-      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
+      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog, trajectoryCatalog: trajectoryCatalogStore },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({
     createWorkspace: input => workspaces.create(input),
@@ -461,6 +601,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       name: 'shell.overlay', id: 'workspace.row-toast', inject: rowToastInjected,
       children: { 'workspace.toast': { kind: 'keyed', scope: 'root' } },
     }, RowActionToast)
+    yield ctx.slots.register({
+      name: 'shell.overlay', id: 'workspace.session-create-trajectory', locale: NS, inject: createTrajectoryInjected,
+    }, CreateTrajectoryDialog)
   })
   ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register(
     {

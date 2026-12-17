@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerTrajectoryMenus } from '../src/client/workspace/session-actions/trajectory-menus.js'
-import { registerTrajectoryMenu } from '../src/client/trajectory-sidebar.js'
+import { registerTrajectoryMenu } from '../src/client/trajectory-panel.js'
 
 interface Contribution {
   id: string
@@ -82,13 +82,22 @@ describe('registerTrajectoryMenus —— 轨迹行右键菜单全是轨迹动作
 
   it('查看轨迹详情改挂 trajectory 族：按 carrierSessionId 查缓存，查不到不贡献死项', () => {
     let captured: { id: string; target: string; order: number; resolve: (t: { carrierSessionId: string }) => unknown[] } | null = null
+    const opened: unknown[] = []
     const stop = registerTrajectoryMenu(
       { register: (c: never) => { captured = c as never; return () => {} } } as never,
-      () => {},
+      carrierSessionId => carrierSessionId === 's1'
+        ? { code: 'S1', name: '甲', dirName: '2026-12-16--S1--甲', carrierSessionId, carrierAlive: true, ageDays: 1, hasSessionMd: true }
+        : null,
+      (trajectory) => { opened.push(trajectory) },
     )
     expect(captured).not.toBeNull()
     expect(captured!.target).toBe('trajectory')
     expect(captured!.resolve({ carrierSessionId: 'nope' })).toEqual([])
+    const actions = captured!.resolve({ carrierSessionId: 's1' }) as Array<{ label: string; run: () => void }>
+    expect(actions).toHaveLength(1)
+    expect(actions[0]?.label).toContain('S1')
+    actions[0]?.run()
+    expect(opened).toHaveLength(1)
     stop()
   })
 })

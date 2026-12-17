@@ -4,12 +4,12 @@
  * owner 令（2026-12-16 16:24）：「功能应当按照轨迹为中心进行设定」「完整考虑轨迹的生命周期进行设计实现」。
  * 轨迹行不再展示会话动作（置顶会话/标为未读/分叉/复制 Session ID/归档会话），改用本组：
  *   置顶轨迹（轨迹级持久 `.trajectory-pins.json`）｜ 重命名轨迹（写 name.md）｜ 复制轨迹标识（code）｜ 归档轨迹（单向）
- * 详情项（查看轨迹详情）由 client/index.ts 在拿到详情面板实例处注册（order -100，排在本组之前）。
+ * 详情项（查看轨迹详情）与轨迹清单流同在 workspace 的 apply 里注册（order -100，排在本组之前）。
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { confirmTrajectoryArchive, requestTrajectoryRename } from '../../trajectory-dialogs.js'
-import { copyTextToClipboard, notifyTrajectoryChanged, postTrajectoryAction } from '../trajectory-actions.js'
+import { copyTextToClipboard, postTrajectoryAction } from '../trajectory-actions.js'
 import type { TrajectoryTargetValue } from '../trajectory-catalog.ts'
 
 export function registerTrajectoryMenus(ctx: Context): void {
@@ -27,7 +27,6 @@ export function registerTrajectoryMenus(ctx: Context): void {
       failureLabel: failed(),
       run: async () => {
         await postTrajectoryAction({ root: target.root, dirName: target.dirName, action: target.pinned ? 'unpin' : 'pin' })
-        notifyTrajectoryChanged()
       },
     }],
   }), 'serenity: trajectory pin menu')
@@ -44,7 +43,6 @@ export function registerTrajectoryMenus(ctx: Context): void {
         const next = await requestTrajectoryRename(target.name)
         if (next === null || next === target.name) return
         await postTrajectoryAction({ root: target.root, dirName: target.dirName, action: 'rename', name: next })
-        notifyTrajectoryChanged()
       },
     }],
   }), 'serenity: trajectory rename menu')
@@ -77,7 +75,6 @@ export function registerTrajectoryMenus(ctx: Context): void {
         const label = target.name !== '' ? target.name : target.code
         if (!await confirmTrajectoryArchive(label)) return
         await postTrajectoryAction({ root: target.root, dirName: target.dirName, action: 'archive' })
-        notifyTrajectoryChanged()
       },
     }],
   }), 'serenity: trajectory archive menu')

@@ -52,7 +52,6 @@ import { uploadFile } from './file-fallback-api.js'
 import { SettingsSection, SettingsSectionInjected, SerenitySimpleWire } from './SettingsSection.js'
 import { DiagramToolView } from './DiagramToolView.js'
 import { DiagramImageTail, diagramTailInjected } from './DiagramImageTail.js'
-import { startTrajectorySidebar, createTrajectoryPanel, registerTrajectoryMenu } from './trajectory-sidebar.js'
 import { apply as applyWorkspace, inject as workspaceInject } from './workspace/index.ts'
 
 // v1.51.3 加 `uiConversation`：轮尾图行要用宿主的 Chat 快照（`binding().target('chat')`）
@@ -201,36 +200,6 @@ export function apply(ctx: ClientContext): void {
           ),
         ),
       'serenity: diagram image tail',
-    )
-    // ── 侧边栏「有轨迹的会话」双层化（2026-12-13，owner 定档 A）─────────────
-    // 🔴 只对 **CCC 工作空间**生效（ACC 老规矩）。闸门在服务端 `/serenity/trajectories`：
-    //    它用 `cccRootForCwd` 判归属 ＋ `workspaceRegistry` 的 `sessionIds` **逐行**过滤，
-    //    非 CCC ⇒ `root:null` ⇒ 浏览器侧一个字都不改。
-    // 🔴 2026-12-13（v1.142.3）：**必须传「当前工作区」信号，否则闸门形同虚设** ——
-    //    不传时服务端按「当前会话 cwd」兜底，而那个 cwd 恒是本会话所在工作区
-    //    ⇒ 用户把侧栏切到别的工作区，拿到的还是本工作区的集合（真机第 4 格红的真因）。
-    //    信号 = 宿主侧栏行的 `data-row-key="workspace:<uuid>"`（由 `currentWorkspaceId()` 内部读）。
-    // 用 effect 注册拆除：⛔ 不摘会留下 MutationObserver 与注入的 <style>。
-    scope.effect(
-      () => {
-        const panel = createTrajectoryPanel()
-        const stopRows = startTrajectorySidebar()
-        // 右键「查看轨迹详情」：宿主内建能力（ContextMenuTargetMap 已有 session 族），
-        // ⛔ 不是自绘浮层 —— 渲染由宿主的 shell.overlay 负责。
-        // 只有在 `trajectoryOfSession` 命中（该会话真是某条轨迹的载体）时才贡献该项。
-        const menus = scope.get?.('contextMenus') as
-          | { register: (c: never) => () => void }
-          | undefined
-        const stopMenu = menus === undefined
-          ? () => { /* 宿主没有菜单服务 ⇒ 不做右键（⛔ 不崩、不假装有） */ }
-          : registerTrajectoryMenu(menus, (t) => { panel.show(t) })
-        return () => {
-          stopMenu()
-          stopRows()
-          panel.dispose()
-        }
-      },
-      'serenity: trajectory sidebar rows',
     )
   })
 }

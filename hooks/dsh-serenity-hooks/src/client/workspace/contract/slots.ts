@@ -56,6 +56,7 @@ import type { WorkspaceShortcutState } from '../shortcuts.ts'
 import type { StartSessionOptions } from '../navigation.ts'
 import type {} from './toast.ts'
 import type { createWorkspaceViewStore } from '../stores.ts'
+import type { TrajectoryCatalogState } from '../../trajectory-catalog-stream.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
@@ -292,6 +293,8 @@ export type WorkspaceBrowserInjected = {
     hostInfo: HostObservable<RemoteHostFacts>
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
+    /** 轨迹清单流状态（`serenityTrajectory/catalog` 流；side bar 就绪门读它的 `ready`）。 */
+    trajectoryCatalog: HostObservable<TrajectoryCatalogState>
   }
   /** Open the browser search and focus its input. */
   requestSearch: () => void
@@ -482,6 +485,28 @@ export interface SessionRenameTarget {
   currentTitle: string
 }
 
+/** 一条「创建并绑定轨迹」请求：普通会话行右键触发，弹层让用户填可选描述。 */
+export interface CreateTrajectoryRequest {
+  /** 承载新轨迹的会话。 */
+  readonly sessionId: SessionId
+  /** 该会话所属 CCC 根（服务端再次校验）。 */
+  readonly root: string
+  /** 会话显示标题：弹层描述输入框的初值（留空则服务端用会话标题作描述）。 */
+  readonly displayTitle: string
+}
+
+/** 创建并绑定轨迹弹层的注入面：待处理的请求、结算与写动作。 */
+export interface CreateTrajectoryDialogInjected {
+  hooks: {
+    /** 待处理的创建请求，直到弹层消费或取消。 */
+    createTrajectoryRequest: HostObservable<CreateTrajectoryRequest | null>
+  }
+  /** 消费或取消待处理请求。 */
+  settleCreateTrajectory: () => void
+  /** 建目录并绑定（空描述 ⇒ 服务端用会话标题）。 */
+  createTrajectory: (req: CreateTrajectoryRequest, desc: string) => Promise<void>
+}
+
 /** Rename dialog share: the pending request, its settlement, and the rename hop the dialog confirms with. */
 export interface SessionRenameDialogInjected {
   hooks: {
@@ -527,6 +552,13 @@ export type SessionArchiveConfirmProps =
   & PropsLocale<'workspace'>
   & Omit<SessionArchiveConfirmInjected, 'hooks'>
   & PropsHooks<SessionArchiveConfirmInjected['hooks']>
+
+/** Props of the create-and-bind-trajectory dialog entry in `shell.overlay`. */
+export type CreateTrajectoryDialogProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsLocale<'workspace'>
+  & Omit<CreateTrajectoryDialogInjected, 'hooks'>
+  & PropsHooks<CreateTrajectoryDialogInjected['hooks']>
 
 /** Props of the existing overlay's keyed notice dispatcher. */
 export type RowToastProps =

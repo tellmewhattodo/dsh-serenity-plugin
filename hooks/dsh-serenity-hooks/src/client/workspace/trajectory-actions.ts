@@ -1,19 +1,10 @@
 /**
- * client/workspace/trajectory-actions.ts — 轨迹级动作的客户端写入口（2026-12-16）
+ * client/workspace/trajectory-actions.ts — 轨迹级动作的客户端写入口（2026-12-16；2026-12-17 改流推）
  *
  * 唯一写通道 = POST `/serenity/trajectory-action`（带 `x-serenity-ui` 头）。
- * 动作成功后由调用方广播 `serenity-trajectory-changed`：侧边栏的轨迹清单（catalog hook）
- * 与轨迹缓存（trajectory-sidebar）都监听它立即重取，不靠 30 秒轮询等用户看到旧名字/旧置顶。
+ * 写成功后服务端经 `serenityTrajectory/catalog` 流推一帧更新 ⇒ 客户端**不再自己造刷新事件**。
  */
 export type TrajectoryActionName = 'pin' | 'unpin' | 'rename' | 'archive'
-
-/** 轨迹动作完成后广播的刷新事件名（同窗口内） */
-export const TRAJECTORY_CHANGED_EVENT = 'serenity-trajectory-changed'
-
-export function notifyTrajectoryChanged(): void {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new Event(TRAJECTORY_CHANGED_EVENT))
-}
 
 /** 发一次轨迹动作；非 2xx 抛出带服务端原因的 Error（菜单的 failureLabel 据此给失败提示）。 */
 export async function postTrajectoryAction(input: {
@@ -22,6 +13,22 @@ export async function postTrajectoryAction(input: {
   action: TrajectoryActionName
   name?: string
 }): Promise<void> {
+  await postAction(input)
+}
+
+/**
+ * 「创建并绑定轨迹」：普通会话行右键触发，服务端建目录并写 `current.dsh_session_bind`。
+ * @param input - 所属 CCC 根、会话 id、可选描述（缺省由服务端用会话标题）。
+ */
+export async function postCreateAndBindTrajectory(input: {
+  root: string
+  sessionId: string
+  desc?: string
+}): Promise<void> {
+  await postAction({ action: 'createAndBind', ...input })
+}
+
+async function postAction(input: Record<string, unknown>): Promise<void> {
   const res = await fetch('/serenity/trajectory-action', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json', 'x-serenity-ui': '1' },

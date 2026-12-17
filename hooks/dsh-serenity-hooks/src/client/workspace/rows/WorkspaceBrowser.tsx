@@ -42,7 +42,7 @@ import {
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import {
-  carrierIdsFromRows, trajectoryRowsBySession, useTrajectoryRows, type TrajectoryRowMap, type TrajectoryRowView,
+  trajectoryRowsBySession, trajectoryRowsByWorkspace, type TrajectoryRowMap, type TrajectoryRowView,
 } from '../trajectory-catalog.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
@@ -293,6 +293,8 @@ type SessionTreeProps = Pick<
   rowState: SessionRowState
   /** 工作区 → 轨迹载体会话的行身份（只有 CCC 工作区有键；缺键 = 保持宿主原样）。 */
   trajectoryRows: TrajectoryRowMap
+  /** 轨迹清单流基线到齐（`ready` 帧或安全阀）—— 就绪门的一半，⛔ 不与 `workspaceReady` 合成一个布尔。 */
+  catalogReady: boolean
   /** Switch the archived filter back to the default hide-archived view. */
   onLeaveArchivedOnly: () => void
   /** Open the rename dialog from a row title double-click. */
@@ -361,11 +363,10 @@ function SessionTree({
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
-  nestWorkspaces, groupExpansion, setGroupExpanded, trajectoryRows,
+  nestWorkspaces, groupExpansion, setGroupExpanded, trajectoryRows, catalogReady,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, shortcuts,
 }: SessionTreeProps) {
-  const trajectoryCarriers = useMemo(() => carrierIdsFromRows(trajectoryRows), [trajectoryRows])
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
   const current = panelActive
@@ -679,9 +680,7 @@ function SessionTree({
           >
             {sessionsExpanded
               ? t('sessions.collapse')
-              : trajectoryCarriers.has(group.key)
-                ? t('trajectories.expand', { n: visible.hiddenCount })
-                : t('sessions.expand', { n: visible.hiddenCount })}
+              : t('sessions.expand', { n: visible.hiddenCount })}
           </button>
         )}
       </div>
@@ -697,7 +696,7 @@ function SessionTree({
         role="tree"
         label={t('section.sessions')}
         rowKeys={rowKeys}
-        ready={list.phase === 'ready' && workspaceReady && !nativeDragActive}
+        ready={list.phase === 'ready' && workspaceReady && catalogReady && !nativeDragActive}
         resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
       >
         {groups.length === 0 && (
@@ -714,7 +713,7 @@ function FlatList({
   list, sessionIds, rowState, onLeaveArchivedOnly, useSessionStatus, useSessionAccess, open, onSessionRenameRequest,
   usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
   revealSessionId, onSessionRevealed, renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu, home, t,
-  trajectoryBySession,
+  trajectoryBySession, catalogReady,
 }: Pick<
   SessionTreeProps,
   | 'useSessionStatus'
@@ -731,6 +730,7 @@ function FlatList({
   | 'onSessionRevealed'
   | 'rowState'
   | 'onLeaveArchivedOnly'
+  | 'catalogReady'
   | 'home'
   | 't'
 > & {
@@ -767,7 +767,7 @@ function FlatList({
         role="tree"
         label={t('section.sessions')}
         rowKeys={rows.length === 0 ? ['empty'] : rows.map(row => `session:${row.id}`)}
-        ready={list.phase === 'ready' && workspaceReady && drag === null}
+        ready={list.phase === 'ready' && workspaceReady && catalogReady && drag === null}
         resetKey={animationResetKey}
       >
         {rows.length === 0 && (
@@ -936,6 +936,30 @@ function SearchResults({
 }
 
 /**
+ * 列表就绪门（I3）：宿主会话基线 与 轨迹清单基线 都到齐才出列表；未到齐给骨架行，
+ * ⛔ 不出「先按会话渲染、轨迹到了再换脸」的那一帧（`ready` 前的门在 `WorkspaceBrowser` 里）。
+ * @param props.t - the browser root's locale seat.
+ * @returns three skeleton rows in the list body.
+ */
+function SessionListSkeleton({ t }: Pick<SessionTreeProps, 't'>) {
+  return (
+    <div className={clsx(css.treeBody, css.wide)}>
+      <div className={css.list} role="status" aria-label={t('section.sessions')}>
+        {[0, 1, 2].map(i => (
+          <div key={i} className={css.skeletonRow} aria-hidden="true">
+            <span className={css.skeletonDot} />
+            <span className={css.skeletonBars}>
+              <span className={css.skeletonBar} />
+              <span className={clsx(css.skeletonBar, css.skeletonBarWide)} />
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/**
  * Render the browsing region.
  * @param props - composed slot props (shell owner share + store + injected actions).
  * @returns the region element tree.
@@ -967,6 +991,7 @@ export function WorkspaceBrowser({
   useHostInfo,
   useShortcuts,
   useWorkspaceShortcuts,
+  useTrajectoryCatalog,
   requestSearch,
   requestAddWorkspace,
   closeAddWorkspace,
@@ -1032,23 +1057,16 @@ export function WorkspaceBrowser({
     [orderState, archivedFilter],
   )
   const flatMemberIds = useMemo(() => sessionMemberIds(list), [list])
-  const trajectoryRows = useTrajectoryRows(workspaces)
-  const trajectoryCarriers = useMemo(() => carrierIdsFromRows(trajectoryRows), [trajectoryRows])
+  // 行＝会话：每一条会话行照常出现（I1）；有轨迹的行多挂 `SessionNode.trajectory`。
+  const catalogState = useTrajectoryCatalog(state => state)
+  const catalogReady = catalogState.ready
+  /** 就绪门：三条基线都到齐才渲染列表（骨架代替半成品列表）。 */
+  const listReady = list.phase === 'ready' && workspaceReady && catalogReady
+  const trajectoryRows = useMemo(
+    () => trajectoryRowsByWorkspace(workspaces, catalogState.catalogs),
+    [workspaces, catalogState.catalogs],
+  )
   const trajectoryBySession = useMemo(() => trajectoryRowsBySession(trajectoryRows), [trajectoryRows])
-  const visibleFlatMemberIds = useMemo(() => {
-    if (trajectoryCarriers.size === 0) return flatMemberIds
-    const hidden = new Set<SessionId>()
-    for (const workspace of workspaces) {
-      const carriers = trajectoryCarriers.get(workspace.workspaceId)
-      if (carriers === undefined) continue
-      for (const id of workspace.sessionIds) {
-        const row = list.byId[id]
-        if (row === undefined || row.blank) continue
-        if (!carriers.has(id)) hidden.add(id)
-      }
-    }
-    return hidden.size === 0 ? flatMemberIds : flatMemberIds.filter(id => !hidden.has(id))
-  }, [flatMemberIds, list.byId, trajectoryCarriers, workspaces])
   const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
     const memberIds = workspace.sessionIds
     const baseOrder = orderBy === 'updated'
@@ -1073,13 +1091,13 @@ export function WorkspaceBrowser({
   }, [currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, ungroupedMemberIds])
   const orderedFlatSessionIds = useMemo(() => {
     const baseOrder = orderBy === 'updated'
-      ? orderByRecency(visibleFlatMemberIds, list.byId)
-      : reconcileManualOrder(visibleFlatMemberIds, sessionOrderByAccount[FLAT_SESSION_ORDER_KEY], list.byId, orderState)
+      ? orderByRecency(flatMemberIds, list.byId)
+      : reconcileManualOrder(flatMemberIds, sessionOrderByAccount[FLAT_SESSION_ORDER_KEY], list.byId, orderState)
     return pinCurrentBlank(
       baseOrder,
-      currentBlank !== undefined && visibleFlatMemberIds.includes(currentBlank) ? currentBlank : undefined,
+      currentBlank !== undefined && flatMemberIds.includes(currentBlank) ? currentBlank : undefined,
     )
-  }, [currentBlank, visibleFlatMemberIds, list.byId, orderBy, orderState, sessionOrderByAccount])
+  }, [currentBlank, flatMemberIds, list.byId, orderBy, orderState, sessionOrderByAccount])
   const activeSessionOrders = useMemo<Readonly<Record<string, readonly SessionId[]>>>(() => Object.fromEntries([
     ...orderedWorkspaces.map(workspace => [workspace.workspaceId, workspace.sessionIds] as const),
     [UNGROUPED_KEY, orderedUngroupedSessionIds] as const,
@@ -1444,32 +1462,35 @@ export function WorkspaceBrowser({
             />
           )
           : groupBy === 'flat'
-            ? (
-              <FlatList
-                useSessionAccess={useSessionAccess}
-                usePanelInfo={usePanelInfo}
-                list={list}
-                sessionIds={orderedFlatSessionIds}
-                rowState={rowState}
-                trajectoryBySession={trajectoryBySession}
-                onLeaveArchivedOnly={leaveArchivedOnly}
-                workspaceReady={workspaceReady}
-                animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
-                useSessionStatus={useSessionStatus}
-                open={guardedOpen}
-                onSessionRenameRequest={requestSessionRename}
-                renderSlot={renderSlot}
-                renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-                useContextMenuOpener={useContextMenuOpener}
-                setSessionOrder={saveSessionOrder}
-                revealSessionId={revealSessionId}
-                onSessionRevealed={acknowledgeSessionReveal}
-                home={home}
-                t={t}
-              />
-            )
-            : (
-              <SessionTree
+            ? (listReady
+              ? (
+                <FlatList
+                  useSessionAccess={useSessionAccess}
+                  usePanelInfo={usePanelInfo}
+                  list={list}
+                  sessionIds={orderedFlatSessionIds}
+                  rowState={rowState}
+                  trajectoryBySession={trajectoryBySession}
+                  catalogReady={catalogReady}
+                  onLeaveArchivedOnly={leaveArchivedOnly}
+                  workspaceReady={workspaceReady}
+                  animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
+                  useSessionStatus={useSessionStatus}
+                  open={guardedOpen}
+                  onSessionRenameRequest={requestSessionRename}
+                  renderSlot={renderSlot}
+                  renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
+                  useContextMenuOpener={useContextMenuOpener}
+                  setSessionOrder={saveSessionOrder}
+                  revealSessionId={revealSessionId}
+                  onSessionRevealed={acknowledgeSessionReveal}
+                  home={home}
+                  t={t}
+                />
+              )
+              : <SessionListSkeleton t={t} />)
+            : (listReady
+              ? <SessionTree
                 useSessionAccess={useSessionAccess}
                 useWorkspaceAccess={useWorkspaceAccess}
                 usePanelInfo={usePanelInfo}
@@ -1490,6 +1511,7 @@ export function WorkspaceBrowser({
                 setSessionOrder={saveSessionOrder}
                 rowState={rowState}
                 trajectoryRows={trajectoryRows}
+                catalogReady={catalogReady}
                 onLeaveArchivedOnly={leaveArchivedOnly}
                 startSession={startSession}
                 open={guardedOpen}
@@ -1499,7 +1521,7 @@ export function WorkspaceBrowser({
                 home={home}
                 t={t}
               />
-            ))}
+              : <SessionListSkeleton t={t} />))}
       </div>
 
       {workspaceActionRequest !== null && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}

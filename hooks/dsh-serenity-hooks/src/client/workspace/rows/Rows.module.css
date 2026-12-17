@@ -129,6 +129,50 @@
   margin: 0 12px 0 var(--dsh-sidebar-label-gap);
 }
 
+/* 轨迹行：有第二行时行高 44px（行高是信息的函数；没有第二行走上面的 32px 单行）。 */
+.sessionRowTwoLine {
+  height: 44px;
+}
+
+/* 两行文字（标题 ＋ 第二行）共用原单行标题的外边距与弹性伸缩。 */
+.sessionRow .rowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 12px 0 var(--dsh-sidebar-label-gap);
+}
+
+.sessionRow .rowText .title {
+  flex: none;
+  margin: 0;
+}
+
+.rowSubtitle {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.rowSubtitle > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowSubtitleCode {
+  flex: none;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  color: var(--dsw-alias-label-caption);
+}
+
 .slot {
   flex: none;
   width: 16px;

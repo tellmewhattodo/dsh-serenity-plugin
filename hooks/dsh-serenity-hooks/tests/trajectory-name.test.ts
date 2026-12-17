@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { activeTrajectoryDirPath, readTrajectoryName, trajectoryDisplayName, writeTrajectoryName } from '../src/trajectory/core.js'
+import {
+  activeTrajectoryDirPath, readTrajectoryName, trajectoryDisplayName, trajectoryNameOf, writeTrajectoryName,
+} from '../src/trajectory/core.js'
 import { withTempCcc } from './helpers/temp-dir.js'
 
 describe('轨迹命名：name.md（轨迹目录根固定文件）', () => {
@@ -79,5 +81,29 @@ describe('activeTrajectoryDirPath —— 写动作的第一道闸', () => {
       expect(activeTrajectoryDirPath(t.path, '2026-12-14--nope')).toBeNull()
       expect(activeTrajectoryDirPath(t.path, '')).toBeNull()
     })
+  })
+})
+
+describe('trajectoryNameOf —— 目录名 → 名称（不读盘的那一支）', () => {
+  it('标准形态取 desc 段', () => {
+    expect(trajectoryNameOf('2026-08-24--S142--dsh-serenity-plugin 长期维护')).toBe('dsh-serenity-plugin 长期维护')
+  })
+
+  it('descs 里含 -- 时整段保留（⛔ 不截断到第一个 --）', () => {
+    expect(trajectoryNameOf('2026-08-24--S142--A--B')).toBe('A--B')
+  })
+
+  it('🔴 无 desc ⇒ 退回 code（⛔ 不返回空串）', () => {
+    expect(trajectoryNameOf('2026-08-24--S142')).toBe('S142')
+  })
+
+  it('🔴 空 desc 段 ⇒ 也退回 code（`a--b--` 这种）', () => {
+    expect(trajectoryNameOf('2026-08-24--butler--')).toBe('butler')
+  })
+
+  it('永不返回空串（哪怕输入是空 / 只有分隔符）', () => {
+    for (const input of ['', '--', '----', 'x']) {
+      expect(trajectoryNameOf(input)).not.toBe('')
+    }
   })
 })
