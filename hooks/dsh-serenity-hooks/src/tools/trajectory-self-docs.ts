@@ -163,7 +163,13 @@ const PROMPT_INJECTION = `── 我的章程怎么进来：追加（缺省）�
  */
 const CONSTRAINT_POINTER = `── 想限制自己（白名单 / 模型 / 纪律参与项）──
 
-  schema、双白名单、纪律参与项的完整说明 → admin config docs trajectory-constraint`
+  schema、双白名单、纪律参与项的完整说明 → admin config docs trajectory-constraint
+
+── 想「某个工具只给我用」（分配 / 独占）──
+
+  这不是 trajectory.json 的事：按轨迹分配工具（toolAllocation）是 CCC 级配置
+  （.opencode/serenity.json），表内工具只有列它的轨迹能看见+调用，其余轨迹与未绑定会话隐藏+拒。
+  想申请一把独占工具 → 找容器管理者改配置；写法与判据 → admin config docs config 的 toolAllocation 节。`
 
 /**
  * 怎么验证自己写对了 —— 判据比描述重要（本仓一贯口径：能机械判就不靠读文档）。

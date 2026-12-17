@@ -111,7 +111,7 @@ export const MANUALS: readonly ManualEntry[] = [
     title: '轨迹约束（只讲限制面）',
     audience: '要限制某条轨迹能做什么的管理者／轨迹本身',
     when: '要给某条轨迹设工具白名单、限模型、或配 IM 路由时',
-    summary: 'trajectory.json 的双白名单 ／ 模型 ／ 纪律参与项 ／ IM 路由',
+    summary: 'trajectory.json 的双白名单 ／ commands ／ 模型 ／ 纪律参与项 ／ IM 路由（toolAllocation 是 CCC 级分配 → config 章）',
     carrier: { kind: 'local', render: () => TRAJECTORY_CONSTRAINT_GUIDE },
   },
   {

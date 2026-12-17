@@ -4,6 +4,7 @@ import { withTempCcc, type TempDir } from './helpers/temp-dir.js'
 import { readToolAllocation } from '../src/kernel/ccc.js'
 import { toolAllocationAllows, toolAllocationDenyNames } from '../src/trajectory/policy/rules.js'
 import { decideGuard, computeVisibilitySources } from '../src/seams/guards.js'
+import { validateToolAllocation, validateTrajectoryConstraint } from '../src/tools/trajectory-constraint-admin.js'
 
 /**
  * 按轨迹分配工具（toolAllocation，owner 2026-12-17 令）回归钉。
@@ -144,6 +145,80 @@ describe('toolAllocation：可见性源（computeVisibilitySources.toolAllocatio
       const src = computeVisibilitySources('s-x', t.path).find((s) => s.id === 'toolAllocation')!
       expect([...src.deny]).toEqual([])
       expect(src.ok).toBe(true)
+    })
+  })
+})
+
+describe('toolAllocation：配置自洽校验（admin config validate）', () => {
+  it('合法分配且键匹配活跃轨迹 ⇒ ok', async () => {
+    await withTempCcc(async (t) => {
+      t.mkdir(join('AGENT_SESSIONS', '2026-12-17--desktop-operator--桌面操作'))
+      t.write(join('AGENT_SESSIONS', '2026-12-17--desktop-operator--桌面操作', 'SESSION.md'), '# S\n')
+      writeConfig(t, { toolAllocation: ALLOCATION })
+      const r = validateToolAllocation(t.path)
+      expect(r.ok).toBe(true)
+      expect(r.issues).toEqual([])
+      expect(r.allocation).toEqual({ 'desktop-operator': ['computer_screenshot', 'computer_click'] })
+    })
+  })
+
+  it('键用目录名也认', async () => {
+    await withTempCcc(async (t) => {
+      const dir = '2026-12-17--desktop-operator--桌面操作'
+      t.mkdir(join('AGENT_SESSIONS', dir))
+      writeConfig(t, { toolAllocation: { [dir]: ['computer_click'] } })
+      expect(validateToolAllocation(t.path).ok).toBe(true)
+    })
+  })
+
+  it('键匹配不到任何活跃轨迹 ⇒ issue（fail-closed：该工具对所有人隐藏）', async () => {
+    await withTempCcc(async (t) => {
+      writeConfig(t, { toolAllocation: { 'no-such-trajectory': ['computer_click'] } })
+      const r = validateToolAllocation(t.path)
+      expect(r.ok).toBe(false)
+      expect(r.issues.join('\n')).toContain('matches no active trajectory')
+    })
+  })
+
+  it('形状非法：非对象 / 值不是数组 / 空键 / 非字符串项 / 空列表 各自点名', async () => {
+    await withTempCcc(async (t) => {
+      writeConfig(t, { toolAllocation: ['wrong'] })
+      expect(validateToolAllocation(t.path).issues.join('\n')).toContain('must be an object')
+    })
+    await withTempCcc(async (t) => {
+      t.mkdir(join('AGENT_SESSIONS', '2026-12-17--desktop-operator--桌面操作'))
+      writeConfig(t, {
+        toolAllocation: {
+          '': ['x'],
+          'desktop-operator': 'not-an-array',
+        },
+      })
+      const text = validateToolAllocation(t.path).issues.join('\n')
+      expect(text).toContain('empty trajectory key')
+      expect(text).toContain('must be an array')
+    })
+    await withTempCcc(async (t) => {
+      t.mkdir(join('AGENT_SESSIONS', '2026-12-17--desktop-operator--桌面操作'))
+      writeConfig(t, { toolAllocation: { 'desktop-operator': ['computer_click', '', 42] } })
+      const r = validateToolAllocation(t.path)
+      expect(r.ok).toBe(false)
+      expect(r.issues.join('\n')).toContain('non-string or empty tool name')
+      expect(r.allocation['desktop-operator']).toEqual(['computer_click'])
+    })
+    await withTempCcc(async (t) => {
+      t.mkdir(join('AGENT_SESSIONS', '2026-12-17--desktop-operator--桌面操作'))
+      writeConfig(t, { toolAllocation: { 'desktop-operator': [] } })
+      expect(validateToolAllocation(t.path).issues.join('\n')).toContain('is an empty list')
+    })
+  })
+
+  it('validateTrajectoryConstraint 在零约束轨迹时也检查 toolAllocation（不因早退漏检）', async () => {
+    await withTempCcc(async (t) => {
+      writeConfig(t, { toolAllocation: { ghost: ['computer_click'] } })
+      const r = validateTrajectoryConstraint(t.path) as { ok: boolean; issues: string[]; constraintCount: number }
+      expect(r.constraintCount).toBe(0)
+      expect(r.ok).toBe(false)
+      expect(r.issues.join('\n')).toContain('matches no active trajectory')
     })
   })
 })

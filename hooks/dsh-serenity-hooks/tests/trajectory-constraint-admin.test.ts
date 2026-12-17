@@ -129,6 +129,14 @@ describe('轨迹约束角色逻辑（trajectory-constraint-admin.ts——v1.30 �
     //    现在形态不是改指向，而是不再提 ⇒ 钉住"不得回潮"，否则指南会开始推荐一个已不存在的能力。
     expect(TRAJECTORY_CONSTRAINT_GUIDE).not.toContain('dsh --profile acp')
   })
+
+  it('工具分配一节在位 ＋ 注册面计数已与实现对齐（不再写 3 个 / browser_slot）', () => {
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('toolAllocation: 按轨迹分配工具')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('任意工具名')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('admin config docs config')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).not.toContain('注册面 3 个')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).not.toContain('browser_slot')
+  })
 })
 
 describe('轨迹约束角色逻辑（v1.30 起归 container_admin role 域）: validateTrajectoryConstraint 配置校验', () => {

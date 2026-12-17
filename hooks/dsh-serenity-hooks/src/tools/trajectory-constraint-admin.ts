@@ -13,8 +13,10 @@
  * 归属（D23）不变：ACC 提供机制（教程 + 校验 + 列表），**约束内容归 CCC**（写进 `trajectory-constraint.json`）。
  */
 
+import { readdirSync } from 'node:fs'
 import type { JsonValue } from '../kernel/json.js'
-import { resolveInside } from '../kernel/ccc.js'
+import { loadSerenityConfig, resolveInside } from '../kernel/ccc.js'
+import { parseTrajectoryCode, sessionsRoot } from '../trajectory/core.js'
 import { constraintSystemPromptSource, constraintCognitiveTrajectory, resolveConstraintSystemPrompt, TRAJECTORY_CONSTRAINT_HINT } from '../trajectory/policy/rules.js'
 import { listTrajectoryConstraints, TRAJECTORY_CONSTRAINT_FILENAME } from '../trajectory/policy/profile.js'
 import { TRAJECTORY_FILENAME, TRAJECTORY_LEGACY_FILENAMES } from '../trajectory/policy/files.js'
@@ -102,9 +104,9 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
      于是「只想声明常驻」的人被静默锁死 —— 那是本仓实测踩过的坑（D179(b)）。
 
   🔴🔴 **管辖范围（2026-11-17 限定，此前这句话说得太满）**：
-     \`tools\` 只管辖**本插件（ACC）贡献的工具**（v1.158.0 起注册面 3 个：
-      \`serenity_bash\` 常驻（唯一 ACC 操作入口，其余能力包括 diagram／browser 都是它的原生命令）；
-      \`im-bridge\` 按条件出现）。
+     \`tools\` 只管辖**本插件（ACC）贡献的工具**（当前注册面 = \`serenity_bash\` 常驻（唯一 ACC
+     操作入口；diagram／browser 等都是它的原生命令，命令粒度归 \`commands\`）＋ \`im-bridge\`
+     按条件出现）。
      **宿主平台自带的工具恒可用、不受这份声明约束** —— 例：\`read\`/\`write\`/\`grep\`/\`glob\` 这类基础工具、
      \`todo_write\`、目标类（\`create_goal\`/\`get_goal\`/\`update_goal\`）、\`present\`、
      子代理类（\`subagent\`/\`subagent_fork\`/\`list_agents\`/\`interrupt_agent\`/\`send_message\`）、
@@ -136,6 +138,15 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   - 只在给了 \`serenity_bash\` 工具的前提下有意义（没给工具本来就看不见它）
   - 合法命令名以 \`help\` 的同一张表为准（本处不抄第二份清单）
 
+── toolAllocation: 按轨迹分配工具（CCC 级，⛔ 不写在这里）──
+  \`tools\` 是「这条轨迹自己收窄」；**「某个工具只给某几条轨迹」**（分配/独占）是另一件事：
+  写在 CCC 配置 \`.opencode/serenity.json\` 的 \`toolAllocation\`（键 = 轨迹编码或目录名，值 = 工具名数组）。
+  表内工具只有列它的轨迹可见+可调；其它轨迹与未绑定会话隐藏+拒；表外工具照常。
+  它适用于**任意工具名**——包括宿主／第三方插件注册的工具（如 \`computer_*\`），不限于本插件贡献的。
+  ⛔ 不由轨迹自己写（那是容器的分配决定，机制在 ACC、内容在 CCC）。
+  写法/校验/现值 → \`admin config docs config\` 的 toolAllocation 节 ＋ \`admin config validate\`
+  （形状与轨迹存在性）/ \`admin config view\`。
+
 ── cognitiveTrajectory: why the defaults are TRUE ──
   The workspace of a 轨迹约束 is its own SESSION.md. Setting these to false would cut it off from
   its own body, so \`session\`/\`keeper\`/\`rebuild\` all default to true. Set false explicitly only
@@ -154,15 +165,88 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
 
   写完之后怎么验 → admin config docs trajectory-self 的「写完之后怎么验」段（同一套判据，不复制）。`
 
-/** 校验当前 CCC 的 轨迹约束面：msms 均已注册 ／ 提示词非空 */
+/**
+ * 校验 CCC 级按轨迹工具分配表（`toolAllocation`，owner 2026-12-17 令）。
+ *
+ * 校验目的与同文件其余条目一致：**静默不生效比报错更坏**——`readToolAllocation`
+ * 对非法条目静默跳过，若无处点名，写错一个键就只表现为"分配没生效"。
+ * 本函数只判**配置自洽**（形状＋键能否匹配到一条活跃轨迹），不判权限对错。
+ */
+export function validateToolAllocation(root: string): {
+  ok: boolean
+  issues: string[]
+  allocation: Record<string, string[]>
+} {
+  const issues: string[] = []
+  const allocation: Record<string, string[]> = {}
+  const raw = (loadSerenityConfig(root) as { toolAllocation?: unknown }).toolAllocation
+  if (raw === undefined) return { ok: true, issues, allocation }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    issues.push('toolAllocation must be an object mapping "<trajectory code or dir name>" -> [tool names]')
+    return { ok: false, issues, allocation }
+  }
+  const active = activeTrajectoryIdentifiers(root)
+  for (const [rawKey, value] of Object.entries(raw as Record<string, unknown>)) {
+    const key = rawKey.trim()
+    if (key === '') {
+      issues.push('toolAllocation: an empty trajectory key is ignored')
+      continue
+    }
+    if (!Array.isArray(value)) {
+      issues.push(`toolAllocation["${key}"] must be an array of tool names — entry ignored`)
+      continue
+    }
+    const tools: string[] = []
+    for (const item of value) {
+      if (typeof item !== 'string' || item.trim() === '') {
+        issues.push(`toolAllocation["${key}"]: non-string or empty tool name ignored`)
+        continue
+      }
+      tools.push(item.trim())
+    }
+    const deduped = [...new Set(tools)]
+    allocation[key] = deduped
+    if (deduped.length === 0) {
+      issues.push(`toolAllocation["${key}"] is an empty list — no tool is allocated to it`)
+    }
+    if (!active.has(key)) {
+      issues.push(
+        `toolAllocation["${key}"] matches no active trajectory (code or dir name) — `
+        + 'its allocated tools stay hidden from every session (fail-closed)',
+      )
+    }
+  }
+  return { ok: issues.length === 0, issues, allocation }
+}
+
+/** 活跃轨迹的两种标识（目录名 ＋ 编码）——`toolAllocation` 的 key 匹配面 */
+function activeTrajectoryIdentifiers(root: string): Set<string> {
+  const out = new Set<string>()
+  try {
+    for (const e of readdirSync(sessionsRoot(root), { withFileTypes: true })) {
+      if (!e.isDirectory() || e.name.startsWith('_') || e.name.startsWith('.')) continue
+      out.add(e.name)
+      const code = parseTrajectoryCode(e.name)
+      if (code !== null) out.add(code)
+    }
+  } catch {
+    /* 没有 AGENT_SESSIONS/ ⇒ 无活跃轨迹（常态） */
+  }
+  return out
+}
+
+/** 校验当前 CCC 的 轨迹约束面：msms 均已注册 ／ 提示词非空 ／ toolAllocation 自洽 */
 export function validateTrajectoryConstraint(root: string): JsonValue {
   const profiles = listTrajectoryConstraints(root)
   const issues: string[] = []
+  const allocation = validateToolAllocation(root)
+  issues.push(...allocation.issues)
   if (profiles.length === 0) {
     return {
-      ok: true,
-      issues: [],
+      ok: issues.length === 0,
+      issues,
       constraintCount: 0,
+      toolAllocation: allocation.allocation,
       note: `no 轨迹约束 trajectories in this CCC (no trajectory has ${TRAJECTORY_CONSTRAINT_FILENAME} — zero impact)`,
     }
   }
@@ -210,7 +294,7 @@ export function validateTrajectoryConstraint(root: string): JsonValue {
     //   而模型合法性有更权威的判据（`trajectory/model-runtime.ts`：宿主报非法模型 ⇒ 不切＋响亮告警）
     //   ⇒ 删掉它**不是丢保护，是去掉与权威判据并行的第二真相源**（D131 同族）。
   }
-  return { ok: issues.length === 0, issues, constraintCount: profiles.length }
+  return { ok: issues.length === 0, issues, constraintCount: profiles.length, toolAllocation: allocation.allocation }
 }
 
 /** 列出当前 CCC 的轨迹约束（编码 ／ 模型 ／ msms ／ tools ／ 纪律摘要 ／ 提示词来源） */

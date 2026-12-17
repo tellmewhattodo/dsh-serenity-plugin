@@ -62,6 +62,13 @@ describe('trajectory-self-docs：三种自我描述齐备', () => {
     expect(g).toContain('保存成功')
   })
 
+  it('⑥ 工具分配不是 trajectory.json 的事：指到 CCC 的 toolAllocation 节', () => {
+    const g = TRAJECTORY_SELF_GUIDE
+    expect(g).toContain('toolAllocation')
+    expect(g).toContain('分配 / 独占')
+    expect(g).toContain('admin config docs config')
+  })
+
   it('🔵 正控：正文非空且量级合理（防"扫了空串"式假绿）', () => {
     expect(TRAJECTORY_SELF_GUIDE.length).toBeGreaterThan(1200)
     expect(TRAJECTORY_SELF_GUIDE).toContain('如何描述自己')

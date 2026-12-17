@@ -235,6 +235,26 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 越权调用 ⇒ `COMMAND_DENIED`（退出码 126），`help` 恒可用。
 `admin config validate` 会查未知命令名，`admin config list` 摘要含 `commands` 列。
 
+### 4.5.1 按轨迹分配工具（toolAllocation，CCC 级）
+
+有些工具只该让指定的轨迹拿到（例：桌面操作工具只给桌面操作轨迹）。
+这件事**不在 `trajectory.json` 里**——那只能收窄轨迹自己的工具面；分配是容器级决定，写在
+`.opencode/serenity.json` 的 `toolAllocation`：
+
+```json
+{
+  "toolAllocation": {
+    "desktop-operator": ["computer_screenshot", "computer_windows", "computer_click"]
+  }
+}
+```
+
+含义是**分配 = 独占**：表内工具只有列它的轨迹可见+可调；其它轨迹（以及未绑定轨迹的会话）
+一律隐藏+拒；没出现在表里的工具不受影响（照旧）。多条轨迹列同一个工具 ⇒ 共享。
+键可写轨迹编码或目录名；适用于**任意工具名**（含宿主／第三方插件注册的，如 `computer_*`）。
+改配置即时生效（每步现读），不需要重启。`admin config validate` 会校验形状与键能否匹配到
+活跃轨迹（fail-closed：键写错 ⇒ 该工具对所有人隐藏），`admin config view` 显示当前分配表。
+
 ### 4.6 运行态诊断
 
 `dashboard diag`（常开可见，无需任何声明）：live 会话／唤醒时钟／CRO 已启用轨迹／唤醒注册表（未来与已过期分列）。
