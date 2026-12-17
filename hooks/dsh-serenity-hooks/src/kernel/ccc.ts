@@ -245,6 +245,21 @@ interface SerenityConfig {
    * 采集点、判别面与落盘形态的判据 ⇒ `trajectory/user-quotes.ts` 头注释（单一真相源）。
    */
   userQuotes?: { enabled?: boolean };
+  /**
+   * **按轨迹分配工具**（owner 2026-12-17 令：「应当设定只有一个轨迹可以操作桌面……宁静号要有
+   * tool 分配的设定 这样 可以按轨迹分配 tool」）。
+   *
+   * 形态：`{ "<轨迹编码或目录名>": ["<工具名>", …] }`。
+   * 语义（**分配 = 独占**）：出现在任一列表里的工具被「分配」给列它的轨迹组——只有这些
+   * 轨迹能看见/调用它；其它轨迹（含未绑定轨迹的会话）一律隐藏 + 拒绝。未出现在表里的工具
+   * 不受影响（默认照旧）。多条轨迹列同一个工具 ⇒ 这些轨迹共享。
+   *
+   * 为什么不是复用轨迹自身的 `trajectory.json.tools`：那是**白名单**（列什么只剩什么），
+   * 这里是**分配**（只让指定轨迹拿到某个工具，其余轨迹不受其它影响）——两种方向，
+   * 「只有一个轨迹可以操作桌面」要的是后者。
+   * 归属（D23）：**机制在 ACC**（怎么读、怎么判、隐藏与拒绝），**内容在 CCC**（本键）。
+   */
+  toolAllocation?: Record<string, string[]>;
 }
 
 /**
@@ -590,6 +605,38 @@ export function readUserQuotesEnabled(root: string, paths: string[] = DEFAULT_SE
   const raw = loadSerenityConfig(root, paths).userQuotes
   if (typeof raw !== 'object' || raw === null) return false
   return (raw as { enabled?: unknown }).enabled === true
+}
+
+/**
+ * 读取 CCC 的**按轨迹工具分配表**（`toolAllocation`，owner 2026-12-17 令）。
+ *
+ * 归一化成 `工具名 → 允许的轨迹标识集合`（轨迹标识 = 轨迹编码或 AGENTS_SESSIONS 目录名，
+ * 由调用方把两者都塞进 identifiers 里比对）。
+ * 非法条目**跳过**（不是对象 / 非数组 / 空白字符串）；缺键 ⇒ 空表（= 没有任何独占工具）。
+ */
+export function readToolAllocation(
+  root: string,
+  paths: string[] = DEFAULT_SERENITY_CONFIG_PATHS,
+): Map<string, Set<string>> {
+  const raw = loadSerenityConfig(root, paths).toolAllocation
+  const out = new Map<string, Set<string>>()
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const trajectory = key.trim()
+    if (trajectory === '' || !Array.isArray(value)) continue
+    for (const item of value) {
+      if (typeof item !== 'string') continue
+      const tool = item.trim()
+      if (tool === '') continue
+      let allowed = out.get(tool)
+      if (allowed === undefined) {
+        allowed = new Set<string>()
+        out.set(tool, allowed)
+      }
+      allowed.add(trajectory)
+    }
+  }
+  return out
 }
 
 /**

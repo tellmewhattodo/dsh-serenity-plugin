@@ -447,6 +447,20 @@ export function trajectoryCodeForSession(root: string, sessionId: string | undef
 }
 
 /**
+ * **会话 → 轨迹身份**（目录名 ＋ 编码），两来源并取（同 `trajectoryCodeForSession` 的纪律）。
+ * 供 `toolAllocation`（按轨迹分配工具）匹配使用：配置里写编码或目录名都认。
+ * @returns 解析不到 ⇒ `null`（= 这条会话不属于任何轨迹）
+ */
+export function trajectoryIdentityForSession(
+  root: string,
+  sessionId: string | undefined,
+): { dirName: string; code: string } | null {
+  const dirName = resolveDirNameForSession(root, sessionId)
+  if (dirName === null || dirName === '') return null
+  return { dirName, code: parseTrajectoryCode(dirName) ?? dirName }
+}
+
+/**
  * 该 dsh 会话**是不是** 轨迹约束会话（布尔形态的 `trajectoryConstraintForSession`）。
  *
  * 存在的理由：调用点很多只要一个"是/不是"（seams 的旁路判定），

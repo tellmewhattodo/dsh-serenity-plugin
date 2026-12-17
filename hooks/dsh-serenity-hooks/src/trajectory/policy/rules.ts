@@ -95,6 +95,36 @@ export function profileMsmWhitelist(profile: TrajectoryConstraint | null | undef
 }
 
 /**
+ * 工具分配判据（`toolAllocation`，owner 2026-12-17）——该轨迹可否使用 `toolName`。
+ *
+ * @param allocation 分配表（工具名 → 允许的轨迹标识集合）；null/undefined = 没有分配表
+ * @param identifiers 当前会话的轨迹标识（编码 ＋ 目录名；未绑定轨迹 ⇒ 空数组）
+ * @returns `true` = 允许；`false` = 明确被分配给了别的轨迹
+ */
+export function toolAllocationAllows(
+  allocation: ReadonlyMap<string, ReadonlySet<string>> | null | undefined,
+  toolName: string,
+  identifiers: readonly string[],
+): boolean {
+  const allowed = allocation?.get(toolName)
+  if (allowed === undefined) return true
+  return identifiers.some((id) => allowed.has(id))
+}
+
+/** 该轨迹**必须隐藏**的工具名（分配表里存在、但没分给它的那些）——visibility 源用 */
+export function toolAllocationDenyNames(
+  allocation: ReadonlyMap<string, ReadonlySet<string>> | null | undefined,
+  identifiers: readonly string[],
+): string[] {
+  if (!allocation || allocation.size === 0) return []
+  const deny: string[] = []
+  for (const [tool, allowed] of allocation) {
+    if (!identifiers.some((id) => allowed.has(id))) deny.push(tool)
+  }
+  return deny.sort()
+}
+
+/**
  * 该轨迹可**写**的路径前缀（owner 2026-10-20 令：「轨迹设定自己的写白名单」）。
  *
  * 🔴 与 `profileToolWhitelist` 共用同一条判据（D181/D183）：**字段在不在，不是数组空不空**。

@@ -95,7 +95,7 @@ export const MANUALS: readonly ManualEntry[] = [
     title: 'CCC 配置全表',
     audience: '要改 `.opencode/serenity.json` 的 agent／人',
     when: '要新增或调整某个配置段、或某配置"填了没生效"想确认它到底该填什么时',
-    summary: '10 段各是什么、怎么填、填错会怎样',
+    summary: '各配置段是什么、怎么填、填错会怎样',
     carrier: { kind: 'local', render: () => CCC_CONFIG_REFERENCE },
   },
   {

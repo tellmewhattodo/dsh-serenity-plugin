@@ -18,11 +18,12 @@ import {
   readBlacklist,
   pathInside,
   readCccName,
+  readToolAllocation,
   type BlacklistRule,
 } from '../kernel/ccc.js'
 import { cccRootForCwd } from '../kernel/ccc-roots.js'
-import { trajectoryConstraintForSession, trajectoryCodeForSession, type TrajectoryConstraint } from '../trajectory/policy/profile.js'
-import { profileToolWhitelist, profileWriteWhitelist } from '../trajectory/policy/rules.js'
+import { trajectoryConstraintForSession, trajectoryCodeForSession, trajectoryIdentityForSession, type TrajectoryConstraint } from '../trajectory/policy/profile.js'
+import { profileToolWhitelist, profileWriteWhitelist, toolAllocationAllows, toolAllocationDenyNames } from '../trajectory/policy/rules.js'
 import { isImWiredTrajectory } from '../im/channels.js'
 import { REGISTERED_TOOLS, CONDITIONAL_TOOL_COUNT } from '../kernel/invariant.js'
 import { isSerenityBashWriteCommand } from '../tools/serenity-bash/registry.js'
@@ -59,6 +60,13 @@ export interface GuardInput {
    * `undefined` = 旧调用/纯函数测试不传 ⇒ 不做 subagent 面判定（默认行为不变）。
    */
   isSubagent?: boolean
+  /**
+   * CCC 的 `toolAllocation` 分配表（工具名 → 允许的轨迹标识集合）；
+   * `null`/`undefined` = 无分配表（不做分配判定）。
+   */
+  toolAllocation?: ReadonlyMap<string, ReadonlySet<string>> | null
+  /** 当前会话的轨迹标识（编码 ＋ 目录名）；未绑定轨迹 ⇒ 空数组/undefined */
+  trajectoryIdentifiers?: readonly string[]
 }
 
 /** 写类工具名（黑名单/治理文件只拦这些；读工具只做路径越界检查——对齐 osp） */
@@ -150,6 +158,13 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
   }
   if (input.isSubagent === false && (MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS as readonly string[]).includes(toolName)) {
     return { kind: 'deny', deny: 'subagent surface: in a CCC a main agent may only start a subagent, list agents, and wait for its result' }
+  }
+
+  // 0b) 按轨迹工具分配（owner 2026-12-17）：被分配出去的工具只有指定轨迹能用。
+  //     「分配 = 独占」：只要该工具出现在分配表里，不在允许名单里的会话一律拒；
+  //     未绑定轨迹的会话（identifiers 为空）同样拒——fail-closed。
+  if (!toolAllocationAllows(input.toolAllocation, toolName, input.trajectoryIdentifiers ?? [])) {
+    return { kind: 'deny', deny: 'tool not allocated to this trajectory (toolAllocation)' }
   }
 
   // 0) 轨迹约束 约束（2026-10-19 重做）：会话绑定的轨迹有 `trajectory-constraint.json` ⇒ 工具必须 ∈ 白名单。
@@ -340,7 +355,7 @@ export function computeVisibilitySources(
 
   // 非 CCC 时其余五源都没有意义（没有 CCC 就没有配置可读）⇒ 显式记空
   if (root === null) {
-    for (const id of ['safeMode', 'imBridge', 'hostSchedule', 'trajectoryConstraint', 'subagentSurface'] as const) {
+    for (const id of ['safeMode', 'imBridge', 'hostSchedule', 'trajectoryConstraint', 'subagentSurface', 'toolAllocation'] as const) {
       out.push({ id, deny: [], ok: false })
     }
     return out
@@ -403,6 +418,18 @@ export function computeVisibilitySources(
       // 🔴 D181：`null` = 字段缺省 = 不收窄（不是"全禁止"）
       if (allowed === null) return { deny: [] }
       return { deny: REGISTERED_TOOLS.filter((n) => !allowed.has(n)) }
+    }),
+  )
+
+  // ⑥b 按轨迹工具分配（toolAllocation，owner 2026-12-17）：被分配的工具只有指定轨迹可见。
+  //     deny 直接取分配表里的工具名——宿主 restrict 的 deny 接受任意名（未注册名只是不命中）。
+  out.push(
+    sourceOf('toolAllocation', () => {
+      const allocation = readToolAllocation(root)
+      if (allocation.size === 0) return { deny: [] }
+      const ident = trajectoryIdentityForSession(root, sessionId)
+      const identifiers = ident === null ? [] : [ident.dirName, ident.code]
+      return { deny: toolAllocationDenyNames(allocation, identifiers) }
     }),
   )
 
@@ -889,7 +916,21 @@ export function registerGuards(ctx: Context, opts: GuardRegistration = {}): void
     const isSubagent = isSubagentSession(session)
     // 轨迹约束面（**判据的唯一入口**在 profile.ts；此处只消费结果）
     const trajectoryConstraint = trajectoryConstraintForSession(root, sessionId)
-    return decideGuard({ root, toolName: exec.name, safeModeOn, blacklist, pathArg, action, trajectoryConstraint, isSubagent })
+    const toolAllocation = readToolAllocation(root, configPaths)
+    const ident = trajectoryIdentityForSession(root, sessionId)
+    const trajectoryIdentifiers = ident === null ? [] : [ident.dirName, ident.code]
+    return decideGuard({
+      root,
+      toolName: exec.name,
+      safeModeOn,
+      blacklist,
+      pathArg,
+      action,
+      trajectoryConstraint,
+      isSubagent,
+      toolAllocation,
+      trajectoryIdentifiers,
+    })
   }
 
   // 瀑布：deny 短路执行
