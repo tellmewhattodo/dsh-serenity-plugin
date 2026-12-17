@@ -124,6 +124,103 @@ export function toolAllocationDenyNames(
   return deny.sort()
 }
 
+// ── 宿主级按轨迹分配（hostToolAllocation，owner 2026-12-18）──────────────────
+
+/**
+ * 宿主级按轨迹分配（`hostToolAllocation`，ACC 插件配置 — 进程级）。
+ *
+ * 与 CCC 级 `toolAllocation` 同一语义（分配=独占），但作用域是**整台 dsh 宿主**：
+ * 所有 CCC 的会话 + 非 CCC 会话。为什么需要它：CCC 级配置只在本 CCC 内生效；
+ * 别的 CCC 的 `.opencode/serenity.json` 没有这张表 ⇒ 第三方插件（如 computer_use）
+ * 的工具在那儿照常可见。这张表把「只给谁用」提到宿主级一处管理。
+ *
+ * 键：`"<cccName>/<轨迹标识>"`（限定 CCC，推荐）或 `"<轨迹标识>"`（任意 CCC）；
+ *     轨迹标识 = 轨迹编码或目录名。工具名：**精确名**（不支持通配）。
+ */
+export interface HostToolAllocationRule {
+  /** 配置里写的原文（trim 后） */
+  readonly target: string
+  /** 限定 CCC 的名；`null` = 不限定 CCC */
+  readonly ccc: string | null
+  /** 轨迹标识（编码或目录名） */
+  readonly trajectory: string
+  readonly tools: readonly string[]
+}
+
+export interface HostToolAllocation {
+  readonly rules: readonly HostToolAllocationRule[]
+  /** 表里出现过的全部工具名（去重、排序）—— visibility 源的 deny 候选集 */
+  readonly tools: readonly string[]
+}
+
+/** 一个会话在 hostToolAllocation 维度上的身份 */
+export interface HostToolAllocationScope {
+  /** 该会话所属 CCC 的名字（`.serenity` 首行）；非 CCC 会话 = null */
+  readonly cccName: string | null
+  /** 轨迹标识（编码 ＋ 目录名）；未绑定 ⇒ 空数组 */
+  readonly identifiers: readonly string[]
+}
+
+/**
+ * 归一化插件配置里的 `hostToolAllocation`（**纯函数**）。
+ * 非法条目（非对象／非数组／空键／空轨迹／空工具列表）跳过 —— 插件配置是手写的，
+ * 校验在 `validateHostToolAllocation`（启动告警）里出声，这里只负责产出可用的表。
+ */
+export function normalizeHostToolAllocation(raw: unknown): HostToolAllocation {
+  const rules: HostToolAllocationRule[] = []
+  const all = new Set<string>()
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { rules: [], tools: [] }
+  for (const [rawKey, value] of Object.entries(raw as Record<string, unknown>)) {
+    const target = rawKey.trim()
+    if (target === '' || !Array.isArray(value)) continue
+    const slash = target.indexOf('/')
+    const ccc = slash > 0 ? target.slice(0, slash).trim() : null
+    const trajectory = (slash > 0 ? target.slice(slash + 1) : target).trim()
+    if (trajectory === '' || (ccc !== null && ccc === '')) continue
+    const tools = [...new Set(
+      value
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.trim())
+        .filter((v) => v !== ''),
+    )]
+    if (tools.length === 0) continue
+    rules.push({ target, ccc, trajectory, tools })
+    for (const t of tools) all.add(t)
+  }
+  return { rules, tools: [...all].sort() }
+}
+
+function hostRuleMatches(rule: HostToolAllocationRule, scope: HostToolAllocationScope): boolean {
+  if (rule.ccc !== null && rule.ccc !== scope.cccName) return false
+  return scope.identifiers.includes(rule.trajectory)
+}
+
+/**
+ * 该会话可否使用 `toolName`（宿主级分配判据）。
+ *
+ * - 工具**不在**宿主分配表 ⇒ `true`（不受影响，照旧）
+ * - 工具在表里 ⇒ 必须有至少一条列它的规则**命中本会话身份**；否则 `false`（fail-closed）
+ */
+export function hostToolAllocationAllows(
+  allocation: HostToolAllocation | null | undefined,
+  toolName: string,
+  scope: HostToolAllocationScope,
+): boolean {
+  if (!allocation || allocation.rules.length === 0) return true
+  const rulesWithTool = allocation.rules.filter((r) => r.tools.includes(toolName))
+  if (rulesWithTool.length === 0) return true
+  return rulesWithTool.some((r) => hostRuleMatches(r, scope))
+}
+
+/** 该会话**必须隐藏**的工具名（宿主级）—— visibility 源用 */
+export function hostToolAllocationDenyNames(
+  allocation: HostToolAllocation | null | undefined,
+  scope: HostToolAllocationScope,
+): string[] {
+  if (!allocation || allocation.tools.length === 0) return []
+  return allocation.tools.filter((tool) => !hostToolAllocationAllows(allocation, tool, scope))
+}
+
 /**
  * 该轨迹可**写**的路径前缀（owner 2026-10-20 令：「轨迹设定自己的写白名单」）。
  *

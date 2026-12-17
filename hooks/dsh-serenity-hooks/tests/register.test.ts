@@ -17,6 +17,7 @@ vi.mock('schemastery', () => {
     default: {
       object: (spec: unknown) => spec,
       array: () => chain([]),
+      dict: () => chain({}),
       string: () => chain(''),
       boolean: () => chain(true),
       number: () => chain(0),
@@ -40,6 +41,7 @@ vi.mock('@deepseek-ai/schemastery', () => {
     default: {
       object: (spec: unknown) => spec,
       array: () => chain,
+      dict: () => chain,
       string: () => chain,
       boolean: () => chain,
       number: () => chain,

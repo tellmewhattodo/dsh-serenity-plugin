@@ -23,7 +23,7 @@ import {
 } from '../kernel/ccc.js'
 import { cccRootForCwd } from '../kernel/ccc-roots.js'
 import { trajectoryConstraintForSession, trajectoryCodeForSession, trajectoryIdentityForSession, type TrajectoryConstraint } from '../trajectory/policy/profile.js'
-import { profileToolWhitelist, profileWriteWhitelist, toolAllocationAllows, toolAllocationDenyNames } from '../trajectory/policy/rules.js'
+import { profileToolWhitelist, profileWriteWhitelist, toolAllocationAllows, toolAllocationDenyNames, hostToolAllocationAllows, hostToolAllocationDenyNames, type HostToolAllocation, type HostToolAllocationScope } from '../trajectory/policy/rules.js'
 import { isImWiredTrajectory } from '../im/channels.js'
 import { REGISTERED_TOOLS, CONDITIONAL_TOOL_COUNT } from '../kernel/invariant.js'
 import { isSerenityBashWriteCommand } from '../tools/serenity-bash/registry.js'
@@ -67,6 +67,13 @@ export interface GuardInput {
   toolAllocation?: ReadonlyMap<string, ReadonlySet<string>> | null
   /** 当前会话的轨迹标识（编码 ＋ 目录名）；未绑定轨迹 ⇒ 空数组/undefined */
   trajectoryIdentifiers?: readonly string[]
+  /**
+   * 宿主级按轨迹分配（`hostToolAllocation`，插件配置 — 进程级）。
+   * `null`/`undefined` = 无宿主分配表（不做判定）。
+   */
+  hostToolAllocation?: HostToolAllocation | null
+  /** 当前会话所属 CCC 的名字（`.serenity` 首行）；非 CCC/未知 ⇒ null/undefined */
+  cccName?: string | null
 }
 
 /** 写类工具名（黑名单/治理文件只拦这些；读工具只做路径越界检查——对齐 osp） */
@@ -165,6 +172,15 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
   //     未绑定轨迹的会话（identifiers 为空）同样拒——fail-closed。
   if (!toolAllocationAllows(input.toolAllocation, toolName, input.trajectoryIdentifiers ?? [])) {
     return { kind: 'deny', deny: 'tool not allocated to this trajectory (toolAllocation)' }
+  }
+
+  // 0c) 宿主级按轨迹分配（hostToolAllocation，owner 2026-12-18）：跨 CCC 的分配/独占。
+  //     与 0b 同向（fail-closed），但把「只给谁用」提到整台 dsh 宿主：别的 CCC 与非 CCC 会话也受它管。
+  if (!hostToolAllocationAllows(input.hostToolAllocation, toolName, {
+    cccName: input.cccName ?? null,
+    identifiers: input.trajectoryIdentifiers ?? [],
+  })) {
+    return { kind: 'deny', deny: 'tool not allocated on this host (hostToolAllocation)' }
   }
 
   // 0) 轨迹约束 约束（2026-10-19 重做）：会话绑定的轨迹有 `trajectory-constraint.json` ⇒ 工具必须 ∈ 白名单。
@@ -302,13 +318,37 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
  * `ok:false`（不贡献 deny），**其余五源照常生效**。⇒ 合并**不会**把一格的失败放大成六格。
  * 全量计算见 {@link computeVisibilitySources}（纯函数）。
  *
+ * 宿主级分配的会话身份：所属 CCC 名（`.serenity` 首行，未知 ⇒ null）＋ 轨迹标识（编码/目录名）。
+ * 非 CCC 会话 ⇒ `{ cccName: null, identifiers: [] }`：任何宿主分配表里的工具都会被隐藏+拒。
+ */
+function hostToolAllocationScopeFor(
+  root: string | null,
+  sessionId: string | undefined,
+): HostToolAllocationScope {
+  if (root === null) return { cccName: null, identifiers: [] }
+  let cccName: string | null = null
+  try {
+    cccName = readCccName(root)
+  } catch {
+    cccName = null
+  }
+  const ident = trajectoryIdentityForSession(root, sessionId)
+  return { cccName, identifiers: ident === null ? [] : [ident.dirName, ident.code] }
+}
+
+/**
  * @param agent 目标会话
  * @param root  CCC 根；`null` ⇒ 不在 CCC 内 ⇒ 隐藏**全部** ACC 工具
+ * @param hostToolAllocation 宿主级按轨迹分配表（插件配置，进程级）；缺省不做宿主级判定
  */
-export function syncToolVisibility(agent: Agent, root: string | null): void {
+export function syncToolVisibility(
+  agent: Agent,
+  root: string | null,
+  hostToolAllocation?: HostToolAllocation | null,
+): void {
   const sessionId = (agent.session as { id?: string }).id ?? 'global'
   const isSubagent = isSubagentSession(agent.session)
-  const sources = computeVisibilitySources(sessionId, root, { isSubagent })
+  const sources = computeVisibilitySources(sessionId, root, { isSubagent, hostToolAllocation })
   const decision = collectVisibilityDecision(sources)
 
   if (root !== null && decision.hasError) {
@@ -339,9 +379,21 @@ export function syncToolVisibility(agent: Agent, root: string | null): void {
 export function computeVisibilitySources(
   sessionId: string,
   root: string | null,
-  opts: { isSubagent?: boolean } = {},
+  opts: { isSubagent?: boolean; hostToolAllocation?: HostToolAllocation | null } = {},
 ): VisibilitySource[] {
   const out: VisibilitySource[] = []
+
+  // ⓪ 宿主级按轨迹分配（hostToolAllocation，owner 2026-12-18）：跨 CCC 生效，
+  //    **必须放在非 CCC 早返回之前**——否则别的 CCC 与非 CCC 会话看不到这层 deny，
+  //    第三方插件的工具（如 computer_*）会在那儿照常露出。
+  out.push(
+    sourceOf('hostToolAllocation', () => {
+      const allocation = opts.hostToolAllocation
+      if (!allocation || allocation.tools.length === 0) return { deny: [] }
+      const scope = hostToolAllocationScopeFor(root, sessionId)
+      return { deny: hostToolAllocationDenyNames(allocation, scope) }
+    }),
+  )
 
   // ① 非 CCC ⇒ 隐藏全部 ACC 工具（两档：含条件工具 / 只常驻段）
   out.push(
@@ -893,6 +945,8 @@ function extractAction(exec: ToolExecution): string | undefined {
 interface GuardRegistration {
   /** 配置路径；缺省用 DEFAULT_SERENITY_CONFIG_PATHS */
   configPaths?: string[]
+  /** 宿主级按轨迹分配表（插件配置，进程级）；缺省不做宿主级判定 */
+  hostToolAllocation?: HostToolAllocation | null
 }
 
 /**
@@ -901,24 +955,32 @@ interface GuardRegistration {
  */
 export function registerGuards(ctx: Context, opts: GuardRegistration = {}): void {
   const configPaths = opts.configPaths
+  const hostToolAllocation = opts.hostToolAllocation ?? null
 
   const evaluate = (exec: ToolExecution): GuardDecisionResult => {
     const cwd = resolveAgentCwd(exec)
     const root = cccRootForCwd(cwd)
-    if (!root) return { kind: 'allow' } // 非 CCC，不干预
+    const sessionId = (exec as { agent?: { session?: { id?: string } } } | undefined)?.agent?.session?.id
+    const session = (exec as { agent?: { session?: unknown } } | undefined)?.agent?.session
+    // 宿主级分配先判（非 CCC 也要判——其它 CCC 与非 CCC 会话正是要拦住的那两格）
+    if (root === null) {
+      const scope = hostToolAllocationScopeFor(null, sessionId)
+      if (!hostToolAllocationAllows(hostToolAllocation, exec.name, scope)) {
+        return { kind: 'deny', deny: 'tool not allocated on this host (hostToolAllocation)' }
+      }
+      return { kind: 'allow' } // 非 CCC，其余不干预
+    }
 
     const safeModeOn = isSafeModeOn(root)
     const blacklist = readBlacklist(root, configPaths)
     const pathArg = extractPathArg(exec)
     const action = extractAction(exec)
-    const sessionId = (exec as { agent?: { session?: { id?: string } } } | undefined)?.agent?.session?.id
-    const session = (exec as { agent?: { session?: unknown } } | undefined)?.agent?.session
     const isSubagent = isSubagentSession(session)
     // 轨迹约束面（**判据的唯一入口**在 profile.ts；此处只消费结果）
     const trajectoryConstraint = trajectoryConstraintForSession(root, sessionId)
     const toolAllocation = readToolAllocation(root, configPaths)
-    const ident = trajectoryIdentityForSession(root, sessionId)
-    const trajectoryIdentifiers = ident === null ? [] : [ident.dirName, ident.code]
+    const hostScope = hostToolAllocationScopeFor(root, sessionId)
+    const trajectoryIdentifiers = hostScope.identifiers
     return decideGuard({
       root,
       toolName: exec.name,
@@ -930,6 +992,8 @@ export function registerGuards(ctx: Context, opts: GuardRegistration = {}): void
       isSubagent,
       toolAllocation,
       trajectoryIdentifiers,
+      hostToolAllocation,
+      cccName: hostScope.cccName,
     })
   }
 

@@ -27,6 +27,7 @@ import { readLastBound, appendBound } from '../trajectory/bound.js'
 import { isTrajectoryConstrained, replacesDefaultIdentity } from '../trajectory/policy/profile.js'
 import { trajectoryConstraintFor } from '../trajectory/session.js'
 import { syncTrajectoryModel } from '../trajectory/model-runtime.js'
+import type { HostToolAllocation } from '../trajectory/policy/rules.js'
 import { PLUGIN_SOURCE } from '../kernel/message-source.js'
 import { recordUserQuotes, isSubagentSession } from '../trajectory/user-quotes.js'
 
@@ -272,11 +273,14 @@ interface ContextRegistration {
   injectOnPrompt?: boolean
   /** 入口 skill 内容注入上限（字符）；0 = 不注入 skill 内容 */
   entrySkillMaxChars?: number
+  /** 宿主级按轨迹分配表（插件配置，进程级）；缺省不做宿主级判定 */
+  hostToolAllocation?: HostToolAllocation | null
 }
 
 export function registerContext(ctx: Context, opts: ContextRegistration = {}): void {
   const configPaths = opts.configPaths ?? DEFAULT_SERENITY_CONFIG_PATHS
   const entrySkillMaxChars = opts.entrySkillMaxChars ?? DEFAULT_ENTRY_SKILL_MAX_CHARS
+  const hostToolAllocation = opts.hostToolAllocation ?? null
 
   const seed = (agent: Agent): void => {
     const cwd = (agent.session as { header?: { cwd?: string } } | undefined)?.header?.cwd ?? process.cwd()
@@ -291,7 +295,7 @@ export function registerContext(ctx: Context, opts: ContextRegistration = {}): v
     //    宿主契约「Restrictions intersect」⇒ 先并集只发一次，**结果相同**、只触发一次变更。
     //    ⚠️ 必须在 `if (!root) return` **之前**调用：非 CCC 也要隐藏全部 ACC 工具。
     try {
-      syncToolVisibility(agent, root)
+      syncToolVisibility(agent, root, hostToolAllocation)
     } catch {
       /* 可见性同步失败不阻断播种（最坏：工具可见，调用时仍被各工具自身的 !root 判据拒绝） */
     }
@@ -373,7 +377,7 @@ export function registerContext(ctx: Context, opts: ContextRegistration = {}): v
     //    `syncToolVisibility` 在函数开头已跑过一次（那时 root 可能是 null ⇒ 隐藏全部 ACC 工具）；
     //    这里 root 已知非 null ⇒ 再算一次得到"CCC 内"的目标态。**幂等**：两次判决相同则第二次不发。
     try {
-      syncToolVisibility(agent, root)
+      syncToolVisibility(agent, root, hostToolAllocation)
     } catch {
       /* 可见性同步失败不阻断播种（最坏：工具可见，调用时仍被各工具自身判据拒绝） */
     }
@@ -460,7 +464,7 @@ export function registerContext(ctx: Context, opts: ContextRegistration = {}): v
       //
       // ⚠️ 必须在 `if (root)` **之外**调用：非 CCC 会话也要隐藏全部 ACC 工具（v1.56.6 缺陷）。
       try {
-        syncToolVisibility(agent, root)
+        syncToolVisibility(agent, root, hostToolAllocation)
       } catch {
         /* 可见性同步失败不阻断 step（守卫仍兜底拦截） */
       }

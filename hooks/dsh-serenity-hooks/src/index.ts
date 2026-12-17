@@ -30,6 +30,7 @@ import { registerVoyageApi } from './surface/voyage/page.js'
 import { registerEnv } from './seams/env.js'
 import { registerOpencodeSkills } from './seams/opencode-skills.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS } from './kernel/ccc.js'
+import { normalizeHostToolAllocation } from './trajectory/policy/rules.js'
 import { cccRootForCwd } from './kernel/ccc-roots.js'
 // C4 块 B：端口只从集中端口表取（默认值不再散写）。
 // ⚠️ 2026-10-19：本文件**不再直接引用任何端口常量** —— 两个消费方都随 轨迹约束调试面（3099）退役：
@@ -201,6 +202,17 @@ export interface Config {
   visionPatch?: { enabled?: boolean }
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）—— 见 `HumanChannelConfig` */
   humanChannel?: HumanChannelConfig
+  /**
+   * **宿主级按轨迹分配工具**（`hostToolAllocation`，owner 2026-12-18）—— **机器级**（插件 Config）。
+   *
+   * 与 CCC 级 `toolAllocation`（`.opencode/serenity.json`）同一语义（分配=独占），
+   * 但作用域是整台 dsh 宿主：所有 CCC 的会话 + 非 CCC 会话都受它管。
+   * 形态：`{ "<cccName>/<轨迹编码或目录名>": ["<工具名>", …] }`（也可省略 `<cccName>/`）。
+   * 表内工具只有命中目标的会话可见+可调；其余会话（别的 CCC、未绑定、非 CCC）一律隐藏+拒。
+   * 为什么需要它：CCC 级配置只管本 CCC；别的 CCC 的配置里没有这张表 ⇒
+   * 第三方插件的工具（如 computer_*）在那儿照常露出。这张表把「只给谁用」提到一处。
+   */
+  hostToolAllocation?: Record<string, string[]>
   // ── 设置面板层（扁平键）────────────────────────────────────────────────
   // 🔴 这些键是**旧 `settings.yaml` 的段名/字段名，故意原样保留**（v1.47 A 案）：
   //    0.1.7 起设置页由「profile 条目 Config」投影而来，而本插件条目 id 逐字 = `serenity-hooks`
@@ -261,6 +273,8 @@ export const humanChannelSubscriptionSchema: SchemaOf<HumanChannelSubscriptionCo
   ccc: z.string(),
   role: z.string(),
 })
+/** 宿主级按轨迹分配 schema（行形状 = `Record<string, string[]>`）；TS2742：须显式标注 */
+export const hostToolAllocationSchema: SchemaOf<Record<string, string[]>> = z.dict(z.array(z.string())).default({})
 
 export const Config = z.object({
   serenityConfigPaths: z.array(z.string()).default([...DEFAULT_SERENITY_CONFIG_PATHS]),
@@ -305,6 +319,8 @@ export const Config = z.object({
     relay: z.object({ ccc: z.string() }),
     sending: z.object({ allow: z.array(z.string()).default(['*']) }),
   }),
+  // 🔴 宿主级按轨迹分配（owner 2026-12-18）—— **机器级**（插件 Config）；**不是**面板 volatile 键。
+  hostToolAllocation: hostToolAllocationSchema,
   // ── 设置面板层（v1.47 A 案；**v1.47.2 起补 `.volatile()`**）：旧 `settings.yaml` 的扁平键，**刻意无默认值** ──
   // 无默认 ⇒ "用户没设过"在**语义上**是 `undefined` ⇒ 部署层（嵌套段）才有机会生效。
   // 🔴 **必须标 `.volatile()`**（0.1.7 设置面硬约定）：宿主 `settings.describe()` 只收录
@@ -380,14 +396,15 @@ export function apply(ctx: Context, config: Config): void {
     // 🔴 2026-12-17 owner 裁「browser_slot 搬进去」：浏览器能力是 serenity_bash 的 `browser` 原生命令，
     //    不再是独立注册的工具（工具名 browser_slot 已从注册面消失）。
   }
+  const hostToolAllocation = normalizeHostToolAllocation(config.hostToolAllocation)
   if (config.guards) {
-    registerGuards(ctx, { configPaths: config.serenityConfigPaths })
+    registerGuards(ctx, { configPaths: config.serenityConfigPaths, hostToolAllocation })
   }
   if (config.keeper) {
     registerKeeper(ctx, { configPaths: config.serenityConfigPaths, defaultThreshold: config.keeperThreshold })
   }
   if (config.context) {
-    registerContext(ctx, { configPaths: config.serenityConfigPaths, entrySkillMaxChars: config.entrySkillMaxChars })
+    registerContext(ctx, { configPaths: config.serenityConfigPaths, entrySkillMaxChars: config.entrySkillMaxChars, hostToolAllocation })
   }
   // 全局注册入口 skill 系统提示词 section（任何会话自动获得 xx-serenity 全文）
   registerEntrySkillSectionGlobal(ctx)
