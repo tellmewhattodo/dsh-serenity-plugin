@@ -14,6 +14,25 @@
 
 ---
 
+## v1.161.0 — 2026-12-17（**侧边栏改为「行＝会话＋可选轨迹字段」：`serenityTrajectory/catalog` 流替代 30s 轮询／就绪门／右键「创建并绑定轨迹」／删 DOM 装饰；手动排序下新会话不再沉底；中断续跑注入精简成一行 continue**）
+
+> **一句话**：owner 2026-12-17 三令 —— 09:0x 批「用 typert remote stream 传轨迹数据；行＝会话，轨迹由会话创建并绑定」；11:16 报「侧栏排序：按会话创建时间倒序／rebuild 更换会话载体时会排在最后一个」；11:38 截图「这个注入精简一些，这个场景下其实什么都没丢，只需要一句简单的 continue 就行」。
+
+- **服务端：轨迹清单流**（新 `src/trajectory/catalog-stream.ts`）：`SerenityTrajectoryCatalog extends TypertRemoteService`（namespace `serenityTrajectory`／`catalog(request, signal)`，`mode:'stream'`）；`resolveCatalogWorkspaces`／`catalogFrames`（每工作区一条 baseline → 一条 ready → 只在变化时发 update，整份替换）；写动作后 `notify()` 与 30 秒巡检两路唤醒（`pendingWake` 锁合并）；读盘失败 return null ⇒ 不发帧。tsdown 不降级 TS5 标准装饰器 ⇒ 装饰器手工调用；gateway 的 `methodParameterNames` 从 `Function.toString` 取参数名 ⇒ 参数须纯标识符。`package.json` peerDeps 加 `@deepseek-ai/dsh-typert-protocol: ^0.3.0-rc.2`。
+- **服务端：`createAndBind` 动作**（`src/surface/http.ts`）：校验 WebUI 头／CCC 根／会话存在且 cwd 属该 CCC／未被占用 → `createSession({root, desc, dryRun:false})` 建 `AGENT_SESSIONS/<日期>--<代号>--<描述>/` → `claimBinding(… action:'create')` → 失败回滚删目录；成功后 `notifyCatalog()`。`createAndBindTrajectory` 对「不在进程内」的老会话回落 `sessionPersistence.list()` 取 `header.cwd`（真机 404 定因，与 D14 同类）。
+- **客户端：流接入＋就绪门＋行内两行**（`src/client/`）：
+  - 新 `trajectory-catalog-stream.ts`（`applyTrajectoryCatalogFrame`＋`createTrajectoryCatalogRuntime`：mount→订阅工作区签名→openStream→断线 2s 重开；ready 超时 5s 安全阀；挂载失败仍开门）；新 `trajectory-row-text.ts`／`trajectory-panel.ts`／`workspace/session-actions/CreateTrajectoryDialog.tsx`。
+  - `workspace/index.ts`：手写 contribution `$mount`＋runtime effect＋详情面板/菜单＋`session.createTrajectory` 菜单（order 350）＋`shell.overlay` 弹层＋`browserInjected.hooks.trajectoryCatalog`；服务用 `ctx.get('remote.serenityTrajectory')`（属性访问须 inject 声明，会死锁）。
+  - `WorkspaceBrowser.tsx`：`trajectoryRowsByWorkspace(workspaces, catalogs)`；删 flat 过滤；`listReady = list.phase==='ready' && workspaceReady && catalogReady` ⇒ 未齐给 `SessionListSkeleton`；删 `trajectories.expand` 分支。`tree.ts` 删 CCC 载体过滤（I1：非轨迹会话照常列出）。`Rows.tsx`／`Rows.module.css`：轨迹行首行＝`trajectory.name`，有第二行时 44px 两行；普通行 DOM 不动。`locales.ts` 8 语各 +5 键。
+  - 删 `src/client/trajectory-sidebar.ts`（整份 C 层 DOM 装饰与 `/serenity/trajectories?sessionIds=` 第二套轮询）与 `tests/sidebar-trajectory.test.ts`。
+- **手动排序下新会话不再沉底**（`src/client/workspace/tree.ts` `reconcileManualOrder`，owner 11:16 报）：原实现把不在已保存清单里的新成员按 recency 追加在**末尾** ⇒ rebuild 换代新建的 session id 沉底（宿主的 `updatedAt = max(header.createdAt, lastPromptAt)`，`list.ts:340`，「最近更新」档本身无缺陷）；改为 `[...pins, ...ordinary, ...ordered, ...archives]`（新成员排在置顶块之后、已保存块之前）。
+- **中断续跑注入精简**（`src/trajectory/interrupted.ts`）：`buildContinueText`／`buildSubagentContinueText` 压成「抬头一行＋一句指令＋按需副作用块」（共享 `pendingToolLines`）；删四处散文（自动恢复叙述／进程退出叙述／两种没跑完的铺陈／手工停止不续跑）；保留自报身份 `nobody scheduled this`、`grants no authorization`（防自我授权，platform-9047）、`SESSION.md` 记账、pendingTools 副作用块（只在真有「有 call 无 result」时印）。无 pending 时约 620 → 305 字符。
+- **测试**：新增 `trajectory-row-text.test.ts`（17）／`trajectory-panel.test.ts`（15）／`trajectory-http-attribution.test.ts`（4）／`trajectory-catalog-stream.test.ts`（10）／`catalog-stream.test.ts`（4）／`workspace-manual-order.test.ts`（3）；同批改 `trajectory-name`／`trajectory-row-menu`／`workspace-trajectory-view`／`api-status-api`／`trajectory/interrupted` 等；全量 **288 files / 4453 tests** 绿。变异靶（ready 处理置空红 2／签名比较去掉红 1／I1 过滤加回红 3／I3 门恒 true 红 1／持久化回落去掉红 1／新成员回旧序红 2／去 authorization 句红 1／`pendingToolLines` 恒空红 5）均已还原。
+- **文档**：新 `docs/sidebar-trajectory-stream-design.md`（方案／不变量 I1~I8／被否项）；`README.md`／`README.en.md` §5.2 改「行＝会话＋可选轨迹字段」并写明流与 `createAndBind`；`docs/trajectory-subagent-design.md` 引用的旧句同步。
+- 门禁读数与真机验收（3080：I1／I3／I7、创建并绑定、流推送、30s 巡检回落）见 S142 LOG。
+
+---
+
 ## v1.160.0 — 2026-12-17（**系统提示词授予轨迹自行创建／改进 MSM 与 skill 的授权段 ＋ `dsp-develop gate`（release 轨 10 步门禁一条命令）**）
 
 > **一句话**：owner 2026-12-16 23:28 令 ——「下个版本 我希望你和管家充分讨论，在系统提示词中 赋予轨迹充分的自行创造 改进 msm与skill的授权与能力与经验」；与管家 butler 两轮讨论收敛终稿（owner 12-17 00:0x 同意发布并本机安装）。
@@ -6981,6 +7000,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.161.0 | 2026-12-17 | **侧边栏「行＝会话＋可选轨迹字段」**：新 `serenityTrajectory/catalog` typert remote stream（baseline／update／ready 帧，写动作 notify＋30s 巡检，变了才发）；`createAndBind` 动作（建目录＋`claimBinding`，持久化层会话头回落）；客户端就绪门 `SessionListSkeleton`、删 CCC 载体过滤（I1）、轨迹行两行 44px、右键创建并绑定弹层、删 DOM 装饰 `trajectory-sidebar.ts`；`reconcileManualOrder` 新成员不再沉底（A153）；中断续跑注入精简成一行 continue（保留 `nobody scheduled this`／`grants no authorization`／SESSION.md／按需副作用块）；test **4453**。门禁见正文条目 |
 | v1.160.0 | 2026-12-17 | **系统提示词授权轨迹自建/改进 MSM 与 skill**：`principlesBlock` 在 `Machinery before improvisation` 段下方加 7 行授权段（`The machinery is ours to build…`：四条入口＋两条判据指针），同 `omitMsmPrinciples` 开关并加 `!subagent` 门；测试 +1 用例＋主/子对照断言，变异靶红 1；`dsp-develop gate` 一条命令跑 10 步门禁，`push-tag` 竞态重试；test **4469**。门禁见正文条目 |
 | v1.159.1 | 2026-12-16 | **轨迹的 subagent 能力＋praxis 宿主层豁免**：subagent 专用提示词块／工具面分流（`subagentSurface`：子隐 7、主隐 4 留 `subagent`+`wait_agent`+`list_agents`）／恢复正文／`trajectory` 对子 126／删 compact 重注入缝（子走原生压缩）；`subagent:identity` 动态注入在 CCC 内遮掉；`seams/uncapped-result-restore.ts`（prepend 最外层复原 praxis 全文）；`identityBlock` 入口说明；test **4465**。门禁见正文条目 |
 | v1.159.0 | 2026-12-16 | **工具面 3 个＋praxis 不截断**：`diagram` 并入 `serenity_bash` 原生命令（常驻、去 `diagramEnabled` 开关；媒体结果带附件引用走 `renderImageBlock`）；`registry.uncapped` ⇒ `praxis` 输出不被 32k 截断；`REGISTERED_TOOLS` 3 项／`CONDITIONAL_TOOL_COUNT` 1；README §4.1/§4.3/§4.4；test **4439**。门禁见正文条目 |

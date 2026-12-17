@@ -315,22 +315,29 @@ it is off, native `bash` comes back and `serenity_bash` is still there.
 
 ### 5.2 Left sidebar: trajectories first
 
-Inside a container workspace, the left session list shows **active trajectories**, not scattered
-sessions:
+Inside a container workspace, every row of the left session list is a session; a session that **has a
+trajectory** carries a trajectory field on the same row, and a session without one is listed as usual:
 
 | What you see | Meaning |
 |---|---|
-| One row = one trajectory | Line 1 is the trajectory name (first line of the trajectory's `name.md`, falling back to the directory name); line 2 carries the code, the next wake time, or the host title (when there is nothing to say, the row drops back to one line) |
-| Only carrier rows are listed | Non-trajectory sessions take no slot; a trajectory without a carrier takes no slot either; the blank new-session row stays; extra rows fold behind "Show N more trajectories" |
-| Right-click = trajectory lifecycle actions | View trajectory details / Pin trajectory / Rename trajectory / Copy trajectory ID (the code, e.g. `S142`) / Archive trajectory. Host session actions (mark unread, fork session, copy Session ID, archive session) do not appear on trajectory rows |
+| One row = one session | A session with a trajectory takes two lines: line 1 is the trajectory name (first line of the trajectory's `name.md`, falling back to the directory name); line 2 carries the code, the next wake time, or the host title (when there is nothing to say, the row drops back to one line). Ordinary sessions stay single-line |
+| Every session is listed | Non-trajectory sessions render as ordinary sessions (they are no longer hidden); a trajectory without a carrier takes no slot; the blank new-session row stays |
+| Two kinds of right-click | Trajectory row: trajectory lifecycle actions — View trajectory details / Pin trajectory / Rename trajectory / Copy trajectory ID (the code, e.g. `S142`) / Archive trajectory; host session actions do not appear there. Ordinary session row: host session actions (pin, rename, mark unread, fork, copy Session ID, open in app, archive) plus **Create and bind trajectory** (creates `AGENT_SESSIONS/<date>--<code>--<desc>/` and writes the carrier binding, so the same row turns into a trajectory row at once; a session already held by an archived trajectory is refused with 409) |
 | Pinning is trajectory-level | Stored in `AGENT_SESSIONS/.trajectory-pins.json`, not the host session pin — it survives a carrier replacement (rebuild opens a new session) |
 | Rename changes the display name only | Writes the first line of the trajectory's `name.md`; the directory name is untouched (it is the key and the date order) |
 | Archive is the only irreversible change | One-way move into `AGENT_SESSIONS/_archived/` (directory and `SESSION.md` stay byte-identical) and the pin record is cleared; no in-UI unarchive (restore = move the directory back by hand) |
 
+The list data is pushed to the UI over the `serenityTrajectory/catalog` stream (a typert remote
+stream: one baseline frame per workspace, then one ready frame, then updates only when something
+changes). The first paint shows skeleton rows until the stream is ready — never "sessions first,
+trajectory fields second". Rename / pin / archive / create-and-bind show up at once instead of
+waiting for a 30-second poll.
+
 The write side lives in `POST /serenity/trajectory-action` (accepts WebUI clients only:
 `x-serenity-ui: 1`; `root` must resolve back to the same CCC root and `dirName` must be an active
 trajectory directory under `AGENT_SESSIONS/`; the action set is closed: `pin` / `unpin` / `rename` /
-`archive`). The read-only listing is `GET /serenity/trajectory-catalog?workspace=<path>`.
+`archive` / `createAndBind`). The read-only listing `GET /serenity/trajectory-catalog?workspace=<path>`
+is kept for diagnostics; the UI uses the stream above.
 
 ## 6 Mechanisms and promises (the agent cannot talk its way past these)
 
@@ -347,7 +354,7 @@ from your side.
 | Progress reminder | after long work the agent is told to write progress back into the work log and must answer with an ack code — the reminder is mechanism, not self-discipline |
 | Log size governance | when `SESSION.md` exceeds the threshold the agent is prompted to rewrite it (keep the skeleton / move detail out / merge what can merge). Threshold `sessionKeeper.sessionMdMaxKB`, 0 = off |
 | Automatic log rotation | on context rebuild, the fine-grained log `LOG/LOG.md` is frozen whole into `LOG-<timestamp>.md` and a new generation begins. Name collisions auto-avoid, it never overwrites, and the frozen file's byte count is read back for verification |
-| Trajectory-level pin and name | pin and display name are trajectory-side files (`.trajectory-pins.json` / `name.md`) and survive a carrier replacement; rename and archive go through `POST /serenity/trajectory-action`, the UI offers no bypass |
+| Trajectory-level pin and name | pin and display name are trajectory-side files (`.trajectory-pins.json` / `name.md`) and survive a carrier replacement; rename, archive and create-and-bind go through `POST /serenity/trajectory-action`, the UI offers no bypass |
 
 Why the last one deserves its own line: reminders depend on self-discipline, and the failure mode of
 self-discipline is that the agent forgets, nothing signals it, and the log grows without bound. On the
