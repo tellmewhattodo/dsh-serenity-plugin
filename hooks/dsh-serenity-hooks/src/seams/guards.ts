@@ -693,29 +693,18 @@ export const MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS = [
 ] as const
 
 /**
- * agent key → 安全模式下的隐藏状态（v1.51.4：由"一次性 disposer"升级为"签名 ＋ 实际 deny ＋ disposer"）。
+ * restrict 诊断（status API 暴露；排查"某工具为什么／为什么没被隐藏"）。
  *
- * 为什么记签名：CCC 的 `safeMode.hiddenTools` 可被改（配置热更新是既有语义）⇒ 每步必须能判
- * "清单变没变"——变了就重算（解除旧的、应用新的），没变则**一次 restrict 调用都不多发**。
+ * 🔴 方案 C 之后六源合并且只发一次 restrict ⇒ 唯一真相源是 `seams/tool-visibility.ts`
+ * 的 `getToolVisibilityDiagnostics()`；旧实现读的是已无人写入的 safeModeRestrictions
+ * ⇒ denyByKey 恒空。lastKey/lastAttemptAt/lastSuccess/lastError 从未被写入，保留形状只为 wire 兼容。
  */
-interface SafeModeRestriction {
-  /** 本次**期望**的 deny 清单签名（退化时仍记期望值 ⇒ 不每步重试刷屏） */
-  signature: string
-  /** **实际生效**的 deny 清单（诊断用；退化时 = 基础表） */
-  deny: string[]
-  dispose: () => void
-}
-
-const safeModeRestrictions = new Map<string, SafeModeRestriction>()
-
-/** restrict 诊断状态（status API 暴露；排查 restrict 未生效问题） */
 interface RestrictDiagnostics {
   lastKey: string | null
   lastAttemptAt: string | null
   lastSuccess: boolean | null
   lastError: string | null
   activeKeys: string[]
-  /** v1.51.4：每个 key **实际生效**的 deny 清单（排查"某工具为什么／为什么没被隐藏"） */
   denyByKey: Record<string, string[]>
 }
 
@@ -729,25 +718,11 @@ const restrictDiag: RestrictDiagnostics = {
 }
 
 export function getRestrictDiagnostics(): RestrictDiagnostics {
+  const vis = getToolVisibilityDiagnostics()
   return {
     ...restrictDiag,
-    activeKeys: [...safeModeRestrictions.keys()],
-    denyByKey: Object.fromEntries([...safeModeRestrictions].map(([k, v]) => [k, v.deny])),
-  }
-}
-
-/** 诊断落盘：AGENT_SESSIONS/.restrict-diag.json（文件通道，避免 HTTP 自锁） */
-function writeRestrictDiag(root: string): void {
-  try {
-    const dir = resolve(root, 'AGENT_SESSIONS')
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(
-      resolve(dir, '.restrict-diag.json'),
-      JSON.stringify({ ...getRestrictDiagnostics(), cccRoot: root }, null, 2) + '\n',
-      'utf-8',
-    )
-  } catch {
-    /* 诊断写盘失败忽略 */
+    activeKeys: vis.keys,
+    denyByKey: vis.denyByKey,
   }
 }
 
