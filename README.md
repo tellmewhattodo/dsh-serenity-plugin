@@ -255,6 +255,23 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 改配置即时生效（每步现读），不需要重启。`admin config validate` 会校验形状与键能否匹配到
 活跃轨迹（fail-closed：键写错 ⇒ 该工具对所有人隐藏），`admin config view` 显示当前分配表。
 
+### 4.5.2 宿主级分配（hostToolAllocation，插件配置）
+
+CCC 级 `toolAllocation` 只管**本 CCC**：别的 CCC 的配置里没有那张表，第三方插件注册的工具
+（如 `computer_*`）在那儿照常可见。要把「某个工具只给指定轨迹」提到**整台 dsh 宿主**一处管理，
+写在插件配置（profile 的 `cordis.patch.yml` → `serenity-hooks` 条目 `config`）的 `hostToolAllocation`：
+
+```yaml
+hostToolAllocation:
+  "home-serenity/desktop-operator": ["computer_screenshot", "computer_windows", "computer_click"]
+```
+
+语义与 CCC 级同一套（分配 = 独占：表内工具只有命中目标的会话可见+可调，其余一律隐藏+拒，
+表外工具不受影响）。键写 `"<CCC 名>/<轨迹编码或目录名>"`（推荐）或裸 `"<轨迹标识>"`（任意 CCC）；
+CCC 名取该 CCC `.serenity` 首行。非 CCC 会话、未绑定轨迹的会话、别的 CCC ⇒ 同样被隐藏+拒（fail-closed）。
+它是**机器级**（一个 dsh 进程一份，不是每个 CCC 一份），改后随进程重启生效；
+与 CCC 级表同时存在时取交集（两边都允许才可见）。
+
 ### 4.6 运行态诊断
 
 `dashboard diag`（常开可见，无需任何声明）：live 会话／唤醒时钟／CRO 已启用轨迹／唤醒注册表（未来与已过期分列）。

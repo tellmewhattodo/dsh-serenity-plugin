@@ -163,8 +163,8 @@ export interface HostToolAllocationScope {
 
 /**
  * 归一化插件配置里的 `hostToolAllocation`（**纯函数**）。
- * 非法条目（非对象／非数组／空键／空轨迹／空工具列表）跳过 —— 插件配置是手写的，
- * 校验在 `validateHostToolAllocation`（启动告警）里出声，这里只负责产出可用的表。
+ * 非法条目（非对象／非数组／空键／空轨迹／空工具列表）跳过 —— 插件配置由 schemastery
+ * 校验外层形状（dict<string[]>）；这里只负责产出可用的表。
  */
 export function normalizeHostToolAllocation(raw: unknown): HostToolAllocation {
   const rules: HostToolAllocationRule[] = []

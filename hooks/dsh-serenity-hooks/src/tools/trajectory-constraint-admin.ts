@@ -146,6 +146,8 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   ⛔ 不由轨迹自己写（那是容器的分配决定，机制在 ACC、内容在 CCC）。
   写法/校验/现值 → \`admin config docs config\` 的 toolAllocation 节 ＋ \`admin config validate\`
   （形状与轨迹存在性）/ \`admin config view\`。
+  ⛔ 跨 CCC（别的 CCC 的会话／非 CCC 会话也要拦）⇒ 不是这里的事：插件配置（profile
+  cordis.patch.yml）的 \`hostToolAllocation\`（机器级，键 \`<cccName>/<轨迹>\` 或裸 \`<轨迹>\`）。
 
 ── cognitiveTrajectory: why the defaults are TRUE ──
   The workspace of a 轨迹约束 is its own SESSION.md. Setting these to false would cut it off from

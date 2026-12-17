@@ -474,6 +474,10 @@ CCC 级微信个人号接入（iLink 协议）：dsh 一进程多 CCC，每 CCC 
   ▸ 校验与现值：\`admin config validate\`（形状 + key 能否匹配到活跃轨迹）／ \`admin config view\`。
   ▸ 边界（fail-closed）：key 写错／匹配不到任何轨迹 ⇒ 该工具对**所有人**隐藏（不是"没限制"）；
     未绑定轨迹的会话同样被拒。
+  ▸ 跨 CCC（宿主级）：本键只管本 CCC。要「整台 dsh 宿主范围内只给某轨迹」→ 插件配置
+    （profile cordis.patch.yml 的 serenity-hooks.config）的 \`hostToolAllocation\`，键
+    \`"<cccName>/<轨迹编码或目录名>"\` 或裸 \`"<轨迹>"\`；语义同一套（分配=独占，fail-closed），
+    非 CCC 会话与别的 CCC 也受它管；机器级、重启生效。
 `
 
 
