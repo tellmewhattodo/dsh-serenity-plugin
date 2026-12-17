@@ -98,7 +98,9 @@ export function reminderText(code: string): string {
   //   关联既有纪律：v1.23.3 "不向 LLM 植入阈值建议"——本条是同一原则的延伸。
   //   ⚠️ 计分**仍在**（KeeperTracker.score 决定何时该提醒；面板照常显示给人看），
   //   只是**不再进入注入文本**。
-  return `${eventToken('checkpoint')} Score threshold reached. Please acknowledge with [${ACK_PREFIX}-${code}] once progress is synced to the working session (acc-session show). No need to interrupt your work — just acknowledge inline and keep going.`
+  // v1.162.0：去掉悬空引用 `(acc-session show)` —— 那是 v1.158.0 前已不存在的工具，
+  //   模型会把它猜成 MSM 并撞 `No MSM matches`。进度同步的落点与系统提示词的 ACK 行同源。
+  return `${eventToken('checkpoint')} Score threshold reached. Please acknowledge with [${ACK_PREFIX}-${code}] once progress is synced to the working session (SESSION.md / LOG/LOG.md). No need to interrupt your work — just acknowledge inline and keep going.`
 }
 
 /**

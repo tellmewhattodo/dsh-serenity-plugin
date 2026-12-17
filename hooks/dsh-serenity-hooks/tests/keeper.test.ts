@@ -101,6 +101,13 @@ describe('keeper: 纯跟踪器', () => {
     expect(text).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT · CHECKPOINT]')
     expect(text).toContain('[COGNITIVE-TRAJECTORY-ASSISTANT-recorded-K1]')
   })
+
+  it('reminderText 不引用不存在的 acc-session 工具（v1.162.0 悬空引用修复）', () => {
+    const text = reminderText('K1')
+    expect(text).not.toContain('acc-session')
+    // 同步落点与系统提示词 ACK 行同源（模型照着做不会撞 No MSM matches）
+    expect(text).toContain('SESSION.md / LOG/LOG.md')
+  })
 })
 
 describe('交接提醒（HANDOVER）：rebuild ≡ reconstruct 共用一条注入（2026-11-16 裁定）', () => {
