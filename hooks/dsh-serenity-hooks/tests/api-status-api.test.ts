@@ -61,6 +61,8 @@ async function bootApi(opts: {
   sessionListThrows?: boolean
   /** 轨迹清单变化通知（写动作落盘后调）——用来证端点确实唤醒了 catalog 流 */
   onCatalogChange?: () => void
+  /** 🆕 仅持久化层有的会话（不在进程内）：`sessionPersistence.list()` 的 id → cwd */
+  persistedSessionCwdById?: Record<string, string>
 } = {}): Promise<Booted> {
   const handlers = new Map<string, Handler>()
   const routes: string[] = []
@@ -87,6 +89,11 @@ async function bootApi(opts: {
             return hit === undefined ? undefined : { id, path: hit.path, sessionIds: hit.sessionIds }
           },
           list: () => entries.map(([id, v]) => ({ id, path: v.path, sessionIds: v.sessionIds })),
+        }
+      }
+      if (name === 'sessionPersistence' && opts.persistedSessionCwdById !== undefined) {
+        return {
+          list: async () => Object.entries(opts.persistedSessionCwdById!).map(([id, cwd]) => ({ header: { id, cwd } })),
         }
       }
       // 只有 cleanup 那组需要"宿主里正在跑的会话"（live 保护 = 该端点的安全底线）
@@ -496,6 +503,24 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
       const again = await post({ root: ccc, action: 'createAndBind', sessionId: 'newSess', desc: '再来一次' })
       expect(again.status).toBe(409)
       expect(readdirSync(join(ccc, 'AGENT_SESSIONS')).filter(n => n.includes('--')).length).toBe(1)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 createAndBind：只在持久化层有的老会话也能建（⛔ 不在进程内就 404 —— 真机咬过）', async () => {
+    const api = await bootApi({ persistedSessionCwdById: { oldSess: ccc, outsideSess: plain } })
+    try {
+      const post = (body: Record<string, unknown>): Promise<RawRes> =>
+        raw({ port: api.port, method: 'POST', path: '/serenity/trajectory-action', headers: UI_HEADERS, body: JSON.stringify(body) })
+      const ok = await post({ root: ccc, action: 'createAndBind', sessionId: 'oldSess', desc: '老会话补建轨迹' })
+      expect(ok.status, '持久化层有它的会话头 ⇒ 它是真实会话，⛔ 不是 404').toBe(200)
+      const payload = JSON.parse(ok.body) as { ok: boolean; dirName: string }
+      expect(payload.ok).toBe(true)
+      const bind = JSON.parse(readFileSync(join(ccc, 'AGENT_SESSIONS', payload.dirName, 'current.dsh_session_bind'), 'utf-8')) as { sessionId: string }
+      expect(bind.sessionId).toBe('oldSess')
+      // 正控：持久化层查得到、但不在这个 CCC ⇒ 400（证明上一条不是「凡持久化都放行」）
+      expect((await post({ root: ccc, action: 'createAndBind', sessionId: 'outsideSess' })).status).toBe(400)
     } finally {
       await api.close()
     }

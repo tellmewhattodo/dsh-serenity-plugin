@@ -422,19 +422,35 @@ export function describeActiveTrajectories(root: string, ctx: Context): Trajecto
  * @param body - 请求体：`sessionId` 必填；`desc` 缺省用会话标题。
  * @returns HTTP 状态码与响应体（成功 `{ ok:true, dirName, name }`）。
  */
-function createAndBindTrajectory(
+async function createAndBindTrajectory(
   ctx: Context,
   root: string,
   body: { sessionId?: unknown; desc?: unknown },
-): { status: number; payload: Record<string, unknown> } {
+): Promise<{ status: number; payload: Record<string, unknown> }> {
   const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
   if (sessionId === '') return { status: 400, payload: { error: 'createAndBind requires sessionId' } }
   const session = hostSessions(ctx)?.get?.(sessionId as SessionId)
-  if (session === undefined || session === null) {
+  const liveCwd = session?.header?.cwd
+  let cwd: string | undefined = typeof liveCwd === 'string' && liveCwd !== '' ? liveCwd : undefined
+  // 归属是磁盘事实（D14）：今晨真机 404 的正是「有持久化日志、不在进程内」的老会话 ——
+  // ⛔ 只认 live 会让 32 条会话里 26 条老载体都点不动。持久化层读不到才判「不存在」。
+  if (cwd === undefined) {
+    try {
+      const sp = hostService<{ list?: () => Promise<Array<{ header?: { id?: string; cwd?: string } }>> }>(
+        ctx,
+        'sessionPersistence',
+      )
+      const hit = ((await sp?.list?.()) ?? []).find(snap => snap?.header?.id === sessionId)
+      const persistedCwd = hit?.header?.cwd
+      if (typeof persistedCwd === 'string' && persistedCwd !== '') cwd = persistedCwd
+    } catch {
+      /* 持久化不可用 ⇒ 回落 live（降级，⛔ 不是"会话不存在"） */
+    }
+  }
+  if (cwd === undefined) {
     return { status: 404, payload: { error: `session not found: ${sessionId}` } }
   }
-  const cwd = session.header?.cwd
-  if (typeof cwd !== 'string' || cwd === '' || cccRootForCwd(cwd) !== root) {
+  if (cccRootForCwd(cwd) !== root) {
     return { status: 400, payload: { error: `session ${sessionId} is not in CCC root ${root}` } }
   }
   const sessionsDir = sessionsRoot(root)
@@ -446,7 +462,8 @@ function createAndBindTrajectory(
     }
   }
   const requested = typeof body.desc === 'string' ? body.desc.trim() : ''
-  const title = readSessionTitle(session) ?? ''
+  // 标题只在 live 会话的事件日志里（⛔ 不在列表条目上）⇒ 老会话取不到，desc 由调用方给
+  const title = session == null ? '' : (readSessionTitle(session) ?? '')
   const desc = (requested !== '' ? requested : title).slice(0, 120)
   const label = desc !== '' ? desc : `会话 ${sessionId.slice(0, 8)}`
   let created: ReturnType<typeof createSession>
@@ -925,7 +942,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         }
         const action = typeof body.action === 'string' ? body.action : ''
         if (action === 'createAndBind') {
-          const outcome = createAndBindTrajectory(ctx, root, body)
+          const outcome = await createAndBindTrajectory(ctx, root, body)
           if (outcome.status === 200) notifyCatalog()
           sendJson(res, outcome.status, outcome.payload)
           return
