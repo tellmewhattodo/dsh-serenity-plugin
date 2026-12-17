@@ -54,7 +54,6 @@ import { DiagramToolView } from './DiagramToolView.js'
 import { DiagramImageTail, diagramTailInjected } from './DiagramImageTail.js'
 import { startTrajectorySidebar, createTrajectoryPanel, registerTrajectoryMenu } from './trajectory-sidebar.js'
 import { apply as applyWorkspace, inject as workspaceInject } from './workspace/index.ts'
-import { startTypertStreamProbe } from './typert-stream-probe.js'
 
 // v1.51.3 加 `uiConversation`：轮尾图行要用宿主的 Chat 快照（`binding().target('chat')`）
 // 与宿主的会话授权图片 URL 缓存（`imageUrl` / `peekImageUrl`）—— 两者都在这个服务上。
@@ -87,10 +86,6 @@ export function apply(ctx: ClientContext): void {
   // 必须先于下面的嵌套 inject 调用：UiWorkspaceService 的构造就提供 `uiWorkspace` 服务，
   // 那是 ui-sidebar / ui-conversation 等插件等的东西（它们就绪后才会有 conversation / uiConversation）。
   applyWorkspace(ctx, WORKSPACE_CONFIG as never)
-  // 探针（临时）：typert remote stream 可行性（服务端 src/probes/typert-stream-probe.ts）
-  ctx.inject(['remote'], (scope) => {
-    startTypertStreamProbe(scope)
-  })
   // v1.22.4 定稿：container_trajectory rebuild 复用旧会话原地清空（turn 结束 surface replace），
   // 无新会话创建 → 无需 client 自动切换（同会话 id、同工作区天然保持）。
   ctx.inject(['slots', 'conversation', 'sessions', 'configForms', 'uiConversation'], (scope: ClientContext) => {
