@@ -59,6 +59,8 @@ async function bootApi(opts: {
   workspaceById?: Record<string, { path: string; sessionIds: string[] }>
   /** 🆕 ⑤ 第 18 件：让 `sessions.list()` 抛错 —— 它在 `session-cleanup` 里是**裸调用**（不被收口层吞） */
   sessionListThrows?: boolean
+  /** 轨迹清单变化通知（写动作落盘后调）——用来证端点确实唤醒了 catalog 流 */
+  onCatalogChange?: () => void
 } = {}): Promise<Booted> {
   const handlers = new Map<string, Handler>()
   const routes: string[] = []
@@ -118,7 +120,10 @@ async function bootApi(opts: {
       : {},
     // 也刻意不提供 sessions/agents ⇒ `resolveWorkspace` 走"无参回落"分支
   }
-  registerStatusApi(ctx as never)
+  registerStatusApi(
+    ctx as never,
+    opts.onCatalogChange === undefined ? undefined : { notifyCatalog: opts.onCatalogChange },
+  )
 
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
@@ -441,6 +446,56 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
     try {
       const r = await raw({ port: api.port, method: 'POST', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
       expect(r.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+  })
+
+  /**
+   * 🔴 `/serenity/trajectory-action` 的 `createAndBind`（2026-12-17）：
+   * 普通会话行右键「创建并绑定轨迹」的服务端 —— 建目录 ＋ 写 `current.dsh_session_bind`，
+   * 完了 catalog 立刻能读到这条轨迹的载体就是那个会话；并唤醒 catalog 流（notifyCatalog）。
+   */
+  it('🔴 createAndBind：建目录＋写 bind，catalog 回读该载体；缺 WebUI 头 ⇒ 403 且盘上无副作用', async () => {
+    const notifications: Array<number> = []
+    const api = await bootApi({
+      sessionCwdById: { newSess: ccc, otherSess: plain },
+      onCatalogChange: () => { notifications.push(1) },
+    })
+    try {
+      const post = (body: Record<string, unknown>, headers: Record<string, string> = UI_HEADERS): Promise<RawRes> =>
+        raw({ port: api.port, method: 'POST', path: '/serenity/trajectory-action', headers, body: JSON.stringify(body) })
+
+      const noHeader = await post({ root: ccc, action: 'createAndBind', sessionId: 'newSess' }, { 'content-type': 'application/json' })
+      expect(noHeader.status).toBe(403)
+      expect(existsSync(join(ccc, 'AGENT_SESSIONS'))).toBe(false)
+      expect(notifications).toHaveLength(0)
+
+      // 会话不在 CCC 内 / 会话不存在：都拒绝且不建目录
+      expect((await post({ root: ccc, action: 'createAndBind', sessionId: 'otherSess' })).status).toBe(400)
+      expect((await post({ root: ccc, action: 'createAndBind', sessionId: 'ghost' })).status).toBe(404)
+      expect(existsSync(join(ccc, 'AGENT_SESSIONS'))).toBe(false)
+
+      const created = await post({ root: ccc, action: 'createAndBind', sessionId: 'newSess', desc: '侧边栏建的轨迹' })
+      expect(created.status).toBe(200)
+      const payload = JSON.parse(created.body) as { ok: boolean; dirName: string; name: string }
+      expect(payload.ok).toBe(true)
+      expect(payload.dirName).toContain('--侧边栏建的轨迹')
+      const dir = join(ccc, 'AGENT_SESSIONS', payload.dirName)
+      expect(existsSync(join(dir, 'SESSION.md'))).toBe(true)
+      const bind = JSON.parse(readFileSync(join(dir, 'current.dsh_session_bind'), 'utf-8')) as { sessionId: string; action: string }
+      expect(bind.sessionId).toBe('newSess')
+      expect(bind.action).toBe('create')
+      expect(notifications.length, '写动作落盘必须唤醒 catalog 流').toBeGreaterThan(0)
+
+      const cat = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
+      const body = JSON.parse(cat.body) as { trajectories: Array<{ dirName: string; carrierSessionId: string | null }> }
+      expect(body.trajectories.find(t => t.dirName === payload.dirName)?.carrierSessionId).toBe('newSess')
+
+      // 同一个会话再点一次 ⇒ 已绑定，拒绝且不再建第二条目录
+      const again = await post({ root: ccc, action: 'createAndBind', sessionId: 'newSess', desc: '再来一次' })
+      expect(again.status).toBe(409)
+      expect(readdirSync(join(ccc, 'AGENT_SESSIONS')).filter(n => n.includes('--')).length).toBe(1)
     } finally {
       await api.close()
     }

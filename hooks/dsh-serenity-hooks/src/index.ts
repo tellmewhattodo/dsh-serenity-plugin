@@ -39,6 +39,7 @@ import { hostContractReport, summarizeHostContract } from './host/contract.js'
 import { readDshVersion } from './surface/status.js'
 import { registerSettingsSection } from './surface/settings.js'
 import { registerGateway } from './gateway/server.js'
+import { SerenityTrajectoryCatalog } from './trajectory/catalog-stream.js'
 import { registerRebuildTurnHook } from './trajectory/rebuild.js'
 import { registerReconstructTurnHook } from './trajectory/reconstruct.js'
 import { migrateLegacyLocalstore, globalConfigPath } from './kernel/config.js'
@@ -397,7 +398,13 @@ export function apply(ctx: Context, config: Config): void {
   // 手动 /compact 仍走 compactNow，保留为人明确要求的逃生口。
   registerBoundSessionNoCompaction(ctx)
   if (config.api) {
-    registerStatusApi(ctx, { configPaths: config.serenityConfigPaths })
+    // 侧边栏轨迹清单的推送面（typert remote stream `serenityTrajectory/catalog`）：
+    // 写动作落盘后经 notifyCatalog 唤醒流立刻重算（见 docs/sidebar-trajectory-stream-design.md）。
+    const trajectoryCatalog = new SerenityTrajectoryCatalog(ctx)
+    registerStatusApi(ctx, {
+      configPaths: config.serenityConfigPaths,
+      notifyCatalog: () => { trajectoryCatalog.notify() },
+    })
     // S142 §12.44：宁静号航行动画（ACC 层静态资产）——
     // /serenity/voyage 发 assets/serenity-voyage.html（无参=全屏版 / ?card=1=卡片模式），
     // 供会话头部状态胶囊展开卡片（SafeModePanel 的 sp-pop）当背景层用。

@@ -11,7 +11,7 @@
 
 import type { Context } from 'cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 // 类型引用：拉入 webserver / session 包的 cordis 声明增强（ctx.webServer / ctx.sessions）；运行时擦除
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -22,13 +22,15 @@ import { getStatus, setSafeMode } from './status.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
 import {
   parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryDisplayName,
-  writeTrajectoryName, archiveSession, activeTrajectoryDirPath,
+  writeTrajectoryName, archiveSession, activeTrajectoryDirPath, createSession, sessionsRoot,
 } from '../trajectory/core.js'
 import { readTrajectoryPins, setTrajectoryPinned } from '../trajectory/pins.js'
 import { isCroEnabled } from '../cro/core.js'
 import { hasTrajectoryPrompt } from '../trajectory/prompt.js'
 import { readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
+import { claimBinding, findTrajectoryHolding } from '../trajectory/bind-file.js'
+import { readSessionTitle } from '../trajectory/live.js'
 import { listWakes } from '../wake/registry.js'
 import { resolveWakeTarget } from '../wake/scheduler.js'
 import { subscriptionStats, subscriptionEval } from '../trajectory/subscriptions.js'
@@ -207,6 +209,8 @@ function requireWebUi(req: IncomingMessage, res: ServerResponse, message: string
 
 interface StatusApiRegistration {
   configPaths?: string[]
+  /** 轨迹清单变了（写动作落盘后）时唤醒 `serenityTrajectory/catalog` 流立刻重算。 */
+  notifyCatalog?: () => void
 }
 
 /**
@@ -409,8 +413,68 @@ export function describeActiveTrajectories(root: string, ctx: Context): Trajecto
   })
 }
 
+/**
+ * 「创建并绑定轨迹」：普通会话行右键触发 —— 建 `AGENT_SESSIONS/<日期>--<码>--<描述>/`
+ * 并把该会话写成它的当前载体（`current.dsh_session_bind`，唯一写入口 = `claimBinding`）。
+ * 建目录用 `createSession`（码分配/重码守卫的唯一实现），不另写一套命名。
+ * @param ctx - 插件上下文（读宿主会话）。
+ * @param root - 已校验的 CCC 根。
+ * @param body - 请求体：`sessionId` 必填；`desc` 缺省用会话标题。
+ * @returns HTTP 状态码与响应体（成功 `{ ok:true, dirName, name }`）。
+ */
+function createAndBindTrajectory(
+  ctx: Context,
+  root: string,
+  body: { sessionId?: unknown; desc?: unknown },
+): { status: number; payload: Record<string, unknown> } {
+  const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+  if (sessionId === '') return { status: 400, payload: { error: 'createAndBind requires sessionId' } }
+  const session = hostSessions(ctx)?.get?.(sessionId as SessionId)
+  if (session === undefined || session === null) {
+    return { status: 404, payload: { error: `session not found: ${sessionId}` } }
+  }
+  const cwd = session.header?.cwd
+  if (typeof cwd !== 'string' || cwd === '' || cccRootForCwd(cwd) !== root) {
+    return { status: 400, payload: { error: `session ${sessionId} is not in CCC root ${root}` } }
+  }
+  const sessionsDir = sessionsRoot(root)
+  const holder = findTrajectoryHolding(sessionsDir, sessionId)
+  if (holder !== null) {
+    return {
+      status: 409,
+      payload: { error: `session ${sessionId} is already bound to ${holder}`, code: 'SESSION_TAKEN', dirName: holder },
+    }
+  }
+  const requested = typeof body.desc === 'string' ? body.desc.trim() : ''
+  const title = readSessionTitle(session) ?? ''
+  const desc = (requested !== '' ? requested : title).slice(0, 120)
+  const label = desc !== '' ? desc : `会话 ${sessionId.slice(0, 8)}`
+  let created: ReturnType<typeof createSession>
+  try {
+    created = createSession({ root, desc: label, dryRun: false })
+  } catch (error) {
+    return { status: 400, payload: { error: error instanceof Error ? error.message : String(error) } }
+  }
+  const claimed = claimBinding(
+    sessionsDir,
+    created.dirName,
+    { sessionId, at: Date.now(), action: 'create', note: 'created and bound from the sidebar' },
+    { alive: hostAliveProbe(ctx) },
+  )
+  if (!claimed.ok) {
+    try {
+      rmSync(created.sessionPath, { recursive: true, force: true })
+    } catch {
+      /* 回滚失败不改判定：绑定本身已被拒 */
+    }
+    return { status: 409, payload: { error: claimed.detail, code: claimed.code } }
+  }
+  return { status: 200, payload: { ok: true, action: 'createAndBind', dirName: created.dirName, name: label } }
+}
+
 export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}): void {
   const configPaths = opts.configPaths ?? DEFAULT_SERENITY_CONFIG_PATHS
+  const notifyCatalog = opts.notifyCatalog ?? (() => {})
 
   // 🔴 2026-11-24 真机事故修复：本函数注册 9 条路由，此前**全部丢弃 disposer**
   //    ⇒ 插件卸下时无人摘除，同进程再装配即撞宿主那条 duplicate route throw（整份插件判失败）。
@@ -844,7 +908,10 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         }
         if (!requireWebUi(req, res, '轨迹动作仅限 WebUI（client 专用）')) return
         const raw = await readBody(req, 64 * 1024)
-        let body: { root?: unknown; dirName?: unknown; action?: unknown; name?: unknown }
+        let body: {
+          root?: unknown; dirName?: unknown; action?: unknown; name?: unknown
+          sessionId?: unknown; desc?: unknown
+        }
         try {
           body = JSON.parse(raw) as typeof body
         } catch {
@@ -856,12 +923,18 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           sendJson(res, 400, { error: `not a CCC root: ${root}` })
           return
         }
+        const action = typeof body.action === 'string' ? body.action : ''
+        if (action === 'createAndBind') {
+          const outcome = createAndBindTrajectory(ctx, root, body)
+          if (outcome.status === 200) notifyCatalog()
+          sendJson(res, outcome.status, outcome.payload)
+          return
+        }
         const dirName = typeof body.dirName === 'string' ? body.dirName : ''
         if (activeTrajectoryDirPath(root, dirName) === null) {
           sendJson(res, 404, { error: `trajectory not found in active list: ${dirName}` })
           return
         }
-        const action = typeof body.action === 'string' ? body.action : ''
         switch (action) {
           case 'pin':
             setTrajectoryPinned(root, dirName, true)
@@ -871,12 +944,14 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             break
           case 'rename': {
             const name = writeTrajectoryName(root, dirName, typeof body.name === 'string' ? body.name : '')
+            notifyCatalog()
             sendJson(res, 200, { ok: true, action, dirName, name })
             return
           }
           case 'archive': {
             const result = archiveSession(root, dirName, false)
             setTrajectoryPinned(root, dirName, false)
+            notifyCatalog()
             sendJson(res, 200, { ok: true, action, dirName, to: result.to })
             return
           }
@@ -884,6 +959,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             sendJson(res, 400, { error: `unknown trajectory action: ${action}` })
             return
         }
+        notifyCatalog()
         sendJson(res, 200, { ok: true, action, dirName })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })

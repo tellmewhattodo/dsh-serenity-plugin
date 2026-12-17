@@ -32,6 +32,7 @@
     //      声明合并靠这一点；指成两个实例就是历史 94 条错误的根因
     "paths": {
       "@deepseek-ai/dsh-tools": ["node_modules/@deepseek-ai/dsh-tools"],
+      "@deepseek-ai/dsh-typert-protocol": ["node_modules/@deepseek-ai/dsh-typert-protocol"],
       "@deepseek-ai/dsh-agent": ["node_modules/@deepseek-ai/dsh-agent"],
       "@deepseek-ai/dsh-agent-preset-registry": ["node_modules/@deepseek-ai/dsh-agent-preset-registry"],
       "@deepseek-ai/dsh-session": ["node_modules/@deepseek-ai/dsh-session"],
