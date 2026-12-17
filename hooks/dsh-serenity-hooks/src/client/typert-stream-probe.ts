@@ -63,7 +63,8 @@ export function startTypertStreamProbe(ctx: ClientContext): void {
       const started = Date.now()
       const frames: unknown[] = []
       for await (const item of namespace.catalog({ workspace: 'probe' })) {
-        frames.push(item)
+        // 到达时刻单独记：证明帧是逐条到的，不是收流结束后一次性倒出来的
+        frames.push({ item, receivedAt: Date.now() })
         report({ status: 'streaming', frames, elapsed: Date.now() - started })
       }
       report({ status: 'complete', frames, elapsed: Date.now() - started })
