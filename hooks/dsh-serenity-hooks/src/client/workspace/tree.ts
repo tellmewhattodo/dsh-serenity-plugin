@@ -185,12 +185,15 @@ export function orderByRecency(
 
 /**
  * Reconcile a browser-local manual order with current account membership.
- * Saved entries retain their relative order; new ordinary members follow them by recency.
+ * Saved entries retain their relative order; new ordinary members lead the saved block by recency.
+ * 🔴 新成员排在**已保存顺序之前**（2026-12-17，owner 报「rebuild 更换会话载体后排最后」）：
+ *    换代/重建会建出一条新 session id，它不在已保存清单里 —— 追加到末尾等于让刚换的载体沉底；
+ *    按最近更新把它放在置顶块之后、已保存块之前，重建后的行立刻回到顶部。
  * @param memberIds - authoritative account membership.
  * @param savedOrder - previously saved browser-local order.
  * @param summaries - current Session metadata; unknown new members wait for their summaries.
  * @param rowState - global pin and archive membership; only account members can supplement the order.
- * @returns saved relative positions plus missing members ordered by pin, recency, and archive status.
+ * @returns pin leaders, then recency-ordered new members, then saved relative positions, then archives.
  */
 export function reconcileManualOrder(
   memberIds: readonly SessionId[],
@@ -221,7 +224,7 @@ export function reconcileManualOrder(
     if (archived.has(id)) archives.push(id)
     else ordinary.push(id)
   }
-  return [...pins, ...ordered, ...ordinary, ...archives]
+  return [...pins, ...ordinary, ...ordered, ...archives]
 }
 
 /**
