@@ -14,6 +14,20 @@
 
 ---
 
+## v1.164.0 — 2026-12-18（**`serenity_bash` 参数 `command` → `commands: string[]`：一次调用可传多条简单命令——全量 preflight 后按序串行执行、全部输出保留（单条格式零回归；多条带 `$ <命令>` 段头）；`uncapped` 豁免按数组任一条判；多图 `images[]` 上限 8；README 中英补用法**）
+
+> **一句话**：owner 2026-12-18 16:1x「我理解的多命令肯定是串行执行，输出都是要的」「感觉不如直接把 command 改成 commands」；「我们更新下README吧」；「然后发个正式版本」。
+
+- **参数与执行**（`src/tools/serenity-bash/index.ts`、`service.ts`）：工具参数 `command: string` → `commands: string[]`（required，硬切无别名；空数组/空串抛 `ToolArgsError`）。每条一项 = 一条简单命令，逐条走现有 parse/translate；不引入 `;`/`&&`/`||` 语法（仍拒管道/重定向/展开/控制流）。`preflight(commands)` 返回 `PreparedStep[]`（result/fs/native）：fs 路径操作数与 native `guardPaths` 全部在预检阶段过守卫；任一条不过 ⇒ 整次调用拒绝、零执行（失败消息标 `commands[i]`）；全部通过后按序串行执行，前一条失败不影响后一条；全部条目合计字节上限 8192。
+- **输出与渲染**（`service.ts` `aggregateOutcomes`／`renderSerenityBashOutcome`）：单条命令 outcome 形状与渲染与旧版逐字一致；多条返回 `results[]`（每条独立 stdout/stderr/exitCode），渲染按输入顺序每条加 `$ <命令>` 段头、全部输出保留；整次退出码 = 最后一条的退出码；非 uncapped 命令每条流仍 32k 截尾＋全文落 `_tmp/serenity-bash-out/`。
+- **`uncapped` 豁免**（`seams/uncapped-result-restore.ts` `uncappedCommandIn`）：读 `arguments.commands`，数组里任一条是 uncapped（`praxis`）⇒ 整条回执复原（宿主 12500 token 预算不动）。
+- **多图**（`tools/attachment-image.ts` `renderImageBlocks`、`aggregateOutcomes`）：多命令出图按顺序附 `images[]`（`SERENITY_BASH_MAX_IMAGES = 8`），超出计入 `imagesOmitted` 并在文本里给 `[N more image(s) omitted]`。
+- **描述与文档**：`registry.ts` 工具 description 改写（≤800 字符；说明 `commands` 数组、串行、全输出保留、无 `;`/`&&`/`||`）；`system-prompt.ts` SDK 示例改 `{ commands: ["ls"] }`；README 中英 §4.2 新增「一次调用可以传多条命令」小节＋`docs/serenity-bash-design.md`；包内 README（readme-sync）。
+- **测试**：全量 **290 files / 4500 tests** 绿；变异各精确红（fs 预检改部分执行红 1／uncapped 只看首条红 2／results 只留最后一条红 5／uncapped 按整行命令判红 1）均已还原。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.163.1 — 2026-12-18（**3081 网关 HTML 注入后按 accept-encoding 压回 gzip；轨迹创建加 `--name` 显示名／`mkdir` 禁止在 `AGENT_SESSIONS/` 下新建轨迹目录／Principles 补 `trajectory create` 指引；轨迹归档一次同时归档轨迹与载体会话**）
 
 > **一句话**：owner 2026-12-18 三条令 —— 13:28「3. 开gzip」；14:1x 截图「系统提示词里或者tool提示词里，没有轨迹相关的内容了吗，创建轨迹没有使用创建方法」＋「也加个机械闸门，不允许mkdir 在 轨迹目录里直接创建目录吧」「轨迹创建方法加个参数用来填轨迹命名」；14:37「目前轨迹点归档需要点两次；应当优化成一次，就是一次性归档掉轨迹+会话」。
@@ -7043,6 +7057,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.164.0 | 2026-12-18 | **`serenity_bash` 参数 `command` → `commands: string[]`：多条简单命令全量 preflight 后按序串行执行、全部输出保留（单条格式零回归／多条 `$ <命令>` 段头）；`uncapped` 豁免按数组任一条判；多图 `images[]` 上限 8；README 中英补用法＋包内同步；test **4500**。门禁见正文条目 |
 | v1.163.1 | 2026-12-18 | **3081 网关 HTML 注入后 gzip（53,797→8,374 B）＋`trajectory create --name`（写 name.md）＋`mkdir` 禁在 `AGENT_SESSIONS/` 下新建轨迹目录＋Principles 补 `trajectory create` 指引＋轨迹归档同时归档载体会话（`workspaceRegistry.archiveSession` 回读归档集）；test **4486**。门禁见正文条目 |
 | v1.163.0 | 2026-12-18 | **CHECKPOINT 提醒去悬空引用＋`browser_slot` 并入为 `browser` 原生命令（30 动作，注册面 3→2）＋`commands` 细到 `browser <action>`＋CCC 级 `toolAllocation`／宿主级 `hostToolAllocation`（按轨迹独占工具，`/serenity/status` 诊断读真实可见性表）＋砍掉图片落 `_tmp` 走 DSH 原生＋`browser-slot` branches 阈值 70→35（登记为下调）；test **4472**。门禁见正文条目 |
 | v1.161.1 | 2026-12-17 | **修「都慢／卡在载入历史」**：`hostAliveProbe(ctx, root)` 只查该 CCC 的 project 目录（新 `hasSessionLogInProject`，替代每条绑定全扫 865 个 project 目录）；`parseSessionMd` 改 `statSync().isFile()` 不整读 SESSION.md；全调用点补传 root；test **4459**。门禁见正文条目 |
