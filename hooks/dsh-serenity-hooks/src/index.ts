@@ -216,12 +216,13 @@ export interface Config {
   /**
    * **按 CCC 的生命周期配置**（owner 2026-12-19，实验性）—— 机器级，键 = CCC 名（`.serenity` 首行）。
    *
-   * 面板「轨迹生命周期」按 CCC 逐项设定后写在这里（同 `hostToolAllocation` 一样是结构化表，
-   * 不标 `.volatile()`）。读取优先级：CCC 值覆盖全局 `rebuildThresholdK`；quiet rebuild 开关
-   * 缺省关。读侧唯一入口 = `surface/settings.ts` 的 `resolveRebuildThresholdK` /
-   * `resolveQuietRebuild`。
+   * 面板「轨迹生命周期」按 CCC 逐项设定后写在这里。🔴 必须 `.volatile()`：宿主设置面的读写
+   * 只认 volatile 字段（非 volatile 既不上表单，`configForms.set` 也会被拒
+   * 「Config field cccLifecycle is not volatile」）。读取优先级：CCC 值覆盖全局
+   * `rebuildThresholdK`；quiet rebuild 开关缺省关。读侧唯一入口 = `surface/settings.ts` 的
+   * `resolveRebuildThresholdK` / `resolveQuietRebuild`（已解包 Volatile）。
    */
-  cccLifecycle?: Record<string, CccLifecycleConfig>
+  cccLifecycle?: Volatile<Record<string, CccLifecycleConfig>>
   // ── 设置面板层（扁平键）────────────────────────────────────────────────
   // 🔴 这些键是**旧 `settings.yaml` 的段名/字段名，故意原样保留**（v1.47 A 案）：
   //    0.1.7 起设置页由「profile 条目 Config」投影而来，而本插件条目 id 逐字 = `serenity-hooks`
@@ -350,7 +351,8 @@ export const Config = z.object({
   // 🔴 宿主级按轨迹分配（owner 2026-12-18）—— **机器级**（插件 Config）；**不是**面板 volatile 键。
   hostToolAllocation: hostToolAllocationSchema,
   // 按 CCC 的生命周期配置（owner 2026-12-19，实验性）—— 机器级结构化表；面板写入。
-  cccLifecycle: cccLifecycleSchema,
+  // 🔴 `.volatile()` 是面板可读写的硬前提（宿主 settings.write 拒非 volatile 路径）。
+  cccLifecycle: cccLifecycleSchema.volatile(),
   // ── 设置面板层（v1.47 A 案；**v1.47.2 起补 `.volatile()`**）：旧 `settings.yaml` 的扁平键，**刻意无默认值** ──
   // 无默认 ⇒ "用户没设过"在**语义上**是 `undefined` ⇒ 部署层（嵌套段）才有机会生效。
   // 🔴 **必须标 `.volatile()`**（0.1.7 设置面硬约定）：宿主 `settings.describe()` 只收录

@@ -36,6 +36,7 @@ vi.mock('@deepseek-ai/dsh-session', () => ({
 }))
 
 import { Config } from '../src/index.ts'
+import { simpleSettingsFromConfig } from '../src/surface/settings.ts'
 
 /** 设置面板层（扁平键）——**用户能在界面上改的字段**（= 必须 volatile 的那批）
  *  🔴 v1.49.0：`rebuildEnabled` 已砍掉（超限重建恒开、无总闸；owner 2026-09-26 裁决）⇒ 十个 → 九个
@@ -63,6 +64,12 @@ const PANEL_KEYS = [
   'rebuildThresholdK',
   'croEnabled',
 ] as const
+
+/** 结构化面板键（volatile dict；owner 2026-12-19）：必须在 volatile 集里，但它带 `.default({})`
+ *  且是结构化表 —— 所以不放进 PANEL_KEYS 的「不得带 default」那条判据里。
+ *  🔴 漏标 volatile 的症状 = 面板保存被宿主拒（Config field "cccLifecycle" is not volatile）
+ *  ＋ 表单 value 里根本没有它。 */
+const STRUCTURED_PANEL_KEYS = ['cccLifecycle'] as const
 
 /** 部署层（嵌套段）——**不是**用户可改字段，与面板层是同一份数据的两种拼写
  *  🔴 v1.51（D104）：新增 `diagram`（缺省关）。**它必须在这里被钉住"不标 volatile"**：
@@ -93,7 +100,30 @@ describe('config-volatile: 设置面板层各键必须标 .volatile()（0.1.7 �
       .filter(([, schema]) => schema.meta.volatile === true)
       .map(([key]) => key)
       .sort()
-    expect(volatileKeys).toEqual([...PANEL_KEYS].sort())
+    expect(volatileKeys).toEqual([...PANEL_KEYS, ...STRUCTURED_PANEL_KEYS].sort())
+  })
+
+  it('🔴 结构化面板键 cccLifecycle 必须标 .volatile()（否则宿主 configForms.set 拒写、表单也看不到它）', () => {
+    for (const key of STRUCTURED_PANEL_KEYS) {
+      const f = field(key)
+      expect(f, `schema 里缺字段 ${key}`).toBeDefined()
+      expect(
+        f?.meta.volatile,
+        `${key} 未标 .volatile()：宿主会报 Config field "${key}" is not volatile ⇒ 面板保存不了`,
+      ).toBe(true)
+    }
+  })
+
+  it('🔴 cccLifecycle 真 resolve 是 Volatile 包装，且读取面解包后读得到（保存→生效整条链）', () => {
+    const resolved = Config({
+      cccLifecycle: { alpha: { rebuildThresholdK: 600, quietRebuild: { enabled: true, thresholdK: 250 } } },
+    } as never)
+    expect(typeof (resolved.cccLifecycle as unknown as { get?: unknown })?.get).toBe('function')
+    const settings = simpleSettingsFromConfig(resolved as never)
+    expect(settings.cccLifecycle.alpha).toEqual({
+      rebuildThresholdK: 600,
+      quietRebuild: { enabled: true, thresholdK: 250 },
+    })
   })
 
   it('🔴 部署层嵌套段**不得**标 volatile（同一份数据两种拼写：都标 ⇒ 用户看到两个互相打架的控件）', () => {

@@ -69,8 +69,8 @@ interface SimpleConfigFragment {
   // ⚠️ `acpFace?` **已删除**（owner 2026-10-19 裁整面移除 ACP）。旧配置残留 ⇒ 静默忽略。
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）：账号 ／ 订阅表 ／ 主控 ／ 出站白名单 */
   humanChannel?: HumanChannelConfigFragment
-  /** 按 CCC 的生命周期配置（机器级结构化表；CCC 名 = `.serenity` 首行） */
-  cccLifecycle?: Record<string, CccLifecycleConfigFragment>
+  /** 按 CCC 的生命周期配置（机器级结构化表；CCC 名 = `.serenity` 首行；面板层 volatile 包装） */
+  cccLifecycle?: Record<string, CccLifecycleConfigFragment> | Volatile<Record<string, CccLifecycleConfigFragment>>
   // ── 面板层（扁平键；无默认值 ⇒ "未设置"可观测；**0.1.7 起运行期是 `Volatile<T>` 包装**）──
   gatewayEnabled?: PanelBoolean
   // 🔴 v1.49.0：`rebuildEnabled` 面板键已砍掉（超限重建恒开、无总闸；owner 2026-09-26 裁决）
@@ -375,7 +375,10 @@ export function simpleSettingsFromConfig(config: SimpleConfigFragment): Serenity
     // ⚠️ 面 E（官方 ACP）的 `acpFace*` 两键**已删除**（owner 2026-10-19 整面退役）⇒ 不进本结构。
     // human-channel（机器级）：结构化表**不经 volatile**（volatile 是面板层开关的约定）
     humanChannel: humanChannelSettingsFromConfig(config.humanChannel),
-    cccLifecycle: cccLifecycleSettingsFromConfig(config.cccLifecycle),
+    // 面板层字段经 volatile 包装 ⇒ 读取必须先解包（同面板布尔/数值键）
+    cccLifecycle: cccLifecycleSettingsFromConfig(
+      unwrapVolatile<Record<string, CccLifecycleConfigFragment>>(config.cccLifecycle),
+    ),
   }
 }
 

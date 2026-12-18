@@ -128,10 +128,7 @@ export function apply(ctx: ClientContext): void {
                 label: () => 'Serenity',
                 inject: (): SettingsSectionInjected => ({
                   hooks: { serenitySettings: serenityForm },
-                  set: (field, value) => {
-                    // 写失败不抛给 UI：表单快照会由宿主回读（镜像）自行收敛
-                    void serenityForm.set(field, value).catch((_error: unknown) => { /* 见上 */ })
-                  },
+                  set: (field, value) => serenityForm.set(field, value),
                 }),
               },
               SettingsSection,

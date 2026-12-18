@@ -32,13 +32,11 @@ import { PersonaEditor } from './PersonaEditor.js'
 import { HumorEditor } from './HumorEditor.js'
 import { ImBridgeEditor } from './ImBridgeEditor.js'
 import { LifecycleEditor } from './LifecycleEditor.js'
+import type { CccLifecycleWire } from './lifecycle-model.js'
 import './SettingsSection.css'
 
 /** 一个 CCC 的生命周期配置（host Config `cccLifecycle` 的一行；与 settings.ts 同形） */
-export interface CccLifecycleWire {
-  rebuildThresholdK?: number
-  quietRebuild?: { enabled?: boolean; thresholdK?: number }
-}
+export type { CccLifecycleWire } from './lifecycle-model.js'
 
 /** serenity-hooks 简单配置 wire 形态（= 插件 Config 的**面板层**扁平键；host 侧同名） */
 export interface SerenitySimpleWire {
@@ -58,7 +56,7 @@ export interface SettingsSectionInjected {
   /** 表单快照源（渲染器绑成 `useSerenitySettings` 选择器 hook） */
   hooks: { serenitySettings: ConfigForm<SerenitySimpleWire> }
   /** 写一个面板层字段（宿主校验 + 落 profile 文档） */
-  set: (field: keyof SerenitySimpleWire, value: unknown) => void
+  set: (field: keyof SerenitySimpleWire, value: unknown) => Promise<boolean>
 }
 
 type SettingsSectionProps = PropsRuntime<'settings.section'> & InjectFace<SettingsSectionInjected>
@@ -171,6 +169,7 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
   // 选择器入参显式标注：渲染器的 hook 面在跨包解析时会给不出上下文类型（否则 TS7006）。
   const snapshot = useSerenitySettings((s: ConfigFormSnapshot<SerenitySimpleWire>) => s)
   const value = snapshot.value
+  const userLifecycle = (snapshot.user as { cccLifecycle?: Record<string, CccLifecycleWire> } | undefined)?.cccLifecycle
 
   const toggle = (field: keyof SerenitySimpleWire, on: boolean): void => {
     set(field, on)
@@ -294,6 +293,7 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
       <Collapse title="轨迹生命周期" desc="按 CCC 设定重建阈值与 quiet rebuild（空闲重建，实验性）">
         <LifecycleEditor
           value={value?.cccLifecycle}
+          userValue={userLifecycle}
           globalRebuildThresholdK={thresholdK}
           set={set}
         />

@@ -72,6 +72,13 @@ describe('cccLifecycle 归一：坏条目跳过、缺省补齐', () => {
     const s = simpleSettingsFromConfig({ cccLifecycle: { alpha: { rebuildThresholdK: 650 } } })
     expect(s.cccLifecycle.alpha?.rebuildThresholdK).toBe(650)
   })
+
+  it('🔴 面板层 volatile 包装 ⇒ 读取必须先解包才读得到（否则面板保存后读侧恒空）', () => {
+    const wrapped = { get: () => ({ alpha: { rebuildThresholdK: 650, quietRebuild: { enabled: true, thresholdK: 210 } } }) }
+    const s = simpleSettingsFromConfig({ cccLifecycle: wrapped })
+    expect(s.cccLifecycle.alpha?.rebuildThresholdK).toBe(650)
+    expect(s.cccLifecycle.alpha?.quietRebuild).toEqual({ enabled: true, thresholdK: 210 })
+  })
 })
 
 describe('resolveRebuildThresholdK：CCC 覆盖 > 全局兜底', () => {
