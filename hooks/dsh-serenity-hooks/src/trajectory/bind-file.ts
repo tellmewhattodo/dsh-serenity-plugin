@@ -203,10 +203,12 @@ export function clearBindDeclaration(trajectoryDir: string): boolean {
  * ⇒ 只多付一次 `_archived` 的 readdir，不改变"活跃清单"的语义（那是 `readAllSessions` 的事）。
  *
  * @param sessionsRoot `<CCC>/AGENT_SESSIONS`
- * @returns 有交代的轨迹；**永不抛**（目录读不到 ⇒ 空表）
+ * @returns 有交代的轨迹；每项带 `archived` 标记（`_archived/` 下为 true）；**永不抛**（目录读不到 ⇒ 空表）
  */
-export function listBindDeclarations(sessionsRoot: string): Array<{ dirName: string; decl: BindDeclaration }> {
-  const out: Array<{ dirName: string; decl: BindDeclaration }> = []
+export function listBindDeclarations(
+  sessionsRoot: string,
+): Array<{ dirName: string; decl: BindDeclaration; archived: boolean }> {
+  const out: Array<{ dirName: string; decl: BindDeclaration; archived: boolean }> = []
   const collect = (dir: string, into: (dirName: string, decl: BindDeclaration) => void): void => {
     let names: string[]
     try {
@@ -221,11 +223,11 @@ export function listBindDeclarations(sessionsRoot: string): Array<{ dirName: str
       if (decl) into(dirName, decl)
     }
   }
-  collect(sessionsRoot, (dirName, decl) => out.push({ dirName, decl }))
+  collect(sessionsRoot, (dirName, decl) => out.push({ dirName, decl, archived: false }))
   // 归档区：轨迹本体没变，只是不在活跃清单里 —— **它的会话仍然属于它**。
   collect(join(sessionsRoot, ARCHIVED_DIR_NAME), (dirName, decl) => {
     // 同 id 存活于活跃区时以活跃区为准（理论上不该并存；并存时不让归档区覆盖活跃区的读法）
-    if (!out.some((r) => r.dirName === dirName)) out.push({ dirName, decl })
+    if (!out.some((r) => r.dirName === dirName)) out.push({ dirName, decl, archived: true })
   })
   return out
 }

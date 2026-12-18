@@ -1682,6 +1682,8 @@ interface QuietCandidate {
  * 已绑定载体；无 pending 唤醒；不在跑（`listRunningSessionIds` ＋ `agent.status`）；
  * 非 subagent；最后事件距今 ≥ 27 分钟；context 压力 ≥ `thresholdK*1000`；
  * 同一空闲期未注入过（latch = sessionId → 注入时的 lastEventAt）。
+ * 排除：`_archived/` 下的绑定（归档轨迹不再被注入）与活跃目录缺 SESSION.md 的绑定（rebuild 必然定位失败），
+ * 分别记 `archived` / `no-session-md` 跳过理由。
  *
  * 🔴 **未加载（冷）会话也纳入**（owner 2026-12-19：「没加载的也要包括 不然经济性哪里来」）：
  * 进程内拿不到 Session 对象时从**会话日志尾部**读「最后事件时间 + 最近一次 usage 的 prompt 压力」；
@@ -1725,6 +1727,7 @@ async function runQuietRebuildPhase(
       }
       return null
     }
+    const agentSessionsRoot = sessionsRoot(root)
     let scanned = 0
     let injected = 0
     const skips: Record<string, number> = {}
@@ -1733,8 +1736,16 @@ async function runQuietRebuildPhase(
     }
     const candidates: QuietCandidate[] = []
 
-    for (const { dirName, decl } of listBindDeclarations(sessionsRoot(root))) {
+    for (const { dirName, decl, archived } of listBindDeclarations(agentSessionsRoot)) {
       scanned += 1
+      if (archived) {
+        skip('archived')
+        continue
+      }
+      if (!existsSync(join(agentSessionsRoot, dirName, 'SESSION.md'))) {
+        skip('no-session-md')
+        continue
+      }
       const sessionId = decl.sessionId
       const code = parseTrajectoryCode(dirName)
       if (pendingTargets.has(dirName) || (code !== null && pendingTargets.has(code))) {

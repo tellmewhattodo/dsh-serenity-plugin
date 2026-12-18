@@ -256,6 +256,16 @@ function writeSessionDir(): void {
   )
 }
 
+function writeArchivedBind(): void {
+  const dir = join(root, 'AGENT_SESSIONS', '_archived', DIR_NAME)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'SESSION.md'), '# SESSION\n')
+  writeFileSync(
+    join(dir, 'current.dsh_session_bind'),
+    JSON.stringify({ sessionId: BOUND_ID, at: Date.now(), action: 'activate' }),
+  )
+}
+
 function enableQuiet(thresholdK = THRESHOLD_K): void {
   __setSimpleSourceForTest(() => ({
     ...defaultSimpleSettings(),
@@ -369,6 +379,35 @@ describe('调度器 quiet rebuild 阶段', () => {
     const log = await runTick(makeCtx(session, agent, 250_000))
     expect(msgs).toHaveLength(0)
     expect(log.join('\n')).toContain('running 1')
+  })
+
+  it('🔴 归档区绑定（存活会话）⇒ 不注入，日志记 archived（macro-watch 2026-12-19）', async () => {
+    writeArchivedBind()
+    // 活跃目录有 SESSION.md 但不带绑定：让 archived 守卫独立于 no-session-md 守卫生效
+    mkdirSync(join(root, 'AGENT_SESSIONS', DIR_NAME), { recursive: true })
+    writeFileSync(join(root, 'AGENT_SESSIONS', DIR_NAME, 'SESSION.md'), '# SESSION\n')
+    enableQuiet()
+    const session = idleSession(BOUND_ID, 28)
+    const { agent, msgs } = makeQuietAgent('idle')
+    const log = await runTick(makeCtx(session, agent, 250_000))
+    expect(msgs).toHaveLength(0)
+    expect(log.join('\n')).toContain('archived 1')
+    expect(log.join('\n')).toContain('注入 0')
+  })
+
+  it('活跃目录缺 SESSION.md ⇒ 不注入，日志记 no-session-md（rebuild 必然定位失败）', async () => {
+    mkdirSync(join(root, 'AGENT_SESSIONS', DIR_NAME), { recursive: true })
+    writeFileSync(
+      join(root, 'AGENT_SESSIONS', DIR_NAME, 'current.dsh_session_bind'),
+      JSON.stringify({ sessionId: BOUND_ID, at: Date.now(), action: 'activate' }),
+    )
+    enableQuiet()
+    const session = idleSession(BOUND_ID, 28)
+    const { agent, msgs } = makeQuietAgent('idle')
+    const log = await runTick(makeCtx(session, agent, 250_000))
+    expect(msgs).toHaveLength(0)
+    expect(log.join('\n')).toContain('no-session-md 1')
+    expect(log.join('\n')).toContain('注入 0')
   })
 })
 
