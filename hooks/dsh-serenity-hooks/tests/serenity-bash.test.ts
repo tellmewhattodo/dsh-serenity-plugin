@@ -50,7 +50,7 @@ afterEach(() => {
 })
 
 function run(script: string, overrides: Partial<SerenityBashRunOptions> = {}): SerenityBashOutcome {
-  return runSerenityBash(script, { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null, ...overrides })
+  return runSerenityBash([script], { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null, ...overrides })
 }
 
 function expectRejected(script: string, re: RegExp): void {
@@ -388,6 +388,69 @@ describe('serenity-bash 执行', () => {
   })
 })
 
+// ── 3b. 多命令（commands 数组）：串行、全输出保留、全量 preflight ─────────────
+
+describe('serenity-bash 多命令（commands: string[]）', () => {
+  const runMany = (commands: string[], overrides: Partial<SerenityBashRunOptions> = {}): SerenityBashOutcome =>
+    runSerenityBash(commands, { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null, ...overrides })
+
+  it('多条命令串行执行：每条独立 stdout/exitCode，全部保留，带 `$ <命令>` 段头', () => {
+    const o = runMany(['pwd', 'ls docs'])
+    expect(o.exitCode).toBe(0)
+    expect(o.results).toHaveLength(2)
+    expect(o.results![0]).toEqual({ command: 'pwd', stdout: `${root}\n`, stderr: '', exitCode: 0 })
+    expect(o.results![1]).toEqual({ command: 'ls docs', stdout: 'a.md\nsub\n', stderr: '', exitCode: 0 })
+    expect(renderSerenityBashOutcome(o)).toBe(`$ pwd\n${root}\n$ ls docs\na.md\nsub\n`)
+  })
+
+  it('前一条失败不影响后一条；总退出码 = 最后一条的退出码', () => {
+    const o = runMany(['ls nope', 'test -e docs/a.md', 'ls docs'])
+    expect(o.results).toHaveLength(3)
+    expect(o.results![0]!.exitCode).toBe(1)
+    expect(o.results![1]!.exitCode).toBe(0)
+    expect(o.results![2]!.exitCode).toBe(0)
+    expect(o.exitCode).toBe(0)
+    const text = renderSerenityBashOutcome(o)
+    expect(text).toContain('$ ls nope')
+    expect(text).toContain('[exit code: 1]')
+    expect(text).toContain('$ ls docs')
+  })
+
+  it('全量 preflight：任一条不过 ⇒ 整条拒、零执行（前一条写也落不了盘）', () => {
+    const denied = runMany(['touch should-not-exist.txt', 'ls /etc'])
+    expect(denied.exitCode).toBe(126)
+    expect(denied.stderr).toContain('PATH_DENIED')
+    expect(denied.stderr).toContain('commands[1]')
+    expect(existsSync(join(root, 'should-not-exist.txt'))).toBe(false)
+
+    const tc = { tools: ['serenity_bash'], commands: ['ls'] } as unknown as SerenityBashRunOptions['trajectoryConstraint']
+    const whitelisted = runMany(['ls docs', 'touch x.txt'], { trajectoryConstraint: tc })
+    expect(whitelisted.exitCode).toBe(126)
+    expect(whitelisted.stderr).toContain('COMMAND_DENIED')
+    expect(whitelisted.stderr).toContain('commands[1]')
+    expect(existsSync(join(root, 'x.txt'))).toBe(false)
+  })
+
+  it('单条（数组一项）形状与渲染与旧格式逐字一致（无 results 字段、无段头）', () => {
+    const o = runMany(['ls docs'])
+    expect(o.results).toBeUndefined()
+    expect(o.stdout).toBe('a.md\nsub\n')
+    expect(renderSerenityBashOutcome(o)).toBe('a.md\nsub\n')
+  })
+
+  it('空数组 / 空串命令 ⇒ INVALID_ARGS（exit 2）', () => {
+    expect(runMany([]).exitCode).toBe(2)
+    expect(runMany([]).stderr).toContain('INVALID_ARGS')
+    expect(runMany(['   ']).stderr).toContain('INVALID_ARGS')
+  })
+
+  it('全部条目的总字节数超过 8192 ⇒ LIMIT_EXCEEDED（exit 2）', () => {
+    const o = runMany([`pwd ${' '.repeat(5000)}`, `pwd ${' '.repeat(4000)}`])
+    expect(o.exitCode).toBe(2)
+    expect(o.stderr).toContain('LIMIT_EXCEEDED')
+  })
+})
+
 // ── 4. 路径守卫（与 container_fs / guards 同一套规则） ───────────────────────
 
 describe('serenity-bash 路径守卫', () => {
@@ -476,7 +539,7 @@ describe('serenity-bash 输出渲染（bash tool 同形）', () => {
   it('超 32 000 字符：截尾保留尾部，全文落盘到 CCC _tmp 且提示给出相对路径', async () => {
     const full = `HEAD-MARK\n${'x'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 500)}\nTAIL-MARK\n`
     const o = await runSerenityBashAsync(
-      'git status',
+      ['git status'],
       { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
       async () => full,
     )
@@ -493,7 +556,7 @@ describe('serenity-bash 输出渲染（bash tool 同形）', () => {
   it('🟢 内部方法（`praxis`）不截断：超 32 000 字符也原样返回全文（owner 2026-12-16 令）', async () => {
     const full = `HEAD-MARK\n${'x'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 500)}\nTAIL-MARK\n`
     const o = await runSerenityBashAsync(
-      'praxis eap',
+      ['praxis eap'],
       { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
       async () => full,
     )

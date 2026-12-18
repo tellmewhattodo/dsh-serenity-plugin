@@ -154,11 +154,15 @@ export async function resolveAttachmentImage(
  *
  * `text` 在前、`image` 在后：与 `diagram` 的既成形态一致（图片块跟在文字回执之后）。
  */
-export function renderImageBlock(text: string, image: AttachmentImage | null): ContentBlock[] {
+export function renderImageBlocks(text: string, images: readonly AttachmentImage[]): ContentBlock[] {
   const blocks: ContentBlock[] = [{ type: 'text', text }]
-  if (image !== null) {
+  for (const image of images) {
     // 字段集 = `ImageAttachmentRef`（见文件头说明：这里的 cast 是必要的，名字由测试钉住）
     blocks.push({ type: 'image', attachment: { ...image } } as unknown as ContentBlock)
   }
   return blocks
+}
+
+export function renderImageBlock(text: string, image: AttachmentImage | null): ContentBlock[] {
+  return renderImageBlocks(text, image === null ? [] : [image])
 }

@@ -886,7 +886,7 @@ export function codeModeAdaptationLine(ctx: Context, scope?: unknown): string {
     '',
     '=== Serenity Code Mode ===',
     'This session renders tools in Code Mode: direct calls to ACC tool names are rejected (UNKNOWN_TOOL).',
-    'Call serenity_bash — the single entry point for ACC operations — inside a single run_code program via the generated SDK binding: `await tools.serenity_bash({ command: "ls" })`.',
+    'Call serenity_bash — the single entry point for ACC operations — inside a single run_code program via the generated SDK binding: `await tools.serenity_bash({ commands: ["ls"] })`.',
     'The program only returns what you print/return — curate your output.',
     '',
   ].join('\n')

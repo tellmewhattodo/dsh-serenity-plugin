@@ -28,13 +28,29 @@ export const SERENITY_BASH_MAX_SCRIPT_BYTES = 8192
 export const SERENITY_BASH_MAX_STREAM_CHARS = 32_000
 /** 截断后完整输出的落点（相对 CCC 根；_tmp/ 按约定不进 git） */
 export const SERENITY_BASH_OUTPUT_DIR = '_tmp/serenity-bash-out'
+/** 一次调用最多带回的图片张数（diagram / browser shot 每条至多一张） */
+export const SERENITY_BASH_MAX_IMAGES = 8
+
+/** 单条命令的结果 */
+export interface SerenityBashCommandOutcome {
+  command: string
+  stdout: string
+  stderr: string
+  exitCode: number
+}
 
 export interface SerenityBashOutcome {
   stdout: string
   stderr: string
   exitCode: number
-  /** 带图的命令（当前是 diagram）附上的可取图片引用；无图省略该字段 */
+  /** 带图的命令（diagram / browser shot）附上的可取图片引用；无图省略该字段 */
   image?: AttachmentImage | null
+  /** 多命令（commands.length > 1）时逐条结果，按执行顺序；单命令不出现该字段（保持旧形状） */
+  results?: SerenityBashCommandOutcome[]
+  /** 多命令出图时收集到的全部图片（按执行顺序，最多 SERENITY_BASH_MAX_IMAGES 张） */
+  images?: AttachmentImage[]
+  /** 超出上限被省略的图片张数（仅多命令） */
+  imagesOmitted?: number
 }
 
 export interface SerenityBashRunOptions {
@@ -52,8 +68,8 @@ export type SerenityBashCommandRunner = (
   plan: SerenityCommandPlan,
 ) => Promise<string | { text: string; image?: AttachmentImage | null }>
 
-/** 输出渲染：与 dsh-tool-bash 的 renderResult 同形（stdout → [stderr] 段 → 标记行） */
-export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string {
+/** 单条命令的输出渲染：与 dsh-tool-bash 的 renderResult 同形（stdout → [stderr] 段 → 标记行） */
+function renderSingleOutcome(outcome: { stdout: string; stderr: string; exitCode: number }): string {
   let body = outcome.stdout
   if (outcome.stderr.length > 0) {
     if (body.length > 0 && !body.endsWith('\n')) body += '\n'
@@ -63,6 +79,23 @@ export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string 
   if (outcome.exitCode === 0) return body
   if (!body.endsWith('\n')) body += '\n'
   return `${body}[exit code: ${outcome.exitCode}]`
+}
+
+/**
+ * 整次调用的渲染：单条命令与旧格式逐字一致；多条命令按输入顺序，每条带 `$ <命令>` 段头
+ * 并保留它的全部输出（stdout / [stderr] / [exit code]）。
+ */
+export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string {
+  const results = outcome.results
+  if (results === undefined) return renderSingleOutcome(outcome)
+  const blocks = results.map((r) => {
+    const body = renderSingleOutcome(r)
+    return `$ ${r.command}\n${body.endsWith('\n') ? body : `${body}\n`}`
+  })
+  if (outcome.imagesOmitted !== undefined && outcome.imagesOmitted > 0) {
+    blocks.push(`[${outcome.imagesOmitted} more image(s) omitted]\n`)
+  }
+  return blocks.join('')
 }
 
 function fail(message: string, exitCode = 2): SerenityBashOutcome {
@@ -213,7 +246,14 @@ interface PreparedRun {
   commandName: string
   /** 路径守卫的单一咽喉：越界/凭据硬名单/治理文件/黑名单/写白名单 + symlink 逃逸；通过则回归一后的相对路径 */
   checkPath: (value: string, action: string) => SerenityBashOutcome | string
+  /** fs 命令：preflight 阶段已过守卫的操作数 → 相对路径（executeFs 不再二次判） */
+  checked?: Map<string, string>
 }
+
+type PreparedStep =
+  | { kind: 'result'; command: string; outcome: SerenityBashOutcome }
+  | { kind: 'fs'; command: string; run: PreparedRun }
+  | { kind: 'native'; command: string; run: PreparedRun; plan: SerenityCommandPlan }
 
 /** 原生命令规划出的子命令串（`commands` 白名单细粒度匹配用）；不可规划或无子命令 ⇒ undefined */
 function plannedSubcommand(ir: SerenityBashIr): string | undefined {
@@ -222,35 +262,27 @@ function plannedSubcommand(ir: SerenityBashIr): string | undefined {
   return planned.ok ? planned.plan.subcommand : undefined
 }
 
-/** 校验、白名单与守卫闭包（同步与异步两个入口共用；无副作用） */
+/**
+ * 校验、白名单与守卫闭包（同步与异步两个入口共用；无副作用）。
+ * 先对全部命令做完整预检：任一条不过 ⇒ 整次调用拒绝、一条都不执行（不执行半条）。
+ */
 function preflight(
-  script: string,
+  commands: readonly string[],
   options: SerenityBashRunOptions,
-): { refused: SerenityBashOutcome } | { prepared: PreparedRun } {
+): { refused: SerenityBashOutcome } | { prepared: PreparedStep[] } {
   const root = resolve(options.root)
-  if (Buffer.byteLength(script, 'utf8') > SERENITY_BASH_MAX_SCRIPT_BYTES) {
-    return { refused: fail(`LIMIT_EXCEEDED: script exceeds ${SERENITY_BASH_MAX_SCRIPT_BYTES} bytes`, 2) }
-  }
-  const parsed = parseSerenityBash(script)
-  if (!parsed.ok) {
-    return { refused: fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2) }
-  }
-  const call = parsed.call
-  if (call.name === 'serenity_bash') {
-    return {
-      refused: fail(
-        'UNSUPPORTED_COMMAND: do not prefix the command with the tool name "serenity_bash" — write the command itself, e.g. `msm <name>`',
-        127,
-      ),
+  const total = commands.length
+  if (total === 0) return { refused: fail('INVALID_ARGS: expected at least one command', 2) }
+  let totalBytes = 0
+  for (const command of commands) {
+    if (typeof command !== 'string' || command.trim().length === 0) {
+      return { refused: fail('INVALID_ARGS: expected a non-empty command string', 2) }
     }
+    totalBytes += Buffer.byteLength(command, 'utf8')
   }
-  const translated = translateCall(call)
-  if (!translated.ok) {
-    const code = translated.failure.code === 'UNSUPPORTED_COMMAND' ? 127 : 2
-    return { refused: fail(`${translated.failure.code}: ${translated.failure.message}`, code) }
+  if (totalBytes > SERENITY_BASH_MAX_SCRIPT_BYTES) {
+    return { refused: fail(`LIMIT_EXCEEDED: commands exceed ${SERENITY_BASH_MAX_SCRIPT_BYTES} bytes`, 2) }
   }
-  const ir = translated.ir
-  if (ir.op === 'help') return { refused: helpOutcome(ir.target) }
 
   // v1.152.0（owner 2026-12-16 令）：cwd 固定为 CCC 根（不接 workdir 参数）
   const base = root
@@ -258,40 +290,6 @@ function preflight(
   const blacklist = options.blacklist ?? readBlacklist(root)
   const trajectoryConstraint = options.trajectoryConstraint
     ?? (options.sessionId === undefined ? null : trajectoryConstraintForSession(root, options.sessionId))
-
-  // v1.154.0（owner Q2）：轨迹命令级白名单（`commands`）—— 字段缺省 = 不收窄；显式 [] = 除 help 外全拒。
-  // 2026-12-17 owner 令「轨迹权限控制要支持按 commands 控制」：条目可细到子动作（如 `browser shot`），
-  // 命中任一即可 —— 整条命令名，或 `${call.name} ${规划出的 subcommand}`。
-  const commandName = call.name
-  const allowedCommands = trajectoryConstraint?.commands
-  if (allowedCommands !== undefined && !allowedCommands.includes(commandName)) {
-    const sub = plannedSubcommand(ir)
-    if (sub === undefined || !allowedCommands.includes(`${commandName} ${sub}`)) {
-      return { refused: fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126) }
-    }
-  }
-
-  // 2026-12-16（owner 令，subagent 能力定义 §6）：subagent 不得代表轨迹做任何事 ——
-  // trajectory 整条命令对它禁用（含读动词：它用不上，少一条口径少一处漂）。
-  if (options.subagent === true && commandName === 'trajectory') {
-    return {
-      refused: fail(
-        'COMMAND_DENIED: a subagent cannot use the trajectory command — trajectory lifecycle and cross-trajectory messages belong to the parent trajectory',
-        126,
-      ),
-    }
-  }
-
-  // 2026-12-18 owner 令：轨迹目录只能由 trajectory create 建，mkdir 不得在 AGENT_SESSIONS/ 下新建轨迹目录。
-  if (ir.op === 'mkdir') {
-    for (const target of ir.targets) {
-      const refusal = trajectoryMkdirRefusal(root, target)
-      if (refusal !== null) return { refused: fail(`COMMAND_DENIED: ${refusal}`, 126) }
-    }
-  }
-
-  // pwd = 虚拟 cwd（固定 = CCC 根）
-  if (ir.op === 'root') return { refused: { stdout: `${base}\n`, stderr: '', exitCode: 0 } }
 
   const checkPath = (value: string, action: string): SerenityBashOutcome | string => {
     if (/[*?[\]]/.test(value)) {
@@ -313,19 +311,111 @@ function preflight(
     return relative(root, abs) || '.'
   }
 
-  return { prepared: { root, baseRel: relative(root, base) || '.', ir, commandName, checkPath } }
+  const prepared: PreparedStep[] = []
+  for (let index = 0; index < total; index += 1) {
+    const command = commands[index]!
+    // 多命令时给被拒消息标出是哪一条（单命令保持旧文案）
+    const indexed = (outcome: SerenityBashOutcome): SerenityBashOutcome => {
+      if (total <= 1) return outcome
+      const prefix = 'serenity_bash: '
+      if (!outcome.stderr.startsWith(prefix)) return outcome
+      return { ...outcome, stderr: `${prefix}commands[${index}]: ${outcome.stderr.slice(prefix.length)}` }
+    }
+
+    const parsed = parseSerenityBash(command)
+    if (!parsed.ok) {
+      return { refused: indexed(fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2)) }
+    }
+    const call = parsed.call
+    if (call.name === 'serenity_bash') {
+      return {
+        refused: indexed(fail(
+          'UNSUPPORTED_COMMAND: do not prefix the command with the tool name "serenity_bash" — write the command itself, e.g. `msm <name>`',
+          127,
+        )),
+      }
+    }
+    const translated = translateCall(call)
+    if (!translated.ok) {
+      const code = translated.failure.code === 'UNSUPPORTED_COMMAND' ? 127 : 2
+      return { refused: indexed(fail(`${translated.failure.code}: ${translated.failure.message}`, code)) }
+    }
+    const ir = translated.ir
+    if (ir.op === 'help') {
+      prepared.push({ kind: 'result', command, outcome: helpOutcome(ir.target) })
+      continue
+    }
+
+    // v1.154.0（owner Q2）：轨迹命令级白名单（`commands`）—— 字段缺省 = 不收窄；显式 [] = 除 help 外全拒。
+    // 2026-12-17 owner 令「轨迹权限控制要支持按 commands 控制」：条目可细到子动作（如 `browser shot`），
+    // 命中任一即可 —— 整条命令名，或 `${call.name} ${规划出的 subcommand}`。
+    const commandName = call.name
+    const allowedCommands = trajectoryConstraint?.commands
+    if (allowedCommands !== undefined && !allowedCommands.includes(commandName)) {
+      const sub = plannedSubcommand(ir)
+      if (sub === undefined || !allowedCommands.includes(`${commandName} ${sub}`)) {
+        return { refused: indexed(fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126)) }
+      }
+    }
+
+    // 2026-12-16（owner 令，subagent 能力定义 §6）：subagent 不得代表轨迹做任何事 ——
+    // trajectory 整条命令对它禁用（含读动词：它用不上，少一条口径少一处漂）。
+    if (options.subagent === true && commandName === 'trajectory') {
+      return {
+        refused: indexed(fail(
+          'COMMAND_DENIED: a subagent cannot use the trajectory command — trajectory lifecycle and cross-trajectory messages belong to the parent trajectory',
+          126,
+        )),
+      }
+    }
+
+    // 2026-12-18 owner 令：轨迹目录只能由 trajectory create 建，mkdir 不得在 AGENT_SESSIONS/ 下新建轨迹目录。
+    if (ir.op === 'mkdir') {
+      for (const target of ir.targets) {
+        const refusal = trajectoryMkdirRefusal(root, target)
+        if (refusal !== null) return { refused: indexed(fail(`COMMAND_DENIED: ${refusal}`, 126)) }
+      }
+    }
+
+    // pwd = 虚拟 cwd（固定 = CCC 根）
+    if (ir.op === 'root') {
+      prepared.push({ kind: 'result', command, outcome: { stdout: `${base}\n`, stderr: '', exitCode: 0 } })
+      continue
+    }
+
+    const run: PreparedRun = { root, baseRel: relative(root, base) || '.', ir, commandName, checkPath }
+
+    if (ir.op === 'command') {
+      const planned = planSerenityCommand(ir.command, ir.args)
+      if (!planned.ok) return { refused: indexed(fail(`INVALID_ARGS: ${planned.message}`, 2)) }
+      const plan = planned.plan
+      if (plan.writeAction !== undefined) {
+        for (const path of plan.guardPaths) {
+          const relOrFail = checkPath(path, plan.writeAction)
+          if (typeof relOrFail !== 'string') return { refused: indexed(relOrFail) }
+        }
+      }
+      prepared.push({ kind: 'native', command, run, plan })
+      continue
+    }
+
+    // fs 命令的路径操作数在预检阶段全部过守卫（执行阶段不再能因路径被拒半路停下）
+    const checked = new Map<string, string>()
+    for (const operand of pathOperandsOf(ir)) {
+      const relOrFail = checkPath(operand, commandName)
+      if (typeof relOrFail !== 'string') return { refused: indexed(relOrFail) }
+      checked.set(operand, relOrFail)
+    }
+    run.checked = checked
+    prepared.push({ kind: 'fs', command, run })
+  }
+  return { prepared }
 }
 
-/** 内建文件命令：路径操作数在进入执行前逐条过守卫（单一咽喉），再落 `runCcFs` */
+/** 内建文件命令：路径操作数已在 preflight 过守卫（`run.checked`），这里只落 `runCcFs` */
 function executeFs(run: PreparedRun): SerenityBashOutcome {
-  const { root, baseRel, ir, commandName, checkPath } = run
-  const checked = new Map<string, string>()
-  const operands = pathOperandsOf(ir)
-  for (const operand of operands) {
-    const relOrFail = checkPath(operand, commandName)
-    if (typeof relOrFail !== 'string') return relOrFail
-    checked.set(operand, relOrFail)
-  }
+  const { root, baseRel, ir, checked } = run
+  if (checked === undefined) return fail('UNSUPPORTED_COMMAND: unreachable', 127)
   const rel = (value: string): string => checked.get(value)!
 
   if (ir.op === 'list') return executeList(run, rel)
@@ -443,51 +533,88 @@ function executeList(run: PreparedRun, rel: (value: string) => string): Serenity
   return textOutcome(blocks.join('\n'), root)
 }
 
-/** 同步入口（内建文件命令；原生命令需走 `runSerenityBashAsync`） */
-export function runSerenityBash(script: string, options: SerenityBashRunOptions): SerenityBashOutcome {
-  const pre = preflight(script, options)
-  if ('refused' in pre) return pre.refused
-  if (pre.prepared.ir.op === 'command') {
-    return fail(`COMMAND_FAILED: "${pre.prepared.ir.command}" is a native command and needs the async tool entry`, 1)
+/** 逐条结果 → 整次调用的 outcome；单条命令原样返回（旧形状零回归） */
+function aggregateOutcomes(
+  entries: ReadonlyArray<{ command: string; outcome: SerenityBashOutcome }>,
+): SerenityBashOutcome {
+  if (entries.length === 1) return entries[0]!.outcome
+  const results: SerenityBashCommandOutcome[] = entries.map(({ command, outcome }) => ({
+    command,
+    stdout: outcome.stdout,
+    stderr: outcome.stderr,
+    exitCode: outcome.exitCode,
+  }))
+  const images: AttachmentImage[] = []
+  let imagesOmitted = 0
+  for (const { outcome } of entries) {
+    const image = outcome.image
+    if (image === undefined || image === null) continue
+    if (images.length < SERENITY_BASH_MAX_IMAGES) images.push(image)
+    else imagesOmitted += 1
   }
-  return executeFs(pre.prepared)
+  return {
+    stdout: '',
+    stderr: '',
+    exitCode: entries[entries.length - 1]!.outcome.exitCode,
+    results,
+    ...(images.length > 0 ? { images } : {}),
+    ...(imagesOmitted > 0 ? { imagesOmitted } : {}),
+  }
 }
 
-/** 异步入口（文件命令 ＋ 原生命令）：原生命令的写动作先按 action=`<命令> <子命令>` 逐路径过守卫，再交给注入的执行器 */
+/** 同步入口（内建文件命令；原生命令需走 `runSerenityBashAsync`） */
+export function runSerenityBash(commands: readonly string[], options: SerenityBashRunOptions): SerenityBashOutcome {
+  const pre = preflight(commands, options)
+  if ('refused' in pre) return pre.refused
+  for (const step of pre.prepared) {
+    if (step.kind === 'native') {
+      return fail(`COMMAND_FAILED: "${step.command}" is a native command and needs the async tool entry`, 1)
+    }
+  }
+  const entries: Array<{ command: string; outcome: SerenityBashOutcome }> = []
+  for (const step of pre.prepared) {
+    if (step.kind === 'result') entries.push({ command: step.command, outcome: step.outcome })
+    else if (step.kind === 'fs') entries.push({ command: step.command, outcome: executeFs(step.run) })
+    else return fail(`COMMAND_FAILED: "${step.command}" is a native command and needs the async tool entry`, 1)
+  }
+  return aggregateOutcomes(entries)
+}
+
+/** 异步入口（文件命令 ＋ 原生命令）：原生命令的写动作已在 preflight 按 action=`<命令> <子命令>` 逐路径过守卫 */
 export async function runSerenityBashAsync(
-  script: string,
+  commands: readonly string[],
   options: SerenityBashRunOptions,
   runCommand: SerenityBashCommandRunner,
 ): Promise<SerenityBashOutcome> {
-  const pre = preflight(script, options)
+  const pre = preflight(commands, options)
   if ('refused' in pre) return pre.refused
-  const run = pre.prepared
-  if (run.ir.op !== 'command') return executeFs(run)
-
-  const planned = planSerenityCommand(run.ir.command, run.ir.args)
-  if (!planned.ok) return fail(`INVALID_ARGS: ${planned.message}`, 2)
-  const plan = planned.plan
-  const writeAction = plan.writeAction
-  if (writeAction !== undefined) {
-    for (const path of plan.guardPaths) {
-      const relOrFail = run.checkPath(path, writeAction)
-      if (typeof relOrFail !== 'string') return relOrFail
+  const entries: Array<{ command: string; outcome: SerenityBashOutcome }> = []
+  for (const step of pre.prepared) {
+    if (step.kind === 'result') {
+      entries.push({ command: step.command, outcome: step.outcome })
+      continue
     }
+    if (step.kind === 'fs') {
+      entries.push({ command: step.command, outcome: executeFs(step.run) })
+      continue
+    }
+    let outcome: SerenityBashOutcome
+    try {
+      const result = await runCommand(step.plan)
+      const text = typeof result === 'string' ? result : result.text
+      const image = typeof result === 'string' ? null : (result.image ?? null)
+      const body = text.length === 0 || text.endsWith('\n') ? text : `${text}\n`
+      outcome = {
+        // 内部方法文档（praxis）不截断：截了就只能读尾部，EAP 这类整篇方法要读全（owner 2026-12-16）
+        stdout: isUncappedCommand(step.plan.command) ? body : capStream(body, step.run.root, 'stdout'),
+        stderr: '',
+        exitCode: 0,
+        ...(image === null ? {} : { image }),
+      }
+    } catch (error) {
+      outcome = fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
+    }
+    entries.push({ command: step.command, outcome })
   }
-  let result: string | { text: string; image?: AttachmentImage | null }
-  try {
-    result = await runCommand(plan)
-  } catch (error) {
-    return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
-  }
-  const text = typeof result === 'string' ? result : result.text
-  const image = typeof result === 'string' ? null : (result.image ?? null)
-  const body = text.length === 0 || text.endsWith('\n') ? text : `${text}\n`
-  return {
-    // 内部方法文档（praxis）不截断：截了就只能读尾部，EAP 这类整篇方法要读全（owner 2026-12-16）
-    stdout: isUncappedCommand(run.ir.command) ? body : capStream(body, run.root, 'stdout'),
-    stderr: '',
-    exitCode: 0,
-    ...(image === null ? {} : { image }),
-  }
+  return aggregateOutcomes(entries)
 }

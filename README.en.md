@@ -233,8 +233,10 @@ then proxied by `serenity_bash`. Each command's full documentation is exactly wh
 
 **A limited entry that borrows bash syntax — not real bash.**
 
-- One simple command per call, **no shell, no command string assembly**: no pipes / redirections /
-  variables / globs / multiple commands / control flow / assignments
+- One call passes `commands: string[]`: each entry is one simple command, executed serially in
+  order with every output kept (multiple commands get a `$ <command>` header each); **no shell, no
+  command string assembly**: no pipes / redirections / variables / globs / control flow /
+  assignments, and no shell command lists (`;` / `&&` / `||`) — use the array for multiple commands
 - Working directory is **fixed to the CCC root** (no `workdir` parameter)
 - Path guard: outside the container / blacklist / governance files (`.serenity` etc. are
   write-protected) / credential hard list (`localstore.json` is always refused) / trajectory write

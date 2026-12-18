@@ -96,7 +96,7 @@ describe('render 面（v1.158.0：单通道）', () => {
         },
       }
       const outcome = await (tool as unknown as { execute: (a: unknown, e: unknown) => Promise<{ stdout: string; image?: unknown }> })
-        .execute({ command: `diagram '<diagram width="200" height="100"><rect id="A" box="10,10,50,40"/></diagram>'` }, exec)
+        .execute({ commands: [`diagram '<diagram width="200" height="100"><rect id="A" box="10,10,50,40"/></diagram>'`] }, exec)
       expect(outcome.stdout).toContain('图已生成')
       expect(outcome.image).toMatchObject({ attachmentId: 'att-render-1', mediaType: 'image/png' })
 
@@ -109,5 +109,37 @@ describe('render 面（v1.158.0：单通道）', () => {
     } finally {
       tc.cleanup()
     }
+  })
+
+  it('多命令 outcome：一条 text 块（带段头）＋按顺序的多个 image 块；imagesOmitted 写进文本', () => {
+    const render = renderOf(createSerenityBashTool({} as never), 'serenity_bash')
+    const img = (id: string) => ({ attachmentId: id, mediaType: 'image/png', bytes: 1, width: 1, height: 1, name: `${id}.png` })
+    const blocks = render({}, {
+      stdout: '',
+      stderr: '',
+      exitCode: 0,
+      results: [
+        { command: 'diagram A', stdout: '图A\n', stderr: '', exitCode: 0 },
+        { command: 'diagram B', stdout: '图B\n', stderr: '', exitCode: 0 },
+      ],
+      images: [img('a'), img('b')],
+    }) as Array<Block & { attachment?: Record<string, unknown> }>
+    expect(blocks).toHaveLength(3)
+    expect(blocks[0]!.type).toBe('text')
+    expect(blocks[0]!.text).toBe('$ diagram A\n图A\n$ diagram B\n图B\n')
+    expect(blocks[1]!.type).toBe('image')
+    expect(blocks[1]!.attachment).toMatchObject({ attachmentId: 'a' })
+    expect(blocks[2]!.type).toBe('image')
+    expect(blocks[2]!.attachment).toMatchObject({ attachmentId: 'b' })
+
+    const omitted = render({}, {
+      stdout: '',
+      stderr: '',
+      exitCode: 0,
+      results: [{ command: 'diagram A', stdout: '图A\n', stderr: '', exitCode: 0 }],
+      images: [img('a')],
+      imagesOmitted: 2,
+    }) as Block[]
+    expect(omitted[0]!.text).toContain('[2 more image(s) omitted]')
   })
 })

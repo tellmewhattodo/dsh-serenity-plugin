@@ -23,12 +23,18 @@
 
 import { isUncappedCommand } from '../tools/serenity-bash/registry.js'
 
-/** `command` 参数的首 token（命令名）；非字符串/空 ⇒ '' */
+/** 一条命令文本的首 token（命令名）；非字符串/空 ⇒ '' */
 export function commandNameOf(value: unknown): string {
   if (typeof value !== 'string') return ''
   const trimmed = value.trim()
   if (trimmed.length === 0) return ''
   return trimmed.split(/\s+/)[0] ?? ''
+}
+
+/** `commands` 数组里是否有 uncapped 命令（多命令脚本里 praxis 不在第一条也要豁免） */
+export function uncappedCommandIn(value: unknown): boolean {
+  const entries = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
+  return entries.some((entry) => isUncappedCommand(commandNameOf(entry)))
 }
 
 function sameContent(a: unknown, b: unknown): boolean {
@@ -48,14 +54,14 @@ export function registerUncappedResultRestore(ctx: unknown): void {
   if (typeof on !== 'function') return
 
   on.call(ctx, 'tools/post-execute', async (
-    exec: { name?: string; arguments?: { command?: unknown } },
+    exec: { name?: string; arguments?: { commands?: unknown } },
     result: { isError?: boolean; content?: unknown },
     next: () => Promise<unknown>,
   ): Promise<unknown> => {
     const downstream = await next()
     try {
       if (exec?.name !== 'serenity_bash') return downstream
-      if (!isUncappedCommand(commandNameOf(exec.arguments?.command))) return downstream
+      if (!uncappedCommandIn(exec.arguments?.commands)) return downstream
       const ds = downstream as { kind?: string; content?: unknown } | null
       if (ds?.kind !== 'accept') return downstream
       if (Object.hasOwn(ds, 'value')) return downstream

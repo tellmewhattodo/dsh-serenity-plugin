@@ -6,7 +6,7 @@
  * ③ 非 uncapped / 非 serenity_bash 一律不动 ④ 异常与未折叠情形原样放行（永不抛）。
  */
 import { describe, expect, it } from 'vitest'
-import { commandNameOf, registerUncappedResultRestore } from '../src/seams/uncapped-result-restore.js'
+import { commandNameOf, registerUncappedResultRestore, uncappedCommandIn } from '../src/seams/uncapped-result-restore.js'
 
 interface Captured {
   name: string
@@ -25,7 +25,7 @@ function capture() {
 }
 
 type Handler = (
-  exec: { name?: string; arguments?: { command?: unknown } },
+  exec: { name?: string; arguments?: { commands?: unknown } },
   result: { isError?: boolean; content?: unknown },
   next: () => Promise<unknown>,
 ) => Promise<unknown>
@@ -49,6 +49,21 @@ describe('uncapped-result-restore：commandNameOf', () => {
   })
 })
 
+describe('uncapped-result-restore：uncappedCommandIn（commands 数组判定）', () => {
+  it('数组里任一条是 uncapped 命令（含不在第一条）⇒ true', () => {
+    expect(uncappedCommandIn(['praxis eap'])).toBe(true)
+    expect(uncappedCommandIn(['ls', 'praxis eap'])).toBe(true)
+    expect(uncappedCommandIn(['ls', 'git status'])).toBe(false)
+  })
+
+  it('非数组/空数组/非字符串条目 ⇒ false（不抛）', () => {
+    expect(uncappedCommandIn(undefined)).toBe(false)
+    expect(uncappedCommandIn([])).toBe(false)
+    expect(uncappedCommandIn([42, null])).toBe(false)
+    expect(uncappedCommandIn('praxis eap')).toBe(true)
+  })
+})
+
 describe('uncapped-result-restore：注册形态', () => {
   it('注册在 tools/post-execute 且必须 prepend（外层才能盖住 spill-policy）', () => {
     const { ctx, captured } = capture()
@@ -65,7 +80,10 @@ describe('uncapped-result-restore：注册形态', () => {
 })
 
 describe('uncapped-result-restore：豁免与放行', () => {
-  const execFor = (command: string) => ({ name: 'serenity_bash', arguments: { command } })
+  const execFor = (command: string | string[]) => ({
+    name: 'serenity_bash',
+    arguments: { commands: Array.isArray(command) ? command : [command] },
+  })
 
   it('praxis（uncapped）被折叠 ⇒ 恢复执行产出全文，保留其余决策字段', async () => {
     const { ctx, captured } = capture()
@@ -74,11 +92,26 @@ describe('uncapped-result-restore：豁免与放行', () => {
     expect(out).toEqual({ ...FOLDED, content: FULL })
   })
 
+  it('多命令数组里 praxis 不在第一条（ls + praxis eap）⇒ 同样恢复全文', async () => {
+    const { ctx, captured } = capture()
+    registerUncappedResultRestore(ctx)
+    const out = await handlerOf(captured)(execFor(['ls', 'praxis eap']), { content: FULL }, async () => FOLDED)
+    expect(out).toEqual({ ...FOLDED, content: FULL })
+  })
+
   it('非 uncapped 命令（git status）⇒ 下游决策原样返回', async () => {
     const { ctx, captured } = capture()
     registerUncappedResultRestore(ctx)
     const ds = { kind: 'accept', content: [{ type: 'text', text: 'folded' }] }
     const out = await handlerOf(captured)(execFor('git status'), { content: FULL }, async () => ds)
+    expect(out).toBe(ds)
+  })
+
+  it('多命令数组里没有 uncapped 命令（ls + git status）⇒ 下游决策原样返回', async () => {
+    const { ctx, captured } = capture()
+    registerUncappedResultRestore(ctx)
+    const ds = { kind: 'accept', content: [{ type: 'text', text: 'folded' }] }
+    const out = await handlerOf(captured)(execFor(['ls', 'git status']), { content: FULL }, async () => ds)
     expect(out).toBe(ds)
   })
 

@@ -23,12 +23,13 @@ import {
 import { serenityBashToolDescription } from './registry.js'
 import { runCapability, renderCapabilityValue } from './native.js'
 import { capabilityMediaImageOf } from './capability.js'
-import { renderImageBlock } from '../attachment-image.js'
+import { renderImageBlocks } from '../attachment-image.js'
 import { isSubagentSession } from '../../trajectory/user-quotes.js'
 
 function renderText(value: unknown): ContentBlock[] {
   const outcome = value as SerenityBashOutcome
-  return renderImageBlock(renderSerenityBashOutcome(outcome), outcome.image ?? null)
+  const images = outcome.images ?? (outcome.image === undefined || outcome.image === null ? [] : [outcome.image])
+  return renderImageBlocks(renderSerenityBashOutcome(outcome), images)
 }
 
 /** 创建 serenity_bash 工具（原生命令需要 ctx：部分能力要取宿主服务） */
@@ -37,10 +38,11 @@ export function createSerenityBashTool(ctx: Context) {
     name: 'serenity_bash',
     description: serenityBashToolDescription(),
     parameters: {
-      command: {
-        type: 'string',
+      commands: {
+        type: 'array',
+        items: { type: 'string' },
         required: true,
-        description: 'The command line to execute — write the command itself, without prefixing the tool name `serenity_bash` (one simple command; run `help` to list the supported commands).',
+        description: 'The command lines to execute — one simple command per entry, run serially in order and every output is kept; write each command itself without prefixing the tool name `serenity_bash` (run `help` to list the supported commands).',
       },
     },
     output: {
@@ -48,8 +50,12 @@ export function createSerenityBashTool(ctx: Context) {
       render: (_args, value) => renderText(value),
     },
     async execute(args, exec) {
-      if (args.command.trim().length === 0) {
-        throw new ToolArgsError(['invalid command: expected a non-empty string'])
+      const commands = args.commands
+      if (!Array.isArray(commands) || commands.length === 0) {
+        throw new ToolArgsError(['invalid commands: expected a non-empty array of command strings'])
+      }
+      if (commands.some((c) => typeof c !== 'string' || c.trim().length === 0)) {
+        throw new ToolArgsError(['invalid commands: every command must be a non-empty string'])
       }
       const root = cccRootForExec(exec)
       if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)
@@ -57,7 +63,7 @@ export function createSerenityBashTool(ctx: Context) {
       // 2026-12-16：subagent 子会话不得用 trajectory 命令（见 service.ts preflight）
       const subagent = isSubagentSession((exec as { agent?: { session?: unknown } }).agent?.session)
       const outcome = await runSerenityBashAsync(
-        args.command,
+        commands,
         { root, ...(sessionId === undefined ? {} : { sessionId }), subagent },
         async (plan) => {
           const value = await runCapability(plan.command, plan.args, { root, exec, ctx })

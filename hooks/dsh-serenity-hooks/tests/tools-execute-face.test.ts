@@ -109,7 +109,7 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
   describe('A · 无 CCC 时的政策（两工具并排钉住）', () => {
     it('政策①：serenity_bash ⇒ **抛** NO_CCC_FROM_AGENT_CWD', async () => {
       await expect(
-        execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ command: 'ls' }, execIn(outside)),
+        execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ commands: ['ls'] }, execIn(outside)),
       ).rejects.toThrow(NO_CCC_FROM_AGENT_CWD)
     })
 
@@ -141,7 +141,7 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
     const bash = (): ExecutableTool => execOf(createSerenityBashTool(ctx), 'serenity_bash')
 
     it('serenity_bash `ls` ⇒ 走真 CCC 根，outcome 形状 {stdout,stderr,exitCode} 且列出根条目', async () => {
-      const res = await bash().execute({ command: 'ls' }, execIn(ccc)) as { stdout: string; stderr: string; exitCode: number }
+      const res = await bash().execute({ commands: ['ls'] }, execIn(ccc)) as { stdout: string; stderr: string; exitCode: number }
       expect(res.exitCode).toBe(0)
       expect(res.stderr).toBe('')
       // 夹具根里必有这两个（makeTempCcc 造）：断言的是**真执行**而不是空结果
@@ -149,15 +149,15 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
     })
 
     it('serenity_bash `git status` ⇒ 走真仓库，如实报告未跟踪文件（真 git ＋ 真解析）', async () => {
-      const res = await bash().execute({ command: 'git status' }, execIn(gitCcc)) as { stdout: string }
+      const res = await bash().execute({ commands: ['git status'] }, execIn(gitCcc)) as { stdout: string }
       expect(res.stdout).toContain('keep.txt')
-      const short = await bash().execute({ command: 'git status --short' }, execIn(gitCcc)) as { stdout: string }
+      const short = await bash().execute({ commands: ['git status --short'] }, execIn(gitCcc)) as { stdout: string }
       expect(short.stdout).toContain('?? keep.txt')
     })
 
     it('serenity_bash `dashboard time` ⇒ 三个时间读数，且 epoch_ms 就是**现在**', async () => {
       const before = Date.now()
-      const res = await bash().execute({ command: 'dashboard time' }, execIn(ccc)) as { stdout: string }
+      const res = await bash().execute({ commands: ['dashboard time'] }, execIn(ccc)) as { stdout: string }
       const parsed = JSON.parse(res.stdout) as { now_iso: string; now_local: string; epoch_ms: number }
       // 正控式断言：一个**常量**返回值也能让"字段存在"变绿 ⇒ 这里钉"它真的是当下"
       expect(typeof parsed.epoch_ms).toBe('number')
@@ -168,7 +168,7 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
     })
 
     it('serenity_bash `localstore list` ⇒ 缺省 scope=credential、空库返回空键表', async () => {
-      const res = await bash().execute({ command: 'localstore list' }, execIn(ccc)) as { stdout: string }
+      const res = await bash().execute({ commands: ['localstore list'] }, execIn(ccc)) as { stdout: string }
       // 空库是**真实初态**（临时 CCC 里没有 localstore.json）
       expect(JSON.parse(res.stdout)).toEqual({ scope: 'credential', keys: [] })
     })
@@ -189,7 +189,7 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
   // ───────────────────────────────────────────────────────────────────────────
 
   describe('C · 参数校验先于执行（`defineTool` 包装的契约）', () => {
-    it('缺 `command` ⇒ 抛 ToolArgsError（正控：同工具合法 command 在 B 组真的进到了体内）', async () => {
+    it('缺 `commands` ⇒ 抛 ToolArgsError（正控：同工具合法 commands 在 B 组真的进到了体内）', async () => {
       // 这条同时是"本件用真 wrapper 而非 identity 桩"的**回报**：桩掉 defineTool 就没有这层校验
       await expect(
         execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({}, execIn(ccc)),

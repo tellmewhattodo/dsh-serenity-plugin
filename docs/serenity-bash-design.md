@@ -16,7 +16,7 @@
 
 ## 2. 输入语法（bash-lite）
 
-一次调用 = **一条简单命令**：`<命令名> [字面量参数…]`。
+一次调用 = `commands: string[]`：**每条一项 = 一条简单命令** `<命令名> [字面量参数…]`；按数组顺序串行执行（前一条失败不影响后一条，所有输出都保留）。单条命令的输出格式与数组只有一项时完全不变；多条时每条带 `$ <命令>` 段头。
 
 允许：空白分词；单引号、双引号、反斜杠转义的字面量；`--` 终止选项；声明的选项（含短 bool 合并 `-rf`、`--k=v`）。
 
@@ -102,9 +102,10 @@
 
 ## 4. 工具参数与输出（与宿主 bash tool 对齐）
 
-- **参数**：只留 `command`（required，一条简单命令）。🔴 `description` 参数已于 2026-12-16 owner 令删除（「删掉 description 支持吧，节省一些注意力」）；cwd 固定为 CCC 根（v1.152.0 owner 令：不暴露 `workdir` 参数）。空 `command` 抛 `ToolArgsError`。
-- **输出 outcome**：`{ stdout: string; stderr: string; exitCode: number }`，渲染函数 `renderSerenityBashOutcome` 与 dsh-tool-bash `renderResult` 同形：stdout → `[stderr]\n…` → 标记行；空 body → `(no output)`；非零退出码最后加 `[exit code: N]`。流超 32 000 字符保留尾部（不劈代理对），全文落盘到 CCC 内 `_tmp/serenity-bash-out/<YYYYMMDDTHHMMSS>-<6hex>-<stdout|stderr>.txt`，并附 `[output truncated; full output: <相对 CCC 根的路径>]`；落盘失败才回落 `(unavailable)`。
-- **uncapped（v1.159.0 `praxis`）＋宿主层豁免（v1.159.1）**：元数据 `uncapped: true` 的命令跳过我们的 32k `capStream`；宿主 `dsh-spill-policy`（默认 `maxInlineTokens: 12500`）仍会按 token 预算折叠超限结果 ⇒ `seams/uncapped-result-restore.ts` 以 `prepend` 挂在 `tools/post-execute` 最外层，把下方被折叠的 `content` 复原为执行产出（只豁免 `serenity_bash` 的 uncapped 命令；其余工具与全局 12500 预算都不动）。owner 2026-12-16 22:5x 令：「加大限制量到不超 或者专门给praxis豁免」⇒ 取豁免。
+- **参数**：只留 `commands: string[]`（required，至少一项；每条一项 = 一条简单命令，硬切无 `command` 别名）。🔴 `description` 参数已于 2026-12-16 owner 令删除（「删掉 description 支持吧，节省一些注意力」）；cwd 固定为 CCC 根（v1.152.0 owner 令：不暴露 `workdir` 参数）。空数组/非字符串/空串抛 `ToolArgsError`。
+- **执行顺序**：先对全部命令做完整 preflight（解析/翻译、`commands` 白名单、subagent 禁 trajectory、mkdir 闸门、路径守卫、原生 plan＋写 guardPaths）——任一条不过 ⇒ 整次调用拒绝、一条都不执行；全部通过后按数组顺序串行执行，前一条失败不影响后一条。整次调用的 `exitCode` = 最后一条命令的退出码（单条命令即那条的退出码）。
+- **输出 outcome**：单条命令形状不变 `{ stdout: string; stderr: string; exitCode: number, image? }`；多条时 `{ stdout: '', stderr: '', exitCode, results: [{ command, stdout, stderr, exitCode }], images?, imagesOmitted? }`（`images` 上限 `SERENITY_BASH_MAX_IMAGES` = 8，超出计数进 `imagesOmitted`）。渲染函数 `renderSerenityBashOutcome` 与 dsh-tool-bash `renderResult` 同形：stdout → `[stderr]\n…` → 标记行；空 body → `(no output)`；非零退出码最后加 `[exit code: N]`；多条时每条加 `$ <命令>` 段头。流超 32 000 字符保留尾部（不劈代理对），全文落盘到 CCC 内 `_tmp/serenity-bash-out/<YYYYMMDDTHHMMSS>-<6hex>-<stdout|stderr>.txt`，并附 `[output truncated; full output: <相对 CCC 根的路径>]`；落盘失败才回落 `(unavailable)`。
+- **uncapped（v1.159.0 `praxis`）＋宿主层豁免（v1.159.1）**：元数据 `uncapped: true` 的命令跳过我们的 32k `capStream`（逐条判）；宿主 `dsh-spill-policy`（默认 `maxInlineTokens: 12500`）仍会按 token 预算折叠超限结果 ⇒ `seams/uncapped-result-restore.ts` 以 `prepend` 挂在 `tools/post-execute` 最外层，把下方被折叠的 `content` 复原为执行产出（`commands` 数组里任一条是 uncapped 命令即豁免；其余工具与全局 12500 预算都不动）。owner 2026-12-16 22:5x 令：「加大限制量到不超 或者专门给praxis豁免」⇒ 取豁免。
 - **退出码语义**（bash 习惯）：0 成功；1 命令失败（不存在/`[SKIP]` 等）；2 语法/用法/上限错误；126 路径被拒（越界/symlink/黑名单/治理文件/凭据硬名单/写白名单）；127 未知命令。**非零退出码是结果，不是工具错误**（同 bash tool）。
 - 仅基础设施失败抛错：无 CCC 根（`NO_CCC_FROM_AGENT_CWD`）、参数校验（`ToolArgsError`）。
 
@@ -122,7 +123,7 @@ IR 逐条映射为 `runCcFs(root, args)`（`container_fs` 的同一实现，输�
 
 ## 7. 资源上限
 
-`command` ≤ 8 KiB；`tree -L` 1..10；`find --maxdepth` 0..50；单流输出 32 000 字符截尾并明示（完整输出落 `_tmp/serenity-bash-out/`，提示含路径）。
+`commands` 全部条目合计 ≤ 8 KiB；`tree -L` 1..10；`find --maxdepth` 0..50；单流输出 32 000 字符截尾并明示（完整输出落 `_tmp/serenity-bash-out/`，提示含路径）；一次调用最多带回 8 张图。
 
 ## 8. 实现清单
 

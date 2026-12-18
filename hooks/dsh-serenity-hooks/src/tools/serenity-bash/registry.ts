@@ -108,12 +108,12 @@ export function serenityBashHelpFor(name: string): string | null {
  * 其余命令（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin）都是它自己的原生命令。
  */
 export function serenityBashToolDescription(): string {
-  return 'Run one command in a limited, sandboxed bash-like shell confined to the CCC root — the single ACC entry point. '
-    + 'Only the declared command set is supported: no pipes, redirections, substitution, variables, '
-    + 'globbing, assignments, control flow, or multiple commands. '
-    + 'Relative paths resolve against the CCC root (the only cwd); escaping the root is blocked. '
-    + 'All commands are native to serenity_bash; no other ACC tool exists. '
-    + 'Returns bash-like stdout/stderr; a non-zero exit is reported as `[exit code: N]`. '
-    + 'Write the command itself — do not prefix it with `serenity_bash`. '
+  return 'Run one or more commands in a sandboxed bash-like shell confined to the CCC root (the single ACC entry point). '
+    + '`commands` is an array of simple commands: each entry runs serially in order, every output kept. '
+    + 'No pipes, redirections, substitution, variables, globbing, assignments, control flow, or `;`/`&&`/`||` lists. '
+    + 'Paths resolve against the CCC root (the only cwd); escaping it is blocked. '
+    + 'All commands are native; no other ACC tool exists. '
+    + 'A non-zero exit is reported as `[exit code: N]`. '
+    + 'Write each command itself — do not prefix `serenity_bash`. '
     + `Commands: ${SERENITY_BASH_COMMANDS.map((c) => c.name).join(', ')} (run \`help <command>\` for usage).`
 }

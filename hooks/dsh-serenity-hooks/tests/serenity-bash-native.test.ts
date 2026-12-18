@@ -11,6 +11,8 @@ import { planSerenityCommand, type SerenityCommandPlan } from '../src/tools/sere
 import {
   runSerenityBash,
   runSerenityBashAsync,
+  renderSerenityBashOutcome,
+  SERENITY_BASH_MAX_STREAM_CHARS,
   type SerenityBashOutcome,
   type SerenityBashRunOptions,
 } from '../src/tools/serenity-bash/service.js'
@@ -35,7 +37,7 @@ function runAsync(
   runCommand: (plan: SerenityCommandPlan) => Promise<string> = async () => 'ok',
 ): Promise<SerenityBashOutcome> {
   return runSerenityBashAsync(
-    script,
+    [script],
     { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null, ...overrides },
     runCommand,
   )
@@ -276,7 +278,7 @@ describe('planSerenityCommand：9 个命令的映射', () => {
 
 describe('runSerenityBashAsync', () => {
   it('sync 入口遇原生命令 ⇒ exit 1 并明说需要异步入口（防误走同步面）', () => {
-    const o = runSerenityBash('dashboard time', { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null })
+    const o = runSerenityBash(['dashboard time'], { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null })
     expect(o.exitCode).toBe(1)
     expect(o.stderr).toContain('needs the async tool entry')
   })
@@ -287,6 +289,53 @@ describe('runSerenityBashAsync', () => {
     expect(o.exitCode).toBe(2)
     expect(o.stderr).toContain('INVALID_ARGS')
     expect(called).toBe(false)
+  })
+
+  it('多命令（数组）串行执行：fs 与原生命令混合，逐条输出保留、段头 `$ <命令>`', async () => {
+    const seen: string[] = []
+    const o = await runSerenityBashAsync(
+      ['ls docs', 'dashboard time', 'praxis eap'],
+      { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
+      async (p) => { seen.push(p.command); return `${p.command}-out` },
+    )
+    expect(seen).toEqual(['dashboard', 'praxis'])
+    expect(o.results).toHaveLength(3)
+    expect(o.results![0]!.stdout).toBe('a.md\n')
+    expect(o.results![1]!.stdout).toBe('dashboard-out\n')
+    expect(o.results![2]!.stdout).toBe('praxis-out\n')
+    const text = renderSerenityBashOutcome(o)
+    expect(text).toContain('$ ls docs\na.md\n')
+    expect(text).toContain('$ dashboard time\ndashboard-out\n')
+    expect(text).toContain('$ praxis eap\npraxis-out\n')
+  })
+
+  it('多命令里逐条截断：非 uncapped 超 32k 截断落盘、uncapped（praxis）不截断', async () => {
+    const big = 'h'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 100)
+    const o = await runSerenityBashAsync(
+      ['dashboard time', 'praxis eap'],
+      { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
+      async () => big,
+    )
+    const capped = o.results![0]!.stdout
+    expect(capped).toContain('[output truncated')
+    expect(capped.length).toBeLessThan(SERENITY_BASH_MAX_STREAM_CHARS + 200)
+    const uncapped = o.results![1]!.stdout
+    expect(uncapped).not.toContain('[output truncated')
+    expect(uncapped.length).toBe(SERENITY_BASH_MAX_STREAM_CHARS + 101)
+  })
+
+  it('多命令图片收集：images[] 最多 8 张，超出计入 imagesOmitted', async () => {
+    const img = (i: number) => ({ attachmentId: `att-${i}`, mediaType: 'image/png', bytes: 1, width: 1, height: 1, name: `${i}.png` })
+    let n = 0
+    const o = await runSerenityBashAsync(
+      Array.from({ length: 9 }, () => "diagram '<diagram/>'"),
+      { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
+      async () => ({ text: '图', image: img(n++) }),
+    )
+    expect(o.results).toHaveLength(9)
+    expect(o.images).toHaveLength(8)
+    expect(o.imagesOmitted).toBe(1)
+    expect(renderSerenityBashOutcome(o)).toContain('[1 more image(s) omitted]')
   })
 
   it('成功 ⇒ 执行器收到的 plan 就是规划结果，文本末尾补换行', async () => {
@@ -352,7 +401,7 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ command: 'dashboard time' }, execIn(root))
+    const res = await tool.execute({ commands: ['dashboard time'] }, execIn(root))
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toContain('"now_iso"')
   })
@@ -362,11 +411,11 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ command: 'git status' }, execIn(root))
+    const res = await tool.execute({ commands: ['git status'] }, execIn(root))
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toMatch(/"clean":/)
     expect(res.stdout).toContain('docs/')
-    const short = await tool.execute({ command: 'git status --short' }, execIn(root))
+    const short = await tool.execute({ commands: ['git status --short'] }, execIn(root))
     expect(short.exitCode).toBe(0)
     expect(short.stdout).toContain('?? docs/')
     expect(short.stdout).not.toContain('"clean"')
@@ -376,7 +425,7 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ command: 'localstore get KEY --scope nope' }, execIn(root))
+    const res = await tool.execute({ commands: ['localstore get KEY --scope nope'] }, execIn(root))
     expect(res.exitCode).toBe(2)
     expect(res.stderr).toContain('INVALID_ARGS')
   })
@@ -385,7 +434,7 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ command: 'admin config docs' }, execIn(root))
+    const res = await tool.execute({ commands: ['admin config docs'] }, execIn(root))
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toContain('"chapters"')
   })
