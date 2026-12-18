@@ -60,6 +60,8 @@ import {
   parseWorkspaceCreateBody,
   buildProxyHeaders,
   transformHtmlForProxy,
+  acceptsGzip,
+  compressInjectedHtml,
 } from './proxy.js'
 
 /** 面名（C4 块 A：listener 生命周期归 `face-host`） */
@@ -79,6 +81,8 @@ export {
   parseWorkspaceCreateBody,
   buildProxyHeaders,
   transformHtmlForProxy,
+  acceptsGzip,
+  compressInjectedHtml,
 } from './proxy.js'
 export {
   loginPageHtml,
@@ -242,13 +246,21 @@ async function startGateway(
           // （找不到 </head> → polyfill 前置 → 整个 HTML 损坏 → 浏览器白屏）。
           // 处理：content-encoding 存在 → 解压为明文 → 注入 → 去掉 encoding 头 + 重算长度
           // （输出明文，浏览器接受；仅 HTML 注入路径受影响，其余透传不动）。
-          let raw = Buffer.concat(chunks)
+          const raw = Buffer.concat(chunks)
           // v1.28.2：HTML 注入统一走 transformHtmlForProxy（处理 content-encoding 解压，
           // 防 gzip 字节被当文本注入破坏——S142 白屏根因）。失败返回 null → 原样透传。
           const transformedRes = transformHtmlForProxy(raw, upstream.headers)
           if (transformedRes === null) {
             res.writeHead(status, upstream.headers)
             res.end(raw)
+            return
+          }
+          // owner 2026-12-18「开gzip」：客户端声明接受 gzip ⇒ 注入后压回 gzip
+          //（原先 delete content-encoding 让 3081 的首页恒明文 53.8KB vs 3080 的 9.3KB）。
+          if (acceptsGzip(req.headers['accept-encoding'])) {
+            const gz = compressInjectedHtml(transformedRes.body, transformedRes.headers)
+            res.writeHead(status, gz.headers)
+            res.end(gz.body)
             return
           }
           res.writeHead(status, transformedRes.headers)

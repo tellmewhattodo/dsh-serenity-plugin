@@ -165,6 +165,35 @@ export function transformHtmlForProxy(
 }
 
 /**
+ * 客户端是否接受 gzip（`accept-encoding` 子串判定，纯函数）。
+ *
+ * 🔴 为什么要有这一步（owner 2026-12-18「开gzip」）：HTML 注入分支此前
+ * `delete outHeaders['content-encoding']` ⇒ 经 3081 的首页恒明文（53.8 KB），
+ * 而 3080 返回 gzip 9.3 KB。手机外网/中转下每次导航都多传 6 倍字节。
+ * 注入必须在明文上做（白屏根因），所以做法是「解压→注入→**按客户端声明压回 gzip**」。
+ */
+export function acceptsGzip(acceptEncoding: unknown): boolean {
+  const v = String(acceptEncoding ?? '').toLowerCase()
+  return v.includes('gzip')
+}
+
+/**
+ * 注入后的 HTML 重新 gzip（纯函数；headers 来自 `transformHtmlForProxy`）。
+ * 同时重算 `content-length` 为压缩后字节数、带上 `content-encoding: gzip`。
+ */
+export function compressInjectedHtml(
+  body: string,
+  headers: Record<string, unknown>,
+): { body: Buffer; headers: Record<string, string | number | string[]> } {
+  const gz = zlib.gzipSync(Buffer.from(body, 'utf-8'))
+  const out: Record<string, unknown> = { ...headers }
+  out['content-encoding'] = 'gzip'
+  out['content-length'] = gz.length
+  delete out['transfer-encoding']
+  return { body: gz, headers: out as Record<string, string | number | string[]> }
+}
+
+/**
  * 反代请求头构造（v1.22.1 信任栅栏修复，纯逻辑可测）：
  * DSH isTrustedApiRequest 要求 Origin.host === Host.host——Host 改写为 loopback 后
  * Origin 必须同步改写（浏览器 POST 必带 Origin，透传外部地址 → 403）。

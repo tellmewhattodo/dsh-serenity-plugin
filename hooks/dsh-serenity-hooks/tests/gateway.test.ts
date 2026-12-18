@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer, request as httpRequest } from 'node:http'
 import { connect as netConnect } from 'node:net'
-import { gzipSync } from 'node:zlib'
+import { gzipSync, gunzipSync } from 'node:zlib'
 
 // gateway/server.ts 依赖 settings-section（peerDep schemastery/dsh-settings）——mock 保证 vitest 解析
 vi.mock('@deepseek-ai/schemastery', () => {
@@ -50,6 +50,8 @@ import {
   parseWorkspaceCreateBody,
   buildProxyHeaders,
   transformHtmlForProxy,
+  acceptsGzip,
+  compressInjectedHtml,
   resetFailState,
   recordLoginFailure,
   accountLockRemaining,
@@ -553,6 +555,25 @@ describe('v1.28.2: transformHtmlForProxy（HTML 注入 + content-encoding 解压
     const once = transformHtmlForProxy(Buffer.from(sample(), 'utf-8'), {})
     const twice = transformHtmlForProxy(Buffer.from(once!.body, 'utf-8'), {})
     expect(twice!.body).toBe(once!.body)
+  })
+
+  it('acceptsGzip：按 accept-encoding 声明判定（不接受就保持明文）', () => {
+    expect(acceptsGzip('gzip, deflate, br')).toBe(true)
+    expect(acceptsGzip('GZIP')).toBe(true)
+    expect(acceptsGzip('deflate, br')).toBe(false)
+    expect(acceptsGzip('')).toBe(false)
+    expect(acceptsGzip(undefined)).toBe(false)
+  })
+
+  it('compressInjectedHtml：注入后按 gzip 压回（content-encoding=gzip / content-length=压缩字节）', () => {
+    const res = transformHtmlForProxy(Buffer.from(sample(), 'utf-8'), { 'content-type': 'text/html' })
+    const out = compressInjectedHtml(res!.body, res!.headers)
+    expect(out.headers['content-encoding']).toBe('gzip')
+    expect(out.headers['content-length']).toBe(out.body.length)
+    expect(out.headers['transfer-encoding']).toBeUndefined()
+    const plain = gunzipSync(out.body).toString('utf-8')
+    expect(plain).toContain('randomUUID')
+    expect(plain).toContain('</head>')
   })
 })
 
@@ -1308,6 +1329,27 @@ describe('面 B 集成：HTML 注入反代（含 gzip 白屏根因）/ workspace
       expect(res.body).toContain('hello-upstream')
       expect(res.body.indexOf(POLYFILL_MARKER)).toBeLessThan(res.body.indexOf('</head>'))
       expect(Number(res.headers['content-length'])).toBe(Buffer.byteLength(res.body, 'utf-8'))
+    } finally {
+      await h.cleanup()
+    }
+  }, 20_000)
+
+  it('②b 客户端声明 accept-encoding: gzip → 注入后压回 gzip（owner 2026-12-18「开gzip」）', async () => {
+    const h = await bootProxy({})
+    try {
+      const res = await raw({
+        port: h.gwPort,
+        method: 'GET',
+        path: '/html-gz',
+        headers: { cookie: `serenity_session=${h.token}`, 'accept-encoding': 'gzip' },
+      })
+      expect(res.status).toBe(200)
+      expect(res.headers['content-encoding']).toBe('gzip')
+      expect(Number(res.headers['content-length'])).toBe(res.buf.length)
+      const plain = gunzipSync(res.buf).toString('utf-8')
+      expect(plain).toContain(POLYFILL_MARKER)
+      expect(plain).toContain('hello-upstream')
+      expect(plain.indexOf(POLYFILL_MARKER)).toBeLessThan(plain.indexOf('</head>'))
     } finally {
       await h.cleanup()
     }
