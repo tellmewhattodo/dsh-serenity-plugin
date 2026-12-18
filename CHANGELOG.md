@@ -14,6 +14,20 @@
 
 ---
 
+## v1.163.1 — 2026-12-18（**3081 网关 HTML 注入后按 accept-encoding 压回 gzip；轨迹创建加 `--name` 显示名／`mkdir` 禁止在 `AGENT_SESSIONS/` 下新建轨迹目录／Principles 补 `trajectory create` 指引；轨迹归档一次同时归档轨迹与载体会话**）
+
+> **一句话**：owner 2026-12-18 三条令 —— 13:28「3. 开gzip」；14:1x 截图「系统提示词里或者tool提示词里，没有轨迹相关的内容了吗，创建轨迹没有使用创建方法」＋「也加个机械闸门，不允许mkdir 在 轨迹目录里直接创建目录吧」「轨迹创建方法加个参数用来填轨迹命名」；14:37「目前轨迹点归档需要点两次；应当优化成一次，就是一次性归档掉轨迹+会话」。
+
+- **3081 网关 gzip**（`src/gateway/proxy.ts` `acceptsGzip`／`compressInjectedHtml`、`src/gateway/server.ts`）：HTML 仍在明文上注入（不回归 v1.28.2 白屏根因），客户端声明 `accept-encoding: gzip` 时输出 `content-encoding: gzip` ＋ 压缩后 `content-length`；真机首页 53,797 → 8,374 B。同轮确认 3081 原样透传缓存头（聚合插件 JS `immutable`／assets `no-cache`＋ETag）。
+- **`trajectory create --name`**（`src/trajectory/core.ts` `createSession({ displayName })`、`normalizeTrajectoryName`、`src/tools/cognitive-trajectory.ts`、`plan.ts`）：desc/issue 两条创建路径均把显示名写进 `<轨迹目录>/name.md`；非法名写盘前拒绝（dry-run 也校验并回显）；`normalizeTrajectoryName` 与 `writeTrajectoryName` 共用规则；参数 `name` 描述与 plan 报错同步。
+- **`mkdir` 闸门**（`src/trajectory/core.ts` `trajectoryMkdirRefusal`、`src/tools/serenity-bash/service.ts` preflight）：`AGENT_SESSIONS/` 下直接轨迹子目录、经 `-p` 建出尚不存在轨迹目录均 `COMMAND_DENIED` 126；已有轨迹目录内子目录与 `_`/`.` 系统区放行。
+- **Principles 创建指引**（`src/seams/system-prompt.ts`）：未绑定也可见的 Principles 块 `Session-first` 之后加 `Trajectories — create one with trajectory create --id <code> --desc <desc> [--name <display name>] [--goal <goal>] (a serenity_bash command); never mkdir under AGENT_SESSIONS/ — a gate refuses it`（subagent 不注入）。
+- **轨迹归档一并归档载体会话**（新 `src/trajectory/session-archive.ts` `archiveCarrierSession`、`src/surface/http.ts` `/serenity/trajectory-action` archive 分支、`src/client/trajectory-dialogs.ts`）：移轨迹前读 `current.dsh_session_bind`，移后调宿主 `workspaceRegistry.archiveSession(sessionId, { stopActivity: true })` 并回读 `archivedSessionIds`（四态 archived/already-archived/unavailable/failed）；响应带 `carrierSessionId`/`carrierArchive`（宿主归档失败只记警告、仍 200，因为轨迹已归档）；确认文案说明载体会话一并归档、运行中工作会被停止；README 中英＋包内同步。
+- **测试**：全量 **290 files / 4486 tests** 绿；变异各精确红（acceptsGzip 条件恒假红 1；create 不写 name.md 红 1；mkdir 闸门关闭红 1；指引删掉红 1；archive 路由去掉归档调用红 2；不读绑定声明红 2）均已还原。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.163.0 — 2026-12-18（**CHECKPOINT 提醒去掉悬空工具引用；`browser_slot` 并入 `serenity_bash` 为原生 `browser` 命令（30 动作）＋ `commands` 白名单细到 `browser <action>`；按轨迹工具分配两级（CCC 级 `toolAllocation`／宿主级 `hostToolAllocation`）＋ `/serenity/status` 诊断读真实可见性表；砍掉图片落 `_tmp` 改走 DSH 原生**）
 
 > **一句话**：owner 2026-12-17 16:26～12-18 10:1x 五条令 —— 16:26「修正下」（CHECKPOINT 提醒里的悬空引用）／18:0x「im-bridge 还是留着；browser_slot 搬进 serenity_bash；轨迹权限控制要支持按 commands 控制」／21:12「computer-use 授权免人点；只给一条轨迹操作桌面；按轨迹分配工具」（经转达）／23:24「把它机制化，整理相关提示词」／12-18 00:52「其它 CCC 看得到 computer_*」／10:1x「图片变文件落 _tmp 那个砍掉，图片走 DSH 原生」＋10:46「很好，现在发个正式版本吧」。
@@ -7029,6 +7043,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.163.1 | 2026-12-18 | **3081 网关 HTML 注入后 gzip（53,797→8,374 B）＋`trajectory create --name`（写 name.md）＋`mkdir` 禁在 `AGENT_SESSIONS/` 下新建轨迹目录＋Principles 补 `trajectory create` 指引＋轨迹归档同时归档载体会话（`workspaceRegistry.archiveSession` 回读归档集）；test **4486**。门禁见正文条目 |
 | v1.163.0 | 2026-12-18 | **CHECKPOINT 提醒去悬空引用＋`browser_slot` 并入为 `browser` 原生命令（30 动作，注册面 3→2）＋`commands` 细到 `browser <action>`＋CCC 级 `toolAllocation`／宿主级 `hostToolAllocation`（按轨迹独占工具，`/serenity/status` 诊断读真实可见性表）＋砍掉图片落 `_tmp` 走 DSH 原生＋`browser-slot` branches 阈值 70→35（登记为下调）；test **4472**。门禁见正文条目 |
 | v1.161.1 | 2026-12-17 | **修「都慢／卡在载入历史」**：`hostAliveProbe(ctx, root)` 只查该 CCC 的 project 目录（新 `hasSessionLogInProject`，替代每条绑定全扫 865 个 project 目录）；`parseSessionMd` 改 `statSync().isFile()` 不整读 SESSION.md；全调用点补传 root；test **4459**。门禁见正文条目 |
 | v1.161.0 | 2026-12-17 | **侧边栏「行＝会话＋可选轨迹字段」**：新 `serenityTrajectory/catalog` typert remote stream（baseline／update／ready 帧，写动作 notify＋30s 巡检，变了才发）；`createAndBind` 动作（建目录＋`claimBinding`，持久化层会话头回落）；客户端就绪门 `SessionListSkeleton`、删 CCC 载体过滤（I1）、轨迹行两行 44px、右键创建并绑定弹层、删 DOM 装饰 `trajectory-sidebar.ts`；`reconcileManualOrder` 新成员不再沉底（A153）；中断续跑注入精简成一行 continue（保留 `nobody scheduled this`／`grants no authorization`／SESSION.md／按需副作用块）；test **4453**。门禁见正文条目 |
