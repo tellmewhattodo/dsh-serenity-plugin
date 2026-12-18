@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import {
-  activeTrajectoryDirPath, readTrajectoryName, trajectoryDisplayName, trajectoryNameOf, writeTrajectoryName,
+  activeTrajectoryDirPath, createSession, readTrajectoryName, trajectoryDisplayName, trajectoryNameOf, writeTrajectoryName,
 } from '../src/trajectory/core.js'
 import { withTempCcc } from './helpers/temp-dir.js'
 
@@ -105,5 +105,36 @@ describe('trajectoryNameOf —— 目录名 → 名称（不读盘的那一支�
     for (const input of ['', '--', '----', 'x']) {
       expect(trajectoryNameOf(input)).not.toBe('')
     }
+  })
+})
+
+describe('createSession --name（创建时直接写 name.md）', () => {
+  it('desc 模式与 issue 模式都把 displayName 写进 name.md；不碰目录名', async () => {
+    await withTempCcc(async (t) => {
+      const descCreated = createSession({
+        root: t.path, desc: 'named-work', id: 'named-code', displayName: '  我的轨迹  ', dryRun: false,
+      })
+      expect(readTrajectoryName(t.path, descCreated.dirName)).toBe('我的轨迹')
+      expect(trajectoryDisplayName(t.path, descCreated.dirName)).toBe('我的轨迹')
+      expect(descCreated.dirName).toContain('named-code')
+
+      const issueCreated = createSession({
+        root: t.path, issue: 'TEST-9', displayName: '工单轨迹', dryRun: false,
+      })
+      expect(readTrajectoryName(t.path, issueCreated.dirName)).toBe('工单轨迹')
+    })
+  })
+
+  it('非法 displayName 在写盘前拒绝（dry-run 也拒）；dry-run 回显合法名字', async () => {
+    await withTempCcc(async (t) => {
+      expect(() => createSession({ root: t.path, desc: 'bad', displayName: '   ', dryRun: true })).toThrow(/must not be empty/)
+      expect(() => createSession({ root: t.path, desc: 'bad', displayName: 'a\nb', dryRun: false })).toThrow(/single line/)
+      expect(() => createSession({ root: t.path, desc: 'bad', displayName: 'x'.repeat(81), dryRun: false })).toThrow(/too long/)
+      expect(existsSync(t.join('AGENT_SESSIONS'))).toBe(false)
+
+      const preview = createSession({ root: t.path, desc: 'preview', id: 'preview-code', displayName: '预览名', dryRun: true })
+      expect(preview.message).toContain('name=预览名')
+      expect(existsSync(t.join('AGENT_SESSIONS'))).toBe(false)
+    })
   })
 })

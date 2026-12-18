@@ -336,6 +336,14 @@ describe('cognitive_trajectory：create', () => {
     expect(dirs.some((d) => d.includes('hello'))).toBe(true)
   })
 
+  it('create --name 写入 name.md（显示名）', async () => {
+    const out = (await run({ action: 'create', desc: 'named-work', id: 'named-code', name: '显示名' })) as string
+    expect(out).toContain('Created:')
+    const dir = readdirSync(join(ccc, 'AGENT_SESSIONS')).find((d) => d.includes('named-code'))
+    expect(dir).toBeDefined()
+    expect(readFileSync(join(ccc, 'AGENT_SESSIONS', dir!, 'name.md'), 'utf-8').trim()).toBe('显示名')
+  })
+
   // ── 🆕 2026-10-16（owner 令）：create 的分支语义由「有无绑定」决定 ──
   // 两条路径**互为对照**：同样的 create，只因"当前有没有绑定"而行为不同。
   it('🆕 路径①：**无绑定** ⇒ 直接激活（写 activate 绑定 + 正文告知已自动激活）', async () => {

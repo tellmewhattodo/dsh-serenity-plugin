@@ -418,6 +418,15 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
     setupCccWithSkill('other-serenity')
     expect(serenitySystemPrompt(dir)).toContain('The machinery is ours to build')
   })
+
+  it('Principles 块：轨迹创建指引（trajectory create --name）在场，且 subagent 不拿', () => {
+    const block = principlesBlock(dir)
+    expect(block).toContain('trajectory create --id <code> --desc <desc>')
+    expect(block).toContain('--name <display name>')
+    expect(block).toContain('never mkdir under AGENT_SESSIONS/')
+    setupCccWithSkill('other-serenity')
+    expect(subagentSystemPrompt(dir)).not.toContain('trajectory create --id')
+  })
 })
 
 describe('system-prompt: 全局 section 注册（任何会话自动注入）', () => {

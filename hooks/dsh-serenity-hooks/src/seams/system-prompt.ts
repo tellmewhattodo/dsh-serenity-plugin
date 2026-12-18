@@ -416,6 +416,7 @@ export function principlesBlock(
   if (!subagent) {
     lines.push(
       '  • Session-first — before starting multi-step work, propose an existing or new AGENT_SESSIONS entry; wait for user "use" or "使用" to confirm',
+      '  • Trajectories — create one with `trajectory create --id <code> --desc <desc> [--name <display name>] [--goal <goal>]` (a serenity_bash command); never mkdir under AGENT_SESSIONS/ — a gate refuses it',
     )
   }
   lines.push(

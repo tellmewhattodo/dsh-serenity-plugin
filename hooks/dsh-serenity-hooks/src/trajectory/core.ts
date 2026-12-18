@@ -45,7 +45,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { join, basename, dirname } from 'node:path'
+import { join, basename, dirname, isAbsolute, relative, resolve } from 'node:path'
+import { pathInside } from '../kernel/ccc.js'
 import { localDate, localDateTimeMinutes } from '../kernel/time.js'
 import { readTrajectoryFile } from './policy/files.js'
 // 🔴 从 `bind-file.js` 取，⛔ 不从 `bound.js` 取 —— 后者 import 了本文件（`./core.js`），
@@ -581,6 +582,8 @@ interface CreateSessionOptions {
    */
   id?: string
   goal?: string
+  /** 轨迹显示名：写进 `<轨迹目录>/name.md`（与目录名分离，可随时改）；规则同 writeTrajectoryName */
+  displayName?: string
   dryRun: boolean
 }
 
@@ -639,6 +642,7 @@ export function createSession(opts: CreateSessionOptions): CreateSessionResult {
   if (desc && issue) {
     throw new Error('--desc and --issue are mutually exclusive')
   }
+  const displayName = opts.displayName === undefined ? undefined : normalizeTrajectoryName(opts.displayName)
 
   // 🔴 owner 2026-10-19 令：「认知轨迹允许用户指定这个编码（在约束范围内，不得包含中文）」。
   //    这里同时承担**两个守卫**（都在写入侧 —— 读取侧无法消解歧义）：
@@ -700,10 +704,12 @@ export function createSession(opts: CreateSessionOptions): CreateSessionResult {
       throw new Error(`Session directory already exists: "${dirName}"`)
     }
     if (dryRun) {
-      return { message: `[dry-run] Would create: ${dirName}/`, dirName, sessionPath, sessionId: issue }
+      const nameLine = displayName === undefined ? '' : `\n  name=${displayName}`
+      return { message: `[dry-run] Would create: ${dirName}/${nameLine}`, dirName, sessionPath, sessionId: issue }
     }
     mkdirSync(sessionPath, { recursive: true })
     writeFileSync(join(sessionPath, SESSION_MD), sessionMdTemplate(issue, issue, goal, now), 'utf-8')
+    if (displayName !== undefined) writeTrajectoryName(root, dirName, displayName)
     return { message: `Created: ${dirName}/`, dirName, sessionPath, sessionId: issue }
   }
 
@@ -758,8 +764,9 @@ export function createSession(opts: CreateSessionOptions): CreateSessionResult {
     throw new Error(`Session directory already exists: "${dirName}"`)
   }
   if (dryRun) {
+    const nameLine = displayName === undefined ? '' : `\n  name=${displayName}`
     return {
-      message: `[dry-run] Would create: ${dirName}/\n  code=${code}\n  goal=${goal ?? '(none)'}`,
+      message: `[dry-run] Would create: ${dirName}/\n  code=${code}\n  goal=${goal ?? '(none)'}${nameLine}`,
       dirName,
       sessionPath,
       sessionId: code,
@@ -767,6 +774,7 @@ export function createSession(opts: CreateSessionOptions): CreateSessionResult {
   }
   mkdirSync(sessionPath, { recursive: true })
   writeFileSync(join(sessionPath, SESSION_MD), sessionMdTemplate(desc, code, goal, now), 'utf-8')
+  if (displayName !== undefined) writeTrajectoryName(root, dirName, displayName)
   return { message: `Created: ${dirName}/ (${code})`, dirName, sessionPath, sessionId: code }
 }
 
@@ -1186,6 +1194,38 @@ export function trajectoryDisplayName(root: string, dirName: string): string {
 /** 轨迹显示名上限（与侧边栏单行可读长度对齐；超长会挤掉代号与时间） */
 export const MAX_TRAJECTORY_NAME_LENGTH = 80
 
+/** 校验并归一化轨迹显示名（create 与 writeTrajectoryName 共用同一套规则） */
+export function normalizeTrajectoryName(name: string): string {
+  const normalized = String(name ?? '').trim()
+  if (normalized === '') throw new Error('Trajectory name must not be empty')
+  if (/[\r\n]/.test(normalized)) throw new Error('Trajectory name must be a single line')
+  if (normalized.length > MAX_TRAJECTORY_NAME_LENGTH) {
+    throw new Error(`Trajectory name too long (max ${MAX_TRAJECTORY_NAME_LENGTH} chars)`)
+  }
+  return normalized
+}
+
+/**
+ * mkdir 闸门：判一个 mkdir 目标是否会在 `AGENT_SESSIONS/` 下新建轨迹目录（owner 2026-12-18）。
+ * 直接子目录与「经 -p 顺手建出尚不存在的轨迹目录」都拒；已存在轨迹目录内的子目录与 `_`/`.` 系统区放行。
+ * 返回拒绝理由，放行返回 null（越界路径留给路径守卫，不在此判）。
+ */
+export function trajectoryMkdirRefusal(root: string, target: string): string | null {
+  const cccRoot = resolve(root)
+  const abs = isAbsolute(target) ? resolve(target) : resolve(cccRoot, target)
+  if (!pathInside(cccRoot, abs)) return null
+  const rel = relative(cccRoot, abs)
+  if (rel === '') return null
+  const parts = rel.split(/[\\/]+/).filter(Boolean)
+  if (parts[0] !== 'AGENT_SESSIONS' || parts.length < 2) return null
+  const top = parts[1]!
+  if (top.startsWith('_') || top.startsWith('.')) return null
+  if (parts.length === 2 || !existsSync(join(cccRoot, 'AGENT_SESSIONS', top))) {
+    return `cannot mkdir under AGENT_SESSIONS/ ("${top}") — create a trajectory with \`trajectory create --id <code> --desc <desc> [--name <display name>]\``
+  }
+  return null
+}
+
 /**
  * 校验 `dirName` 是 `AGENT_SESSIONS/` 下的**活跃轨迹目录名**，返回它的绝对路径。
  *
@@ -1213,12 +1253,7 @@ export function activeTrajectoryDirPath(root: string, dirName: string): string |
  * @returns 归一化后的名字（trim 过）
  */
 export function writeTrajectoryName(root: string, dirName: string, name: string): string {
-  const normalized = String(name ?? '').trim()
-  if (normalized === '') throw new Error('Trajectory name must not be empty')
-  if (/[\r\n]/.test(normalized)) throw new Error('Trajectory name must be a single line')
-  if (normalized.length > MAX_TRAJECTORY_NAME_LENGTH) {
-    throw new Error(`Trajectory name too long (max ${MAX_TRAJECTORY_NAME_LENGTH} chars)`)
-  }
+  const normalized = normalizeTrajectoryName(name)
   const dir = activeTrajectoryDirPath(root, dirName)
   if (dir === null) throw new Error(`Trajectory not found: "${dirName}"`)
   const file = join(dir, TRAJECTORY_NAME_FILENAME)

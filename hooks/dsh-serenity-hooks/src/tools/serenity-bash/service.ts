@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'no
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../../kernel/ccc.js'
 import { trajectoryConstraintForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
+import { trajectoryMkdirRefusal } from '../../trajectory/core.js'
 import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, type CcFsArgs } from '../fs/service.js'
 import { parseSerenityBash } from './parse.js'
@@ -278,6 +279,14 @@ function preflight(
         'COMMAND_DENIED: a subagent cannot use the trajectory command — trajectory lifecycle and cross-trajectory messages belong to the parent trajectory',
         126,
       ),
+    }
+  }
+
+  // 2026-12-18 owner 令：轨迹目录只能由 trajectory create 建，mkdir 不得在 AGENT_SESSIONS/ 下新建轨迹目录。
+  if (ir.op === 'mkdir') {
+    for (const target of ir.targets) {
+      const refusal = trajectoryMkdirRefusal(root, target)
+      if (refusal !== null) return { refused: fail(`COMMAND_DENIED: ${refusal}`, 126) }
     }
   }
 

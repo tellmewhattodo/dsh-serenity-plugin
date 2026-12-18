@@ -317,6 +317,25 @@ describe('serenity-bash 执行', () => {
     expect(existsSync(join(root, 'q'))).toBe(false)
   })
 
+  it('mkdir 闸门：不得在 AGENT_SESSIONS/ 下新建轨迹目录；已有轨迹内子目录与系统区放行', () => {
+    const direct = run('mkdir AGENT_SESSIONS/new-traj')
+    expect(direct.exitCode).toBe(126)
+    expect(direct.stderr).toContain('COMMAND_DENIED')
+    expect(direct.stderr).toContain('trajectory create')
+    expect(existsSync(join(root, 'AGENT_SESSIONS', 'new-traj'))).toBe(false)
+
+    const nested = run('mkdir -p AGENT_SESSIONS/new-traj/LOG')
+    expect(nested.exitCode).toBe(126)
+    expect(existsSync(join(root, 'AGENT_SESSIONS', 'new-traj'))).toBe(false)
+
+    t.write('AGENT_SESSIONS/2026-01-01--S001--x/SESSION.md', '# x')
+    expect(run('mkdir AGENT_SESSIONS/2026-01-01--S001--x/LOG').exitCode).toBe(0)
+    expect(existsSync(join(root, 'AGENT_SESSIONS', '2026-01-01--S001--x', 'LOG'))).toBe(true)
+
+    expect(run('mkdir -p AGENT_SESSIONS/_archived/x').exitCode).toBe(0)
+    expect(run('mkdir -p AGENT_SESSIONS').exitCode).toBe(0)
+  })
+
   it('touch / cp / mv / rm 的盘上结果', () => {
     expect(run('touch new.txt').exitCode).toBe(0)
     expect(existsSync(join(root, 'new.txt'))).toBe(true)

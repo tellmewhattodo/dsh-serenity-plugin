@@ -366,7 +366,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         if (a.at === undefined && pos[1] !== undefined) a.at = pos[1]
         if (a.message === undefined && pos.length > 2) a.message = pos.slice(2).join(' ')
       } else if (sub === 'create') {
-        if (pos.length > 0) return invalid('trajectory create: pass --id/--desc/--issue/--goal flags (no positional arguments)')
+        if (pos.length > 0) return invalid('trajectory create: pass --id/--desc/--issue/--goal/--name flags (no positional arguments)')
       } else if (pos.length > 0) {
         return invalid(`trajectory ${sub}: takes no positional arguments`)
       }

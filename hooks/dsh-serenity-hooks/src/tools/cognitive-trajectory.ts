@@ -417,7 +417,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         'Subcommand — grouped by effect.',
         'LIFECYCLE (changes THIS conversation\'s binding):',
         'list (inventory + stats) / show (a code, dir name, or fuzzy keyword) /',
-        'create (new trajectory; --id sets its code. Activates itself when you have no binding, otherwise leaves your binding untouched and tells you how to activate it) /',
+        'create (new trajectory; --id sets its code, --name sets its display name in name.md. Activates itself when you have no binding, otherwise leaves your binding untouched and tells you how to activate it) /',
         'use (activate context for THIS conversation; refuses if this session already carries another trajectory — no override) /',
     'rebuild (clear-and-rebuild current conversation — optional --note sets the task focus for the rebuilt self) /',
         'archive (move a trajectory to the archived area; one-way, refuses to overwrite, content untouched — --dryRun previews).',
@@ -433,7 +433,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         'Not available: the `interrupted` / `continue-all-interrupted` actions are RETIRED — unfinished sessions are continued automatically by the container\'s wake scheduler (60s tick). Do not call them; there is nothing to call.',
       ].join(' '),
     },
-    name: { type: 'string', description: 'show/use/archive/uid identifier — a trajectory code (S### or a custom code) / dir name / legacy UID / fuzzy keyword' },
+    name: { type: 'string', description: 'show/use/archive/uid identifier (a trajectory code S### or custom code / dir name / legacy UID / fuzzy keyword); create: the trajectory display name written to name.md (≤80 chars, single line)' },
     uid: { type: 'string', description: `uid: READ-ONLY legacy field. Omit to read a trajectory's legacy ${UID_FILENAME}. Passing any value is REJECTED — setting one is retired; the code is the identity now.` },
     note: { type: 'string', description: 'rebuild: task focus ≤200 chars for the rebuilt self — what to work on next (short, no history; SESSION.md holds the full history). Injected as "- Task focus: …" into the rebuild anchor.' },
     desc: { type: 'string', description: 'create: short description (any language, ≤5 words; mutually exclusive with issue). 🔴 AUTHORIZATION: create is user-intent-driven — do not create a trajectory the user did not ask for (see the tool description).' },
@@ -480,6 +480,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
           issue: args.issue,
           id: args.id,
           goal: args.goal,
+          displayName: args.name,
           dryRun: isDryRun,
         })
         const message = result.message
