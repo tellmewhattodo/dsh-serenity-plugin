@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import * as nodeZlib from 'node:zlib'
 
 vi.mock('@deepseek-ai/dsh-tools', () => ({ defineTool: (o: unknown) => o }))
 vi.mock('@deepseek-ai/dsh-llm', () => ({ createUserMessage: (o: unknown) => o }))
@@ -52,6 +53,7 @@ import { resetActiveSessionStore } from '../src/trajectory/core.js'
 import { appendBound } from '../src/trajectory/bound.js'
 import { __setSimpleSourceForTest, defaultSimpleSettings, cccLifecycleSettingsFromConfig } from '../src/surface/settings.js'
 import { planSerenityCommand } from '../src/tools/serenity-bash/plan.js'
+import { projectDirNameForCwd, readSessionLogTailInfo } from '../src/trajectory/interrupted.js'
 
 const QUIET_CCC = 'quiet-ccc'
 const DIR_NAME = '2026-08-28--S920--quiet-target'
@@ -367,5 +369,209 @@ describe('调度器 quiet rebuild 阶段', () => {
     const log = await runTick(makeCtx(session, agent, 250_000))
     expect(msgs).toHaveLength(0)
     expect(log.join('\n')).toContain('running 1')
+  })
+})
+
+// ── 6. 冷会话（未加载）也纳入 quiet rebuild（owner 2026-12-19「没加载的也要包括」）──────
+
+const zstdCompressSync: ((buf: Buffer) => Buffer) | undefined = (
+  nodeZlib as unknown as { zstdCompressSync?: (buf: Buffer) => Buffer }
+).zstdCompressSync
+
+interface LogEvent {
+  type: string
+  time?: number
+  data?: Record<string, unknown>
+}
+
+function writeColdLog(dshHome: string, sessionId: string, events: LogEvent[]): string {
+  if (zstdCompressSync === undefined) throw new Error('本机 Node 无 zstdCompressSync')
+  const dir = join(dshHome, 'sessions', projectDirNameForCwd(root), sessionId)
+  mkdirSync(dir, { recursive: true })
+  const frames = events.map((e) => zstdCompressSync!(Buffer.from(`${JSON.stringify(e)}\n`, 'utf8')))
+  const logPath = join(dir, 'session.v4.jsonl.zstd')
+  writeFileSync(logPath, Buffer.concat(frames))
+  return logPath
+}
+
+function writeBindFor(dirName: string, sessionId: string): void {
+  mkdirSync(join(root, 'AGENT_SESSIONS', dirName), { recursive: true })
+  writeFileSync(join(root, 'AGENT_SESSIONS', dirName, 'SESSION.md'), '# SESSION\n')
+  writeFileSync(
+    join(root, 'AGENT_SESSIONS', dirName, 'current.dsh_session_bind'),
+    JSON.stringify({ sessionId, at: Date.now(), action: 'activate' }),
+  )
+}
+
+let coldNow = 0
+let dshHome = ''
+const coldLastAt: Record<string, number> = {}
+
+function coldLogEvents(at: number, promptTokens: number): LogEvent[] {
+  return [
+    { type: 'session', time: at - 1000 },
+    {
+      type: 'assistant/message',
+      time: at,
+      data: {
+        usage: {
+          inputTokens: 100,
+          cacheReadTokens: Math.max(0, promptTokens - 100),
+          cacheWriteTokens: 0,
+          outputTokens: 50,
+        },
+      },
+    },
+    { type: 'turn/end', time: at + 1 },
+  ]
+}
+
+/** 在临时 DSH_HOME 下落一份冷会话日志，并记下它真实的末事件时间（供 resolveAgent 的活会话对齐） */
+function writeCold(idleMinutes: number, promptTokens: number, sessionId = BOUND_ID): number {
+  const at = coldNow - idleMinutes * 60_000
+  writeColdLog(dshHome, sessionId, coldLogEvents(at, promptTokens))
+  const lastAt = at + 1
+  coldLastAt[sessionId] = lastAt
+  return lastAt
+}
+
+describe('调度器 quiet rebuild 阶段：冷会话（未加载）', () => {
+  let timer: { fn: () => void } | null
+  let savedDshHome: string | undefined
+  let resolveSpy: ReturnType<typeof vi.fn>
+  let resolvedAgents: Record<string, { followup: ReturnType<typeof vi.fn>; steer: ReturnType<typeof vi.fn> }>
+
+  beforeEach(() => {
+    timer = null
+    savedDshHome = process.env.DSH_HOME
+    dshHome = t.join('dsh-home')
+    process.env.DSH_HOME = dshHome
+    coldNow = Date.now()
+    for (const k of Object.keys(coldLastAt)) delete coldLastAt[k]
+    __resetWakeSchedulerStateForTest()
+    resolveSpy = vi.fn(async (sessionId: string) => {
+      // 活会话的最后事件时间与磁盘日志对齐（真实运行时 live session 就是日志的回放）
+      const liveLast = coldLastAt[sessionId] ?? coldNow - 30 * 60_000
+      const live = {
+        id: sessionId,
+        header: { id: sessionId, cwd: root },
+        events: [{ type: 'assistant/message', data: {}, time: liveLast }],
+      }
+      const calls = resolvedAgents[sessionId]
+      return {
+        agent: {
+          status: 'idle',
+          session: live,
+          followup: calls?.followup,
+          steer: calls?.steer,
+        },
+      }
+    })
+    resolvedAgents = {}
+    vi.spyOn(global, 'setInterval').mockImplementation(((fn: () => void) => {
+      timer = { fn }
+      return { unref: () => undefined } as unknown as ReturnType<typeof setInterval>
+    }) as typeof setInterval)
+    vi.spyOn(global, 'clearInterval').mockImplementation(() => { timer = null })
+  })
+
+  afterEach(() => {
+    if (savedDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDshHome
+  })
+
+  function coldCtx(): unknown {
+    const discovery = { header: { cwd: root } }
+    return {
+      sessions: { list: () => [discovery], get: () => undefined },
+      agents: { get: () => undefined },
+      get: (name: string) => {
+        if (name === 'sessionController') return { resolveAgent: resolveSpy }
+        if (name === 'sessionProjections') {
+          return { snapshot: () => ({ values: { contextPressure: { projectedTokens: 300_000, contextWindow: 1_000_000 } } }) }
+        }
+        return undefined
+      },
+      on: () => {},
+      effect: (cb: () => () => void) => { cb() },
+    }
+  }
+
+  function agentFor(sessionId: string) {
+    const followup = vi.fn()
+    const steer = vi.fn()
+    resolvedAgents[sessionId] = { followup, steer }
+    return { followup, steer }
+  }
+
+  async function runTick(ctx: unknown): Promise<string[]> {
+    registerWakeScheduler(ctx as never)
+    await new Promise((r) => setTimeout(r, 40))
+    return wakeSchedulerState().lastTickLog
+  }
+
+  it('🔴 readSessionLogTailInfo：多帧 zstd 回扫拿到末事件时间与最近 usage 的 prompt 压力', () => {
+    const logPath = writeColdLog(dshHome, 'session-tail-probe', coldLogEvents(coldNow - 30 * 60_000, 250_000))
+    const info = readSessionLogTailInfo(logPath)
+    expect(info.lastEventAt).toBeGreaterThan(0)
+    expect(info.promptTokens).toBe(250_000)
+  })
+
+  it('🔴 冷会话满足空闲+压力 ⇒ resolveAgent 载入并注入一次（日志标「冷会话已载入」）；第二拍被 latch 拦下', async () => {
+    writeBindFor(DIR_NAME, BOUND_ID)
+    writeCold(30, 250_000)
+    enableQuiet()
+    const { followup } = agentFor(BOUND_ID)
+    const log = await runTick(coldCtx())
+    expect(resolveSpy).toHaveBeenCalledWith(BOUND_ID)
+    expect(followup).toHaveBeenCalledTimes(1)
+    expect(textOfSteer(followup.mock.calls[0]![0])).toContain('trajectory rebuild --quiet')
+    expect(log.join('\n')).toContain('冷会话已载入')
+    expect(log.join('\n')).toContain('注入 1')
+
+    expect(timer).not.toBeNull()
+    timer!.fn()
+    await new Promise((r) => setTimeout(r, 40))
+    const log2 = wakeSchedulerState().lastTickLog.join('\n')
+    expect(followup).toHaveBeenCalledTimes(1)
+    expect(log2).toContain('latched 1')
+  })
+
+  it('冷会话压力低于阈值 ⇒ 不载入也不注入（磁盘估算先拦）', async () => {
+    writeBindFor(DIR_NAME, BOUND_ID)
+    writeCold(30, 100_000)
+    enableQuiet()
+    const { followup } = agentFor(BOUND_ID)
+    const log = await runTick(coldCtx())
+    expect(resolveSpy).not.toHaveBeenCalled()
+    expect(followup).not.toHaveBeenCalled()
+    expect(log.join('\n')).toContain('context-below 1')
+  })
+
+  it('冷会话空闲不足 27 分钟 ⇒ 不载入也不注入（日志报 idle-below）', async () => {
+    writeBindFor(DIR_NAME, BOUND_ID)
+    writeCold(5, 250_000)
+    enableQuiet()
+    const { followup } = agentFor(BOUND_ID)
+    const log = await runTick(coldCtx())
+    expect(resolveSpy).not.toHaveBeenCalled()
+    expect(followup).not.toHaveBeenCalled()
+    expect(log.join('\n')).toContain('idle-below 1')
+  })
+
+  it('🔴 节流：两条冷候选都满足 ⇒ 每拍只注一条（最近活跃先处理），另一条记 capped', async () => {
+    writeBindFor('2026-08-28--S921--quiet-a', 'sess-cold-recent')
+    writeBindFor('2026-08-28--S922--quiet-b', 'sess-cold-old')
+    writeCold(30, 300_000, 'sess-cold-recent')
+    writeCold(600, 300_000, 'sess-cold-old')
+    enableQuiet()
+    const recent = agentFor('sess-cold-recent')
+    const old = agentFor('sess-cold-old')
+    const log = await runTick(coldCtx())
+    expect(recent.followup).toHaveBeenCalledTimes(1)
+    expect(old.followup).not.toHaveBeenCalled()
+    expect(resolveSpy).toHaveBeenCalledWith('sess-cold-recent')
+    expect(resolveSpy).not.toHaveBeenCalledWith('sess-cold-old')
+    expect(log.join('\n')).toContain('capped 1')
   })
 })

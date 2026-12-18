@@ -348,6 +348,94 @@ function readTailEvents(logPath: string): TailRead {
 }
 
 /**
+ * 会话日志尾部信息（quiet rebuild 的**冷会话**判据来源：进程内拿不到 Session 对象时读盘）。
+ *
+ * - `lastEventAt`：日志里最后一条带 `time` 的事件时间（ms）——空闲时长从这里算。
+ * - `promptTokens`：最近一条 `assistant/message` 的 `usage` 里的 prompt 压力
+ *   （`inputTokens + cacheReadTokens + cacheWriteTokens`，与宿主 token-meter 的 `pressureFrom` 同式）。
+ *   这是**估算**：宿主精确值 `projectedTokens` 还会加 surface 增量；冷会话在真正唤醒后还要
+ *   用 `readContextPressure` 复核一次才注入。
+ *
+ * 与 {@link readTailEvents} 共用多帧 zstd 回扫（原生 zstd 只解第一帧）；渐进扩窗，找到即停。
+ */
+export interface SessionLogTailInfo {
+  lastEventAt: number | null
+  promptTokens: number | null
+}
+
+/** 读会话日志尾部信息（只读；文件不存在/不可读/无 zstd 返回两个 null，不抛） */
+export function readSessionLogTailInfo(logPath: string): SessionLogTailInfo {
+  const empty: SessionLogTailInfo = { lastEventAt: null, promptTokens: null }
+  if (zstdDecompressSync === undefined) return empty
+  let st
+  try {
+    st = statSync(logPath)
+  } catch {
+    return empty
+  }
+  if (st.size < 8) return empty
+  const fd = openSync(logPath, 'r')
+  try {
+    for (const chunk of TAIL_CHUNKS) {
+      const winBytes = Math.min(chunk, st.size)
+      const buf = Buffer.alloc(winBytes)
+      readSync(fd, buf, 0, winBytes, st.size - winBytes)
+      const offsets: number[] = []
+      for (let i = 0; i <= winBytes - ZSTD_MAGIC.length; i++) {
+        if (
+          buf[i] === ZSTD_MAGIC[0] &&
+          buf[i + 1] === ZSTD_MAGIC[1] &&
+          buf[i + 2] === ZSTD_MAGIC[2] &&
+          buf[i + 3] === ZSTD_MAGIC[3]
+        ) {
+          offsets.push(i)
+        }
+      }
+      let lastEventAt: number | null = null
+      let promptTokens: number | null = null
+      for (let k = offsets.length - 1; k >= 0; k--) {
+        const start = offsets[k]
+        const end = k + 1 < offsets.length ? offsets[k + 1] : winBytes
+        let text: string
+        try {
+          text = zstdDecompressSync(buf.subarray(start, end)).toString('utf8')
+        } catch {
+          break // 帧不完整／损坏 ⇒ 停止回扫；已拿到的仍是更新的
+        }
+        const lines = text.split('\n')
+        for (let idx = lines.length - 1; idx >= 0; idx--) {
+          const line = lines[idx]?.trim()
+          if (!line) continue
+          let ev: { type?: string; time?: number; data?: { usage?: Record<string, unknown> } }
+          try {
+            ev = JSON.parse(line) as typeof ev
+          } catch {
+            continue
+          }
+          if (lastEventAt === null && typeof ev.time === 'number' && Number.isFinite(ev.time)) lastEventAt = ev.time
+          if (promptTokens === null && ev.type === 'assistant/message') {
+            const u = ev.data?.usage
+            if (u !== undefined) {
+              promptTokens =
+                (Number(u.inputTokens) || 0) +
+                (Number(u.cacheReadTokens) || 0) +
+                (Number(u.cacheWriteTokens) || 0)
+            }
+          }
+          if (lastEventAt !== null && promptTokens !== null) break
+        }
+        if (lastEventAt !== null && promptTokens !== null) break
+      }
+      if (lastEventAt !== null && promptTokens !== null) return { lastEventAt, promptTokens }
+      if (winBytes >= st.size || winBytes >= TAIL_WINDOW_BYTES) return { lastEventAt, promptTokens }
+    }
+    return empty
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
  * 判定一组尾部事件是否「以未完成的轮次结尾」。
  * 不命中 → null。
  *
