@@ -14,6 +14,22 @@
 
 ---
 
+## v1.163.0 — 2026-12-18（**CHECKPOINT 提醒去掉悬空工具引用；`browser_slot` 并入 `serenity_bash` 为原生 `browser` 命令（30 动作）＋ `commands` 白名单细到 `browser <action>`；按轨迹工具分配两级（CCC 级 `toolAllocation`／宿主级 `hostToolAllocation`）＋ `/serenity/status` 诊断读真实可见性表；砍掉图片落 `_tmp` 改走 DSH 原生**）
+
+> **一句话**：owner 2026-12-17 16:26～12-18 10:1x 五条令 —— 16:26「修正下」（CHECKPOINT 提醒里的悬空引用）／18:0x「im-bridge 还是留着；browser_slot 搬进 serenity_bash；轨迹权限控制要支持按 commands 控制」／21:12「computer-use 授权免人点；只给一条轨迹操作桌面；按轨迹分配工具」（经转达）／23:24「把它机制化，整理相关提示词」／12-18 00:52「其它 CCC 看得到 computer_*」／10:1x「图片变文件落 _tmp 那个砍掉，图片走 DSH 原生」＋10:46「很好，现在发个正式版本吧」。
+
+- **CHECKPOINT 提醒去掉悬空引用**（`src/seams/cognitive-trajectory-lifecycle.ts` `reminderText()`）：`(acc-session show)` 指向 v1.158.0 起已不存在的工具 ⇒ 改 `(SESSION.md / LOG/LOG.md)`；`tests/keeper.test.ts` 新增判据（变异回旧串 ⇒ 红 1）。
+- **`browser_slot` 并入 `serenity_bash` 为 `browser` 原生命令**（`src/tools/browser-slot/index.ts`、`src/tools/serenity-bash/{registry,plan,native}.ts`）：`createBrowserSlotTool` → `BROWSER_CAPABILITY`（`doc`＋`run`，`shot`/`zoom` 走 `CapabilityMedia` 图片附件通路）；30 个动作清单搬出到 `src/browser/actions.ts`（plan 校验不再拖 CDP）；`browser <action> [--slot b1] [--flags]`（`--hold-for`→holdFor、`--xy/--from/--to` 走字符串、`--earg/--file` 可重复）；注册面 3 → 2（`serenity_bash`＋条件 `im-bridge`），`browser_slot` 工具名从注册面消失（不是隐藏、不是代理）；README 中英／包内同步。
+- **`commands` 白名单支持子动作**（`src/tools/msm/service.ts` preflight、`plan.ts` `checkCommandWhitelistEntry`）：命中的条目可以是 `call.name`（`browser`）或 `${call.name} ${subcommand}`（`browser shot`）；`help` 恒放行；`trajectory-constraint-admin.ts` 校验器与手册同步（msm 任意名、文件命令无子命令）。
+- **CCC 级 `toolAllocation`**（`src/kernel/ccc.ts` `readToolAllocation`、`src/trajectory/policy/{profile,rules}.ts`、`src/seams/guards.ts` `decideGuard` 0b ＋ `computeVisibilitySources` ⑥b）：`.opencode/serenity.json` 里 `{ "<轨迹编码或目录名>": ["<工具名>", …] }` = **分配/独占**（表内工具只有列它的轨迹可见＋可调，其他轨迹与未绑定会话隐藏＋拒；表外不受影响）；`trajectory-constraint-admin.ts` 新增 `validateToolAllocation(root)`（形状＋键匹配活跃轨迹，空键/非数组/非字符串/空列表逐条点名，且零轨迹约束时不早退漏检）；手册与提示词整理（`TRAJECTORY_CONSTRAINT_GUIDE`／`TRAJECTORY_SELF_GUIDE`／`CCC_CONFIG_REFERENCE` §10／README §4.5.1；修正过期「注册面 3 个」）；新 `tests/tool-allocation.test.ts`（14＋5）。
+- **宿主级 `hostToolAllocation`**（插件 Config，`src/index.ts`、`src/trajectory/policy/rules.ts` `normalizeHostToolAllocation`／`hostToolAllocationAllows`／`hostToolAllocationDenyNames`、`src/seams/guards.ts` `decideGuard` 0c ＋ `computeVisibilitySources` ⓪ 宿主源、`src/seams/context.ts` 透传）：键 `<cccName>/<轨迹>` 或裸 `<轨迹>`，在**非 CCC 的其它容器**里也按轨迹分配/独占（owner 报「其它 CCC 看得到 `computer_*`」）；同步修 `/serenity/status` 的 `getRestrictDiagnostics` 读 `getToolVisibilityDiagnostics()`（旧 `safeModeRestrictions` 已无人写入 ⇒ denyByKey 恒空；死 map/接口/写入函数已删）；README §4.5.2；新 `tests/host-tool-allocation.test.ts`（13）。
+- **砍掉图片变文件落 `_tmp`，图片走 DSH 原生**：删 `src/client/ImageFallbackDock.tsx`／`image-fallback-api.ts`／`ccc-session-api.ts`、`/serenity/image-upload` 路由 ＋ `saveImageToTmp` ＋ `IMAGE_UPLOAD_DIR`、`FileFallbackDock` 的 CCC 图片拦截（`planPaste` 去掉 inCcc/图片分支）、host contract 的 `sessions.callSites` 项与 `host-type-contract` 断言；**保留**非图片文件粘贴落盘（`_tmp/files_from_user/`、`/serenity/file-upload`、`FileFallbackDock`）；测试删 `image-fallback`/`api-upload`/`ccc-session-api`，重写 `file-fallback.test.ts`，`api-status-api.test.ts` 加 `/serenity/image-upload` 不得注册的否定断言；skill `00-architecture.md` 去引用、`30-design-decisions.md` D15 标已退役。
+- **测试**：新 `tests/browser-capability-dispatch.test.ts`（3 条：`BROWSER_CAPABILITY.run` 的 list/status、缺参拒绝、页面层缺 `--slot`/缺 target 抛出）；全量 **289 files / 4472 tests** 绿；变异各精确红（`browserArgKey`／子动作白名单分支／browser 子命令校验／`decideGuard` 分配判据恒假／visibility 源恒空／删 0c／host 源移到非 CCC 早返回之后／诊断改回空／`planPaste` 把图片重新收进 files）均已还原。
+- **覆盖率门禁**：`vitest.config.ts` 的 `src/tools/browser-slot/**` branches 阈值 **70 → 35**（如实登记为**下调**）：v1.162 把 30 动作的派发 switch 搬进该文件 ⇒ 分支 3 → 152 条，原 70% 是给 3 分支的壳定的；实测 55/152 = 36.18%，无 Chrome 单测只走参数校验分支，成功路径须 mock `browser/service.js`（真实链路在 `browser-slot-LIVE.test.ts`，默认 skip）。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.161.1 — 2026-12-17（**修「都慢／会话卡在载入历史…」：判活探针不再每条绑定全扫 865 个 project 目录；SESSION.md 不再整读**）
 
 > **一句话**：owner 2026-12-17 12:43 截图「这个变得很慢且会卡住」，续问「都慢 修好吧」——不是单条长会话，是每个会话都慢。根因在插件侧的同步读盘：`hostAliveProbe` 的磁盘维每条绑定全扫 `DSH_HOME/sessions` 下**全部** project 目录（现场 865 个），`parseSessionMd` 每条轨迹整读一遍 SESSION.md；一个带几百条轨迹的 CCC × 每 tick ⇒ 事件循环被卡住，任何请求都排队。
@@ -7013,6 +7029,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.163.0 | 2026-12-18 | **CHECKPOINT 提醒去悬空引用＋`browser_slot` 并入为 `browser` 原生命令（30 动作，注册面 3→2）＋`commands` 细到 `browser <action>`＋CCC 级 `toolAllocation`／宿主级 `hostToolAllocation`（按轨迹独占工具，`/serenity/status` 诊断读真实可见性表）＋砍掉图片落 `_tmp` 走 DSH 原生＋`browser-slot` branches 阈值 70→35（登记为下调）；test **4472**。门禁见正文条目 |
 | v1.161.1 | 2026-12-17 | **修「都慢／卡在载入历史」**：`hostAliveProbe(ctx, root)` 只查该 CCC 的 project 目录（新 `hasSessionLogInProject`，替代每条绑定全扫 865 个 project 目录）；`parseSessionMd` 改 `statSync().isFile()` 不整读 SESSION.md；全调用点补传 root；test **4459**。门禁见正文条目 |
 | v1.161.0 | 2026-12-17 | **侧边栏「行＝会话＋可选轨迹字段」**：新 `serenityTrajectory/catalog` typert remote stream（baseline／update／ready 帧，写动作 notify＋30s 巡检，变了才发）；`createAndBind` 动作（建目录＋`claimBinding`，持久化层会话头回落）；客户端就绪门 `SessionListSkeleton`、删 CCC 载体过滤（I1）、轨迹行两行 44px、右键创建并绑定弹层、删 DOM 装饰 `trajectory-sidebar.ts`；`reconcileManualOrder` 新成员不再沉底（A153）；中断续跑注入精简成一行 continue（保留 `nobody scheduled this`／`grants no authorization`／SESSION.md／按需副作用块）；test **4453**。门禁见正文条目 |
 | v1.160.0 | 2026-12-17 | **系统提示词授权轨迹自建/改进 MSM 与 skill**：`principlesBlock` 在 `Machinery before improvisation` 段下方加 7 行授权段（`The machinery is ours to build…`：四条入口＋两条判据指针），同 `omitMsmPrinciples` 开关并加 `!subagent` 门；测试 +1 用例＋主/子对照断言，变异靶红 1；`dsp-develop gate` 一条命令跑 10 步门禁，`push-tag` 竞态重试；test **4469**。门禁见正文条目 |
