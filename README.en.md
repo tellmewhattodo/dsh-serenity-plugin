@@ -249,6 +249,32 @@ then proxied by `serenity_bash`. Each command's full documentation is exactly wh
 - Whether safe mode is **on** or **off**, `serenity_bash` stays visible and usable; safe mode only
   decides whether native `bash` is hidden
 
+**One call can pass several commands** (the `commands` array; each entry is still one simple
+command — the array expresses order, not a shell list operator):
+
+```
+{"commands": ["ls docs", "info docs/a.md"]}
+```
+
+- Every entry is fully preflighted first (parse / command allow-list / path guard / mkdir gate, …):
+  if any entry fails, the whole call is refused and nothing runs
+- Once all pass, entries run **serially** in array order; a failure in one does not stop the next
+- Each entry collects its own stdout / stderr / exit code and **every output is kept**: a single
+  command keeps the old format verbatim; multiple commands get a `$ <command>` header each —
+
+```
+$ ls docs
+a.md
+sub
+$ info docs/a.md
+type: file
+…
+```
+
+- The call's exit code is the last command's exit code; all entries together are capped at 8 KiB
+- If any entry is an uncapped command such as `praxis`, the whole result is exempt from the host's
+  token folding; image-producing commands attach their images in order as `images[]` (up to 8 per call)
+
 Two-layer help: `help` lists the full table, `help <command>` gives one
 command's usage, read/write status and full documentation.
 
