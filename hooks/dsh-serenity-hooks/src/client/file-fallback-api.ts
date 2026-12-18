@@ -1,31 +1,17 @@
 /**
- * file-fallback-api.ts — 任意文件粘贴自动落盘的浏览器操作面（v1.24.1）
+ * file-fallback-api.ts — 非图片文件粘贴自动落盘的浏览器操作面（v1.24.1）
  *
- * 图片链路（v1.20）是「发送失败补救」被动式；任意文件 DSH 原生发不了
- * （InputBar.onPaste 把所有文件交给 intakeImages → 非图片被 addImages 拒绝），
- * 因此本模块提供**主动拦截**面：
- *  - collectNonImageFiles(data) → 剪贴板中非图片 File（纯函数，可单测）
+ * DSH 原生只收图片附件（InputBar.onPaste 把所有文件交给 intakeImages → 非图片被拒绝），
+ * 因此非图片文件由本模块主动拦截落盘：
+ *  - planPaste(items, text)      → 纯函数：筛出非图片文件 + 是否 preventDefault
  *  - uploadFile(file, sessionId) → POST /serenity/file-upload（node half 写 _tmp/files_from_user/）
  *  - fileNoteTemplate(paths)     → 消息模板（draft 追加，随发送进消息——用户拍板）
+ *
+ * 图片一律不拦、不落盘：走 DSH 原生图片链路（owner 2026-12-18 令）。
  */
 
 /** 文件落盘接口路径（node half surface/http.ts，client 专属 x-serenity-ui 头） */
 const FILE_UPLOAD_PATH = '/serenity/file-upload'
-
-/**
- * 从剪贴板收集非图片文件（图片交给 DSH 原生 rail 链路；仅非图片需要落盘）。
- * 纯函数（items 可注入）——jsdom 环境下 DataTransfer 不可用，测试注入 items 数组。
- */
-export function collectNonImageFiles(items: readonly { kind?: string; type?: string; getAsFile?: () => File | null }[]): File[] {
-  const out: File[] = []
-  for (const item of items) {
-    if (item?.kind !== 'file') continue
-    if (typeof item.type === 'string' && item.type.startsWith('image/')) continue // 图片留给 DSH
-    const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null
-    if (file !== null) out.push(file)
-  }
-  return out
-}
 
 /**
  * 文件提示消息模板（协议固有，用户拍板：draft 追加 + 对话里写名具体路径，agent 直接可用）：
@@ -39,42 +25,34 @@ export function fileNoteTemplate(paths: string[]): string {
 export interface PastePlan {
   /** 是否阻止 DSH 原生粘贴处理 */
   preventDefault: boolean
-  /** 应由 ACC 主动落盘的图片（仅 CCC 内） */
-  images: File[]
-  /** 应由 ACC 落盘的非图片文件（沿用旧行为） */
+  /** 应由 ACC 落盘的非图片文件 */
   files: File[]
-  /** 被一并拦截时要写入 draft 的纯文本 */
-  text: string
 }
 
 /**
  * 决定一次粘贴该由谁处理（纯函数，可单测）。
  *
- * 规则（owner 2026-12-15 定案）：
- * - CCC 内：图片主动拦截落盘到 CCC 临时目录（`/serenity/image-upload`），不进 chat；
- * - 非 CCC：图片交还 DSH 原生图片 rail；
- * - 非图片文件：沿用既有规则（纯文件粘贴 preventDefault；混合含文本/图片时不拦，DSH 正常处理）。
+ * - 图片：不拦、不落盘（走 DSH 原生图片链路）；
+ * - 非图片文件：纯文件粘贴 preventDefault 并落盘；含文本或图片的混合粘贴不拦，DSH 正常处理。
  */
 export function planPaste(
   items: readonly { kind?: string; type?: string; getAsFile?: () => File | null }[],
   text: string,
-  inCcc: boolean,
 ): PastePlan {
-  const images: File[] = []
   const files: File[] = []
+  let hasImage = false
   for (const item of items) {
     if (item?.kind !== 'file') continue
     const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null
     if (file === null) continue
     const type = typeof item.type === 'string' && item.type !== '' ? item.type : file.type
-    if (type.startsWith('image/')) images.push(file)
-    else files.push(file)
+    if (type.startsWith('image/')) {
+      hasImage = true
+      continue
+    }
+    files.push(file)
   }
-  if (inCcc && images.length > 0) {
-    return { preventDefault: true, images, files, text }
-  }
-  const preventDefault = images.length === 0 && files.length > 0 && text === ''
-  return { preventDefault, images: [], files, text: '' }
+  return { preventDefault: !hasImage && files.length > 0 && text === '', files }
 }
 
 /** 一次粘贴事件的最小形状（与 DOM ClipboardEvent 兼容，便于单测）。 */
@@ -91,13 +69,13 @@ export interface PasteEventLike {
  * 判一次粘贴事件是否归 ACC 接管；接管时**同时** preventDefault 与 stopPropagation。
  *
  * ⚠️ 必须 stopPropagation：宿主编辑器（Lexical PASTE_COMMAND）挂在编辑区，不检查
- * defaultPrevented ⇒ 只 preventDefault 时图片仍会被宿主收进附件 rail（真机 2026-12-15 实证）。
+ * defaultPrevented ⇒ 只 preventDefault 时仍会被宿主收进附件 rail（真机 2026-12-15 实证）。
  */
-export function claimPasteEvent(e: PasteEventLike, inCcc: boolean): PastePlan | null {
+export function claimPasteEvent(e: PasteEventLike): PastePlan | null {
   const data = e.clipboardData
   if (data === null) return null
-  const plan = planPaste(Array.from(data.items), data.getData('text/plain'), inCcc)
-  if (plan.images.length === 0 && plan.files.length === 0) return null
+  const plan = planPaste(Array.from(data.items), data.getData('text/plain'))
+  if (plan.files.length === 0) return null
   if (plan.preventDefault) {
     e.preventDefault()
     e.stopPropagation()
@@ -105,7 +83,7 @@ export function claimPasteEvent(e: PasteEventLike, inCcc: boolean): PastePlan | 
   return plan
 }
 
-/** 浏览器 File → base64（与 image-fallback-api fileToBase64 等价的最小实现，保持模块独立） */
+/** 浏览器 File → base64 */
 function fileToBase64(file: File): Promise<string> {
   return file.arrayBuffer().then((buffer) => {
     const bytes = new Uint8Array(buffer)

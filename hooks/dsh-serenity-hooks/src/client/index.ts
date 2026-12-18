@@ -4,11 +4,9 @@
  * 注册 UI 面：
  *  - conversation.session.header.actions — 头部状态徽章（绿点 + safe-mode 开关），
  *    点击徽章展开详情卡（CCC/守卫 + 大开关）。
- *  - conversation.input.dock — 图片自动落盘兜底（S142）：当前模型不支持图片时，
- *    发送失败（MODEL_DOES_NOT_SUPPORT_IMAGES）自动补救——图片上传 _tmp/images_from_user/、
- *    以「用户提供了图片在 {path}」文本重发，agent 经 CCC 自己的 vlm MSM 自主处理。
- *  - conversation.input.dock — 任意文件粘贴自动落盘（v1.24.1）：非图片文件粘贴 →
+ *  - conversation.input.dock — 非图片文件粘贴自动落盘（v1.24.1）：非图片文件粘贴 →
  *    _tmp/files_from_user/ + draft 追加路径提示（随发送进消息），agent 经 CCC MSM 处理。
+ *    图片不拦、不落盘，走 DSH 原生图片链路（owner 2026-12-18 令）。
  *  - settings.section — dsh 原生设置面板的 serenity-hooks 简单配置页（v1.21 分层：
  *    开关/阈值走 DSH settings；账号列表走宁静号高级面板）。
  * Export 纪律：只暴露 cordis apply 面。
@@ -45,8 +43,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 //    （按 profile 条目 Config 投影的表单），注册面改走 `configForms.whileServed`。
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { SafeModePanel } from './SafeModePanel.js'
-import { ImageFallbackDock, ImageFallbackInjected } from './ImageFallbackDock.js'
-import { uploadImage, getDraftFiles, resendText } from './image-fallback-api.js'
 import { FileFallbackDock, FileFallbackInjected } from './FileFallbackDock.js'
 import { uploadFile } from './file-fallback-api.js'
 import { SettingsSection, SettingsSectionInjected, SerenitySimpleWire } from './SettingsSection.js'
@@ -97,25 +93,6 @@ export function apply(ctx: ClientContext): void {
       'serenity: header status badge',
     )
 
-    // 图片自动落盘兜底（S142）：input.dock 条目，inject 提供图片操作回调（conversation/sessions 服务在 apply 闭包持有）
-    scope.effect(
-      () =>
-        scope.slots.register(
-          {
-            name: 'conversation.input.dock',
-            id: 'serenity-image-fallback',
-            order: 100,
-            inject: (): ImageFallbackInjected => ({
-              uploadImage: (file, sessionId) => uploadImage(file, sessionId),
-              getDraftFiles: (sessionId, ids) => getDraftFiles(scope, sessionId, ids),
-              resendText: (sessionId, text) => resendText(scope, sessionId, text),
-            }),
-          },
-          ImageFallbackDock,
-        ),
-      'serenity: image fallback dock',
-    )
-
     // 任意文件粘贴自动落盘（v1.24.1）：input.dock 条目——非图片文件粘贴 →
     // _tmp/files_from_user/ + draft 追加路径提示（随发送进消息，不自动发送）；无 UI
     scope.effect(
@@ -127,7 +104,6 @@ export function apply(ctx: ClientContext): void {
             order: 110,
             inject: (): FileFallbackInjected => ({
               uploadFile: (file, sessionId) => uploadFile(file, sessionId),
-              uploadImage: (file, sessionId) => uploadImage(file, sessionId),
             }),
           },
           FileFallbackDock,

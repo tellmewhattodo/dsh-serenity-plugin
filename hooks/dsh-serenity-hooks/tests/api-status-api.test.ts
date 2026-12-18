@@ -20,15 +20,14 @@
  *   ④ status POST 的**安全边界**（v1.22.4 语义）：**无 WebUI 头 ⇒ 403 且 `on` 的标记文件绝不出现**（正负成对）
  *   ⑤ status POST 带 WebUI 头 ＋ 真 CCC ⇒ 200 且 **`.serenity-safe-on` 真的被写到盘上**
  *   ⑥ `readBody` 上限：超 64KB ⇒ 400 `body too large`
- *   ⑦ image-upload：无头 ⇒ 403；带头 ＋ 真 CCC ⇒ 200 且**图片真的落在 `_tmp/images_from_user/`**
- *   ⑧ file-upload：可执行扩展名 ⇒ 400（**安全边界**：不落盘可执行文件）＋ 盘上无文件（负控）
+ *   ⑦ file-upload：可执行扩展名 ⇒ 400（**安全边界**：不落盘可执行文件）＋ 盘上无文件（负控）
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { IMAGE_UPLOAD_DIR, registerStatusApi } from '../src/surface/http.js'
+import { registerStatusApi } from '../src/surface/http.js'
 import { __setSimpleSourceForTest, defaultSimpleSettings } from '../src/surface/settings.js'
 // 🔴 2026-10-19：微信桥路由的目标是**认知轨迹编码**，`save-routes` 会校验该轨迹在 CCC 里真实存在
 //    ⇒ "保存成功"的前置 = 先造出那条轨迹（夹具是造 轨迹约束/轨迹数据的唯一入口）。
@@ -232,7 +231,6 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
         //    ⇒ 期望值 8 → **7** 条。同样**必须不再注册**（见下面第二条否定断言）。
         const expected = [
           '/serenity/status',
-          '/serenity/image-upload',
           '/serenity/file-upload',
           '/serenity/config',
           '/serenity/cccs',
@@ -249,6 +247,7 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
         // 🔴 否定面：退场端点不得残留（否则前端会拿到一个"永远空表"的假读数）
         expect(api.routes, '已删除的端点不得复活').not.toContain('/serenity/cheap-workers')
         expect(api.routes, '面 E 退役后 public-ask 不得复活').not.toContain('/serenity/public-ask')
+        expect(api.routes, '图片落盘端点已随图片兜底一并删除').not.toContain('/serenity/image-upload')
         // 不变式：这个面**只碰**自己的命名空间（不许顺手抢别的路径）
         for (const p of api.routes) expect(p.startsWith('/serenity/'), `越界路径：${p}`).toBe(true)
         expect(new Set(api.routes).size, '路径重复注册').toBe(api.routes.length)
@@ -702,46 +701,6 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
       expect(off.status).toBe(200)
       expect(JSON.parse(off.body)).toMatchObject({ on: false })
       expect(existsSync(join(ccc, '.serenity-safe-on'))).toBe(false)
-    } finally {
-      await api.close()
-    }
-  })
-
-  it('🔴 image-upload：无头 ⇒ 403；带头 ⇒ 200 且图片真的落在 _tmp/images_from_user/', async () => {
-    const api = await bootApi()
-    try {
-      const denied = await raw({
-        port: api.port,
-        method: 'POST',
-        path: '/serenity/image-upload',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workspace: ccc, mediaType: 'image/png', data: 'AAAA' }),
-      })
-      expect(denied.status).toBe(403)
-      expect(JSON.parse(denied.body)).toEqual({ error: '图片落盘仅限 WebUI（client 专用）' })
-
-      const ok = await raw({
-        port: api.port,
-        method: 'POST',
-        path: '/serenity/image-upload',
-        headers: UI_HEADERS,
-        body: JSON.stringify({ workspace: ccc, mediaType: 'image/png', data: Buffer.from('fake-png').toString('base64') }),
-      })
-      expect(ok.status).toBe(200)
-      const rel = (JSON.parse(ok.body) as { path: string }).path
-      expect(rel.startsWith(`${IMAGE_UPLOAD_DIR}/`)).toBe(true)
-      expect(existsSync(join(ccc, rel))).toBe(true)
-      expect(readdirSync(join(ccc, IMAGE_UPLOAD_DIR)).length).toBe(1)
-
-      // 白名单外类型 ⇒ 400（校验在核心逻辑里，端点只负责转码）
-      const badType = await raw({
-        port: api.port,
-        method: 'POST',
-        path: '/serenity/image-upload',
-        headers: UI_HEADERS,
-        body: JSON.stringify({ workspace: ccc, mediaType: 'application/x-msdownload', data: 'AAAA' }),
-      })
-      expect(badType.status).toBe(400)
     } finally {
       await api.close()
     }
@@ -1279,10 +1238,10 @@ describe('src/api.ts：错误与边界分支（⑤ 第 17 件）', () => {
     }
   })
 
-  it('🔴 两条上传端点：**先判方法**（GET ⇒ 405，不因缺 UI 头变 403）＋ workspace 无 CCC ⇒ 404，且盘上无新目录', async () => {
+  it('🔴 文件上传端点：**先判方法**（GET ⇒ 405，不因缺 UI 头变 403）＋ workspace 无 CCC ⇒ 404，且盘上无新目录', async () => {
     const api = await bootApi()
     try {
-      for (const path of ['/serenity/image-upload', '/serenity/file-upload']) {
+      for (const path of ['/serenity/file-upload']) {
         // 刻意**不带** UI 头：证明"方法检查排在守卫之前"（顺序本身是契约的一部分）
         const wrongMethod = await raw({ port: api.port, method: 'GET', path })
         expect(wrongMethod.status, `${path} 的 GET 应为 405`).toBe(405)

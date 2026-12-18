@@ -103,7 +103,6 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     name: 'sessions',
     access: 'injected',
     callSites: [
-      'client/image-fallback-api',
       'host/access',
       'kernel/ccc-roots',
       'surface/http',

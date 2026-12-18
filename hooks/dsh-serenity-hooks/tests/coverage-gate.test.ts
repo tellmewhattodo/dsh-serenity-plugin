@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
  *
  * 审计实证（2026-09-05）：曾裸奔的 seams/opencode-skills.ts（funcs 0）与
  * client/image-fallback-api.ts 已补测试；本门禁固化防再犯。
+ * （image-fallback-api.ts 已于 2026-12-18 随图片落盘整体删除。）
  */
 const __filename = fileURLToPath(import.meta.url)
 const HOOKS_DIR = resolve(dirname(__filename), '..')

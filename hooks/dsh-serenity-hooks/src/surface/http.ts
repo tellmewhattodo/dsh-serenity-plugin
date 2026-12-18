@@ -1,10 +1,10 @@
 /**
- * surface/http.ts — HTTP 状态接口（WebUI 停靠栏数据源/开关通道 + 图片落盘）
+ * surface/http.ts — HTTP 状态接口（WebUI 停靠栏数据源/开关通道 + 文件落盘）
  *
  * 路由：
  *   GET  /serenity/status            ?workspace=<路径>  → 状态（root/accVersion/safeModeOn/...）
  *   POST /serenity/status            { workspace, on }  → 切换安全模式（WebUI 专属头）
- *   POST /serenity/image-upload      { workspace?, mediaType, data(base64) } → 图片写 _tmp/images_from_user/（client 专属）
+ *   POST /serenity/file-upload       { workspace?, name, data(base64) } → 文件写 _tmp/files_from_user/（client 专属）
  *
  * 经 ctx.webServer（webserver 服务，公开版由 httpServer 改名）注册；客户端与服务器同源，调用无信任围栏问题。
  */
@@ -40,7 +40,6 @@ import { readAdvancedSettings, toWire, applyWirePatch, projectKnownWorkspaces } 
 import { isoLocal, localFileStamp } from '../kernel/time.js'
 
 const ROUTE_PATH = '/serenity/status' // 非 /api：/api 前缀由 connection 路由拥有
-const UPLOAD_PATH = '/serenity/image-upload'
 const FILE_UPLOAD_PATH = '/serenity/file-upload'
 const CONFIG_PATH = '/serenity/config'
 const CCCS_PATH = '/serenity/cccs'
@@ -62,43 +61,13 @@ const TRAJECTORIES_PATH = '/serenity/trajectories'
 const TRAJECTORY_CATALOG_PATH = '/serenity/trajectory-catalog'
 /** `/serenity/trajectory-action` —— 轨迹级写动作（置顶/重命名/归档），侧边栏轨迹行右键菜单的服务端（2026-12-16）。 */
 const TRAJECTORY_ACTION_PATH = '/serenity/trajectory-action'
-/** 图片落盘目录（CCC 根相对；S142 图片自动识别基础设施——粘贴图片落盘供 agent 经 CCC vlm MSM 自主处理） */
-export const IMAGE_UPLOAD_DIR = '_tmp/images_from_user'
-const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-const EXT_BY_MEDIA: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024 // 单图 10MB 上限
-
 /** 文件落盘目录（CCC 根相对；v1.24.1 粘贴任意文件自动落盘——agent 经 CCC 既有 MSM（pdf-extract/archive-extract 等）自主处理） */
 export const FILE_UPLOAD_DIR = '_tmp/files_from_user'
 /** 拒绝的可执行/危险扩展名（安全边界：不落盘可执行文件，防 agent 被诱导执行） */
 const BLOCKED_FILE_EXTS = new Set([
   'exe', 'dll', 'msi', 'bat', 'cmd', 'ps1', 'com', 'scr', 'lnk', 'sh', 'vbs', 'bin', 'app', 'deb', 'rpm', 'jar',
 ])
-const MAX_FILE_BYTES = 10 * 1024 * 1024 // 单文件 10MB 上限（用户拍板：与图片一致）
-
-/**
- * 图片落盘核心逻辑（可测）：校验 mediaType 白名单 + base64 解码 + 大小上限 →
- * 写 CCC 根 _tmp/images_from_user/<ts>-<rand>.<ext>，返回相对路径。
- * 校验失败抛 Error（handler 转 400）。
- */
-export function saveImageToTmp(root: string, mediaType: string, data: string): string {
-  if (!IMAGE_MEDIA_TYPES.has(mediaType)) {
-    throw new Error(`unsupported media type: ${mediaType}`)
-  }
-  if (typeof data !== 'string' || data.length === 0) {
-    throw new Error('missing image data')
-  }
-  const bytes = Buffer.from(data, 'base64')
-  if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) {
-    throw new Error(`image size out of range: ${bytes.length} bytes (max ${MAX_IMAGE_BYTES})`)
-  }
-  const dir = join(root, IMAGE_UPLOAD_DIR)
-  mkdirSync(dir, { recursive: true })
-  const ext = EXT_BY_MEDIA[mediaType] ?? 'img'
-  const filename = `${localFileStamp()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-  writeFileSync(join(dir, filename), bytes)
-  return `${IMAGE_UPLOAD_DIR}/${filename}`
-}
+const MAX_FILE_BYTES = 10 * 1024 * 1024 // 单文件 10MB 上限
 
 /**
  * 文件名脱敏（路径逃逸 + 非法字符）：取 basename（去 / 与 \），剥离前导点/空，
@@ -503,35 +472,6 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
   // 🔴 2026-10-28：cheap-worker 工具本体也整条下线 ⇒ 这条路的两个端点都**永远不会有消费者**。
   // ⇒ 路由与 `listActiveCheapWorkers()` 同批删除（不留"永远返回空表"的死端点）。
 
-  // /serenity/image-upload：图片落盘（S142 图片自动识别基础设施——WebUI 粘贴图片 →
-  // 模型不支持图片时自动存 _tmp/images_from_user/，agent 经 CCC vlm MSM 自主处理）。
-  // client 专属（x-serenity-ui 头）；类型白名单 + 10MB 上限 + CCC 根内写入。
-  webServer.register({
-    kind: 'exact',
-    path: UPLOAD_PATH,
-    handler: async (req: IncomingMessage, res: ServerResponse) => {
-      try {
-        if (req.method !== 'POST') {
-          sendJson(res, 405, { error: 'method not allowed' })
-          return
-        }
-        if (!requireWebUi(req, res, '图片落盘仅限 WebUI（client 专用）')) return
-        const raw = await readBody(req, 20 * 1024 * 1024)
-        const body = JSON.parse(raw) as { sessionId?: string; workspace?: string; mediaType?: string; data?: string }
-        const workspace = resolveWorkspace(ctx, { sessionId: body.sessionId, workspace: body.workspace })
-        const root = cccRootForCwd(workspace)
-        if (!root) {
-          sendJson(res, 404, { error: `no CCC found from workspace: ${workspace}` })
-          return
-        }
-        const path = saveImageToTmp(root, body.mediaType ?? '', body.data ?? '')
-        sendJson(res, 200, { path })
-      } catch (err: any) {
-        sendJson(res, 400, { error: err.message ?? String(err) })
-      }
-    },
-  })
-
   // /serenity/file-upload：任意文件落盘（v1.24.1——粘贴非图片文件自动存
   // _tmp/files_from_user/，agent 经 CCC 既有 MSM（pdf-extract/archive-extract 等）自主处理）。
   // client 专属（x-serenity-ui 头）；可执行扩展名拒绝 + 10MB 上限 + CCC 根内写入。
@@ -911,7 +851,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
 
   // /serenity/trajectory-action：轨迹级写动作（置顶/取消置顶/重命名/归档）—— 轨迹行右键菜单的服务端（2026-12-16）。
   //
-  // 闸门三条：只收 WebUI 客户端（`x-serenity-ui`，与 image-upload 同规格）；root 必须是真 CCC 根
+  // 闸门三条：只收 WebUI 客户端（`x-serenity-ui`，与 file-upload 同规格）；root 必须是真 CCC 根
   // （`cccRootForCwd(root) === root`）；dirName 必须是活跃轨迹目录名（无路径分隔、非 `_`/`.` 前缀、
   // 真实存在）。动作集合封闭四值。归档 = 单向移入 `_archived/`，随后清掉它的置顶记录。
   webServer.register({

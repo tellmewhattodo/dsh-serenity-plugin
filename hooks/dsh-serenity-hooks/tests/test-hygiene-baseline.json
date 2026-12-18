@@ -5,7 +5,6 @@
     "api-branch-defaults.test.ts",
     "api-file-upload.test.ts",
     "api-status-api.test.ts",
-    "api-upload.test.ts",
     "api-weixin-login.test.ts",
     "bootstrap.test.ts",
     "browser-domain-skill.test.ts",

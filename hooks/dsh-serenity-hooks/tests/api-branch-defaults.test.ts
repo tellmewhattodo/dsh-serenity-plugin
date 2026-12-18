@@ -27,18 +27,14 @@
  * | ② | `new URL(req.url ?? '/', …)` | **7** | ✅ **实测可达** —— 真 `IncomingMessage` 的 `url` **是可写属性**（探针实测 `urlWritable=true`） |
  * | ③ | 设置/配置缺键兜底（`?? []` ／ `?? false`） | **🔴 原 9 处 → 现 7 处**（2026-10-15：面 E 退役，`?? ACP_HTTP_PORT` / `?? false`(publicAsk) 两处随端点删除） | ✅ 可达（写一份**缺键**配置） |
  * | ④ | 入参/取值兜底（`?? ''` ／ `? : 30` ／ `=== undefined ? …` ／ `?? 'wait'`） | **7** | 🟡 其中 3 处可达（**已在本件覆盖**）、2 处不可达（另一条替身在跑）、1 处取到后会打到真网络、1 处属既有登记 |
- * | ⑤ | `EXT_BY_MEDIA[… ] ?? 'img'` ／ `name.split(…).pop() ?? ''` | **2** | 🔴 **两处都构造上不可达**（各有一个**支配性前置守卫**）⇒ **如实登记，不涂绿** |
+ * | ⑤ | `name.split(…).pop() ?? ''` | **1** | 🔴 **构造上不可达**（`''.split(x).pop()` 恒为 `''`）⇒ **如实登记，不涂绿** |
  *
- * ## 🔴 本件最值钱的产出 = 两条「构造上不可达」的结构取证（族 ⑤）
- * - `surface/http.ts:72` `EXT_BY_MEDIA[mediaType] ?? 'img'`：**不可达**。:60 的
- *   `if (!IMAGE_MEDIA_TYPES.has(mediaType)) throw` 是它的**支配性守卫**，而
- *   `IMAGE_MEDIA_TYPES`（4 个）与 `EXT_BY_MEDIA` 的键**逐一相同** ⇒ 走到 :72 时查表**必命中**。
- *   ⚠️ 顺带更正既有读法：既有 `api-upload.test.ts` 断言 `.jpg$/.webp$/.gif$`，这**不证明**回退可测 ——
- *   它证明的是**表命中**；想走到 `'img'` 得把表或白名单改坏（= 改生产语义）⇒ **不测**。
- * - `surface/http.ts:83` `name.split(/[\\/]/).pop() ?? ''`：**不可达**。`''.split(x).pop()` 恒为 `''`（不是
+ * ## 🔴 本件最值钱的产出 = 「构造上不可达」的结构取证（族 ⑤）
+ * - `surface/http.ts` `name.split(/[\\/]/).pop() ?? ''`：**不可达**。`''.split(x).pop()` 恒为 `''`（不是
  *   `undefined`）⇒ `.pop() === undefined` **永不成立**（本件 B3 用真函数正向钉住这条 ES 语义）。
  *   既有 `api-file-upload.test.ts` 断言 `sanitizeFileName('   ') === 'file'` 走的是**后置**的
  *   `cleaned === '' → 'file'`，与这条 `??` **无关**。
+ * - （2026-12-18 注：图片落盘端点与 `EXT_BY_MEDIA` 查表已按 owner 令删除，原「两处」里的那一条随之消失。）
  *
  * ## 判据纪律（本件用到的高频条）
  * - **⑬ 降级面必须与正控方向成对测**：每条兜底都断言"**另一侧仍在**"（守卫生效 ≠ 端点坏了）。
@@ -53,7 +49,7 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { sanitizeFileName, saveImageToTmp, registerStatusApi } from '../src/surface/http.js'
+import { sanitizeFileName, registerStatusApi } from '../src/surface/http.js'
 import { __setSimpleSourceForTest, defaultSimpleSettings } from '../src/surface/settings.js'
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => unknown
@@ -488,26 +484,7 @@ describe('src/api.ts 族 ④：入参/取值兜底', () => {
  * 本组**不制造假故障**去凑覆盖率；它做的是**正向钉住"那条兜底为什么够不着"**，
  * 这样后人若改动了前置守卫，这里会**红**并提醒重估。
  */
-describe('src/api.ts 族 ⑤：两条兜底的「构造上不可达」结构取证（登记，不涂绿）', () => {
-  it('🔴 `EXT_BY_MEDIA[m] ?? "img"`（:72）不可达：白名单**就是**查表的键集 ⇒ 走到它时必命中', () => {
-    // 判据：所有**能通过** :60 白名单的 mediaType，都必须能在查表里命中（即**永远不落** `'img'`）。
-    // 这里用公开导出的 `saveImageToTmp` 做**正向**取证：4 个合法类型全部产出**真扩展名**。
-    // ⚠️ 这不是"回退可达"，恰恰相反 —— 4/4 命中正是"回退够不着"的证据。
-    const dir = mkdtempSync(join(tmpdir(), 'hooks-api60-img-'))
-    try {
-      const cases: Array<[string, string]> = [
-        ['image/png', '.png'], ['image/jpeg', '.jpg'], ['image/webp', '.webp'], ['image/gif', '.gif'],
-      ]
-      for (const [mediaType, ext] of cases) {
-        const rel = saveImageToTmpForProbe(dir, mediaType)
-        expect(rel.endsWith(ext), `${mediaType} 必须命中查表（.img 只在前置守卫被绕过时才可能出现）`).toBe(true)
-        expect(rel, '回退值 .img 在合法输入下不可达').not.toMatch(/\.img$/)
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
+describe('src/api.ts 族 ⑤：一条兜底的「构造上不可达」结构取证（登记，不涂绿）', () => {
   it('🔴 `name.split(…).pop() ?? ""`（:83）不可达：`pop()` 对任何字符串都**不返回 undefined**', () => {
     // 判据 = **ES 语义**：`''.split(x).pop()` 恒为 `''`（数组恒非空 ⇒ pop 不空手）。
     // 因此 `.pop() ?? ''` 的右侧**只有 pop 返回 undefined 才走**，而它**永不**返回 undefined。
@@ -524,8 +501,3 @@ describe('src/api.ts 族 ⑤：两条兜底的「构造上不可达」结构取�
     }
   })
 })
-
-/** 探针包装：不与生产签名耦合（本组只关心"合法类型是否命中查表"这一条读数） */
-function saveImageToTmpForProbe(root: string, mediaType: string): string {
-  return saveImageToTmp(root, mediaType, Buffer.from('fake-image').toString('base64'))
-}
