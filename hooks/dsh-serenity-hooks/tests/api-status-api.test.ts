@@ -62,6 +62,12 @@ async function bootApi(opts: {
   onCatalogChange?: () => void
   /** 🆕 仅持久化层有的会话（不在进程内）：`sessionPersistence.list()` 的 id → cwd */
   persistedSessionCwdById?: Record<string, string>
+  /** 轨迹归档一并归档载体会话：记录 archiveSession 调用并维护归档集 */
+  archiveSession?: {
+    archivedSessionIds: string[]
+    calls?: Array<{ id: string; stopActivity?: boolean }>
+    throws?: boolean
+  }
 } = {}): Promise<Booted> {
   const handlers = new Map<string, Handler>()
   const routes: string[] = []
@@ -88,6 +94,18 @@ async function bootApi(opts: {
             return hit === undefined ? undefined : { id, path: hit.path, sessionIds: hit.sessionIds }
           },
           list: () => entries.map(([id, v]) => ({ id, path: v.path, sessionIds: v.sessionIds })),
+        }
+      }
+      if (name === 'workspaceRegistry' && opts.archiveSession !== undefined) {
+        const log = opts.archiveSession
+        return {
+          list: () => [],
+          archivedSessionIds: log.archivedSessionIds,
+          archiveSession: async (id: string, o?: { stopActivity?: boolean }) => {
+            if (log.throws === true) throw new Error('archiveSession boom')
+            log.calls?.push({ id, ...(o ?? {}) })
+            if (!log.archivedSessionIds.includes(id)) log.archivedSessionIds.push(id)
+          },
         }
       }
       if (name === 'sessionPersistence' && opts.persistedSessionCwdById !== undefined) {
@@ -596,6 +614,61 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
       expect(pins.pins).toEqual([])
       // 归档后不在活跃清单 ⇒ 再点动作 404
       expect((await post({ root: ccc, dirName, action: 'pin' })).status).toBe(404)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 /serenity/trajectory-action archive：同时归档载体会话（绑定声明 → archiveSession；回读归档集）', async () => {
+    const dirName = '2026-12-18--act--归档双件'
+    const carrier = 'session-carrier-archive-1'
+    const trajDir = join(ccc, 'AGENT_SESSIONS', dirName)
+    mkdirSync(trajDir, { recursive: true })
+    writeFileSync(join(trajDir, 'current.dsh_session_bind'), JSON.stringify({ sessionId: carrier, at: 1, action: 'activate' }))
+    const archiveLog = { archivedSessionIds: [] as string[], calls: [] as Array<{ id: string; stopActivity?: boolean }> }
+    const api = await bootApi({ archiveSession: archiveLog })
+    try {
+      const post = (body: Record<string, unknown>): Promise<RawRes> =>
+        raw({ port: api.port, method: 'POST', path: '/serenity/trajectory-action', headers: UI_HEADERS, body: JSON.stringify(body) })
+      const res = await post({ root: ccc, dirName, action: 'archive' })
+      expect(res.status).toBe(200)
+      const body = JSON.parse(res.body) as { carrierSessionId: string | null; carrierArchive?: { outcome: string } }
+      expect(body.carrierSessionId).toBe(carrier)
+      expect(body.carrierArchive?.outcome).toBe('archived')
+      expect(archiveLog.calls).toEqual([{ id: carrier, stopActivity: true }])
+      expect(archiveLog.archivedSessionIds).toEqual([carrier])
+      expect(existsSync(join(ccc, 'AGENT_SESSIONS', '_archived', dirName))).toBe(true)
+
+      // 无绑定声明 ⇒ 不调宿主归档（carrier 维为 null），轨迹照常归档
+      const plainDir = '2026-12-18--act--无载体'
+      mkdirSync(join(ccc, 'AGENT_SESSIONS', plainDir), { recursive: true })
+      const res2 = await post({ root: ccc, dirName: plainDir, action: 'archive' })
+      expect(res2.status).toBe(200)
+      const body2 = JSON.parse(res2.body) as { carrierSessionId: string | null; carrierArchive?: unknown }
+      expect(body2.carrierSessionId).toBeNull()
+      expect(body2).not.toHaveProperty('carrierArchive')
+      expect(archiveLog.calls).toHaveLength(1)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 /serenity/trajectory-action archive：宿主归档失败时轨迹仍已归档，响应带 failed（不把已归档的轨迹报成 400）', async () => {
+    const dirName = '2026-12-18--act--归档失败降级'
+    const trajDir = join(ccc, 'AGENT_SESSIONS', dirName)
+    mkdirSync(trajDir, { recursive: true })
+    writeFileSync(join(trajDir, 'current.dsh_session_bind'), JSON.stringify({ sessionId: 'session-carrier-fail', at: 1, action: 'activate' }))
+    const api = await bootApi({ archiveSession: { archivedSessionIds: [], throws: true } })
+    try {
+      const res = await raw({
+        port: api.port, method: 'POST', path: '/serenity/trajectory-action', headers: UI_HEADERS,
+        body: JSON.stringify({ root: ccc, dirName, action: 'archive' }),
+      })
+      expect(res.status).toBe(200)
+      const body = JSON.parse(res.body) as { carrierArchive?: { outcome: string; detail?: string } }
+      expect(body.carrierArchive?.outcome).toBe('failed')
+      expect(body.carrierArchive?.detail).toContain('archiveSession boom')
+      expect(existsSync(join(ccc, 'AGENT_SESSIONS', '_archived', dirName))).toBe(true)
     } finally {
       await api.close()
     }

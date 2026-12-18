@@ -146,7 +146,7 @@ export function requestTrajectoryRename(currentName: string): Promise<string | n
 export function confirmTrajectoryArchive(label: string): Promise<boolean> {
   return runDialog({
     title: '归档轨迹',
-    message: `「${label}」将移入 AGENT_SESSIONS/_archived/，不再出现在侧边栏。目录与 SESSION.md 原样保留；归档不可在界面还原（恢复需手工移回）。`,
+    message: `「${label}」将移入 AGENT_SESSIONS/_archived/，其载体会话也会一并归档（不再出现在侧边栏；若正在运行，工作会被停止）。目录与 SESSION.md 原样保留；归档不可在界面还原（恢复需手工移回）。`,
     confirmLabel: '归档',
     danger: true,
   }).then((value) => value !== null)

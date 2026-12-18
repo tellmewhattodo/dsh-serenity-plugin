@@ -29,7 +29,8 @@ import { isCroEnabled } from '../cro/core.js'
 import { hasTrajectoryPrompt } from '../trajectory/prompt.js'
 import { readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
-import { claimBinding, findTrajectoryHolding } from '../trajectory/bind-file.js'
+import { claimBinding, findTrajectoryHolding, readBindDeclaration } from '../trajectory/bind-file.js'
+import { archiveCarrierSession } from '../trajectory/session-archive.js'
 import { readSessionTitle } from '../trajectory/live.js'
 import { listWakes } from '../wake/registry.js'
 import { resolveWakeTarget } from '../wake/scheduler.js'
@@ -906,10 +907,27 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             return
           }
           case 'archive': {
+            const carrierSessionId = readBindDeclaration(join(sessionsRoot(root), dirName))?.sessionId ?? null
             const result = archiveSession(root, dirName, false)
             setTrajectoryPinned(root, dirName, false)
+            const carrierArchive = carrierSessionId === null
+              ? null
+              : await archiveCarrierSession(ctx, carrierSessionId)
+            if (carrierArchive !== null && carrierArchive.outcome !== 'archived' && carrierArchive.outcome !== 'already-archived') {
+              console.warn(
+                `[serenity-hooks] trajectory archive: carrier session ${carrierSessionId} not archived (${carrierArchive.outcome})`
+                + `${carrierArchive.detail === undefined ? '' : `: ${carrierArchive.detail}`}`,
+              )
+            }
             notifyCatalog()
-            sendJson(res, 200, { ok: true, action, dirName, to: result.to })
+            sendJson(res, 200, {
+              ok: true,
+              action,
+              dirName,
+              to: result.to,
+              carrierSessionId,
+              ...(carrierArchive === null ? {} : { carrierArchive }),
+            })
             return
           }
           default:
