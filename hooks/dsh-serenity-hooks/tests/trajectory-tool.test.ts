@@ -42,6 +42,7 @@ vi.mock('../src/trajectory/cleanup.js', async (importOriginal) => {
 
 import { TRAJECTORY_CAPABILITY } from '../src/tools/cognitive-trajectory.js'
 import { hasSessionLogById } from '../src/trajectory/cleanup.js'
+import { pendingRebuildSnapshot } from '../src/trajectory/rebuild.js'
 import { resetActiveSessionStore, COGNITIVE_TRAJECTORY_ACTIONS } from '../src/trajectory/core.js'
 import { BIND_FILENAME, appendBound } from '../src/trajectory/bound.js'
 import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
@@ -718,6 +719,15 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
       const out = (await toolWith(ctx).execute({ action: 'rebuild' }, exec)) as Record<string, unknown>
       expect(out.rerouted).toBeUndefined()
       expect(String(out.instruction)).toContain('Queued clear-and-rebuild')
+    })
+
+    it('🔴 quiet=true ⇒ 回执 instruction 改为「读进度待命」，锚点含 quiet rebuild，pending 带 quiet 标记', async () => {
+      const { ctx, exec } = pair('dsh-quiet-1', null)
+      const out = (await toolWith(ctx).execute({ action: 'rebuild', quiet: true }, exec)) as Record<string, unknown>
+      expect(String(out.instruction)).toContain('Queued idle quiet rebuild')
+      expect(String(out.instruction)).toContain('stay idle')
+      expect(String(out.anchor)).toContain('quiet rebuild')
+      expect(pendingRebuildSnapshot().get('dsh-quiet-1')?.quiet).toBe(true)
     })
   })
 

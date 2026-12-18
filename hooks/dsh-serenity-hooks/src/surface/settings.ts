@@ -69,6 +69,8 @@ interface SimpleConfigFragment {
   // ⚠️ `acpFace?` **已删除**（owner 2026-10-19 裁整面移除 ACP）。旧配置残留 ⇒ 静默忽略。
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）：账号 ／ 订阅表 ／ 主控 ／ 出站白名单 */
   humanChannel?: HumanChannelConfigFragment
+  /** 按 CCC 的生命周期配置（机器级结构化表；CCC 名 = `.serenity` 首行） */
+  cccLifecycle?: Record<string, CccLifecycleConfigFragment>
   // ── 面板层（扁平键；无默认值 ⇒ "未设置"可观测；**0.1.7 起运行期是 `Volatile<T>` 包装**）──
   gatewayEnabled?: PanelBoolean
   // 🔴 v1.49.0：`rebuildEnabled` 面板键已砍掉（超限重建恒开、无总闸；owner 2026-09-26 裁决）
@@ -126,6 +128,8 @@ interface SerenitySimpleSettings {
    *  （退役动作在 P0-2~P0-4；本版**只立机器级面**，旧面照旧）。缺省与归一规则见
    *  `defaultHumanChannelSettings` ／ `humanChannelSettingsFromConfig`。 */
   humanChannel: HumanChannelSettings
+  /** 按 CCC 的生命周期配置（已归一；缺键名 ⇒ 无覆盖 = 回落全局） */
+  cccLifecycle: Record<string, CccLifecycleSettings>
 }
 
 /** 进程级默认（无 Config 可读时的兜底；与 Config 各字段的缺省一致） */
@@ -135,6 +139,7 @@ export function defaultSimpleSettings(): SerenitySimpleSettings {
     rebuildThresholdK: 400,
     croEnabled: true,
     humanChannel: defaultHumanChannelSettings(),
+    cccLifecycle: {},
   }
 }
 
@@ -234,6 +239,80 @@ function nonEmptyText(value: unknown): string | undefined {
   return trimmed === '' ? undefined : trimmed
 }
 
+// ── 按 CCC 的生命周期配置（owner 2026-12-19，实验性 quiet rebuild）──────────────────
+
+/** 一个 CCC 的生命周期配置片段（Config `cccLifecycle[<CCC 名>]`） */
+export interface CccLifecycleConfigFragment {
+  /** 该 CCC 的重建阈值覆盖（K token）；缺省回落全局 `rebuildThresholdK` */
+  rebuildThresholdK?: number
+  /** quiet rebuild 配置；`enabled` 缺省 false，`thresholdK` 缺省 200 */
+  quietRebuild?: { enabled?: boolean; thresholdK?: number }
+}
+/** 归一后的 CCC 生命周期配置 */
+export interface CccLifecycleSettings {
+  rebuildThresholdK?: number
+  quietRebuild: { enabled: boolean; thresholdK: number }
+}
+
+/** quiet rebuild 空闲窗口（分钟）：27 = 实测最短缓存 TTL（opencode-go ~30m）的 90%（owner 2026-12-19 定） */
+export const QUIET_REBUILD_IDLE_MINUTES = 27
+/** quiet rebuild 上下文阈值缺省（K token） */
+export const DEFAULT_QUIET_REBUILD_THRESHOLD_K = 200
+
+/**
+ * `cccLifecycle` 片段 → 运行时归一形态。坏条目跳过（非对象/非数字），不抛错。
+ * @param fragment - Config `cccLifecycle`（可能整个不存在）
+ * @returns CCC 名 → 归一配置（无条目 ⇒ 空对象）
+ */
+export function cccLifecycleSettingsFromConfig(
+  fragment: Record<string, CccLifecycleConfigFragment> | undefined,
+): Record<string, CccLifecycleSettings> {
+  const out: Record<string, CccLifecycleSettings> = {}
+  if (!fragment || typeof fragment !== 'object') return out
+  for (const [name, raw] of Object.entries(fragment)) {
+    if (!raw || typeof raw !== 'object') continue
+    const rebuild = typeof raw.rebuildThresholdK === 'number' && Number.isFinite(raw.rebuildThresholdK)
+      ? raw.rebuildThresholdK
+      : undefined
+    const q = raw.quietRebuild && typeof raw.quietRebuild === 'object' ? raw.quietRebuild : undefined
+    const thresholdK = q && typeof q.thresholdK === 'number' && Number.isFinite(q.thresholdK)
+      ? q.thresholdK
+      : DEFAULT_QUIET_REBUILD_THRESHOLD_K
+    out[name] = {
+      ...(rebuild !== undefined ? { rebuildThresholdK: rebuild } : {}),
+      quietRebuild: { enabled: q?.enabled === true, thresholdK },
+    }
+  }
+  return out
+}
+
+/**
+ * 读某 CCC 的生命周期配置（归一后；无该 CCC 条目 ⇒ undefined）。
+ * @param cccName - CCC 名（`.serenity` 首行）；空 ⇒ undefined
+ */
+export function readCccLifecycle(cccName: string | null | undefined): CccLifecycleSettings | undefined {
+  if (cccName === null || cccName === undefined || cccName === '') return undefined
+  return readSimpleSettings().cccLifecycle?.[cccName]
+}
+
+/**
+ * 该 CCC 的重建阈值（K token）：CCC 覆盖值 → 全局 `rebuildThresholdK` → 400。
+ * @param cccName - CCC 名（`.serenity` 首行）；空 ⇒ 直接用全局值
+ */
+export function resolveRebuildThresholdK(cccName: string | null | undefined): number {
+  const ccc = readCccLifecycle(cccName)
+  if (ccc?.rebuildThresholdK !== undefined) return ccc.rebuildThresholdK
+  return readSimpleSettings().rebuildThresholdK
+}
+
+/**
+ * 该 CCC 的 quiet rebuild 配置：缺省 `{ enabled: false, thresholdK: 200 }`。
+ * @param cccName - CCC 名（`.serenity` 首行）；空 ⇒ 缺省（关）
+ */
+export function resolveQuietRebuild(cccName: string | null | undefined): { enabled: boolean; thresholdK: number } {
+  return readCccLifecycle(cccName)?.quietRebuild ?? { enabled: false, thresholdK: DEFAULT_QUIET_REBUILD_THRESHOLD_K }
+}
+
 /**
  * `humanChannel` 片段 → 运行时归一形态。**优先级：显式值 > 内建缺省**（与 `simpleSettingsFromConfig` 同族）。
  *
@@ -296,6 +375,7 @@ export function simpleSettingsFromConfig(config: SimpleConfigFragment): Serenity
     // ⚠️ 面 E（官方 ACP）的 `acpFace*` 两键**已删除**（owner 2026-10-19 整面退役）⇒ 不进本结构。
     // human-channel（机器级）：结构化表**不经 volatile**（volatile 是面板层开关的约定）
     humanChannel: humanChannelSettingsFromConfig(config.humanChannel),
+    cccLifecycle: cccLifecycleSettingsFromConfig(config.cccLifecycle),
   }
 }
 

@@ -213,6 +213,15 @@ export interface Config {
    * 第三方插件的工具（如 computer_*）在那儿照常露出。这张表把「只给谁用」提到一处。
    */
   hostToolAllocation?: Record<string, string[]>
+  /**
+   * **按 CCC 的生命周期配置**（owner 2026-12-19，实验性）—— 机器级，键 = CCC 名（`.serenity` 首行）。
+   *
+   * 面板「轨迹生命周期」按 CCC 逐项设定后写在这里（同 `hostToolAllocation` 一样是结构化表，
+   * 不标 `.volatile()`）。读取优先级：CCC 值覆盖全局 `rebuildThresholdK`；quiet rebuild 开关
+   * 缺省关。读侧唯一入口 = `surface/settings.ts` 的 `resolveRebuildThresholdK` /
+   * `resolveQuietRebuild`。
+   */
+  cccLifecycle?: Record<string, CccLifecycleConfig>
   // ── 设置面板层（扁平键）────────────────────────────────────────────────
   // 🔴 这些键是**旧 `settings.yaml` 的段名/字段名，故意原样保留**（v1.47 A 案）：
   //    0.1.7 起设置页由「profile 条目 Config」投影而来，而本插件条目 id 逐字 = `serenity-hooks`
@@ -276,6 +285,25 @@ export const humanChannelSubscriptionSchema: SchemaOf<HumanChannelSubscriptionCo
 /** 宿主级按轨迹分配 schema（行形状 = `Record<string, string[]>`）；TS2742：须显式标注 */
 export const hostToolAllocationSchema: SchemaOf<Record<string, string[]>> = z.dict(z.array(z.string())).default({})
 
+/**
+ * 一个 CCC 的生命周期配置（`cccLifecycle[<CCC 名>]`；CCC 名 = `.serenity` 首行）。
+ * 缺省不写 `rebuildThresholdK` ⇒ 回落全局面板值；`quietRebuild` 缺省关（实验性功能）。
+ */
+export interface CccLifecycleConfig {
+  /** 该 CCC 的重建阈值覆盖（K token）；缺省回落全局 `rebuildThresholdK` */
+  rebuildThresholdK?: number
+  /** 该 CCC 的 quiet rebuild（空闲重建）配置 */
+  quietRebuild?: { enabled?: boolean; thresholdK?: number }
+}
+/** 按 CCC 的生命周期配置 schema（TS2742：须显式标注） */
+export const cccLifecycleSchema: SchemaOf<Record<string, CccLifecycleConfig>> = z.dict(z.object({
+  rebuildThresholdK: z.number().min(50).max(4000),
+  quietRebuild: z.object({
+    enabled: z.boolean(),
+    thresholdK: z.number().min(10).max(2000),
+  }),
+})).default({})
+
 export const Config = z.object({
   serenityConfigPaths: z.array(z.string()).default([...DEFAULT_SERENITY_CONFIG_PATHS]),
   tools: z.boolean().default(true),
@@ -321,6 +349,8 @@ export const Config = z.object({
   }),
   // 🔴 宿主级按轨迹分配（owner 2026-12-18）—— **机器级**（插件 Config）；**不是**面板 volatile 键。
   hostToolAllocation: hostToolAllocationSchema,
+  // 按 CCC 的生命周期配置（owner 2026-12-19，实验性）—— 机器级结构化表；面板写入。
+  cccLifecycle: cccLifecycleSchema,
   // ── 设置面板层（v1.47 A 案；**v1.47.2 起补 `.volatile()`**）：旧 `settings.yaml` 的扁平键，**刻意无默认值** ──
   // 无默认 ⇒ "用户没设过"在**语义上**是 `undefined` ⇒ 部署层（嵌套段）才有机会生效。
   // 🔴 **必须标 `.volatile()`**（0.1.7 设置面硬约定）：宿主 `settings.describe()` 只收录

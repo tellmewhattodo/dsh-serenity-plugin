@@ -333,7 +333,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         return invalid(`trajectory: unknown subcommand: ${sub} (${TRAJECTORY_ACTIONS.join('|')})`)
       }
       const p = parseArgs(args.slice(1), {
-        bool: ['--force', '--dry-run', '--reply-requested'],
+        bool: ['--force', '--dry-run', '--reply-requested', '--quiet'],
         value: ['--name', '--id', '--desc', '--issue', '--goal', '--note', '--target', '--at', '--message'],
       })
       if (typeof p === 'string') return invalid(`trajectory ${sub}: ${p}`)
@@ -352,6 +352,10 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       if (p.flags.has('--force')) a.force = true
       if (p.flags.has('--dry-run')) a.dryRun = true
       if (p.flags.has('--reply-requested')) a.replyRequested = true
+      if (p.flags.has('--quiet')) {
+        if (sub !== 'rebuild') return invalid(`trajectory ${sub}: option --quiet is only supported by rebuild`)
+        a.quiet = true
+      }
       // 位置参数的约定（与 flags 并存；显式 flag 优先）
       if (sub === 'show' || sub === 'use' || sub === 'archive') {
         if (a.name === undefined && pos[0] !== undefined) a.name = pos[0]

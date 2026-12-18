@@ -89,6 +89,7 @@ export function buildRebuildAnchor(
   activeMdPath: string,
   protocolMessages: string[] = DEFAULT_FAKE_INITIAL_MESSAGES,
   focus?: string | null,
+  quiet = false,
 ): string {
   const rel = activeMdPath.startsWith(root) ? activeMdPath.slice(root.length + 1) : activeMdPath
   // 交接便签（2026-11-16 裁定）：住 `LOG/LOG.md` 的 `## Handover note` 节，**不另立文件**。
@@ -105,16 +106,22 @@ export function buildRebuildAnchor(
       : null
   const focusLine = sanitizeFocusLine(focus)
   const lines = [
-    `${eventToken('rebuild')} The conversation has been cleared and rebuilt (Ship of Theseus: the carrier is replaced, the cognitive trajectory continues).`,
+    quiet
+      ? `${eventToken('rebuild')} The conversation has been cleared and rebuilt while idle (quiet rebuild: the carrier is replaced, the cognitive trajectory continues).`
+      : `${eventToken('rebuild')} The conversation has been cleared and rebuilt (Ship of Theseus: the carrier is replaced, the cognitive trajectory continues).`,
     '',
     ...protocolMessages.flatMap((text) => [stripAckSuffix(text), '']),
-    sessionName !== '' ? `Continue the work of ${sessionName}.` : 'Continue the current work.',
+    quiet
+      ? 'This was an idle quiet rebuild. Read the persistent trajectory state, then stand by — do not resume work until the user writes.'
+      : sessionName !== '' ? `Continue the work of ${sessionName}.` : 'Continue the current work.',
     ...(sessionLine ? [sessionLine] : []),
     // v1.24.11 规范行：与 `session use` 上下文同格式（SESSION.md path:）——路径独立成行，
     // 恢复机制（parseSessionContextFromEvents）从 events 解析路径即可恢复，无需 [SESSION CONTEXT] 标记
     `- Persistent cognitive trajectory — SESSION.md path: ${rel}`,
     `  (the cognitive trajectory's persistent body — stays in place through rebuilds)`,
-    `- Read that SESSION.md first (goal/decisions/progress/unresolved), then continue from the last checkpoint.`,
+    quiet
+      ? '- Read that SESSION.md first (goal/decisions/progress/unresolved), then stay idle — do not take actions.'
+      : '- Read that SESSION.md first (goal/decisions/progress/unresolved), then continue from the last checkpoint.',
     // 交接便签（2026-11-16 裁定）：住 `LOG/LOG.md` 的 `## Handover note` 节。
     // 🔴 提示**先读当前代、再读被冻结的上一代** —— 轮转把整份 LOG `mv` 走时，
     //    在办状态可能还留在上一代里，只指当前代会读到空白。
@@ -224,6 +231,8 @@ interface PendingRebuild {
   focus?: string
   /** 排队时间（防陈旧队列误清空——超时丢弃） */
   queuedAt: number
+  /** quiet rebuild（空闲经济重建；owner 2026-12-19）：turn-stopping 后 steer 文案改为「读进度待命」 */
+  quiet?: boolean
 }
 
 const pendingRebuilds = new Map<string, PendingRebuild>()
@@ -273,11 +282,16 @@ interface RebuildDiagState {
    * 而"0"看起来像"没发生过"。这正是「零不需要证据就能写出来」那一类失效。
    */
   supersededCount: number
+  /** quiet rebuild（空闲经济重建）排队次数 —— 与普通 rebuild 分开计数，供观测 */
+  quietQueuedCount: number
+  /** quiet rebuild 真正执行（surface replace 成功）次数 */
+  quietRebuiltCount: number
 }
 
 let diagState: RebuildDiagState = {
   lastTs: '', lastSessionId: '', lastEvent: '',
   queueCount: 0, rebuiltCount: 0, droppedCount: 0, failedCount: 0, supersededCount: 0,
+  quietQueuedCount: 0, quietRebuiltCount: 0,
 }
 
 function writeRebuildDiag(root: string, entry: { sessionId: string; event: string; detail?: string }): void {
@@ -286,8 +300,10 @@ function writeRebuildDiag(root: string, entry: { sessionId: string; event: strin
     mkdirSync(dir, { recursive: true })
     const file = join(dir, '.rebuild-diag.json')
     const s = diagState
-    if (entry.event === 'queued') s.queueCount += 1
-    if (entry.event === 'rebuilt') s.rebuiltCount += 1
+    if (entry.event === 'queued' || entry.event === 'queued-quiet') s.queueCount += 1
+    if (entry.event === 'queued-quiet') s.quietQueuedCount += 1
+    if (entry.event === 'rebuilt' || entry.event === 'rebuilt-quiet') s.rebuiltCount += 1
+    if (entry.event === 'rebuilt-quiet') s.quietRebuiltCount += 1
     if (entry.event === 'ttl-dropped') s.droppedCount += 1
     if (entry.event === 'failed') s.failedCount += 1
     if (entry.event === 'superseded') s.supersededCount += 1
@@ -315,7 +331,7 @@ export function pendingRebuildSnapshot(): ReadonlyMap<string, PendingRebuild> {
  */
 export async function queueRebuild(
   ctx: Context,
-  opts: { root: string; note?: string; agentCwd: string; dshSessionId: string },
+  opts: { root: string; note?: string; agentCwd: string; dshSessionId: string; quiet?: boolean },
 ): Promise<RebuildResult> {
   // 🔴 v1.49.0（owner 2026-09-26 裁决）：原「总闸」`rebuild.enabled=false` 的拒绝分支**已砍掉** ——
   // 超限重建恒开、无闸。要调敏感度改阈值（`rebuildThresholdK`），不再有"整体关掉"这个态。
@@ -345,7 +361,8 @@ export async function queueRebuild(
   const sessionName = getActiveSessionInfo(dshSessionId)?.sessionId ?? sessionNameFromMdPath(mdPath)
   // v1.29.2（R1）：note → 任务焦点（单行化+截断在 buildRebuildAnchor/sanitizeFocusLine 内做）
   const focus = note && note.trim() !== '' ? note : undefined
-  const anchor = buildRebuildAnchor(root, sessionName, mdPath, DEFAULT_FAKE_INITIAL_MESSAGES, focus)
+  const quiet = opts.quiet === true
+  const anchor = buildRebuildAnchor(root, sessionName, mdPath, DEFAULT_FAKE_INITIAL_MESSAGES, focus, quiet)
 
   // U1（方案 v1.0）：rebuild 排队时持久化绑定（action: rebuild）——权威绑定随会话日志
   // 存续跨 rebuild（同一 dsh 会话 id 日志保留）；post-rebuild 恢复读 last bound 即此记录。
@@ -394,8 +411,8 @@ export async function queueRebuild(
         + '(its rebuild will never run; with LOG rotation this used to cost one whole generation per replacement)',
     })
   }
-  pendingRebuilds.set(dshSessionId, { anchor, mdPath, focus, queuedAt: Date.now() })
-  writeRebuildDiag(root, { sessionId: dshSessionId, event: 'queued' })
+  pendingRebuilds.set(dshSessionId, { anchor, mdPath, focus, queuedAt: Date.now(), ...(quiet ? { quiet: true } : {}) })
+  writeRebuildDiag(root, { sessionId: dshSessionId, event: quiet ? 'queued-quiet' : 'queued' })
   return { queued: true, anchor, sessionMdPath: mdPath }
 }
 
@@ -563,22 +580,28 @@ export function registerRebuildTurnHook(ctx: Context): void {
         //    ⚠️ 失败方向：轮转失败**不**回滚重建、不**让重建失败**（重建救上下文，归档次要）；
         //       但必须**说出来**（⛔ 不静默）。
         rotateLogAfterRebuild(pending.mdPath)
+        const quiet = pending.quiet === true
         // v1.22.5 自动继续：steer 到 next-step 队列 → turn 循环 nextStep 非空不 break →
         // 模型在同轮内自动消费该指令，读取 SESSION.md 从上次进度继续（无需用户手工输入）
         // 🔴 **DII M2 · 注入点 #9**（2026-11-04）：改走 `deliver()`。
         //    `delivery:'wake-now'` ⇒ 通道由 deliver 选（steer），行为零变更。
+        // 🔴 quiet rebuild（owner 2026-12-19）：仍然 steer，文案改为「读轨迹进度并保持不动作」。
         deliver(
           makeInjection({
             origin: 'acc',
             form: 'instructions',
-            summary: 'rebuild 后自动继续',
-            text: `${eventToken('rebuild')} The conversation has been cleared and rebuilt. Follow the anchor instructions above now: read the persistent cognitive trajectory (SESSION.md) and continue the work automatically from the last checkpoint.`,
+            summary: quiet ? 'rebuild 后读进度待命' : 'rebuild 后自动继续',
+            text: quiet
+              ? `${eventToken('rebuild')} The conversation has been cleared and rebuilt (idle quiet rebuild). Read the trajectory progress (SESSION.md / LOG handover note) now, then stay idle — do not take further actions and do not resume work; wait for the user's next request.`
+              : `${eventToken('rebuild')} The conversation has been cleared and rebuilt. Follow the anchor instructions above now: read the persistent cognitive trajectory (SESSION.md) and continue the work automatically from the last checkpoint.`,
             delivery: 'wake-now',
           }),
           agent,
         )
-        writeRebuildDiag(resolveSerenityRootFor(agent), { sessionId: id, event: 'rebuilt' })
-        console.log(`[serenity-hooks] cognitive_trajectory rebuild executed with auto-continue (turn ${payload.turn ?? '?'} ended): ${id}`)
+        writeRebuildDiag(resolveSerenityRootFor(agent), { sessionId: id, event: quiet ? 'rebuilt-quiet' : 'rebuilt' })
+        console.log(
+          `[serenity-hooks] cognitive_trajectory rebuild executed ${quiet ? 'quiet (read + stand by)' : 'with auto-continue'} (turn ${payload.turn ?? '?'} ended): ${id}`,
+        )
       } else {
         // surface 空（无节点可清）——极罕见；记录诊断
         writeRebuildDiag(resolveSerenityRootFor(agent), { sessionId: id, event: 'empty-surface' })

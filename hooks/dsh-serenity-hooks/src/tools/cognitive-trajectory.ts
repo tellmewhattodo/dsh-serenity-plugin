@@ -364,6 +364,8 @@ export interface TrajectoryArgs {
   goal?: string
   force?: boolean
   dryRun?: boolean
+  /** rebuild: idle quiet rebuild — steer afterwards asks the model to read progress and stay idle */
+  quiet?: boolean
   target?: string
   at?: string
   message?: string
@@ -419,7 +421,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         'list (inventory + stats) / show (a code, dir name, or fuzzy keyword) /',
         'create (new trajectory; --id sets its code, --name sets its display name in name.md. Activates itself when you have no binding, otherwise leaves your binding untouched and tells you how to activate it) /',
         'use (activate context for THIS conversation; refuses if this session already carries another trajectory — no override) /',
-    'rebuild (clear-and-rebuild current conversation — optional --note sets the task focus for the rebuilt self) /',
+    'rebuild (clear-and-rebuild current conversation — optional --note sets the task focus for the rebuilt self; --quiet marks it as an idle quiet rebuild: the steer then asks you to read the trajectory progress and stay idle instead of continuing work) /',
         'archive (move a trajectory to the archived area; one-way, refuses to overwrite, content untouched — --dryRun previews).',
         'DELIVERY (sends one message to ANOTHER cognitive trajectory; your binding is unchanged):',
         'send-now (deliver RIGHT NOW; the target needs no prior setup — if it has no live session, one is created and bound automatically) /',
@@ -436,6 +438,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
     name: { type: 'string', description: 'show/use/archive/uid identifier (a trajectory code S### or custom code / dir name / legacy UID / fuzzy keyword); create: the trajectory display name written to name.md (≤80 chars, single line)' },
     uid: { type: 'string', description: `uid: READ-ONLY legacy field. Omit to read a trajectory's legacy ${UID_FILENAME}. Passing any value is REJECTED — setting one is retired; the code is the identity now.` },
     note: { type: 'string', description: 'rebuild: task focus ≤200 chars for the rebuilt self — what to work on next (short, no history; SESSION.md holds the full history). Injected as "- Task focus: …" into the rebuild anchor.' },
+    quiet: { type: 'boolean', description: 'rebuild: idle quiet rebuild — after the rebuild the steer asks you to read the trajectory progress (SESSION.md / LOG handover) and stay idle; do not continue work.' },
     desc: { type: 'string', description: 'create: short description (any language, ≤5 words; mutually exclusive with issue). 🔴 AUTHORIZATION: create is user-intent-driven — do not create a trajectory the user did not ask for (see the tool description).' },
     id: { type: 'string', description: 'create: the trajectory CODE to assign (its stable unique identity — this is what you later pass as name/target). Omit to auto-assign S###. Allowed [A-Za-z0-9._-], starts alphanumeric, ≤64, must NOT contain Chinese or "--" (that is the dir-name separator); must not collide with an active trajectory code.' },
     issue: { type: 'string', description: 'create: ticket number (e.g. apaas-26116; dir named YYYY-MM-DD--<issue>; mutually exclusive with desc)' },
@@ -729,13 +732,16 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
           note: args.note as string | undefined,
           agentCwd: agentCwdFor(exec),
           dshSessionId,
+          quiet: args.quiet === true,
         })
         return {
           ok: true,
           queued: result.queued,
           anchor: result.anchor,
           sessionMdPath: result.sessionMdPath,
-          instruction: 'Queued clear-and-rebuild: when this turn ends, the same conversation will be cleared and injected with the "continue the work" anchor (fake-initial-turns protocol body included), then auto-continue — no manual input needed; resume from SESSION.md at that point.',
+          instruction: args.quiet === true
+            ? 'Queued idle quiet rebuild: when this turn ends, the same conversation will be cleared and injected with the idle anchor; the steer will ask you to read the trajectory progress and stay idle — do not continue work.'
+            : 'Queued clear-and-rebuild: when this turn ends, the same conversation will be cleared and injected with the "continue the work" anchor (fake-initial-turns protocol body included), then auto-continue — no manual input needed; resume from SESSION.md at that point.',
         }
       }
       case 'archive': {

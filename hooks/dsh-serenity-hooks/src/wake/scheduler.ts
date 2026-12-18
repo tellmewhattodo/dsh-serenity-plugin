@@ -29,7 +29,9 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { basename, join } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { hostname } from 'node:os'
-import { findSession, parseTrajectoryCode, sessionsRoot, trajectoryDescOf } from '../trajectory/core.js'
+import { findSession, parseTrajectoryCode, sessionEvents, sessionsRoot, trajectoryDescOf } from '../trajectory/core.js'
+import { listBindDeclarations } from '../trajectory/bind-file.js'
+import { readCccName } from '../kernel/ccc.js'
 import { buildCarrierOpening, deliverCarrierOpening } from '../trajectory/user-carrier.js'
 import { listBoundSessionIds, appendBound, carrierState } from '../trajectory/bound.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
@@ -49,7 +51,8 @@ import {
 import { isSubagentSession } from '../trajectory/user-quotes.js'
 import { hostAgents, hostService, hostSessions } from '../host/access.js'
 import { registerDisposer } from '../host/effect.js'
-import { readSimpleSettings } from '../surface/settings.js'
+import { readSimpleSettings, resolveQuietRebuild, QUIET_REBUILD_IDLE_MINUTES } from '../surface/settings.js'
+import { readContextPressure } from '../seams/cognitive-trajectory-lifecycle.js'
 import { createClock, type ClockOptions, type ClockRuntime } from './clock.js'
 import { listCccs } from '../kernel/ccc-roots.js'
 import { isoLocal, localHuman } from '../kernel/time.js'
@@ -1365,6 +1368,7 @@ async function runWakeTick(ctx: unknown): Promise<string[]> {
       // 🔴 注册表读坏**不连带停掉 CRO**（两者是**并列**的唤起来源，设计 §6.2）：
       //   以空表（= "无在办条目"）继续 CRO 阶段，否则一个坏 JSON 会让 CRO 也一起静默。
       await runCroPhase(ctx, root, [], log)
+      await runQuietRebuildPhase(ctx, root, log, new Set())
       continue
     }
     const { due, expired } = splitDueWakes(registry, Date.now(), WAKE_CATCH_UP_MS)
@@ -1403,7 +1407,9 @@ async function runWakeTick(ctx: unknown): Promise<string[]> {
     await runCroPhase(ctx, root, registry.entries, log)
     // 🔴 A104-C′：容器级中断兜底（**在所有轨迹级唤起来源之后**跑）
     //    —— 这样"某条轨迹已经叫过并恢复了"的会话，在扫描时已带 `turn/start` ⇒ 天然不重复。
-    await runInterruptedSafetyNet(ctx, root, log)
+    const safetyInjected = await runInterruptedSafetyNet(ctx, root, log)
+    // quiet rebuild 阶段（owner 2026-12-19，实验性）：空闲经济重建 —— 放最后，避开刚被叫醒的会话
+    await runQuietRebuildPhase(ctx, root, log, safetyInjected)
   }
   return log
 }
@@ -1461,7 +1467,8 @@ function agentSessionKindOf(agent: unknown): SubagentVerdict {
   return fromSession !== 'unknown' ? fromSession : sessionKindOf(agent)
 }
 
-async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]): Promise<void> {
+async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]): Promise<Set<string>> {
+  const injected = new Set<string>()
   // 🔴 **A106：本拍编号 —— 必须先取，且要分清是哪一种拍**
   //
   // `wakeSchedulerState().ticks` = **已完成**拍数（工厂在 body 之后记账）⇒ 此刻是第 `ticks+1` 拍。
@@ -1528,7 +1535,7 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
         `· ${root}: 中断兜底 ${tickTag} → 扫 ${scan.scanned} 个 · 命中 0` +
           ` · 排除在跑 ${liveIds.size} 个 · 跳过 ${scan.skipped} ⇒ 无需注入`,
       )
-      return
+      return injected
     }
 
     /** textFor 在 resolveAgent 之后才被调用；用 Map 把判定带回日志行（失败路径缺省 unknown）。 */
@@ -1575,7 +1582,10 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
           continue
         }
         const out = await resumeOne(hit)
-        if (out.ok) safetyNetLastInject.set(hit.sessionId, { at: Date.now(), turn: hit.turn })
+        if (out.ok) {
+          safetyNetLastInject.set(hit.sessionId, { at: Date.now(), turn: hit.turn })
+          injected.add(hit.sessionId)
+        }
         const kind = kindByHit.get(hit.sessionId) ?? 'unknown'
         const kindNote =
           kind === 'subagent' ? '（subagent 会话）' : kind === 'unknown' ? '（subagent 判定不可得）' : ''
@@ -1590,6 +1600,7 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
   } catch (err) {
     log.push(`· ${root}: 中断兜底 ${tickTag} 整体失败（已忽略，不影响既有链路）：${String((err as Error)?.message ?? err)}`)
   }
+  return injected
 }
 
 /**
@@ -1603,6 +1614,174 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
  *    `live ∧ ¬running` 恰是「已载入、但上一轮被打断」那一类，**它最该被接走**；
  *    加回来就是把最该救的那一格重新排除掉。
  */
+
+// ── quiet rebuild（空闲经济重建；owner 2026-12-19，实验性）──────────────────────
+
+/**
+ * 触发投放的提示正文（纯函数，可单测）。
+ * @param idleMinutes - 已空闲分钟数
+ * @param projectedTokens - 当前上下文的 projected tokens
+ * @param thresholdK - 该 CCC 配置的 quiet rebuild 阈值（K token）
+ */
+export function buildQuietRebuildPrompt(idleMinutes: number, projectedTokens: number, thresholdK: number): string {
+  const tokensK = Math.round(projectedTokens / 1000)
+  return [
+    `[ACC automatic · idle quiet rebuild] this trajectory has been idle for ${idleMinutes} minutes and its context is about ${tokensK}k tokens (quiet rebuild threshold ${thresholdK}k).`,
+    'Write any progress not yet recorded into SESSION.md / LOG handover note, then call `trajectory rebuild --quiet` (serenity_bash) and stop.',
+    'Do not start other work.',
+  ].join('\n')
+}
+
+/** 一次空闲期只注入一次：键 = sessionId，值 = 注入时最后事件时间（lastEventAt） */
+const quietRebuildLatch = new Map<string, number>()
+
+/** 测试：清空 quiet rebuild 的 latch（进程级状态，用例之间必须复位） */
+export function __resetQuietRebuildLatchForTest(): void {
+  quietRebuildLatch.clear()
+}
+
+/** 会话最后一条带 time 的事件的时间（ms）；读不到 ⇒ null */
+function lastEventTimeOf(session: unknown): number | null {
+  const events = sessionEvents<{ time?: number }>(session)
+  for (let i = events.length - 1; i >= 0; i--) {
+    const t = events[i]?.time
+    if (typeof t === 'number' && Number.isFinite(t)) return t
+  }
+  return null
+}
+
+/**
+ * quiet rebuild 阶段（空闲经济重建；owner 2026-12-19，实验性）。
+ *
+ * 判据（全部 AND）：该 CCC 的 `cccLifecycle[<CCC名>].quietRebuild.enabled === true`；
+ * 已绑定载体；无 pending 唤醒；不在跑（`listRunningSessionIds` ＋ `agent.status`）；
+ * 非 subagent；最后事件距今 ≥ 27 分钟；`contextPressure.projectedTokens ≥ thresholdK*1000`；
+ * 同一空闲期未注入过（latch = sessionId → 注入时的 lastEventAt）。
+ *
+ * 命中 ⇒ 以 ACC origin 的 followup 消息注入提示（模型据此补记账 + `trajectory rebuild --quiet`）。
+ * 一次空闲期只注入一次；不重试（出现新事件后 latch 自然失效）。观测：每拍一行摘要 + 跳过原因分布。
+ */
+async function runQuietRebuildPhase(
+  ctx: unknown,
+  root: string,
+  log: string[],
+  safetyInjected: Set<string>,
+): Promise<void> {
+  try {
+    const quiet = resolveQuietRebuild(readCccName(root))
+    if (!quiet.enabled || quiet.thresholdK <= 0) return
+    const sessions = hostSessions(ctx)
+    const agents = hostAgents(ctx)
+    if (!sessions?.get || !agents?.get) return
+    const idleMs = QUIET_REBUILD_IDLE_MINUTES * 60_000
+    const { registry } = loadWakeRegistry(root)
+    const pendingTargets = new Set<string>(
+      registry.entries.filter((e) => e.state === 'pending').map((e) => e.target),
+    )
+    const liveIds = new Set<string>(listRunningSessionIds(Date.now()))
+    const now = Date.now()
+    let scanned = 0
+    let injected = 0
+    const skips: Record<string, number> = {}
+    const skip = (reason: string): void => {
+      skips[reason] = (skips[reason] ?? 0) + 1
+    }
+
+    for (const { dirName, decl } of listBindDeclarations(sessionsRoot(root))) {
+      scanned += 1
+      const sessionId = decl.sessionId
+      const code = parseTrajectoryCode(dirName)
+      if (pendingTargets.has(dirName) || (code !== null && pendingTargets.has(code))) {
+        skip('pending-wake')
+        continue
+      }
+      if (safetyInjected.has(sessionId)) {
+        skip('interrupted-injected')
+        continue
+      }
+      if (liveIds.has(sessionId)) {
+        skip('running')
+        continue
+      }
+      const session = sessions.get(sessionId)
+      if (session === undefined) {
+        skip('not-loaded')
+        continue
+      }
+      if (isSubagentSession(session)) {
+        skip('subagent')
+        continue
+      }
+      const agent = agents.get(sessionId) as
+        | { status?: string; followup?: (m: unknown) => void; steer?: (m: unknown) => void }
+        | undefined
+      if (agent === undefined) {
+        skip('not-loaded')
+        continue
+      }
+      if (agent.status === 'running') {
+        skip('running')
+        continue
+      }
+      const lastAt = lastEventTimeOf(session)
+      if (lastAt === null) {
+        skip('no-events')
+        continue
+      }
+      const idleFor = now - lastAt
+      if (idleFor < idleMs) {
+        skip('idle-below')
+        continue
+      }
+      if (quietRebuildLatch.get(sessionId) === lastAt) {
+        skip('latched')
+        continue
+      }
+      const pressure = readContextPressure(ctx, session)
+      if (pressure === null || pressure.projectedTokens < quiet.thresholdK * 1000) {
+        skip('context-below')
+        continue
+      }
+      const text = buildQuietRebuildPrompt(Math.round(idleFor / 60_000), pressure.projectedTokens, quiet.thresholdK)
+      const msg = toMessage(
+        makeInjection({
+          origin: 'acc',
+          form: 'instructions',
+          summary: 'idle quiet rebuild',
+          text,
+          delivery: 'wake-now',
+        }),
+      )
+      try {
+        if (typeof agent.followup === 'function') {
+          agent.followup(msg)
+        } else if (typeof agent.steer === 'function') {
+          agent.steer(msg)
+        } else {
+          skip('inject-failed')
+          log.push(`· ${root}: quiet rebuild ${sessionId} → 未注入（agent 既无 followup 也无 steer）`)
+          continue
+        }
+      } catch (err) {
+        skip('inject-failed')
+        log.push(`· ${root}: quiet rebuild ${sessionId} → 注入抛错（已忽略）：${String((err as Error)?.message ?? err)}`)
+        continue
+      }
+      quietRebuildLatch.set(sessionId, lastAt)
+      injected += 1
+      log.push(
+        `· ${root}: quiet rebuild ${sessionId}（${dirName}）→ 已注入（空闲 ${Math.round(idleFor / 60_000)}m · 上下文 ${Math.round(pressure.projectedTokens / 1000)}k）`,
+      )
+    }
+    const skipText = Object.entries(skips).map(([k, v]) => `${k} ${v}`).join(' · ')
+    log.push(
+      `· ${root}: quiet rebuild → 扫 ${scanned} 条绑定 · 注入 ${injected}` +
+        (skipText === '' ? '' : ` · 跳过 [${skipText}]`),
+    )
+  } catch (err) {
+    log.push(`· ${root}: quiet rebuild 阶段整体失败（已忽略，不影响既有链路）：${String((err as Error)?.message ?? err)}`)
+  }
+}
 
 /**
  * 装配调度器（index.ts apply 调用）：5min tick + 生命周期 disposer +

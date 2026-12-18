@@ -24,10 +24,10 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { existsSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { hostService } from '../host/access.js'
-import { loadSerenityConfig } from '../kernel/ccc.js'
+import { loadSerenityConfig, readCccName } from '../kernel/ccc.js'
 import { agentCwdFor, cccRootForCwd } from '../kernel/ccc-roots.js'
 import { makeInjection, toMessage } from '../kernel/injection.js'
-import { readSimpleSettings } from '../surface/settings.js'
+import { resolveRebuildThresholdK } from '../surface/settings.js'
 import { trajectoryConstraintParticipates } from '../trajectory/session.js'
 import { getActiveSessionInfo } from '../trajectory/core.js'
 import { readLastBound } from '../trajectory/bound.js'
@@ -168,7 +168,7 @@ export function handoverReminderText(escalated = false): string {
 
 /** 读取会话 contextPressure 投影（sessionProjections 可选服务；未装配返回 null） */
 export function readContextPressure(
-  ctx: Context,
+  ctx: unknown,
   session: unknown,
 ): { projectedTokens: number; contextWindow: number | undefined } | null {
   try {
@@ -472,7 +472,7 @@ export function registerKeeper(ctx: Context, opts: KeeperRegistration = {}): voi
     if (participatesRebuild) {
       const session = (exec as { agent?: { session?: unknown } }).agent?.session
       if (session) {
-        const thresholdK = readSimpleSettings().rebuildThresholdK
+        const thresholdK = resolveRebuildThresholdK(readCccName(root))
         const pressure = readContextPressure(ctx, session)
         const contextOver = pressure !== null && pressure.projectedTokens > 0
           && pressure.projectedTokens >= thresholdK * 1000

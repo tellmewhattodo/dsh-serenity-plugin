@@ -32,7 +32,7 @@
 
 import { basename } from 'node:path'
 import { hostService, hostSessions } from '../host/access.js'
-import { findSerenityRoot } from './ccc.js'
+import { findSerenityRoot, readCccName } from './ccc.js'
 
 // ── L1：agent/exec → cwd → 根 ──
 
@@ -93,6 +93,11 @@ export interface CccEntry {
   root: string
   /** 目录名（展示用） */
   name: string
+  /**
+   * CCC 名（`.serenity` 首行；机器级配置 `cccLifecycle` 按它做键）。
+   * 缺 `.serenity` 内容 ⇒ 回落目录名 —— 与 `readCccName` 的消费口径一致。
+   */
+  cccName: string
   /**
    * 该 CCC 的 轨迹约束 列表（**轨迹编码**；新模型里编码即身份）。
    * ⚠️ **仅 `withRoles: true` 时非空**；缺省 `false` ⇒ 恒为 `[]` 且**不扫
@@ -225,6 +230,7 @@ export async function listCccs(ctx: unknown, opts: ListCccsOptions = {}): Promis
   return c.roots.map((root) => ({
     root,
     name: basename(root) || root,
+    cccName: readCccName(root) ?? (basename(root) || root),
     roles: rolesOf ? rolesOf(root) : [],
   }))
 }

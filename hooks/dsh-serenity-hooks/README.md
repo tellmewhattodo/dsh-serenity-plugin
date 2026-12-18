@@ -230,7 +230,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `msm [--help <name>] [name] [args...]` | 跑一个已注册的小工具（无参 = 目录，`--help` = 用法） |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | 凭据与本地偏好（`localstore.json`） |
 | `skill <guide\|create\|check\|review\|index\|status>` | 增强型技能的创建器 |
-| `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | 认知轨迹：建／看／切换／原地重建／归档／**未来某刻唤醒**（`send-later`）／**即时递话**（`send-now`） |
+| `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | 认知轨迹：建／看／切换／原地重建（`rebuild --quiet` = 空闲静默重建：重建后读进度待命，不自动续工）／归档／**未来某刻唤醒**（`send-later`）／**即时递话**（`send-now`） |
 | `admin <config\|msm> <action>` | 机务舱：`config`（说明目录／轨迹约束／当前配置）＋ `msm`（注册表管理） |
 | `diagram '<source>' [--width N] [--name X]` | 标签源码 → 图，进程内光栅化并贴进对话（不起浏览器、不落文件） |
 | `browser <action> [--slot b1] [--flag value]` | 浏览器槽位管理器（最多 20 个独立 Chrome）＋ 页面操作＋扩展：`acquire`/`release`/`list` 等槽位动作与 `open`/`goto`/`ax`/`shot`/`click` 等页面动作；`help browser` 列全 30 个动作。槽位有归属、有状态；忘了归还时看守会提醒占用它的会话 |
@@ -297,6 +297,26 @@ CCC 名取该 CCC `.serenity` 首行。非 CCC 会话、未绑定轨迹的会话
 ### 4.6 运行态诊断
 
 `dashboard diag`（常开可见，无需任何声明）：live 会话／唤醒时钟／CRO 已启用轨迹／唤醒注册表（未来与已过期分列）。
+
+### 4.7 轨迹生命周期设置（按 CCC 的重建阈值与 quiet rebuild）
+
+设置面板的「轨迹生命周期」区块按 **CCC** 分别设定（键 = CCC 名，即 `.serenity` 首行），
+存在插件配置（profile 的 `cordis.patch.yml` → `serenity-hooks` 条目的 `config`）的 `cccLifecycle`：
+
+```yaml
+cccLifecycle:
+  home-serenity:
+    rebuildThresholdK: 400      # 该 CCC 的提示性重建阈值（K token）；缺省回落全局 rebuildThresholdK
+    quietRebuild:
+      enabled: true             # quiet rebuild 开关（默认关，实验性）
+      thresholdK: 200           # 上下文投影达到该值（K token）才触发
+```
+
+- **CCC 覆盖 > 全局兜底**：某 CCC 设了 `rebuildThresholdK` 就只用它；没设则用面板上的全局重建阈值。
+- **quiet rebuild（实验性）**：某 CCC 的绑定轨迹**空闲 27 分钟**（实测最短提示词缓存 TTL 约 30 分钟的 90%）
+  且上下文投影 ≥ 该 CCC 的 quiet 阈值（默认 200k）时，调度器注入一次提示，让模型补记账后调用
+  `trajectory rebuild --quiet`。重建后**仍会 steer 一句**，但内容是「读轨迹进度并保持不动作」，
+  不会自动继续工作；同一空闲期只注入一次、不重试、开关默认关。
 
 ## 5 你会在界面上看到什么
 

@@ -31,7 +31,14 @@ import { AccountsEditor } from './AccountsEditor.js'
 import { PersonaEditor } from './PersonaEditor.js'
 import { HumorEditor } from './HumorEditor.js'
 import { ImBridgeEditor } from './ImBridgeEditor.js'
+import { LifecycleEditor } from './LifecycleEditor.js'
 import './SettingsSection.css'
+
+/** 一个 CCC 的生命周期配置（host Config `cccLifecycle` 的一行；与 settings.ts 同形） */
+export interface CccLifecycleWire {
+  rebuildThresholdK?: number
+  quietRebuild?: { enabled?: boolean; thresholdK?: number }
+}
 
 /** serenity-hooks 简单配置 wire 形态（= 插件 Config 的**面板层**扁平键；host 侧同名） */
 export interface SerenitySimpleWire {
@@ -41,6 +48,8 @@ export interface SerenitySimpleWire {
   // ⛔ 2026-10-19：`轨迹约束Enabled` / `轨迹约束DebugPort` 面板键已删（轨迹约束调试面 3099 退役）。
   /** CRO（轨迹自编程唤起）总闸（缺省开；只关 CRO 阶段，投递照常） */
   croEnabled?: boolean
+  /** 按 CCC 的生命周期配置（结构化表；CCC 名 → 阈值/quiet 开关） */
+  cccLifecycle?: Record<string, CccLifecycleWire>
   // ⚠️ `acpFaceEnabled` / `acpFacePort` **已删除**（owner 2026-10-19 裁整面移除 ACP）。
 }
 
@@ -185,7 +194,7 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
     <div className="ss-section">
       <h2 className="ss-title">Serenity</h2>
       <p className="ss-intro">
-        插件级配置，全局生效，不依赖具体 CCC。点任一行展开设定；改动即时保存。
+        插件级配置；「轨迹生命周期」块按 CCC 分别设定。点任一行展开设定；改动即时保存。
       </p>
 
       <Group title="访问">
@@ -280,6 +289,14 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
 
       <Collapse title="彩蛋模式" desc="替换输出风格提示词（默认关闭）">
         <PersonaEditor />
+      </Collapse>
+
+      <Collapse title="轨迹生命周期" desc="按 CCC 设定重建阈值与 quiet rebuild（空闲重建，实验性）">
+        <LifecycleEditor
+          value={value?.cccLifecycle}
+          globalRebuildThresholdK={thresholdK}
+          set={set}
+        />
       </Collapse>
 
       {/* D287 脱口秀片段（2026-11-04 owner 想法）：独立的折叠块，⛔ 不并进"彩蛋模式"——
