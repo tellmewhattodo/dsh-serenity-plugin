@@ -31,6 +31,36 @@
   overflow-wrap: anywhere;
 }
 
+/* 作用域条（全局设置 / 按 CCC 设置） */
+.ss-scopeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.ss-scopeTitle {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.ss-scopeDesc {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.ss-scopeCtrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* 分组（多级标题：分组标题 + 行卡列表） */
 .ss-group {
   display: flex;

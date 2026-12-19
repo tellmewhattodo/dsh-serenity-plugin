@@ -78,7 +78,7 @@ describe('D11 —— 详情面板少废话（owner「轨迹详情少点废话」
   })
 
   it('🔴 装配节：CRO／自定章程／常驻／指定模型 四项都能显示', () => {
-    expect(panelSrc, '⛔ 装配了 CRO 必须显示（owner 点名）').toContain('CRO 会自动复核')
+    expect(panelSrc, '⛔ 装配了 CRO 必须显示（owner 点名）').toContain('调度器会自动复核')
     expect(panelSrc, '⛔ 有自定提示词必须显示（owner 点名）').toContain('有自定章程')
     expect(panelSrc, '常驻声明要显示').toContain('声明常驻')
     expect(panelSrc, '指定模型要显示').toContain('指定模型')

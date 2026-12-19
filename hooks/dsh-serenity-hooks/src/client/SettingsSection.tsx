@@ -4,11 +4,10 @@
  * 归属原则（D23）：**plugin 是全局的，CCC 是具体的** —— 账号/开关/阈值/工作区白名单都是
  * plugin 级配置，统一在本页设定；CCC 状态栏面板（SafeModePanel）只展示状态。
  *
- * 页面结构（官方 settings 设计语言：section > title + intro + 分组 + 行卡）：
- *  - 宁静号外部访问：双端口网关（展开 → 监听/账号/白名单/TOTP）
- *  - 外部能力：CRO（展开 → 说明）
- *  - 折叠块：彩蛋模式 ／ 轨迹生命周期（含全局「超限重建」行）／ **IM 桥**（微信 ＋ 飞书，原「微信桥」）／ 会话清理
- * 行卡可展开：点整行 → 行内详设（开关与详设合一）；重型编辑器挂所属开关行下。
+ * 页面结构（两级：作用域 → 分组 → 行；行可展开一层，展开区只放控件）：
+ *  - 全局设置：轨迹生命周期（全局调度器 ／ 交接式会话重建阈值）／ 宁静号外部访问（双端口网关）
+ *    ／ 彩蛋模式 ／ 会话清理
+ *  - 按 CCC 设置：一个 CCC 选择器 ＋ 轨迹生命周期（阈值覆盖／空闲重建）／ IM 桥
  *
  * ⛔ 2026-10-19：原「轨迹约束调试」行已删（3099 调试面整条退役，owner 令）。
  *
@@ -25,7 +24,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AccountsEditor } from './AccountsEditor.js'
 import { PersonaEditor } from './PersonaEditor.js'
 import { ImBridgeEditor } from './ImBridgeEditor.js'
@@ -42,7 +41,7 @@ export interface SerenitySimpleWire {
   // 🔴 v1.49.0：`rebuildEnabled` 已砍掉（超限重建恒开、无总闸；owner 2026-09-26 裁决）
   rebuildThresholdK?: number
   // ⛔ 2026-10-19：`轨迹约束Enabled` / `轨迹约束DebugPort` 面板键已删（轨迹约束调试面 3099 退役）。
-  /** CRO（轨迹自编程唤起）总闸（缺省开；只关 CRO 阶段，投递照常） */
+  /** 全局调度器开关（缺省开；只关规则唤起阶段，投递照常） */
   croEnabled?: boolean
   /** 按 CCC 的生命周期配置（结构化表；CCC 名 → 阈值/quiet 开关） */
   cccLifecycle?: Record<string, CccLifecycleWire>
@@ -135,23 +134,11 @@ function Group(props: {
   )
 }
 
-/** 折叠组（details/summary：默认收起，点开展开——v1.27.5 紧凑化） */
-function Collapse(props: {
-  title: string
-  desc?: string
-  open?: boolean
-  children: React.ReactNode
-}): React.JSX.Element {
-  const { title, desc, open, children } = props
-  return (
-    <details className="ss-collapse" open={open}>
-      <summary className="ss-collapseHead">
-        <span className="ss-collapseTitle">{title}</span>
-        {desc && <span className="ss-collapseDesc">{desc}</span>}
-      </summary>
-      <div className="ss-collapseBody">{children}</div>
-    </details>
-  )
+/** 一个 CCC 条目（/serenity/cccs wire） */
+interface CccOption {
+  root: string
+  name: string
+  cccName?: string
 }
 
 /** dsh 原生设置面板：serenity-hooks 配置页（官方 settings 设计语言，多级标题） */
@@ -178,15 +165,77 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
 
   // 需求②：可展开行受控状态（默认网关/重建/问答页展开——首个详设可见引导用户理解）
   const [openGateway, setOpenGateway] = useState(false)
-  const [openRebuild, setOpenRebuild] = useState(false)
   const [openCro, setOpenCro] = useState(false)
+
+  // 按 CCC 设置共用一个选择器（原来生命周期与 IM 桥各有一个）
+  const [cccs, setCccs] = useState<CccOption[]>([])
+  const [selectedCccRoot, setSelectedCccRoot] = useState('')
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      try {
+        const res = await fetch('/serenity/cccs', { headers: { accept: 'application/json' } })
+        if (!res.ok) return
+        const body = (await res.json()) as { cccs?: CccOption[] }
+        if (!alive || !Array.isArray(body.cccs)) return
+        setCccs(body.cccs)
+        if (body.cccs.length > 0) setSelectedCccRoot((prev) => prev || body.cccs![0]!.root)
+      } catch {
+        /* 拉取失败静默 */
+      }
+    })()
+    return () => { alive = false }
+  }, [])
+  const selectedCcc = cccs.find((c) => c.root === selectedCccRoot) ?? null
 
   return (
     <div className="ss-section">
       <h2 className="ss-title">Serenity</h2>
       <p className="ss-intro">
-        插件级配置；点行展开，改动即保存。轨迹生命周期按 CCC 分别设置。
+        插件级配置；点行展开，改动即保存。
       </p>
+
+      <div className="ss-scopeHead">
+        <span className="ss-scopeTitle">全局设置</span>
+        <span className="ss-scopeDesc">对全部 CCC 生效</span>
+      </div>
+
+      <Group title="轨迹生命周期">
+        <li>
+          <RowCard
+            title="全局调度器"
+            desc="每 5 分钟运行各轨迹的 cro-rule.ts，决定是否唤起（默认开）"
+            expandable
+            open={openCro}
+            onToggle={setOpenCro}
+            control={<Toggle checked={croOn} onChange={(on) => toggle('croEnabled', on)} />}
+            detail={
+              <div className="ss-detailStack">
+                <p className="ss-detailIntro">{'没有 cro-rule.ts 的轨迹不参与。\n关闭只停规则唤起，定时唤醒与即时投递照常。'}
+                </p>
+              </div>
+            }
+          />
+        </li>
+        <li>
+          <RowCard
+            title="交接式会话重建阈值（全局，K token）"
+            desc="上下文达到该值时提示 trajectory rebuild（50~4000，恒开无开关）"
+            control={
+              <input
+                className="ss-portInput"
+                type="number"
+                min={50}
+                max={4000}
+                step={50}
+                value={thresholdK}
+                title="交接式会话重建阈值（K token，默认 400）"
+                onChange={(e) => setThreshold(Number(e.target.value))}
+              />
+            }
+          />
+        </li>
+      </Group>
 
       <Group title="宁静号外部访问">
         <li>
@@ -206,87 +255,55 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         </li>
       </Group>
 
-      {/* 🔴 v1.63.3：原「无人值守」整组已删除（owner 2026-10-18 裁「砍掉无人值守功能，
-          整个砍掉，已经证实没意义了」）。该组只有一行「无人值守代理回复」，机制已整条退役。 */}
-
-      <Group title="外部能力">
+      <ul className="ss-rows">
         <li>
           <RowCard
-            title="CRO（轨迹自编程唤起）"
-            desc="由轨迹目录的 cro-rule.ts 决定何时唤起（默认开）"
+            title="彩蛋模式"
+            desc="替换输出风格（默认关闭）"
             expandable
-            open={openCro}
-            onToggle={setOpenCro}
-            control={<Toggle checked={croOn} onChange={(on) => toggle('croEnabled', on)} />}
-            detail={
-              <div className="ss-detailStack">
-                <p className="ss-detailIntro">{'每 5 分钟评估一次；没有 cro-rule.ts 的轨迹不参与。\n' +
-                  '关闭只停 CRO 阶段，定时唤醒与即时投递照常。'}
-                </p>
-              </div>
-            }
+            detail={<PersonaEditor />}
           />
         </li>
-      </Group>
+        <li>
+          <RowCard
+            title="会话清理"
+            desc="删除 N 天前无活动的 DSH 会话（不可恢复）"
+            expandable
+            detail={<SessionCleanupBlock />}
+          />
+        </li>
+      </ul>
 
-      <Collapse title="彩蛋模式" desc="替换输出风格（默认关闭）">
-        <PersonaEditor />
-      </Collapse>
+      <div className="ss-scopeHead">
+        <span className="ss-scopeTitle">按 CCC 设置</span>
+        <span className="ss-scopeCtrl">
+          <span className="ss-scopeDesc">选择的 CCC</span>
+          <select
+            className="ss-select"
+            value={selectedCccRoot}
+            onChange={(e) => setSelectedCccRoot(e.target.value)}
+          >
+            {cccs.length === 0 && <option value="">加载中…</option>}
+            {cccs.map((c) => (
+              <option key={c.root} value={c.root}>{c.name}</option>
+            ))}
+          </select>
+        </span>
+      </div>
 
-      <Collapse title="轨迹生命周期" desc="重建阈值与空闲重建，按 CCC 设置">
-        <ul className="ss-rows">
-          <li>
-            <RowCard
-              title="超限重建"
-              desc="上下文达到阈值时提示 trajectory rebuild 原地重建"
-              expandable
-              open={openRebuild}
-              onToggle={setOpenRebuild}
-              detail={
-                <div className="ss-detailStack">
-                  <p className="ss-detailIntro">{'模型调用 trajectory rebuild：丢弃当前会话 → 新建 → 注入「继续原 SESSION 的工作」；SESSION.md 不动，轨迹延续。恒开、无总闸。'}
-                  </p>
-                  <RowCard
-                    title="重建阈值"
-                    desc="上下文达到该值（K token，50~4000，全局默认 400）时提示重建"
-                    control={
-                      <input
-                        className="ss-portInput"
-                        type="number"
-                        min={50}
-                        max={4000}
-                        step={50}
-                        value={thresholdK}
-                        title="重建阈值（K token，默认 400）"
-                        onChange={(e) => setThreshold(Number(e.target.value))}
-                      />
-                    }
-                  />
-                </div>
-              }
-            />
-          </li>
-        </ul>
+      <Group title="轨迹生命周期">
         <LifecycleEditor
+          selectedCcc={selectedCcc}
           value={value?.cccLifecycle}
           userValue={userLifecycle}
           globalRebuildThresholdK={thresholdK}
           set={set}
         />
-      </Collapse>
+      </Group>
 
-      {/* IM 桥（原「微信桥」，2026-10-19 泛化）：CCC 级配置——无顶层 plugin 开关
-          （CCC 级 enabled），保留独立折叠块；内部行已用可展开详设。
-          🔴 泛化理由：P2 起「微信」与「飞书」是**并列的账号实现**（`account.channel` 分发），
-          而面板属于"设定账号"这一层 ⇒ 标题若仍叫微信，第二家 IM 一接上就开始说谎。 */}
-      <Collapse title="IM 桥" desc="绑定 IM 账号并路由到轨迹（按 CCC 设置）">
-        <ImBridgeEditor />
-      </Collapse>
-
-      {/* 旧会话清理（v1.29 需求③）：DSH 平台会话（对话历史）手动清理——lastActive 基准 + 物理删 */}
-      <Collapse title="会话清理" desc="删除 N 天前无活动的 DSH 会话（不可恢复）">
-        <SessionCleanupBlock />
-      </Collapse>
+      <Group title="IM 桥">
+        <ImBridgeEditor cccRoot={selectedCccRoot} />
+      </Group>
 
       {/* 🔴 「轨迹订阅」块**已于 v1.110.0 搬走**（owner 2026-11-01：
           「轨迹订阅应该显示在CCC的面板而不是ACC的，不然你数据怎么拿呢」）。

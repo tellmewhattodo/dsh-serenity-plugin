@@ -24,11 +24,9 @@
 import { useEffect, useState } from 'react'
 import qrcode from 'qrcode-generator'
 
-/** CCC 选择器条目（/serenity/cccs wire：CccEntry 同款） */
-interface CccEntry {
-  root: string
-  name: string
-  roles: string[]
+export interface ImBridgeEditorProps {
+  /** 「按 CCC 设置」区顶部共用选择器选中的 CCC root（空串 = 尚未载入） */
+  cccRoot: string
 }
 
 /**
@@ -66,12 +64,8 @@ function channelLabel(channel: string | undefined): string {
   return c
 }
 
-/** 当前工作区 CCC（默认选择器初值：settings 面板无 workspace 参数——服务端 /serenity/weixin 显式 ccc；
- *  选择器默认选第一个；用户手选） */
-
-export function ImBridgeEditor(): React.JSX.Element {
-  const [cccs, setCccs] = useState<CccEntry[]>([])
-  const [selectedRoot, setSelectedRoot] = useState<string>('')
+export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Element {
+  const selectedRoot = cccRoot
   const [status, setStatus] = useState<ImStatusWire | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -111,24 +105,6 @@ export function ImBridgeEditor(): React.JSX.Element {
    * （一个账号只属于一家），并列会把"互斥"读成"并列"。
    */
   const [addChannel, setAddChannel] = useState<'weixin' | 'feishu' | null>(null)
-
-  // 加载 CCC 列表（选择器数据源）
-  useEffect(() => {
-    let alive = true
-    void (async () => {
-      try {
-        const res = await fetch('/serenity/cccs', { headers: { accept: 'application/json' } })
-        if (!res.ok) return
-        const body = (await res.json()) as { cccs?: CccEntry[] }
-        if (!alive || !Array.isArray(body.cccs)) return
-        setCccs(body.cccs)
-        if (body.cccs.length > 0) setSelectedRoot((prev) => prev || body.cccs![0]!.root)
-      } catch {
-        /* 拉取失败静默 */
-      }
-    })()
-    return () => { alive = false }
-  }, [])
 
   // 选中 CCC 变化 → 拉取该 CCC 的 IM 桥状态
   useEffect(() => {
@@ -348,29 +324,7 @@ export function ImBridgeEditor(): React.JSX.Element {
   }
 
   return (
-    <ul className="ss-rows">
-      {/* CCC 选择器（显式配置目标——WebUI 顶层全局，IM 桥配置写入必须显式） */}
-      <li>
-        <div className="ss-rowCard">
-          <div className="ss-rowText">
-            <span className="ss-rowName">目标 CCC</span>
-            <span className="ss-rowDesc">按 CCC 分别配置；账号、路由、开关互不影响</span>
-          </div>
-          <div className="ss-rowControl">
-            <select
-              className="ss-select"
-              value={selectedRoot}
-              onChange={(e) => setSelectedRoot(e.target.value)}
-            >
-              {cccs.length === 0 && <option value="">加载中…</option>}
-              {cccs.map((c) => (
-                <option key={c.root} value={c.root}>{c.name}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </li>
-
+    <>
       {loadError && (
         <li>
           <div className="ss-rowCard">
@@ -595,6 +549,6 @@ export function ImBridgeEditor(): React.JSX.Element {
           </div>
         </li>
       )}
-    </ul>
+    </>
   )
 }

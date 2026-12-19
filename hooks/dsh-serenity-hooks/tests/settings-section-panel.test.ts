@@ -70,11 +70,11 @@ const code = stripComments(raw)
  */
 const PANEL_ROWS: ReadonlyArray<{ key: string; bind: string; title: string }> = [
   { key: 'gatewayEnabled', bind: "toggle('gatewayEnabled'", title: '双端口网关' },
-  { key: 'rebuildThresholdK', bind: 'setThreshold(', title: '重建阈值' },
+  { key: 'rebuildThresholdK', bind: 'setThreshold(', title: '交接式会话重建阈值' },
   // ⛔ 2026-10-19：`轨迹约束Enabled` / `轨迹约束DebugPort` 两行已删 —— 轨迹约束调试面（3099）整条退役
   //    （owner 令「面板里 轨迹约束的内容不要了」）。靶表必须**同批**删掉这两行，
   //    否则本文件会去要求一个**已经不存在的面板行** ⇒ 恒红（本次实测就是这样红的）。
-  { key: 'croEnabled', bind: "toggle('croEnabled'", title: 'CRO' },
+  { key: 'croEnabled', bind: "toggle('croEnabled'", title: '全局调度器' },
 ]
 
 describe('设置面板：每个开关都必须"数据面 ＋ 控件面 ＋ 呈现面"三面俱到', () => {
@@ -120,22 +120,45 @@ describe('设置面板：每个开关都必须"数据面 ＋ 控件面 ＋ 呈�
     expect(code).not.toContain('轨迹约束调试')
   })
 
-  it('🔴 2026-12-19 owner 截图三处调整：外部访问组更名、超限重建挪进轨迹生命周期、脱口秀片段删除', () => {
-    // ① 分组标题：访问 → 宁静号外部访问（旧标题不得残留成第二组）
+  it('🔴 2026-12-19 排布与命名：作用域分组（全局／按 CCC）、交接式会话重建、全局调度器、去嵌套', () => {
+    // ① 作用域条：全局设置 + 按 CCC 设置
+    expect(code).toContain('全局设置')
+    expect(code).toContain('按 CCC 设置')
+    // ② 网页标题/分组：宁静号外部访问保留；旧「访问」「上下文」组与 Collapse 折叠块不再存在
     expect(code).toContain('title="宁静号外部访问"')
     expect(code).not.toContain('<Group title="访问"')
-    // ② 超限重建（连同全局重建阈值）住进「轨迹生命周期」折叠块内部；原「上下文」组不再存在
     expect(code).not.toContain('<Group title="上下文"')
-    const start = code.indexOf('<Collapse title="轨迹生命周期"')
-    expect(start, '找不到「轨迹生命周期」折叠块 —— 判据前提没满足').toBeGreaterThan(-1)
-    const end = code.indexOf('</Collapse>', start)
-    expect(end, '找不到「轨迹生命周期」折叠块的闭合 —— 判据取数域无效').toBeGreaterThan(start)
+    expect(code).not.toContain('<Collapse')
+    // ③ 更名：超限重建 → 交接式会话重建（旧名不得复活）；CRO 行 → 全局调度器
+    expect(code).toContain('交接式会话重建阈值')
+    expect(code).not.toContain('超限重建')
+    expect(code).not.toContain('轨迹自编程唤起')
+    // ④ 全局「轨迹生命周期」组内含两个全局行：全局调度器 + 交接式会话重建阈值（同一个组内）
+    const start = code.indexOf('<Group title="轨迹生命周期"')
+    expect(start, '找不到全局「轨迹生命周期」组 —— 判据前提没满足').toBeGreaterThan(-1)
+    const end = code.indexOf('</Group>', start)
+    expect(end, '找不到组的闭合 —— 判据取数域无效').toBeGreaterThan(start)
     const lifecycle = code.slice(start, end)
-    expect(lifecycle).toContain('title="超限重建"')
+    expect(lifecycle).toContain('title="全局调度器"')
+    expect(lifecycle).toContain('title="交接式会话重建阈值（全局，K token）"')
     expect(lifecycle).toContain('setThreshold(')
-    // ③ 脱口秀片段整条退役：面板上不得再出现该折叠块与它的编辑器
+    // ⑤ 脱口秀片段整条退役：面板上不得再出现该折叠块与它的编辑器
     expect(code).not.toContain('脱口秀片段')
     expect(code).not.toContain('HumorEditor')
+  })
+
+  it('🔴 单一 CCC 选择器 + 按 CCC 块内不再各自选 CCC', () => {
+    // 选择器只在 SettingsSection 一处（/serenity/cccs 只被设置面板取一次）
+    expect(code).toContain("fetch('/serenity/cccs'")
+    expect(code.match(/fetch\('\/serenity\/cccs'/g)?.length).toBe(1)
+    const lifecycleSrc = stripComments(readFileSync(join(here, '..', 'src', 'client', 'LifecycleEditor.tsx'), 'utf8'))
+    const imSrc = stripComments(readFileSync(join(here, '..', 'src', 'client', 'ImBridgeEditor.tsx'), 'utf8'))
+    expect(lifecycleSrc, '生命周期编辑器应接收共用选择器').toContain('selectedCcc')
+    expect(lifecycleSrc).not.toContain('/serenity/cccs')
+    expect(imSrc, 'IM 编辑器应接收共用 selector').toContain('cccRoot')
+    expect(imSrc).not.toContain('/serenity/cccs')
+    expect(lifecycleSrc).not.toContain('目标 CCC')
+    expect(imSrc).not.toContain('目标 CCC')
   })
 
   it('对照（防假绿）：`stripComments` 真的会剥掉注释（证明它不是空操作）', () => {

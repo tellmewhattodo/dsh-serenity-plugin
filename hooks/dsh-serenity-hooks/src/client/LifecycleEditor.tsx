@@ -1,22 +1,16 @@
 /**
- * LifecycleEditor.tsx — Serenity 设置页「轨迹生命周期」编辑器（按 CCC 设定阈值；owner 2026-12-19）
+ * LifecycleEditor.tsx — 「按 CCC 设置 · 轨迹生命周期」的行列表（owner 2026-12-19 重排）
  *
- * 数据：props.value = host Config 的 `cccLifecycle`（键 = CCC 名 =.serenity 首行），
- * 写回 = props.set('cccLifecycle', 用户层整张表)；CCC 列表沿用 `GET /serenity/cccs`（同 IM 桥选择器）。
- * 缺省语义：本 CCC 没设 `rebuildThresholdK` ⇒ 回落全局重建阈值（留空即可，不是必填）；
- * quiet rebuild 开关缺省关（实验性）。
+ * 目标 CCC 选择器在 SettingsSection 顶部共用（`selectedCcc` 传入），本组件只渲染行。
+ * 数据：props.value = host Config 的 `cccLifecycle`（键 = CCC 名 = .serenity 首行），
+ * 写回 = props.set('cccLifecycle', 用户层整张表)；本 CCC 没设阈值 ⇒ 回落全局阈值。
  */
 import { useEffect, useState } from 'react'
 import { nextLifecycleTable, planLifecycleSave, type CccLifecycleWire } from './lifecycle-model.js'
 
-/** CCC 选择器条目（`/serenity/cccs` wire） */
-interface CccEntry {
-  root: string
-  name: string
-  cccName?: string
-}
-
 export interface LifecycleEditorProps {
+  /** 按 CCC 设置区顶部的选择器选中的 CCC；null = 尚未载入 */
+  selectedCcc: { root: string; name: string; cccName?: string } | null
   /** 当前 host Config 的 cccLifecycle（可能为空） */
   value: Record<string, CccLifecycleWire> | undefined
   /** 用户层原始表（保存时只覆盖当前 CCC 一行，不把继承层抄进用户层） */
@@ -30,38 +24,18 @@ export interface LifecycleEditorProps {
 const DEFAULT_QUIET_THRESHOLD_K = 200
 
 /**
- * 轨迹生命周期编辑器（CCC 选择器 + 三个字段 + 保存）。
+ * 轨迹生命周期行：交接式会话重建阈值覆盖 / 空闲重建 / 空闲重建阈值 / 保存。
  * @param props 见 LifecycleEditorProps
  */
 export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element {
-  const { value, userValue, globalRebuildThresholdK, set } = props
-  const [cccs, setCccs] = useState<CccEntry[]>([])
-  const [selectedRoot, setSelectedRoot] = useState('')
+  const { selectedCcc, value, userValue, globalRebuildThresholdK, set } = props
   const [rebuildDraft, setRebuildDraft] = useState('')
   const [quietEnabled, setQuietEnabled] = useState(false)
   const [quietThresholdDraft, setQuietThresholdDraft] = useState(String(DEFAULT_QUIET_THRESHOLD_K))
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    let alive = true
-    void (async () => {
-      try {
-        const res = await fetch('/serenity/cccs', { headers: { accept: 'application/json' } })
-        if (!res.ok) return
-        const body = (await res.json()) as { cccs?: CccEntry[] }
-        if (!alive || !Array.isArray(body.cccs)) return
-        setCccs(body.cccs)
-        if (body.cccs.length > 0) setSelectedRoot((prev) => prev || body.cccs![0]!.root)
-      } catch {
-        /* 拉取失败静默 */
-      }
-    })()
-    return () => { alive = false }
-  }, [])
-
-  const selected = cccs.find((c) => c.root === selectedRoot)
-  const selectedKey = selected ? (selected.cccName ?? selected.name) : ''
+  const selectedKey = selectedCcc ? (selectedCcc.cccName ?? selectedCcc.name) : ''
 
   // 选中 CCC / 已存值变化 → 重填草稿
   useEffect(() => {
@@ -92,34 +66,13 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
   }
 
   return (
-    <ul className="ss-rows">
+    <>
       <li>
         <div className="ss-rowCard">
           <div className="ss-rowText">
-            <span className="ss-rowName">目标 CCC</span>
-            <span className="ss-rowDesc">按 CCC 分别配置，切换即载入该 CCC 的值</span>
-          </div>
-          <div className="ss-rowControl">
-            <select
-              className="ss-select"
-              value={selectedRoot}
-              onChange={(e) => setSelectedRoot(e.target.value)}
-            >
-              {cccs.length === 0 && <option value="">加载中…</option>}
-              {cccs.map((c) => (
-                <option key={c.root} value={c.root}>{c.name}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </li>
-
-      <li>
-        <div className="ss-rowCard">
-          <div className="ss-rowText">
-            <span className="ss-rowName">重建阈值（K token）</span>
+            <span className="ss-rowName">交接式会话重建阈值覆盖（本 CCC，K token）</span>
             <span className="ss-rowDesc">
-              上下文达到该值（K token）时提示重建；留空用全局值 {globalRebuildThresholdK}
+              留空 = 用全局值 {globalRebuildThresholdK}；范围 50~4000
             </span>
           </div>
           <div className="ss-rowControl">
@@ -131,7 +84,7 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
               step={50}
               value={rebuildDraft}
               placeholder={String(globalRebuildThresholdK)}
-              title="重建阈值（K token）；留空使用全局值"
+              title="留空使用全局值"
               onChange={(e) => setRebuildDraft(e.target.value)}
             />
           </div>
@@ -142,7 +95,7 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
         <div className="ss-rowCard">
           <div className="ss-rowText">
             <span className="ss-rowName">空闲重建（quiet rebuild，实验性）</span>
-            <span className="ss-rowDesc">空闲 ≥ 27 分钟且上下文 ≥ 下方阈值时，自动排队一次静默重建</span>
+            <span className="ss-rowDesc">空闲 ≥ 27 分钟且上下文 ≥ 下方阈值时，自动排队静默重建</span>
           </div>
           <div className="ss-rowControl">
             <label className="ss-switch">
@@ -161,7 +114,7 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
         <div className="ss-rowCard">
           <div className="ss-rowText">
             <span className="ss-rowName">空闲重建阈值（K token）</span>
-            <span className="ss-rowDesc">空闲重建的上下文阈值（K token，默认 200，10~2000）</span>
+            <span className="ss-rowDesc">空闲重建的上下文阈值（默认 200，10~2000）</span>
           </div>
           <div className="ss-rowControl">
             <input
@@ -188,6 +141,6 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
           </div>
         </div>
       </li>
-    </ul>
+    </>
   )
 }

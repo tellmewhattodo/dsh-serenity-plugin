@@ -138,7 +138,7 @@ export const MSM_ACTIONS: readonly MsmAction[] = ['list', 'exec', 'register', 'd
 export const ACC_CATALOG = `═══ ACC Usage Catalog ═══
 Directory of ACC capabilities — each area lists where to go for details (guides live with their feature; this catalog only points).
 
-  ① 轨迹本体          → trajectory（list/show/create/use + rebuild 超限重建 + send-now 即时投递 + send-later 未来一次性唤醒
+  ① 轨迹本体          → trajectory（list/show/create/use + rebuild 交接式会话重建 + send-now 即时投递 + send-later 未来一次性唤醒
                           + cro-guide CRO 编写指南）
                          原 logbook 已并入（v1.33 用户裁决：废除 logbook 词）；close/archive 删（归档走 mv），
                          health/qa/summary 分别并入 use / list，hook-develop-guide 并进 admin msm guide

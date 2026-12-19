@@ -214,7 +214,7 @@ export function createTrajectoryPanel(): PanelHandle {
      * 用词判据：写出**它意味着什么**，⛔ 不只写内部名词；全部**缺席就不画**。
      */
     const settings: string[] = []
-    if (t.cro === true) settings.push('CRO 会自动复核')
+    if (t.cro === true) settings.push('调度器会自动复核')
     if (t.hasPrompt === true) settings.push('有自定章程')
     if (t.resident === true) settings.push('声明常驻，别的轨迹找得到它')
     if (typeof t.model === 'string' && t.model !== '') settings.push(`指定模型 ${t.model}`)
