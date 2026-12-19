@@ -56,7 +56,7 @@ import { registerOpencodeAutoConfig } from './patches/opencode-provider.js'
 import { registerDeepseekVisionPatch } from './patches/deepseek-vision.js'
 import { registerImChannel } from './im/channels.js'
 import { weixinChannel } from './im/weixin-channel.js'
-import { feishuChannel } from './im/feishu-channel.js'
+import { qqChannel } from './im/qq-channel.js'
 import { createImBridgeTool } from './tools/im-bridge.js'
 import { createSerenityBashTool } from './tools/serenity-bash/index.js'
 // v1.128.0（owner 2026-11-09 令）：ACC 级浏览器槽位管理器。**放在 ACC 而不是某个 skill 里**，
@@ -113,7 +113,7 @@ export const inject = ['tools', 'webServer', 'sessions', 'shellEnv', 'skills', '
 export type HumanChannelAccountConfig = {
   /** 账号 id（机器内唯一；订阅表按它引用） */
   id?: string
-  /** 渠道实现名（注册表里的 id；`weixin` ／ 将来的 `feishu` ／ `mail`） */
+  /** 渠道实现名（注册表里的 id；`weixin` ／ `qq` ／ 将来的 `mail`） */
   channel?: string
   /** 该账号轮询开关（缺省 true —— 投影归一为定值布尔） */
   enabled?: boolean
@@ -393,10 +393,8 @@ export function apply(ctx: Context, config: Config): void {
   // （imChannelIds）。可见性不在这里判定：未配置通道的 CCC 由 guards 逐 agent
   // `tools.restrict({deny:['im-bridge']})` 从清单中移除（未配置 = 模型看不到）。
   registerImChannel(weixinChannel)
-  // 2026-10-20（Q4，owner「补」）：飞书**出站**通道 —— 此前注册表只有 `weixin` 一个条目，
-  // 于是 `im-bridge({channel:"feishu"})` 恒返回 CHANNEL_UNKNOWN，尽管飞书的发消息协议
-  // 在 `feishu-account.ts` 里早已实现（入站回复在用）。两个半件接上即成。
-  registerImChannel(feishuChannel)
+  // QQ **出站**通道（官方 QQ Bot）：注册进同一张通道表，`im-bridge({channel:"qq"})` 才可见。
+  registerImChannel(qqChannel)
   // §0L（S142 2026-09-19，owner「同意，开工吧，注意向前兼容」）：把「会话 ↔ 轨迹」绑定的
   // 载体从 CCC 内 `.bindings.json` 迁到**宿主自己的存储域**（`~/.dsh/storages/`）。
   // 形态 = **域优先 + 文件兜底 + 双写**（向前兼容：域不可用/未迁移时行为与升级前逐字一致）。

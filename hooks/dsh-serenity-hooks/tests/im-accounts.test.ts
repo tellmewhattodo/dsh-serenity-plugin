@@ -1,7 +1,7 @@
 /**
  * im/accounts.ts —— **账号实现派发表**的单测（P2）。
  *
- * 判据来源：owner 定向「飞书和微信一样，**只不过是 account 方实现不同**」。
+ * 判据来源：owner 定向「第二渠道和微信一样，**只不过是 account 方实现不同**」。
  * ⇒ 装配处不该认识任何具体渠道名；它只该问派发表"这个 channel 谁来实现"。
  *
  * 本文件钉住三件事：
@@ -39,13 +39,13 @@ describe('账号实现派发表 —— 基本契约', () => {
     expect(getImAccountImpl('weixin')).toBeNull()
     registerImAccountImpl(fakeImpl('weixin'))
     expect(getImAccountImpl('weixin')?.channel).toBe('weixin')
-    expect(getImAccountImpl('feishu')).toBeNull()
+    expect(getImAccountImpl('qq')).toBeNull()
   })
 
   it('多个实现并存，枚举顺序 = 注册顺序（诊断与错误文案依赖它稳定）', () => {
     registerImAccountImpl(fakeImpl('weixin'))
-    registerImAccountImpl(fakeImpl('feishu'))
-    expect(imAccountChannels()).toEqual(['weixin', 'feishu'])
+    registerImAccountImpl(fakeImpl('qq'))
+    expect(imAccountChannels()).toEqual(['weixin', 'qq'])
   })
 
   it('同 channel 重复注册 ⇒ 后者覆盖（测试与热重载需要它幂等）', () => {
@@ -64,15 +64,15 @@ describe('normalizeAccountChannel —— 缺省 weixin（老配置平移不必�
     expect(normalizeAccountChannel('   ')).toBe('weixin')
   })
 
-  it('显式值原样保留（含首尾空白剥离）——这是飞书能接进来的唯一入口', () => {
-    expect(normalizeAccountChannel('feishu')).toBe('feishu')
-    expect(normalizeAccountChannel('  feishu  ')).toBe('feishu')
+  it('显式值原样保留（含首尾空白剥离）——这是第二渠道能接进来的唯一入口', () => {
+    expect(normalizeAccountChannel('qq')).toBe('qq')
+    expect(normalizeAccountChannel('  qq  ')).toBe('qq')
   })
 })
 
 describe('ImAccountImpl 的凭据判据由实现自己定（派发表不替它做主）', () => {
   it('notReadyReason 是可选面：不给也应能工作（装配处用通用文案）', () => {
-    const impl = fakeImpl('feishu', false)
+    const impl = fakeImpl('qq', false)
     expect(impl.notReadyReason).toBeUndefined()
     expect(impl.isReady({ appId: 'placeholder' })).toBe(false)
   })

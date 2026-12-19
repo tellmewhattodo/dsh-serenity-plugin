@@ -154,7 +154,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   its own body, so \`session\`/\`keeper\`/\`rebuild\` all default to true. Set false explicitly only
   when you deliberately want that participation off.
 
-── IM routing: user → trajectory code（微信 / 飞书同一张表）──
+── IM routing: user → trajectory code（微信 / QQ 同一张表）──
   \`im.routes\`: \`[{ "user": "<channel user id or *>", "trajectory": "<code>" }]\`
   A route pointing at a code with no such trajectory is a hard error (the message is NOT delivered).
   A trajectory WITHOUT \`${TRAJECTORY_CONSTRAINT_FILENAME}\` is still a legal target — it is just an ordinary trajectory.

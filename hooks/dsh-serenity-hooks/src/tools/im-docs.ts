@@ -3,7 +3,7 @@
  *
  * ## 为什么需要这一章（owner 原话）
  *
- * 「我在测试飞书，发现 ACC 没提供 IM 桥使用说明和账户查询方法，**导致 CCC 没办法自己配路由**，
+ * 「我在测试第二渠道，发现 ACC 没提供 IM 桥使用说明和账户查询方法，**导致 CCC 没办法自己配路由**，
  *  这个要完善下」＋「配路由需要的是**账户到轨迹**，轨迹 CCC 知道，**账户 CCC 不知道**，
  *  需要有个能力让 CCC 查询用户配好的账户」。
  *
@@ -22,7 +22,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 ## 一、它是什么
 
-一个 CCC 通过 IM 渠道（微信 / 飞书）跟家人收发消息的能力。
+一个 CCC 通过 IM 渠道（微信 / QQ）跟家人收发消息的能力。
 **只作用于本容器**——没有"目标容器"参数（跨 CCC 发送不在能力面）。
 
 工具在**未配置任何 IM 渠道时根本不可见**（不是"看得到但被拒"）。
@@ -38,7 +38,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 | \`status\` | 渠道健康 ＋ **账号** ＋ **当前路由**（含每条路由的目标是否存在） | — |
 | \`contacts\` | **跟本容器有过往来的人**（含对方 id）＋ 未配路由的 ／ 配了却没往来的 | — |
 
-⚠️ 渠道不一定支持全部动作（例如飞书目前不支持 \`send-file\`，会如实返回 \`ACTION_UNSUPPORTED\`）。
+⚠️ 渠道不一定支持全部动作（未实现的动作会如实返回 \`ACTION_UNSUPPORTED\`）。
 **如实返回"不支持"比假装支持好**——后者会得到一条"发出去但对方收不到"的静默故障。
 
 ## 三、🔴 配路由：先 \`contacts\`，再写，再 \`status\` 自检
@@ -51,11 +51,11 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
     "enabled": true,
     "accounts": [
       { "accountId": "wechat-1", "channel": "weixin", "enabled": true },
-      { "accountId": "feishu-1", "channel": "feishu", "enabled": true }
+      { "accountId": "qq-1", "channel": "qq", "enabled": true }
     ],
     "routes": [
       { "user": "o9cq…@im.wechat", "trajectory": "zhaocai-xingzai" },
-      { "user": "ou_xxxxxxxx",     "trajectory": "llm-intel" }
+      { "user": "c2c:E65A0000000000000000000000000000", "trajectory": "llm-intel" }
     ]
   }
 }
@@ -63,7 +63,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 - \`user\` = **对方在该渠道内的 id**（不是我们的账号，也不是别名）
   · 微信：形如 \`xxx@im.wechat\`
-  · 飞书：形如 \`ou_…\`（open_id）
+  · QQ：\`c2c:<openid>\`（单聊）或 \`group:<group_openid>\`（群聊）
 - \`trajectory\` = **认知轨迹编码**（目录名里那一段，如 \`S142\` / \`llm-intel\`）
 - \`*\` 可作为 \`user\` 的**通配兜底**（exact 优先）
 
@@ -79,7 +79,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
       "route": null, "firstSeen": "2026-09-04T…", "lastSeen": "2026-10-22T…", "messages": 1284 }
   ],
   "unrouted":     ["o9cq…@im.wechat"],
-  "orphanRoutes": ["ou_typo_never_seen"],
+  "orphanRoutes": ["c2c:DEADBEEF000000000000000000000000"],
   "sources":      ["AGENT_SESSIONS/_im-logs/weixin/2026-10-22.jsonl", "…"]
 }
 \`\`\`
@@ -118,10 +118,10 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 AGENT_SESSIONS/_im-logs/<channel>/<YYYY-MM-DD>.jsonl
 \`\`\`
 
-- 按**渠道**分目录（\`weixin\` / \`feishu\`），按**本地自然天**分文件，逐行 JSON 追加
+- 按**渠道**分目录（\`weixin\` / \`qq\`），按**本地自然天**分文件，逐行 JSON 追加
 - 老路径 \`AGENT_SESSIONS/_weixin-logs/\` 是**同一族的前代**（2026-10-22 之前的微信记录）；
   读侧**两个都认**，⛔ 但**只往新路径写**
-- 每条事件带 \`channel\` 字段 ⇒ 飞书事件不会再混进微信目录（此前会，目录名会说谎）
+- 每条事件带 \`channel\` 字段 ⇒ 各渠道事件不会混进别的渠道目录（目录名不说谎）
 - 媒体的持久副本在 \`_im-logs/<channel>/media/<日期>/\`
 
 ⚠️ **记录归 CCC**（\`im.hook\` 指向本容器的脚本），ACC 不认识存储格式 —— 这层分离是有意的。

@@ -7,13 +7,13 @@ import { __setSimpleSourceForTest, defaultSimpleSettings, type SerenitySimpleSet
 /**
  * im/inbound-event.ts —— **中立入站事件层**的判据（B1，2026-10-19）
  *
- * ## 这个文件要证明什么（判据分层，别把绿读成"飞书能用了"）
+ * ## 这个文件要证明什么（判据分层，别把绿读成"第二渠道能用了"）
  *
  * ✅ **证明**：`handleInboundEvent` 能**完全不知道 iLink 存在**地跑完一条消息——
  *    路由 → 会话 → 提问 → 回复 → 记账 → 媒体落盘。
  * ✅ **证明**：它吃的是**中立事件**（`userId` / `text` / `media[].fetch()` / `replyRef`），
  *    与 iLink 的 `from_user_id` / `context_token` / `item_list` **没有一处同名**。
- * ⛔ **不证明**：飞书能连上、能收、能发 —— 那要真 appId/appSecret 与真网络（P3 三格分开验）。
+ * ⛔ **不证明**：第二渠道能连上、能收、能发 —— 那要真凭据与真网络（三格分开验）。
  *
  * ## 为什么"非 iLink 形状"是核心判据
  *
@@ -222,7 +222,7 @@ describe('中立入站事件层：一条消息的主流程（与通道无关）'
     expect(questions.join('\n')).toContain('下载失败')
   })
 
-  it('🔴 `io.typingStart/typingStop` **可选** ⇒ 没有打字态的通道（如飞书）不会因此失败', async () => {
+  it('🔴 `io.typingStart/typingStop` **可选** ⇒ 没有打字态的通道（如 QQ）不会因此失败', async () => {
     makeTrajectory('probe-code')
     subscribe('acct-a', 'u-notyping', 'probe-code')
     const { handleInboundEvent, resolveInboundTarget } = await import('../src/im/inbound-event.js')
@@ -279,21 +279,21 @@ describe('中立入站事件层：通道无关的纯机制面', () => {
     expect('manualOutputFallbackNeeded' in mod).toBe(false)
   })
 
-  it('🔴 渠道不是常量：传 `channel:"feishu"` ⇒ 注入的命令写 feishu（缺省仍是 weixin）', async () => {
+  it('🔴 渠道不是常量：传 `channel:"qq"` ⇒ 注入的命令写 qq（缺省仍是 weixin）', async () => {
     const { manualOutputMarker } = await import('../src/im/inbound-event.js')
     expect(manualOutputMarker('acct-a', 'u1')).toContain('channel:"weixin"')
-    expect(manualOutputMarker('acct-a', 'u1', 'feishu')).toContain('channel:"feishu"')
+    expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('channel:"qq"')
     // 协议标记本身**不改名**（CCC 侧角色提示词按它做判据；A85）
-    expect(manualOutputMarker('acct-a', 'u1', 'feishu')).toContain('[serenity:weixin-manual-output]')
+    expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('[serenity:weixin-manual-output]')
   })
 })
 
 describe('中立入站事件层：渠道身份穿过本层（Q4）', () => {
   it('🔴 CCC 级路径传 `{channel}`（无 target）⇒ 自己按 routes 路由并投递，**不被静默丢弃**', async () => {
     // 这是本轮实测抓到的一个真缺陷的反向钉：
-    // 首版把"机器级模式"的判据写成 `if (preset)`，而飞书 CCC 级路径要传 `{channel:'feishu'}`
+    // 首版把"机器级模式"的判据写成 `if (preset)`，而第二渠道 CCC 级路径要传 `{channel:'qq'}`
     // （没有 target）⇒ 那条路径 `resolved = undefined` ⇒ 命中 `if (!resolved) return`
-    // ⇒ **每一条飞书消息都被静默丢掉**，且零报错。
+    // ⇒ **每一条消息都被静默丢掉**，且零报错。
     makeTrajectory('probe-code')
     const { handleInboundEvent } = await import('../src/im/inbound-event.js')
     const { ctx, questions } = fakeCtx()
@@ -302,17 +302,17 @@ describe('中立入站事件层：渠道身份穿过本层（Q4）', () => {
     writeFileSync(join(dir, '.opencode', 'serenity.json'), JSON.stringify({
       im: {
         enabled: true,
-        accounts: [{ accountId: 'feishu-1', channel: 'feishu', enabled: true }],
-        routes: [{ user: 'ou_feishu', trajectory: 'probe-code' }],
+        accounts: [{ accountId: 'qq-1', channel: 'qq', enabled: true }],
+        routes: [{ user: 'c2c:user', trajectory: 'probe-code' }],
       },
     }, null, 2))
 
-    await handleInboundEvent(ctx as never, dir, 'feishu-1', { sendText: async () => {} }, {
-      userId: 'ou_feishu', text: '来自飞书的消息', media: [], hasVoice: false,
-    }, { channel: 'feishu' })
+    await handleInboundEvent(ctx as never, dir, 'qq-1', { sendText: async () => {} }, {
+      userId: 'c2c:user', text: '来自 QQ 的消息', media: [], hasVoice: false,
+    }, { channel: 'qq' })
 
     // 🔴 判据 = **问题真的进了会话**（若被静默丢弃，这里会是空数组）
-    expect(questions.join('\n')).toContain('来自飞书的消息')
+    expect(questions.join('\n')).toContain('来自 QQ 的消息')
   })
 })
 
@@ -430,4 +430,3 @@ describe('中立入站事件层：投递目标是「绑定真相源」，不是�
     expect(created, '无可用绑定 ⇒ 按派生值建第一条载体').toContain('skiff-weixin-probe-code')
   })
 })
-

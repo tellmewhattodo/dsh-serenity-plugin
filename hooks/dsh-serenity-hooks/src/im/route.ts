@@ -86,7 +86,7 @@ function routeTarget(row: { trajectory?: unknown; role?: unknown }): string {
 }
 
 /**
- * **统一 IM 配置的单一读取入口**（2026-10-19 owner 定向：微信与飞书只是账号实现不同，
+ * **统一 IM 配置的单一读取入口**（2026-10-19 owner 定向：各渠道只是账号实现不同，
  * 整合到统一配置）。
  *
  * 读取顺序（**确定性，只有这一处**）：
@@ -248,61 +248,61 @@ export function clearWeixinCredential(root: string, accountId: string): void {
   unsetEntry(root, 'credential', lsKey(accountId, 'USERID'))
 }
 
-// ── 飞书凭据（P3，2026-10-19）──────────────────────────────────────────────
+// ── QQ 凭据（官方 QQ Bot）─────────────────────────────────────────────────
 //
-// 与微信**同族但不同形态**：微信是单要素（token），飞书是双要素（appId ＋ appSecret）。
+// 与微信**同族但不同形态**：微信是单要素（token），QQ 是双要素（appId ＋ appSecret）。
 // 🔴 appSecret 落 **credential** scope（UPPER_SNAKE），不进 git 明文面；
-//    appId 不是密（它出现在每个事件的 `app_id` 字段里），但为对称也放同一处。
+//    appId 不是密，但为对称也放同一处。
 // ⇒ 复用的是**同一套 localstore 约定**，不是新造一层存储。
 
-/** 飞书凭据键（credential scope: FEISHU_<ACCOUNT_ID>_<FIELD>） */
-function feishuLsKey(accountId: string, field: 'APPID' | 'SECRET'): string {
-  return `FEISHU_${accountKeyPart(accountId)}_${field}`
+/** QQ 凭据键（credential scope: QQ_<ACCOUNT_ID>_<FIELD>） */
+function qqLsKey(accountId: string, field: 'APPID' | 'SECRET'): string {
+  return `QQ_${accountKeyPart(accountId)}_${field}`
 }
 
-/** 飞书账号凭据（appSecret 缺 ⇒ 账号未绑定） */
-export interface FeishuAccountCredential {
-  /** 应用 appId（自建应用「凭证与基础信息」页） */
+/** QQ 账号凭据（appSecret 缺 ⇒ 账号未绑定） */
+export interface QqAccountCredential {
+  /** QQ 开放平台机器人 AppID */
   appId: string
-  /** 应用 appSecret（**凭据**，只在 localstore） */
+  /** AppSecret（**凭据**，只在 localstore） */
   appSecret: string
 }
 
-/** 读取飞书账号凭据（appId 或 appSecret 缺失 → null——账号未绑定） */
-export function readFeishuCredential(root: string, accountId: string): FeishuAccountCredential | null {
-  const appId = getEntry(root, 'credential', feishuLsKey(accountId, 'APPID'))
-  const appSecret = getEntry(root, 'credential', feishuLsKey(accountId, 'SECRET'))
+/** 读取 QQ 账号凭据（appId 或 appSecret 缺失 → null——账号未绑定） */
+export function readQqCredential(root: string, accountId: string): QqAccountCredential | null {
+  const appId = getEntry(root, 'credential', qqLsKey(accountId, 'APPID'))
+  const appSecret = getEntry(root, 'credential', qqLsKey(accountId, 'SECRET'))
   if (!appId || !appSecret) return null
   return { appId, appSecret }
 }
 
-/** 写入飞书账号凭据（面板保存后；两者都必写——只写一半等于没绑） */
-export function writeFeishuCredential(root: string, accountId: string, cred: FeishuAccountCredential): void {
-  writeEntry(root, 'credential', feishuLsKey(accountId, 'APPID'), cred.appId)
-  writeEntry(root, 'credential', feishuLsKey(accountId, 'SECRET'), cred.appSecret)
+/** 写入 QQ 账号凭据（面板保存后；两者都必写——只写一半等于没绑） */
+export function writeQqCredential(root: string, accountId: string, cred: QqAccountCredential): void {
+  writeEntry(root, 'credential', qqLsKey(accountId, 'APPID'), cred.appId)
+  writeEntry(root, 'credential', qqLsKey(accountId, 'SECRET'), cred.appSecret)
 }
 
-/** 清除飞书账号凭据（移除账号时） */
-export function clearFeishuCredential(root: string, accountId: string): void {
-  unsetEntry(root, 'credential', feishuLsKey(accountId, 'APPID'))
-  unsetEntry(root, 'credential', feishuLsKey(accountId, 'SECRET'))
+/** 清除 QQ 账号凭据（移除账号时） */
+export function clearQqCredential(root: string, accountId: string): void {
+  unsetEntry(root, 'credential', qqLsKey(accountId, 'APPID'))
+  unsetEntry(root, 'credential', qqLsKey(accountId, 'SECRET'))
 }
 
 /**
  * **按渠道判「该账号是否已绑定凭据」**（面板读数用；单一处）。
  *
  * 🔴 为什么需要它（2026-10-19 P2 面板实测缺陷）：面板原先对所有账号都调
- * `readWeixinCredential`（只看 `WEIXIN_<A>_TOKEN`）。一个**飞书**账号的凭据在
- * `FEISHU_<A>_APPID|SECRET`，走那条读法**必然读到 null** ⇒ 面板把一个配好的飞书账号
+ * `readWeixinCredential`（只看 `WEIXIN_<A>_TOKEN`）。一个 **QQ** 账号的凭据在
+ * `QQ_<A>_APPID|SECRET`，走那条读法**必然读到 null** ⇒ 面板把一个配好的 QQ 账号
  * 显示成「未绑定凭据」，用户据此以为没配上。
  *
- * 判据与装配处**同源**（`im/bridge.ts` 的 `readImCredentialByChannel`）：飞书要 appId **且**
+ * 判据与装配处**同源**（`im/bridge.ts` 的 `readImCredentialByChannel`）：QQ 要 appId **且**
  * appSecret，微信只要有 token。两处若各写一份判据，就会重演"两个读数器给出不同答案"。
  *
  * ⚠️ 只回**布尔**，不回任何凭据值 —— 这是 wire 面。
  */
 export function imCredentialBound(root: string, accountId: string, channel: string | undefined): boolean {
-  if ((channel ?? '').trim() === 'feishu') return readFeishuCredential(root, accountId) !== null
+  if ((channel ?? '').trim() === 'qq') return readQqCredential(root, accountId) !== null
   return readWeixinCredential(root, accountId) !== null
 }
 
@@ -470,17 +470,16 @@ export function nextWeixinAccountId(settings: WeixinSettings): string {
 }
 
 /**
- * 生成下一个可用飞书账号 id（`feishu-N`，N 取**最小未占用**）。
+ * 生成下一个可用 QQ 账号 id（`qq-N`，N 取**最小未占用**）。
  *
- * 与 {@link nextWeixinAccountId} 分开而不是加参数：两者的**前缀不同**，
- * 而前缀是给人看的（面板上一眼分清哪些账号来自哪个渠道）。
- * 判据相同（最小未占用，删中间不跳号）。
+ * 与 {@link nextWeixinAccountId} 分开而不是加参数：前缀是给人看的
+ * （面板上一眼分清哪些账号来自哪个渠道）；判据相同（最小未占用，删中间不跳号）。
  */
-export function nextFeishuAccountId(settings: WeixinSettings): string {
+export function nextQqAccountId(settings: WeixinSettings): string {
   const used = new Set((settings.accounts ?? []).map((a) => a.accountId))
   let n = 1
-  while (used.has(`feishu-${n}`)) n++
-  return `feishu-${n}`
+  while (used.has(`qq-${n}`)) n++
+  return `qq-${n}`
 }
 
 /** 切换总开关 */

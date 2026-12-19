@@ -195,7 +195,7 @@ interface SerenityConfig {
    */
   weixin?: WeixinSettings;
   /**
-   * 🔴 **统一 IM 配置（2026-10-19，owner 定向）**：微信与飞书**只是账号实现不同**，
+   * 🔴 **统一 IM 配置（2026-10-19，owner 定向）**：各渠道**只是账号实现不同**，
    * 配置整合到这一段。存在且 `accounts` 是数组 ⇒ 优先于旧 `weixin` 段。
    * 见 `ImSettings` 的注释（含"为什么判据不是'段存在'"的坑）。
    */
@@ -281,12 +281,12 @@ export interface TrajectorySubscription {
 }
 
 /**
- * 🔴 **统一 IM 配置（2026-10-19 owner 定向：「飞书和微信一样，只不过是 account 方实现不同。
+ * 🔴 **统一 IM 配置（owner 定向：「第二渠道和微信一样，只不过是 account 方实现不同。
  * 要整合到统一的配置中」）。**
  *
  * ## 为什么是"账号"这一层，不是"通道"这一层
  *
- * 微信与飞书的差别**只在账号侧**：怎么连、怎么收、怎么发。而它们的**身份、路由、会话**
+ * 微信与 QQ 的差别**只在账号侧**：怎么连、怎么收、怎么发。而它们的**身份、路由、会话**
  * 从来就是通道无关的（`routes: user → 轨迹编码`；会话 id 由轨迹编码派生）。
  * ⇒ 抽象点是 `account.channel`（这个字段本来就有，装配处也早写着"等第二个实现"），
  * 不是新造一个平行的"通道接口"。
@@ -305,7 +305,7 @@ export interface TrajectorySubscription {
 export interface ImSettings {
   /** 总开关（缺省 false——未开零资源占用） */
   enabled?: boolean;
-  /** 账号表：**每条账号自带 `channel`**（`weixin` / `feishu`），凭据在 localstore */
+  /** 账号表：**每条账号自带 `channel`**（`weixin` / `qq`），凭据在 localstore */
   accounts?: ImAccountConfig[];
   /** 消息路由：**通道用户 id → 认知轨迹编码**（通道无关；`*` 通配兜底） */
   routes?: ImRouteConfig[];
@@ -317,13 +317,13 @@ export interface ImSettings {
   // **字段整条删除**（不是"保留但忽略"）——出站只剩一条路：agent 自己调 `im-bridge`。
   // 旧配置里残留这两个键 ⇒ schemastery 非 strict ⇒ **静默忽略**，不影响加载。
   // 退役理由（owner 原话）：「autoReply 并不合适，主动性的 imBridge 仍然是更好的」。
-  /** iLink 专属：bot_type 取码参数（飞书账号忽略它） */
+  /** iLink 专属：bot_type 取码参数（QQ 账号忽略它） */
   botType?: string;
 }
 
 /** 统一账号配置：**`channel` 决定用哪个实现**；其余字段各实现自查 */
 export interface ImAccountConfig {
-  /** 本地唯一键（如 wechat-1 / feishu-1） */
+  /** 本地唯一键（如 wechat-1 / qq-1） */
   accountId: string;
   /**
    * 账号实现（缺省 `weixin`——旧配置平移到 `im` 段时不必补这个字段）。
@@ -342,7 +342,7 @@ export interface ImAccountConfig {
  * 与旧 `WeixinRouteConfig` 语义完全相同（那是它的超集形态）；保留别名仅为读侧兼容。
  */
 export interface ImRouteConfig {
-  /** 通道用户 id（微信 `xxx@im.wechat` / 飞书 `open_id`）；`*` = 通配兜底 */
+  /** 通道用户 id（微信 `xxx@im.wechat` / QQ `c2c:<openid>`）；`*` = 通配兜底 */
   user: string;
   /** 目标认知轨迹编码 */
   trajectory: string;

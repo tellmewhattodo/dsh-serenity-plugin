@@ -156,7 +156,7 @@ describe('标识符形态：不得出现非 ASCII（改名事故的机械判据�
    * | 版 | 定义 | 结果 |
    * |---|---|---|
    * | ① | 含 CJK ＋ 含 ≥3 字母 ASCII 词 | **误伤 6 处**（`'CRO 执行失败（bun 与 node 均不可用）'` 等） |
-   * | ② | `ASCII词 CJK ASCII词` 的形态 | 误伤 1 处（`'飞书 SDK 缺少 im.v1.message.create'`） |
+   * | ② | `ASCII词 CJK ASCII词` 的形态 | 误伤 1 处（`'QQ SDK 缺少 sendText'`） |
    * | ③ | 以英文起句且含 CJK | **仍误伤 4 处**（`'target 为空（须 S###…）'` 正是正常中文） |
    *
    * **为什么全错（根因，比判据本身值钱）**：中文技术文案里**本来就会嵌 ASCII 术语**
@@ -182,7 +182,7 @@ describe('标识符形态：不得出现非 ASCII（改名事故的机械判据�
       'appId 与 appSecret 都必须填（只填一个等于没绑）',
       'target 为空（须 S### 或 AGENT_SESSIONS 目录名）',
       'message 为空（唤醒必须携带一条信息）',
-      '飞书 SDK 缺少 im.v1.message.create',
+      'QQ SDK 缺少 sendText',
     ]
     // 它们全都含 CJK 与 ASCII —— 若判据只看"是否两者兼有"，就会全部误伤
     for (const msg of legitimateChineseMessages) {

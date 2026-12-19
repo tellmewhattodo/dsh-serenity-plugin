@@ -3,12 +3,12 @@
  *
  * ## 为什么改名 + 泛化（R↓，这不是"改个标题"）
  *
- * P2 起「微信」与「飞书」是**并列的账号实现**：装配处只认 `account.channel`
+ * 「微信」与「QQ」是**并列的账号实现**：装配处只认 `account.channel`
  * （`im/accounts.ts` 的派发表），而账号、路由、会话**全部与渠道无关**。
  * ⇒ 面板属于"设定账号"这一层，标题若仍叫「微信桥」，第二家 IM 一接上就开始说谎
  * （**正是 D151 记过的那类失效：引用与口径随别的功能演进失效，且零机械信号**）。
  *
- * ⚠️ **扫码绑定是微信独有形态**；飞书走**凭据表单**（appId/appSecret）。
+ * ⚠️ **扫码绑定是微信独有形态**；QQ 走**凭据表单**（appId/appSecret）。
  * 二者在同一个「IM 桥」块里按账号行的 `channel` 分列。
  * 判据：**面板不是判据**（施工图 P4 原文），它只负责把统一配置显示出来并可写。
  *
@@ -39,7 +39,7 @@ export interface ImBridgeEditorProps {
 interface ImStatusWire {
   enabled: boolean
   botType?: string
-  /** `channel` 是账号实现名（`weixin` / `feishu` …）；缺省 ⇒ 后端按 `weixin` 归一 */
+  /** `channel` 是账号实现名（`weixin` / `qq` …）；缺省 ⇒ 后端按 `weixin` 归一 */
   accounts: Array<{ accountId: string; name?: string; enabled: boolean; bound: boolean; channel?: string }>
   routes: Array<{ user: string; role: string }>
   bridge: Array<{ accountId: string; lastPollAt: number; lastError?: string }>
@@ -60,7 +60,7 @@ function qrSvgFor(content: string): string {
 function channelLabel(channel: string | undefined): string {
   const c = (channel ?? 'weixin').trim() || 'weixin'
   if (c === 'weixin') return '微信'
-  if (c === 'feishu') return '飞书'
+  if (c === 'qq') return 'QQ'
   return c
 }
 
@@ -79,21 +79,21 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
   // 路由编辑（草稿）
   const [routesDraft, setRoutesDraft] = useState<string>('')
 
-  // 飞书凭据表单（P4；owner：「页面上没办法添加飞书 account，要能支持」）
-  const [feishuAppId, setFeishuAppId] = useState<string>('')
-  const [feishuAppSecret, setFeishuAppSecret] = useState<string>('')
-  const [feishuName, setFeishuName] = useState<string>('')
-  const [feishuBusy, setFeishuBusy] = useState<boolean>(false)
-  const [feishuNotice, setFeishuNotice] = useState<string | null>(null)
+  // QQ 凭据表单
+  const [qqAppId, setQqAppId] = useState<string>('')
+  const [qqAppSecret, setQqAppSecret] = useState<string>('')
+  const [qqName, setQqName] = useState<string>('')
+  const [qqBusy, setQqBusy] = useState<boolean>(false)
+  const [qqNotice, setQqNotice] = useState<string | null>(null)
 
   /**
    * 添加账号的**渠道二选一**（owner 2026-10-21：「不对称，交互上要体现二选一」）。
    *
    * ## 改之前为什么"不对称"（这是真问题，不是审美）
    *
-   * 微信与飞书各是**一张常驻卡片**，并且飞书那张的**三格表单一直展开**：
+   * 微信与 QQ 各是**一张常驻卡片**，并且 QQ 那张的**三格表单一直展开**：
    * · 视觉上像是"**两件事都要填**"，而实际是二选一；
-   * · 微信只有一个按钮，飞书有一整块输入区 ⇒ 两边**分量不等**，读起来像"微信是次要的"；
+   * · 微信只有一个按钮，QQ 有一整块输入区 ⇒ 两边**分量不等**，读起来像"微信是次要的"；
    * · 空着两格 App ID/Secret 长期占版面，把真正的动作（扫码）挤到上面去。
    *
    * ## 改成什么
@@ -104,7 +104,7 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
    * ⚠️ **为什么仍是同一个块的两种形态，而不是两个并列卡片**：渠道是**互斥**的
    * （一个账号只属于一家），并列会把"互斥"读成"并列"。
    */
-  const [addChannel, setAddChannel] = useState<'weixin' | 'feishu' | null>(null)
+  const [addChannel, setAddChannel] = useState<'weixin' | 'qq' | null>(null)
 
   // 选中 CCC 变化 → 拉取该 CCC 的 IM 桥状态
   useEffect(() => {
@@ -279,47 +279,45 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
   }
 
   /**
-   * 添加飞书账号（P4）。
+   * 添加 QQ 账号。
    *
-   * 🔴 为什么飞书是表单而微信用二维码：**扫码是微信独有形态**。飞书的身份是
-   * 「企业自建应用」的 appId + appSecret ⇒ 只能由人从飞书开放平台后台抄过来。
-   * 在此之前面板没有任何入口 ⇒ owner 只能手写 localstore，那不算"能配"。
-   *
-   * 成功后**清空表单**：这是"可反复添加"的判据（同一份凭据连点两次会建出两个账号）。
+   * 🔴 为什么 QQ 是表单而微信用二维码：**扫码是微信独有形态**。QQ 的身份是
+   * QQ 开放平台机器人的 AppID + AppSecret ⇒ 只能由人从开放平台后台抄过来。
+   * 成功后**清空表单**：这是"可反复添加"的判据。
    */
-  const addFeishuAccount = async (): Promise<void> => {
-    if (!selectedRoot || feishuBusy) return
-    setFeishuBusy(true)
-    setFeishuNotice(null)
+  const addQqAccount = async (): Promise<void> => {
+    if (!selectedRoot || qqBusy) return
+    setQqBusy(true)
+    setQqNotice(null)
     try {
       const res = await fetch('/serenity/weixin', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-serenity-ui': '1' },
         body: JSON.stringify({
-          action: 'add-feishu-account',
+          action: 'add-qq-account',
           ccc: selectedRoot,
-          appId: feishuAppId.trim(),
-          appSecret: feishuAppSecret.trim(),
-          name: feishuName.trim(),
+          appId: qqAppId.trim(),
+          appSecret: qqAppSecret.trim(),
+          name: qqName.trim(),
         }),
       })
       const body = (await res.json().catch(() => null)) as { accountId?: string; error?: string } | null
       if (!res.ok) {
-        setFeishuNotice(body?.error ?? `HTTP ${res.status}`)
+        setQqNotice(body?.error ?? `HTTP ${res.status}`)
         return
       }
-      setFeishuNotice(`账号 ${body?.accountId ?? ''} 已添加`)
-      setFeishuAppId('')
-      setFeishuAppSecret('')
-      setFeishuName('')
+      setQqNotice(`账号 ${body?.accountId ?? ''} 已添加`)
+      setQqAppId('')
+      setQqAppSecret('')
+      setQqName('')
       // 刷新状态显示新账号
       const sres = await fetch(`/serenity/weixin?ccc=${encodeURIComponent(selectedRoot)}`, { headers: { accept: 'application/json', 'x-serenity-ui': '1' } })
       const sbody = (await sres.json().catch(() => null)) as ImStatusWire | null
       if (sbody) setStatus(sbody)
     } catch (err) {
-      setFeishuNotice(err instanceof Error ? err.message : String(err))
+      setQqNotice(err instanceof Error ? err.message : String(err))
     } finally {
-      setFeishuBusy(false)
+      setQqBusy(false)
     }
   }
 
@@ -386,7 +384,7 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
           ))}
 
           {/* ── 添加账号：**渠道二选一**（owner 2026-10-21：「不对称，交互上要体现二选一」）──
-              改之前是两张常驻卡片（微信扫码 / 飞书凭据表单，且表单**一直展开**）⇒
+              改之前是两张常驻卡片（微信扫码 / QQ 凭据表单，且表单**一直展开**）⇒
               读起来像"两件事都要填"，而实际互斥。现在收成一个入口 + 渠道切换。 */}
           <li>
             <div className="ss-rowCard">
@@ -395,7 +393,7 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
                 <span className="ss-rowDesc">
                   {addChannel === null && '选一个渠道绑定（每个账号只属于一家）'}
                   {addChannel === 'weixin' && '微信：手机微信扫码确认'}
-                  {addChannel === 'feishu' && '飞书：填企业自建应用的 App ID 与 App Secret'}
+                  {addChannel === 'qq' && 'QQ：填 QQ 开放平台机器人的 App ID 与 App Secret'}
                 </span>
               </div>
               <div className="ss-rowControl">
@@ -403,7 +401,7 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
                   <button
                     type="button"
                     className="ss-removeBtn"
-                    onClick={() => { setAddChannel(null); setFeishuNotice(null) }}
+                    onClick={() => { setAddChannel(null); setQqNotice(null) }}
                   >
                     收起
                   </button>
@@ -418,18 +416,18 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
                 role="radio"
                 aria-checked={addChannel === 'weixin'}
                 className={`ss-channelOption${addChannel === 'weixin' ? ' ss-channelOptionOn' : ''}`}
-                onClick={() => { setAddChannel('weixin'); setFeishuNotice(null) }}
+                onClick={() => { setAddChannel('weixin'); setQqNotice(null) }}
               >
                 微信
               </button>
               <button
                 type="button"
                 role="radio"
-                aria-checked={addChannel === 'feishu'}
-                className={`ss-channelOption${addChannel === 'feishu' ? ' ss-channelOptionOn' : ''}`}
-                onClick={() => { setAddChannel('feishu'); setFeishuNotice(null) }}
+                aria-checked={addChannel === 'qq'}
+                className={`ss-channelOption${addChannel === 'qq' ? ' ss-channelOptionOn' : ''}`}
+                onClick={() => { setAddChannel('qq'); setQqNotice(null) }}
               >
-                飞书
+                QQ
               </button>
             </div>
 
@@ -458,43 +456,43 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
               </div>
             )}
 
-            {/* 飞书路径：三格表单 + 提交 */}
-            {addChannel === 'feishu' && (
+            {/* QQ 路径：三格表单 + 提交 */}
+            {addChannel === 'qq' && (
               <div className="ss-channelBody ss-channelBodyCol">
-                {feishuNotice !== null && (
-                  <span className="ss-rowDesc">{feishuNotice}</span>
+                {qqNotice !== null && (
+                  <span className="ss-rowDesc">{qqNotice}</span>
                 )}
-                <div className="ss-feishuForm">
+                <div className="ss-qqForm">
                   <input
                     className="ss-input"
                     type="text"
-                    placeholder="App ID（cli_xxx）"
-                    value={feishuAppId}
-                    onChange={(e) => setFeishuAppId(e.target.value)}
+                    placeholder="App ID（QQ 开放平台）"
+                    value={qqAppId}
+                    onChange={(e) => setQqAppId(e.target.value)}
                   />
                   <input
                     className="ss-input"
                     type="password"
                     placeholder="App Secret"
-                    value={feishuAppSecret}
-                    onChange={(e) => setFeishuAppSecret(e.target.value)}
+                    value={qqAppSecret}
+                    onChange={(e) => setQqAppSecret(e.target.value)}
                   />
                   <input
                     className="ss-input"
                     type="text"
                     placeholder="账号名（可选，如「家庭群机器人」）"
-                    value={feishuName}
-                    onChange={(e) => setFeishuName(e.target.value)}
+                    value={qqName}
+                    onChange={(e) => setQqName(e.target.value)}
                   />
                 </div>
                 <div className="ss-channelActions">
                   <button
                     type="button"
                     className="ss-loginBtn"
-                    disabled={feishuBusy || feishuAppId.trim() === '' || feishuAppSecret.trim() === ''}
-                    onClick={() => void addFeishuAccount()}
+                    disabled={qqBusy || qqAppId.trim() === '' || qqAppSecret.trim() === ''}
+                    onClick={() => void addQqAccount()}
                   >
-                    {feishuBusy ? '添加中…' : '添加飞书账号'}
+                    {qqBusy ? '添加中…' : '添加 QQ 账号'}
                   </button>
                 </div>
               </div>

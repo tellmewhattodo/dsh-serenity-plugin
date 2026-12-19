@@ -4,7 +4,7 @@
  * ## 这一层解决的是什么
  *
  * `handleIncoming` 原先吃的 `msg` 是 **iLink 形状**（`from_user_id` / `context_token` /
- * `item_list` / `message_type`）。飞书的消息形状与它**没有一处相同**，所以接第二家 IM
+ * `item_list` / `message_type`）。QQ 的消息形状与它**没有一处相同**，所以接第二家 IM
  * 的真正工作量不在"建连接"，而在**把各家消息归一成同一个东西**。
  *
  * 本文件就是那个"同一个东西"，以及消费它的**通道中立主流程**。
@@ -18,7 +18,7 @@
  * ⇒ 切法是**适配器**：
  *   - 本文件 `handleInboundEvent()` = 真正的主流程，**零 iLink 概念**；
  *   - `bridge.ts` 的 `handleIncoming()` 退化成**薄适配器**：iLink 消息 → 中立事件 + iLink 的 io；
- *   - 飞书实现自己造中立事件 + 飞书的 io，调到**同一个** `handleInboundEvent`。
+ *   - QQ 实现自己造中立事件 + QQ 的 io，调到**同一个** `handleInboundEvent`。
  *
  * 收益：微信侧调用点与测试**逐字不动**；第二条、第三条 IM 只是**新增一个适配器**。
  *
@@ -58,7 +58,7 @@ import { invokeWeixinHook, buildIncomingHookEvent, type WeixinHookMediaRef } fro
  * 需要为两家分别解释的东西（E↓）。
  */
 export interface ImInboundEvent {
-  /** 发送者在**该通道内**的稳定标识（微信 = from_user_id；飞书 = open_id） */
+  /** 发送者在**该通道内**的稳定标识（微信 = from_user_id；QQ = `c2c:`/`group:` + openid） */
   userId: string
   /** 正文（含语音转写）。无文本 ⇒ `null` */
   text: string | null
@@ -67,7 +67,7 @@ export interface ImInboundEvent {
   /** 有语音但**没有转写文本**（触发降级告知；与 `text` 同时为空时才有意义） */
   hasVoice: boolean
   /**
-   * 回复锚点。微信 = `context_token`（回复必须带上它）；飞书**没有这个概念**
+   * 回复锚点。微信 = `context_token`（回复必须带上它）；QQ = messageId（可选）
    * ⇒ 可选。⛔ 不要在消费侧假设它一定在。
    */
   replyRef?: string
@@ -77,7 +77,7 @@ export interface ImInboundEvent {
  * 一个媒体项：**取字节的动作由通道自己提供**。
  *
  * 为什么把下载放进事件里，而不是让主流程拿着 `item` 去调 `downloadMedia`：
- * 后者是 iLink 的 CDN 协议，飞书是 `im.v1.messageResource.get` —— 两者除了
+ * 后者是 iLink 的 CDN 协议，QQ 是官方媒体上传/下载 —— 两者除了
  * "返回一堆字节"之外没有任何共同点。⇒ 中立层只约定**取字节这个动作**。
  */
 export interface ImMediaItem {
@@ -102,7 +102,7 @@ export interface ImMediaItem {
 export interface ImAccountIo {
   /** 发纯文本（实现内部做各自的长度分片与格式转换） */
   sendText(input: { toUserId: string; text: string; replyRef?: string }): Promise<void>
-  /** "正在输入"起始（可实现不了；飞书就没有这个能力） */
+  /** "正在输入"起始（可实现不了；QQ 本期不提供） */
   typingStart?(input: { toUserId: string; replyRef?: string }): Promise<void>
   /** "正在输入"结束（异常路径也会调 ⇒ 实现须自行容忍未开始的情形） */
   typingStop?(input: { toUserId: string }): Promise<void>
@@ -361,13 +361,13 @@ export async function handleInboundEvent(
   preset?: { target?: ResolvedInboundTarget; channel?: string },
 ): Promise<void> {
   /**
-   * 🔴 **渠道身份必须穿过本层**（2026-10-20，Q4 出站飞书）。
+   * 🔴 **渠道身份必须穿过本层**（2026-10-20，Q4 第二渠道出站）。
    *
    * 为什么缺省值是 `'weixin'` 而不是"必填"：本层有 7 处既有测试调用点**逐字不动**
    * （B1 的判据是"微信行为逐字不变"）。⇒ 缺省 = 当时唯一存在的渠道，
    * 而**新增渠道必须显式传**，这样"漏传"只会退化到旧行为，不会把两条渠道搅混。
    *
-   * ⚠️ 为什么由**调用方**给而不是从 `accountId` 推：`accountId`（`feishu-1` / `wechat-1`）
+   * ⚠️ 为什么由**调用方**给而不是从 `accountId` 推：`accountId`（`qq-1` / `wechat-1`）
    * 只是**命名习惯**，配置里没有任何字段强制它带渠道前缀 —— 从名字推渠道 =
    * 让一个会漂的约定承当判据（D167 同族：认族不认名）。
    */
@@ -382,7 +382,7 @@ export async function handleInboundEvent(
   // ── 路由：**机器级订阅表优先** → CCC 级 `routes` 回退 ─────────────────────────
   let resolved: ResolvedInboundTarget | null
   // 🔴 判据是 **`preset.target` 在不在**，不是 `preset` 在不在（2026-10-20 Q4 实测踩到）：
-  //    飞书 CCC 级路径要传 `{ channel:'feishu' }`（没有 target，让它自己按 routes 路由），
+  //    QQ CCC 级路径要传 `{ channel:'qq' }`（没有 target，让它自己按 routes 路由），
   //    而首版把判据写成 `if (preset)` ⇒ 那条路径会拿到 `resolved = undefined`
   //    ⇒ 被下一行的 `if (!resolved) return` **静默丢掉每一条消息**（零报错）。
   //    ⇒ "机器级模式"的定义是**目标已被解析好**，不是"调用方多传了一个对象"。
@@ -627,7 +627,7 @@ export async function handleInboundEvent(
  * **纪律措辞归 CCC**：怎么写、必须怎么做、后果是什么，全部写在轨迹的 `PROMPT.md` 里。
  *
  * 🔴 **渠道不是常量**（2026-10-20 Q4）：此前这里硬写 `channel:"weixin"`，
- * 而一条**飞书**会话收到的却是"发往微信"的命令 ⇒ 模型照着做必然失败（目标 id 是 open_id）。
+ * 而一条 **QQ** 会话收到的却是"发往微信"的命令 ⇒ 模型照着做必然失败（目标 id 是 openid）。
  * ⇒ 渠道由调用方传入；缺省 `'weixin'` 保留既有调用点与测试的读数。
  *
  * 🔴 2026-10-24（D238）：本标记从"手动模式才注入"变成**每轮必注入**（手动模式已成唯一路径）。

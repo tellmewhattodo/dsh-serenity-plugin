@@ -81,8 +81,8 @@ export interface ImChannel {
    *
    * 🔴 为什么它归通道自己而不归工具面（2026-10-20 Q4 真机验收踩到）：
    * 工具面先前统一印「enable it in … (weixin.enabled)」，而**只有通道自己知道
-   * "怎样才能启用我"** —— 飞书能否用不取决于 `weixin.enabled`，而取决于有没有
-   * 一条启用中的飞书账号。⇒ 统一文案在第二个渠道上就成了**教一个不生效的改法**。
+   * "怎样才能启用我"** —— QQ 能否用不取决于 `weixin.enabled`，而取决于有没有
+   * 一条启用中的 QQ 账号。⇒ 统一文案在第二个渠道上就成了**教一个不生效的改法**。
    * 缺省（不给）⇒ 用通用文案，说"查该渠道自己的开关／账号表"，不点名任何具体字段。
    */
   notEnabledReason?(root: string): string | undefined
@@ -117,9 +117,9 @@ export interface ImChannel {
  * 字段刻意**全部可 JSON 化**（工具返回值契约），且不引用内部类型。
  */
 export interface ImContact {
-  /** 该对端属于哪个渠道（`weixin` / `feishu`） */
+  /** 该对端属于哪个渠道（`weixin` / `qq`） */
   channel: string
-  /** 对端在该通道内的稳定 id（微信 `xxx@im.wechat` / 飞书 `ou_…`） */
+  /** 对端在该通道内的稳定 id（微信 `xxx@im.wechat` / QQ `c2c:<openid>`） */
   userId: string
   /** 收发过它的账号（本地唯一键，如 `wechat-1`）—— 多账号 CCC 靠它区分 */
   accountIds: string[]
@@ -156,10 +156,10 @@ export function imChannelIds(): string[] {
  * ## 🔴 2026-10-22 判据修正（owner 令：「把开关升级为有任意账号即可，而不是盯着微信」）
  *
  * **旧判据** = 遍历已注册通道、任一 `channel.isEnabled(root)` 为真即可见。
- * **旧判据的缺陷**（实测于一个只配飞书的 CCC）：`feishuChannel.isEnabled()` 首行是
+ * **旧判据的缺陷**（实测于一个只配非微信渠道的 CCC）：某渠道 `isEnabled()` 首行是
  * `if (settings.enabled !== true) return false` —— 总开关一关，**后面的账号判断根本不执行**
  * ⇒ 账号明明配了、`enabled:true`，却因为一个**渠道无关的总开关**被永久判成"未启用"
- * ⇒ `im-bridge` 在模型清单里彻底消失，而配置面看上去是对的（`accounts[]` 里躺着一条 feishu）。
+ * ⇒ `im-bridge` 在模型清单里彻底消失，而配置面看上去是对的（`accounts[]` 里躺着一条非微信账号）。
  * 这正是 D179 的形态：**配置说它有，行为说它没有**，且零报错。
  *
  * **新判据** = **账号即事实**：`readImSettings(root).accounts` 里存在
@@ -167,7 +167,7 @@ export function imChannelIds(): string[] {
  * ① **可见性问的是"这个 CCC 有没有 IM 能力"**，而能力的载体是**账号**，不是总开关；
  * ② 总开关的语义是"**要不要让桥跑起来**"，把它当成可见性上限，会让"配好了但暂时不想让它跑"
  *    这种合法状态变成"工具凭空消失"；
- * ③ 判**按账号判**后，微信与飞书不再各有一套"总开关 + 账号"的双重判据 ⇒ 消除同族漂移。
+ * ③ 判**按账号判**后，各渠道不再各有一套"总开关 + 账号"的双重判据 ⇒ 消除同族漂移。
  *
  * ⚠️ **不放宽的部分**：没有账号 ⇒ 仍然不可见（`accounts` 为空即 false）。
  * ⚠️ 单个通道自己的 `isEnabled` 仍是**发送/启停**判据（那是通道自己的事），
@@ -268,8 +268,8 @@ interface ImToolRequest {
  * 错误码 → 可行动提示（模型视角：说清怎么改）。
  *
  * 🔴 `CHANNEL_NOT_CONFIGURED` 的提示**不能写死某一个渠道的字段名**（2026-10-20 Q4 真机验收踩到）：
- * 首版逐字写「enable it in … (weixin.enabled)」，而接第二个渠道后，**飞书能不能用不取决于
- * 这个开关**（它取决于有没有一条启用中的飞书账号）⇒ 按那句提示去改 `weixin.enabled`
+ * 首版逐字写「enable it in … (weixin.enabled)」，而接第二个渠道后，**非微信渠道能不能用不取决于
+ * 这个开关**（它取决于有没有一条启用中的对应渠道账号）⇒ 按那句提示去改 `weixin.enabled`
  * **不会生效**，而错误码又指向"没配置" ⇒ 用户据此改完还是同一句报错。
  * ⇒ 提示按**渠道是否带自己的启用判据**分岔：带 `channelHint` 的就用它自己的说法。
  */
@@ -340,8 +340,8 @@ export async function runImBridge(root: string, req: ImToolRequest): Promise<ImT
   }
   if (!channel.isEnabled(root)) {
     // 🔴 提示按**通道自己**的说法给（2026-10-20 Q4 真机验收踩到）：
-    //    首版写死「enable it in … (weixin.enabled)」，而飞书能不能用**不取决于那个开关**
-    //    （它取决于有没有一条启用中的飞书账号）⇒ 照着改不会生效，报错却还是同一句。
+    //    首版写死「enable it in … (weixin.enabled)」，而第二渠道能不能用**不取决于那个开关**
+    //    （它取决于有没有一条启用中的对应渠道账号）⇒ 照着改不会生效，报错却还是同一句。
     //    ⚠️ 只有通道自己知道"怎样才能启用我" —— 这就是 `notEnabledReason` 存在的原因。
     return fail(
       'CHANNEL_NOT_CONFIGURED',

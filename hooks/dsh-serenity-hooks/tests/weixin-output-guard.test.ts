@@ -147,19 +147,19 @@ describe('weixin-output-guard: 成功发送判定（isSuccessfulImSend）', () =
     expect(isSuccessfulImSend(sendExec(SESSION, {}, 'status'), { isError: false })).toBe(false)
   })
 
-  it('🔴 飞书渠道：`channel:"feishu"` 的成功发送**要计入**（Q4 的反向钉）', () => {
-    // 旧实现硬比 `channel !== 'weixin' ⇒ false` ⇒ 飞书会话**永远**被判"未发送"
+  it('🔴 QQ 渠道：`channel:"qq"` 的成功发送**要计入**（Q4 的反向钉）', () => {
+    // 旧实现硬比 `channel !== 'weixin' ⇒ false` ⇒ 非微信会话**永远**被判"未发送"
     // ⇒ 打回 ≤2 次；若 CCC 开了 fallbackOnNoSend 还会再兜底转发一遍 = **重复投递**。
-    const feishuExec = { name: 'im-bridge', arguments: { channel: 'feishu', action: 'send', user: 'ou_x', text: 'hi' }, agent: { session: { id: SESSION } } }
-    expect(isSuccessfulImSend(feishuExec, { isError: false }, 'feishu')).toBe(true)
+    const qqExec = { name: 'im-bridge', arguments: { channel: 'qq', action: 'send', user: 'c2c:abc', text: 'hi' }, agent: { session: { id: SESSION } } }
+    expect(isSuccessfulImSend(qqExec, { isError: false }, 'qq')).toBe(true)
     // 通道不匹配两个方向都不成立（不因为"给了 channel 参数"就放宽）
-    expect(isSuccessfulImSend(feishuExec, { isError: false }, 'weixin')).toBe(false)
-    expect(isSuccessfulImSend(sendExec(), { isError: false }, 'feishu')).toBe(false)
+    expect(isSuccessfulImSend(qqExec, { isError: false }, 'weixin')).toBe(false)
+    expect(isSuccessfulImSend(sendExec(), { isError: false }, 'qq')).toBe(false)
   })
 
-  it('🔴 旧 MSM 形态只对微信渠道成立（飞书从来没有过 weixin-send 这个 MSM）', () => {
+  it('🔴 旧 MSM 形态只对微信渠道成立（QQ 从来没有过 weixin-send 这个 MSM）', () => {
     expect(isSuccessfulImSend(legacyMsmExec(), { isError: false }, 'weixin')).toBe(true)
-    expect(isSuccessfulImSend(legacyMsmExec(), { isError: false }, 'feishu')).toBe(false)
+    expect(isSuccessfulImSend(legacyMsmExec(), { isError: false }, 'qq')).toBe(false)
   })
 
   it('非目标工具 / msm 但别的 MSM → 不计入', () => {
@@ -212,12 +212,12 @@ describe('weixin-output-guard: 打回文案（机制事实 + 标记，无纪律�
     expect(msg).not.toContain('你必须')
   })
 
-  it('🔴 飞书会话的打回文案写的是 `channel:"feishu"`（不是写死的 weixin）', () => {
-    const msg = buildManualOutputRebuke({ ...MANUAL, channel: 'feishu' })
-    expect(msg).toContain('im-bridge({channel:"feishu", action:"send"')
+  it('🔴 QQ 会话的打回文案写的是 `channel:"qq"`（不是写死的 weixin）', () => {
+    const msg = buildManualOutputRebuke({ ...MANUAL, channel: 'qq' })
+    expect(msg).toContain('im-bridge({channel:"qq", action:"send"')
     expect(msg).not.toContain('channel:"weixin"')
     // 事实行也带上渠道（排查时要一眼看出是哪条渠道没发出去）
-    expect(msg).toContain('channel=feishu')
+    expect(msg).toContain('channel=qq')
   })
 
   it('未给渠道 ⇒ 文案仍是 weixin（既有调用点读数不变）', () => {

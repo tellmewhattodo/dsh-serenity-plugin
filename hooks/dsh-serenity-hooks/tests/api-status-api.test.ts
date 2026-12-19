@@ -1348,7 +1348,7 @@ describe('src/api.ts：错误与边界分支（⑤ 第 17 件）', () => {
       expect(res.status).toBe(200)
       const body = jsonBody(res) as { accounts: Array<{ accountId: string; name?: string; enabled: boolean; bound: boolean; channel?: string }> }
       // 🔴 2026-10-19（P2 面板）起 wire **必须带 `channel`**：面板按它选标签与绑定表单；
-      //    缺字段 ⇒ 飞书账号被显示成「微信」且只给扫码入口（用户"不知道怎么配"的直接成因）。
+      //    缺字段 ⇒ 非微信账号被显示成「微信」且只给扫码入口（用户"不知道怎么配"的直接成因）。
       //    行的 `channel` 缺省归一为 `weixin`（存量配置不必补这个字段）。
       expect(body.accounts).toEqual([
         { accountId: 'wechat-1', name: '微信 1', enabled: true, channel: 'weixin', bound: true },
@@ -1367,24 +1367,24 @@ describe('src/api.ts：错误与边界分支（⑤ 第 17 件）', () => {
    * 🔴 回归钉（2026-10-19，P2 读数面缺陷）：`bound` 必须**按渠道**判。
    *
    * 原先这里对**所有**账号都调 `readWeixinCredential`（只看 `WEIXIN_<A>_TOKEN`）⇒
-   * 一个凭据齐全的**飞书**账号（`FEISHU_<A>_APPID|SECRET`）必然被读成"未绑定"，
+   * 一个凭据齐全的 **QQ** 账号（`QQ_<A>_APPID|SECRET`）必然被读成"未绑定"，
    * ⇒ 面板显示「未绑定凭据」⇒ 用户据此以为没配上，反复重填。
    *
-   * 变异检验：把 `imCredentialBound` 换回 `readWeixinCredential` ⇒ 本用例 feishu-1 的
+   * 变异检验：把 `imCredentialBound` 换回 `readWeixinCredential` ⇒ 本用例 qq-1 的
    * `bound` 变 false ⇒ 当场红。
    */
-  it('🔴 weixin GET 飞书账号：`bound` 走 FEISHU_* 凭据（用微信读法必然读到 null）', async () => {
+  it('🔴 weixin GET QQ 账号：`bound` 走 QQ_* 凭据（用微信读法必然读到 null）', async () => {
     mkdirSync(join(ccc, '.opencode'), { recursive: true })
     writeFileSync(join(ccc, '.opencode', 'serenity.json'), JSON.stringify({
       weixin: {
         accounts: [
-          { accountId: 'feishu-1', channel: 'feishu', name: '飞书机器人' },
-          { accountId: 'feishu-2', channel: 'feishu' },
+          { accountId: 'qq-1', channel: 'qq', name: 'QQ 机器人' },
+          { accountId: 'qq-2', channel: 'qq' },
         ],
       },
     }, null, 2))
     writeFileSync(join(ccc, 'localstore.json'), JSON.stringify({
-      credentials: { FEISHU_FEISHU_1_APPID: 'cli_x', FEISHU_FEISHU_1_SECRET: 'sec-x' },
+      credentials: { QQ_QQ_1_APPID: 'app_x', QQ_QQ_1_SECRET: 'sec-x' },
     }, null, 2))
     const api = await bootApi()
     try {
@@ -1392,12 +1392,12 @@ describe('src/api.ts：错误与边界分支（⑤ 第 17 件）', () => {
       expect(res.status).toBe(200)
       const body = jsonBody(res) as { accounts: Array<{ accountId: string; bound: boolean; channel?: string }> }
       expect(body.accounts.map((a) => ({ id: a.accountId, channel: a.channel, bound: a.bound }))).toEqual([
-        { id: 'feishu-1', channel: 'feishu', bound: true },
-        { id: 'feishu-2', channel: 'feishu', bound: false },
+        { id: 'qq-1', channel: 'qq', bound: true },
+        { id: 'qq-2', channel: 'qq', bound: false },
       ])
       // 凭据值不得上 wire（appSecret 是密）
       expect(res.body).not.toContain('sec-x')
-      expect(res.body).not.toContain('FEISHU_FEISHU_1_SECRET')
+      expect(res.body).not.toContain('QQ_QQ_1_SECRET')
     } finally {
       await api.close()
     }

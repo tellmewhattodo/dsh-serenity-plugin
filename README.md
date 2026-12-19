@@ -243,7 +243,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 
 | 工具 | 能做什么 |
 |---|---|
-| `im-bridge`（按条件） | 给联系人发消息（微信／飞书）：文本、文件、联系人、通道状态。要有已启用的 IM 通道才注册 |
+| `im-bridge`（按条件） | 给联系人发消息（微信／QQ）：文本、文件、联系人、通道状态。要有已启用的 IM 通道才注册 |
 
 （`browser_slot` 已并入 `serenity_bash`，命令名 `browser`；旧工具名不再注册。）
 

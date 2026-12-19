@@ -73,9 +73,9 @@ describe('scanImContacts：汇总', () => {
   })
 
   it('🔴 渠道以**事件字段**为准，绝不按 userId 形状猜', () => {
-    // 故意给一个"看起来像飞书"的 id，但事件声明 channel=weixin
+    // 故意给一个"看起来像 QQ"的 id，但事件声明 channel=weixin
     putLog(['_weixin-logs'], '2026-10-01.jsonl', [
-      { event: 'incoming', ts: 1, channel: 'weixin', accountId: 'a1', userId: 'ou_looks_like_feishu' },
+      { event: 'incoming', ts: 1, channel: 'weixin', accountId: 'a1', userId: 'c2c:looks_like_qq' },
     ])
     const r = scanImContacts(root)
     expect(r.contacts[0]!.channel).toBe('weixin')
@@ -83,19 +83,19 @@ describe('scanImContacts：汇总', () => {
 
   it('存量事件缺 channel ⇒ 按 accountId 回填表（不是猜形状）', () => {
     putLog(['_weixin-logs'], '2026-10-01.jsonl', [
-      { event: 'incoming', ts: 1, accountId: 'fs-1', userId: 'ou_x' },
+      { event: 'incoming', ts: 1, accountId: 'qq-1', userId: 'c2c:x' },
     ])
-    const r = scanImContacts(root, { 'fs-1': 'feishu' })
-    expect(r.contacts[0]!.channel).toBe('feishu')
+    const r = scanImContacts(root, { 'qq-1': 'qq' })
+    expect(r.contacts[0]!.channel).toBe('qq')
   })
 
   it('新目录按渠道子目录下探一层（`_im-logs/<channel>/<day>.jsonl`）', () => {
-    putLog(['_im-logs', 'feishu'], '2026-10-22.jsonl', [
-      { event: 'incoming', ts: 5, accountId: 'fs-1', userId: 'ou_y' },
+    putLog(['_im-logs', 'qq'], '2026-10-22.jsonl', [
+      { event: 'incoming', ts: 5, accountId: 'qq-1', userId: 'c2c:y' },
     ])
     const r = scanImContacts(root)
-    expect(r.sources).toEqual([join('AGENT_SESSIONS', '_im-logs', 'feishu', '2026-10-22.jsonl')])
-    expect(r.contacts[0]).toMatchObject({ channel: 'feishu', userId: 'ou_y', messages: 1 })
+    expect(r.sources).toEqual([join('AGENT_SESSIONS', '_im-logs', 'qq', '2026-10-22.jsonl')])
+    expect(r.contacts[0]).toMatchObject({ channel: 'qq', userId: 'c2c:y', messages: 1 })
   })
 
   it('同一 (channel,userId) 跨文件跨账号聚合；不同渠道**不合并**', () => {
@@ -104,7 +104,7 @@ describe('scanImContacts：汇总', () => {
     ])
     putLog(['_weixin-logs'], '2026-10-02.jsonl', [
       { event: 'incoming', ts: 20, channel: 'weixin', accountId: 'w2', userId: 'same' },
-      { event: 'incoming', ts: 30, channel: 'feishu', accountId: 'f1', userId: 'same' },
+      { event: 'incoming', ts: 30, channel: 'qq', accountId: 'q1', userId: 'same' },
     ])
     const r = scanImContacts(root)
     expect(r.contacts).toHaveLength(2)
@@ -113,8 +113,8 @@ describe('scanImContacts：汇总', () => {
     expect(wx.accountIds).toEqual(['w1', 'w2'])
     expect(wx.firstSeen).toBe(10)
     expect(wx.lastSeen).toBe(20)
-    const fs = r.contacts.find((c) => c.channel === 'feishu')!
-    expect(fs.messages).toBe(1)
+    const qq = r.contacts.find((c) => c.channel === 'qq')!
+    expect(qq.messages).toBe(1)
   })
 
   it('按 lastSeen 倒序（最近联系的在前）', () => {

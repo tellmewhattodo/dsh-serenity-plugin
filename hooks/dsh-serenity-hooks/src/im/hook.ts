@@ -46,10 +46,10 @@ interface WeixinHookEventBase {
   /** 触发 CCC 根（多 CCC 一进程可区分） */
   cccRoot: string
   /**
-   * 渠道 id（`weixin` / `feishu`）。
+   * 渠道 id（`weixin` / `qq`）。
    *
    * 🔴 2026-10-22 新增（owner：「一个 CCC 绑定多个账户很常见，聊天记录落盘要完善」）。
-   * 此前**没有这个字段** ⇒ 三个后果：① 飞书事件落进同一份 jsonl 后**无法区分渠道**
+   * 此前**没有这个字段** ⇒ 三个后果：① 第二渠道事件落进同一份 jsonl 后**无法区分渠道**
    * （只能靠 `ou_` / `@im.wechat` 的形状猜 = D167 违反：认族不认名）；② 一个 CCC 配多个
    * 账号时**不知是哪个渠道**收发的（`accountId` 是本地命名习惯，不携带渠道信息）；
    * ③ 按渠道分组统计在字段层就做不到。
@@ -111,7 +111,7 @@ type WeixinHookEventJson = WeixinHookEvent
 /** incoming 事件构造输入（bridge 提供实参） */
 interface IncomingHookInput {
   cccRoot: string
-  /** 渠道 id（`weixin` / `feishu`）；缺省 `weixin`（存量调用点零改动） */
+  /** 渠道 id（`weixin` / `qq`）；缺省 `weixin`（存量调用点零改动） */
   channel?: string
   accountId: string
   userId: string
@@ -124,7 +124,7 @@ interface IncomingHookInput {
 /** outgoing 事件构造输入（bridge 提供实参） */
 interface OutgoingHookInput {
   cccRoot: string
-  /** 渠道 id（`weixin` / `feishu`）；缺省 `weixin` */
+  /** 渠道 id（`weixin` / `qq`）；缺省 `weixin` */
   channel?: string
   accountId: string
   userId: string

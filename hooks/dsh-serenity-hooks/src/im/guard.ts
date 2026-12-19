@@ -20,9 +20,9 @@
  *     提示内容 = **标记 + 事实**（"本轮未发送，用户什么都没收到"），具体怎么做由 CCC 角色
  *     提示词定义（与 per-message 标记同名 `[serenity:weixin-manual-output]`，模型能对上）。
  *
- * 🔴 **渠道中立（2026-10-20，Q4 出站飞书）**：本模块原先**处处假定微信**——
+ * 🔴 **渠道中立（2026-10-20，Q4 第二渠道出站）**：本模块原先**处处假定微信**——
  * "成功判定"硬比 `channel === 'weixin'`、打回文案硬写 `channel:"weixin"`。
- * 接第二个渠道后那两处会让**飞书会话永远打回**（详见 `isSuccessfulImSend` 的注释）。
+ * 接第二个渠道后那两处会让**非微信会话永远打回**（详见 `isSuccessfulImSend` 的注释）。
  * ⇒ 现在渠道由**登记时**带进来（缺省 `'weixin'`，既有调用点与测试读数不变）。
  * ⚠️ **标记字符串 `[serenity:weixin-manual-output]` 不改名**：CCC 侧的角色提示词按它做判据，
  *    改名会把所有已写好的 CCC 纪律文档打成废纸；它是一个**协议标记**，不是渠道名
@@ -166,9 +166,9 @@ function sessionIdOf(value: unknown): string | null {
  * - `im-bridge({channel:"<渠道>", action:"send"|"send-file", …})` —— ACC 工具（推荐）
  * - `msm("weixin-send", ["send"|"send-file", …])` —— CCC MSM（v1.30.x 通道，逐步退役）
  *
- * 🔴 **原名为 `isSuccessfulWeixinSend`，2026-10-20 改名**（Q4 出站飞书）：
+ * 🔴 **原名为 `isSuccessfulWeixinSend`，2026-10-20 改名**（Q4 第二渠道出站）：
  * 它曾硬比 `channel !== 'weixin' ⇒ false`。接第二个渠道后，那条判据的含义变成
- * **"只有微信算发出去了"** —— 而实际后果是：飞书会话里 agent 真的发成功了，
+ * **"只有微信算发出去了"** —— 而实际后果是：非微信会话里 agent 真的发成功了，
  * 闸门仍判"未发送" ⇒ 打回 ≤2 次，且当时的 `fallbackOnNoSend` 还会再兜底转发一遍
  * ⇒ **重复投递**。⇒ 判据从"是不是微信"改成"是不是**这个会话所在的那条渠道**"，
  * 函数名随之更正（**名字要能对着行为读**，D151/D179 同族）。
@@ -186,7 +186,7 @@ export function isSuccessfulImSend(exec: unknown, result: unknown, channel = 'we
     const action = typeof args?.action === 'string' ? args.action : ''
     return action === 'send' || action === 'send-file'
   }
-  // 旧形态只存在于微信时代 ⇒ 只对微信渠道认它（飞书从来没有过这个 MSM）
+  // 旧形态只存在于微信时代 ⇒ 只对微信渠道认它（QQ 从来没有过这个 MSM）
   if (e?.name === 'msm') return channel === 'weixin' && args?.name === 'weixin-send'
   return false
 }

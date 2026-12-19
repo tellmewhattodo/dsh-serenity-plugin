@@ -422,7 +422,7 @@ describe('guards: im-bridge 条件可见（源 = computeVisibilitySources.imBrid
       JSON.stringify({
         weixin: {
           enabled: false, // 总开关关着也不影响可见性（owner 2026-10-22 令，保留）
-          accounts: [{ accountId: 'f1', channel: 'feishu', enabled: true }],
+          accounts: [{ accountId: 'q1', channel: 'qq', enabled: true }],
           routes: [{ user: 'u-owner', trajectory: 'S999' }],
         },
       }),

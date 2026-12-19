@@ -1040,8 +1040,8 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           //
           // 🔴 **2026-10-19（P2 面板）修：必须回 `channel`** —— 原先这里不发这个字段，
           //    而面板按 `a.channel` 选显示名与表单（扫码 vs 凭据）。缺字段 ⇒ 面板把**每个账号
-          //    都当微信**：飞书账号显示成「微信」、且只提供扫码绑定（对飞书无意义）。
-          //    症状极像"飞书没配"，实际是**读数面缺一格**（同族：D151 引用失效、T4 promptSource）。
+          //    都当微信**：QQ 账号显示成「微信」、且只提供扫码绑定（对 QQ 无意义）。
+          //    症状极像"QQ 没配"，实际是**读数面缺一格**（同族：D151 引用失效、T4 promptSource）。
           const { imCredentialBound } = await import('../im/route.js')
           const { normalizeAccountChannel } = await import('../im/accounts.js')
           const accounts = (settings.accounts ?? []).map((a) => {
@@ -1076,11 +1076,11 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           accountId?: string
           routes?: Array<{ user: string; role: string }>
           enabled?: boolean
-          /** add-feishu-account：应用 appId（非密，出现在每个事件的 app_id 里） */
+          /** add-qq-account：QQ 开放平台机器人 appId */
           appId?: string
-          /** add-feishu-account：应用 appSecret（**凭据**，只落 localstore，不回 wire） */
+          /** add-qq-account：机器人 appSecret（**凭据**，只落 localstore，不回 wire） */
           appSecret?: string
-          /** add-feishu-account：展示名（可选） */
+          /** add-qq-account：展示名（可选） */
           name?: string
         }
         const chk = requireCcc(body.ccc)
@@ -1176,37 +1176,34 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           return
         }
 
-        // 飞书账号：面板表单提交（P4，2026-10-19）
+        // QQ 账号：面板表单提交
         //
-        // 为什么必须有这条（owner 原话）：「页面上没办法添加飞书 account，要能支持，不然我不知道怎么配」。
-        // 微信靠扫码出账号，飞书没有扫码形态 ⇒ 若不提供表单，用户只能手写 localstore 凭据，
-        // 而那不是"配"，那是"要求用户知道内部存储键名"。
-        //
-        // 落点（与装配处同源，勿另造）：结构进 serenity.json 的账号行（含 channel:'feishu'），
-        // 凭据进 localstore（`FEISHU_<A>_APPID|SECRET`）。二者分开是既有约定，不是本动作的选择。
-        if (body.action === 'add-feishu-account') {
+        // 微信靠扫码出账号；QQ 没有扫码形态 ⇒ 表单收 AppID + AppSecret，否则用户只能手写 localstore。
+        // 落点（与装配处同源，勿另造）：结构进 serenity.json 的账号行（含 channel:'qq'），
+        // 凭据进 localstore（`QQ_<A>_APPID|SECRET`）。
+        if (body.action === 'add-qq-account') {
           const appId = (body.appId ?? '').trim()
           const appSecret = (body.appSecret ?? '').trim()
           if (appId === '' || appSecret === '') {
             sendJson(res, 400, { error: 'appId 与 appSecret 都必须填（只填一个等于没绑）' })
             return
           }
-          const { readWeixinSettings, upsertWeixinAccount, writeFeishuCredential, nextFeishuAccountId } = await import('../im/route.js')
+          const { readWeixinSettings, upsertWeixinAccount, writeQqCredential, nextQqAccountId } = await import('../im/route.js')
           const { syncCccBridge } = await import('../im/bridge.js')
           const before = readWeixinSettings(root)
-          const accountId = (body.accountId ?? '').trim() !== '' ? body.accountId!.trim() : nextFeishuAccountId(before)
-          // ① 结构：追加一行（channel 显式写 'feishu'——缺省会被归一成 weixin）
+          const accountId = (body.accountId ?? '').trim() !== '' ? body.accountId!.trim() : nextQqAccountId(before)
+          // ① 结构：追加一行（channel 显式写 'qq'——缺省会被归一成 weixin）
           upsertWeixinAccount(root, {
             accountId,
             name: (body.name ?? '').trim() !== '' ? body.name!.trim() : undefined,
-            channel: 'feishu',
+            channel: 'qq',
             enabled: true,
           } as never)
           // ② 凭据：写 localstore
-          writeFeishuCredential(root, accountId, { appId, appSecret })
+          writeQqCredential(root, accountId, { appId, appSecret })
           // ③ 起桥（已启用才起；未启用只落配置——与微信扫码路径同款）
           if (before.enabled) syncCccBridge(ctx, root)
-          sendJson(res, 200, { accountId, channel: 'feishu', saved: true })
+          sendJson(res, 200, { accountId, channel: 'qq', saved: true })
           return
         }
 

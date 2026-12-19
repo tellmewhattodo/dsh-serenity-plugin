@@ -5,7 +5,7 @@
  * 唯一新增的是把它**登记成"一种账号实现"**，这样装配处不必再写死 `channel === 'weixin'`。
  *
  * 为什么值得单独成一个文件（而不是留在 bridge.ts 里）：
- * 装配处从此只认 `ImAccountImpl` 接口；微信与飞书是**并列的两个实现**，
+ * 装配处从此只认 `ImAccountImpl` 接口；微信与 QQ 是**并列的两个实现**，
  * 而不是"微信是主角、别的往里塞"。这正是 owner「只不过是 account 方实现不同」的结构表达。
  */
 import type { WeixinAccountCredential } from './route.js'

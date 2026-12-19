@@ -148,10 +148,10 @@ describe('contacts：列出"有过往来的人"', () => {
     expect(d.sources as string[]).toHaveLength(2)
   })
 
-  it('只返回**本渠道**的联系人（飞书的不混进 weixin）', async () => {
+  it('只返回**本渠道**的联系人（QQ 的不混进 weixin）', async () => {
     putLog('_weixin-logs', '2026-10-01.jsonl', [
       { event: 'incoming', ts: 1, channel: 'weixin', accountId: 'w1', userId: 'wx-user' },
-      { event: 'incoming', ts: 2, channel: 'feishu', accountId: 'f1', userId: 'ou_feishu' },
+      { event: 'incoming', ts: 2, channel: 'qq', accountId: 'q1', userId: 'c2c:qq-user' },
     ])
     const mod = await setup(IM_ON)
     const r = await mod.runImBridge(root, { channel: 'weixin', action: 'contacts' })

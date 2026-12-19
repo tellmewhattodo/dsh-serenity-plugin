@@ -53,7 +53,7 @@ beforeEach(() => {
  * 写一份**旧形态**的 `weixin` 段（存量 CCC 的形态，`readImSettings` 会回退读它）。
  *
  * 🔴 刻意走**旧段**而不是 `im` 段：今天出问题的那个 CCC 用的就是旧段形态
- * （`weixin.enabled:false` + 一条 `channel:"feishu"` 的账号）——
+ * （`weixin.enabled:false` + 一条 `channel:"qq"` 的账号）——
  * 夹具必须长成**真故障那个形状**，否则这条判据抓不到它（判据纪律）。
  */
 function putSettings(section: { enabled?: boolean; accounts: Array<Record<string, unknown>> }): void {
@@ -90,8 +90,8 @@ describe('im-bridge: 通道注册表', () => {
     // 无配置 ⇒ 没有账号 ⇒ false
     expect(hasEnabledImChannel(dir)).toBe(false)
 
-    // 只配飞书 + 总开关是 false ⇒ **仍应可见**（这正是旧判据踩到的那个坑）
-    putSettings({ enabled: false, accounts: [{ accountId: 'feishu-1', channel: 'feishu', enabled: true }] })
+    // 只配 QQ + 总开关是 false ⇒ **仍应可见**（这正是旧判据踩到的那个坑）
+    putSettings({ enabled: false, accounts: [{ accountId: 'qq-1', channel: 'qq', enabled: true }] })
     expect(hasEnabledImChannel(dir)).toBe(true)
 
     // 账号被显式停用 ⇒ 不算

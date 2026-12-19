@@ -468,17 +468,17 @@ body[data-ds-dark-theme] .ss-channelTag { color: #3ddc9a; }
   height: 100%;
 }
 
-/* 飞书凭据表单（P4）：三格竖排——appId / appSecret / 账号名。
+/* QQ 凭据表单：三格竖排——appId / appSecret / 账号名。
  * 🔴 不做成一行三格：App Secret 通常 32 位，窄屏下会被压到看不见自己输了什么
  * （本文件 D152 记过同族：定宽 + 无断点会把值压到标签上）。竖排在小屏也保持可读。 */
-.ss-feishuForm {
+.ss-qqForm {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin-top: 6px;
 }
 
-.ss-feishuForm .ss-input {
+.ss-qqForm .ss-input {
   width: 100%;
   box-sizing: border-box;
   padding: 7px 10px;
@@ -490,7 +490,7 @@ body[data-ds-dark-theme] .ss-channelTag { color: #3ddc9a; }
   line-height: 18px;
 }
 
-.ss-feishuForm .ss-input::placeholder {
+.ss-qqForm .ss-input::placeholder {
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -527,7 +527,7 @@ body[data-ds-dark-theme] .ss-channelTag { color: #3ddc9a; }
   background: var(--dsw-alias-interactive-bg-active, rgba(128, 128, 128, 0.12));
 }
 
-/* 渠道展开区：微信是「一行说明 + 按钮」，飞书是「竖排表单 + 按钮」 */
+/* 渠道展开区：微信是「一行说明 + 按钮」，QQ 是「竖排表单 + 按钮」 */
 .ss-channelBody {
   display: flex;
   align-items: center;

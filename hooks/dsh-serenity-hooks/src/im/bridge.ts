@@ -36,7 +36,7 @@ import {
 } from './inbound.js'
 // 机器级配置的**唯一读取入口**（P0-1 起 `humanChannel` 随它一起出）⇒ 天然热生效（方案 Q8）
 import { readSimpleSettings, type HumanChannelSettings } from '../surface/settings.js'
-import { readWeixinSettings, readWeixinCredential, readFeishuCredential, weixinSessionIdForTrajectory, matchWeixinRoute, extractWeixinText, hasVoiceItem, extractWeixinMedia, sanitizeFileName, type WeixinAccountCredential } from './route.js'
+import { readWeixinSettings, readWeixinCredential, readQqCredential, weixinSessionIdForTrajectory, matchWeixinRoute, extractWeixinText, hasVoiceItem, extractWeixinMedia, sanitizeFileName, type WeixinAccountCredential } from './route.js'
 import { getUpdates, sendTextMessage, getConfig, sendTyping, TypingStatus, downloadMedia, sniffImageExt, markdownToPlainText, type WeixinMessage } from './ilink.js'
 import { getTrajectoryAgent, askTrajectory, workspaceCognitiveTrajectoryLine, ensureWorkspacePromptSection, trajectoryWorkspaceMdPath } from '../trajectory/session.js'
 import { noteManualOutputSession, forgetManualOutputSession, clearSentThisTurn, hasSentThisTurn, isWeixinOutputGuardActive } from './guard.js'
@@ -44,7 +44,7 @@ import { getActiveSessionInfo } from '../trajectory/core.js'
 import { invokeWeixinHook, buildOutgoingHookEvent } from './hook.js'
 import { getImAccountImpl, imAccountChannels, normalizeAccountChannel, type ImAccountCredential, type ImAccountImpl } from './accounts.js'
 import { installWeixinAccountImpl } from './weixin-account.js'
-import { installFeishuAccountImpl } from './feishu-account.js'
+import { installQqAccountImpl } from './qq-account.js'
 import {
   handleInboundEvent, resolveInboundTarget, manualOutputMarker,
   type ImInboundEvent, type ImAccountIo, type ResolvedInboundTarget,
@@ -197,7 +197,7 @@ export function resetWeixinTypingCache(): void {
  * `im/weixin-account.ts`，成为 `ImAccountImpl` 的一个实现（微信）。
  *
  * 为什么搬：装配处原先把渠道写死在这里（`channel !== 'weixin'` ⇒ 跳过）。
- * owner 定向「飞书和微信一样，只不过是 account 方实现不同」⇒ 起循环这个动作
+ * owner 定向「第二渠道和微信一样，只不过是 account 方实现不同」⇒ 起循环这个动作
  * 归**账号自己的实现**，装配处只按 `channel` 查派发表。
  * ⚠️ 依赖（`getUpdates` / `handleIncoming` / `handleMachineIncoming`）通过
  * `installWeixinAccountImpl` **注入**，避免 `bridge ⇄ weixin-account` 互相 import 成环。
@@ -211,7 +211,7 @@ export function resetWeixinTypingCache(): void {
  *
  * 原因：`handleIncoming` 原先同时承担两件不同的事 —— ① "iLink 消息长什么样"
  * ② "一条已到达的消息该投到哪、怎么答、怎么记账"。接第二家 IM 时只有 ① 需要新写，
- * 而 ② 应该**被两家共用**。两者混在一个函数里 ⇒ 飞书接进来只能复制一整份主流程。
+ * 而 ② 应该**被两家共用**。两者混在一个函数里 ⇒ 第二渠道接进来只能复制一整份主流程。
  *
  * ⇒ 主流程搬到 `im/inbound-event.ts`，本函数只做**形状翻译**：
  *   `msg`（iLink）＋ `cred`（iLink 凭据）→ `ImInboundEvent` ＋ `ImAccountIo`。
@@ -322,16 +322,16 @@ export async function handleMachineIncoming(
  * 必然分叉（一家改了另一家忘改，且**没有任何机械信号**）。
  *
  * 两种取法的**真实差别**（不是风格差异）：
- * - **CCC 级**：凭据在 localstore（`WEIXIN_<A>_TOKEN` / `FEISHU_<A>_APPID|SECRET`）。
+ * - **CCC 级**：凭据在 localstore（`WEIXIN_<A>_TOKEN` / `QQ_<A>_APPID|SECRET`）。
  * - **机器级**：凭据在插件设置行（`account.token`）——那是宿主设置面，不经 localstore。
  *
  * ⇒ 本函数只负责**把"渠道"翻译成"该读哪套字段"**，返回统一形状 `ImAccountCredential`。
- *   微信的 appId 恒 undefined；飞书把 appSecret 装进 `token`（让两边共用同一个就绪判据位置）。
+ *   微信的 appId 恒 undefined；QQ 把 appSecret 装进 `token`（让两边共用同一个就绪判据位置）。
  */
 function readImCredentialByChannel(root: string, accountId: string, channel: string): ImAccountCredential | null {
-  if (channel === 'feishu') {
-    const f = readFeishuCredential(root, accountId)
-    return f ? { appId: f.appId, token: f.appSecret } : null
+  if (channel === 'qq') {
+    const q = readQqCredential(root, accountId)
+    return q ? { appId: q.appId, token: q.appSecret } : null
   }
   const w = readWeixinCredential(root, accountId)
   return w ? { token: w.token, baseUrl: w.baseUrl, userId: w.userId } : null
@@ -481,16 +481,16 @@ function syncMachinePollers(ctx: Context, hc: HumanChannelSettings): void {
       }
       continue
     }
-    // 🔴 机器级凭据来自**插件设置行**（不经 localstore）。飞书两要素：appId(account.userId? 不) ＋
+    // 🔴 机器级凭据来自**插件设置行**（不经 localstore）。QQ 两要素：appId ＋
     //    token(=appSecret)。⚠️ 设置行的形状是通道无关的（只有 token/userId 两格），
-    //    飞书把 appId 放进 `account.appId`（设置面新增的可选字段，缺省 undefined ⇒ 微信不受影响）。
+    //    QQ 把 appId 放进 `account.appId`（设置面新增的可选字段，缺省 undefined ⇒ 微信不受影响）。
     const token = (account.token ?? '').trim()
     const appIdRaw = (account as { appId?: string }).appId
     const cred: ImAccountCredential = {
       token,
       baseUrl: '',
       userId: account.userId,
-      ...(channel === 'feishu' && typeof appIdRaw === 'string' ? { appId: appIdRaw.trim() } : {}),
+      ...(channel === 'qq' && typeof appIdRaw === 'string' ? { appId: appIdRaw.trim() } : {}),
     }
     if (!impl.isReady(cred)) {
       console.warn(`[serenity-hooks] ⚠ human-channel: 账号 ${id} ${impl.notReadyReason?.(cred) ?? '**凭据不全**'} ⇒ 不起 poller`)
@@ -517,7 +517,7 @@ function syncMachinePollers(ctx: Context, hc: HumanChannelSettings): void {
     const cred = creds.get(claim.accountId)
     const impl = implByAccount.get(claim.accountId)
     if (!cred || !impl) continue
-    // 🔴 P2：起循环的动作交给**账号自己的实现**（微信与飞书并列，装配处不认具体渠道）
+    // 🔴 P2：起循环的动作交给**账号自己的实现**（微信与 QQ 并列，装配处不认具体渠道）
     const loop = impl.startLoop({ ctx, root: MACHINE_SCOPE, accountId: claim.accountId, cred, machine: true })
     machineLoops.set(claim.accountId, loop)
   }
@@ -786,10 +786,10 @@ installWeixinAccountImpl({
 })
 
 /**
- * 🆕 **P3 装配：飞书实现登记进同一张派发表**（同样是模块求值时）。
+ * **QQ 实现登记进同一张派发表**（同样是模块求值时）。
  *
- * 飞书不需要注入依赖 —— 它的收（`WSClient`）与发（`im.v1.message.create`）都在 SDK 里，
- * 主流程则复用 `im/inbound-event.ts`。⇒ 这一行就是"微信与飞书成为并列实现"的**最后一块**：
- * 派发表有了两个条目，装配处一行没改（它只按 `channel` 查表）。
+ * QQ 不需要注入依赖 —— 它的收（官方 SDK 的 WebSocket Gateway）与发（`sendText`/`sendFile`）
+ * 都在 SDK 里，主流程则复用 `im/inbound-event.ts`。⇒ 这一行就是"微信与 QQ 成为并列实现"的
+ * **最后一块**：派发表有了两个条目，装配处一行没改（它只按 `channel` 查表）。
  */
-installFeishuAccountImpl()
+installQqAccountImpl()

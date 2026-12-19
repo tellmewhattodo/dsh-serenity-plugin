@@ -1,7 +1,7 @@
 /**
  * 统一 IM 配置（`im` 段）—— 2026-10-19 owner 定向的落地判据。
  *
- * owner 原话：「飞书继承可以很方便的加到当前的体系里，和微信一样，**只不过是 account 方实现不同**。
+ * owner 原话：「第二渠道继承可以很方便的加到当前的体系里，和微信一样，**只不过是 account 方实现不同**。
  * **要整合到统一的配置中**。」
  *
  * ⇒ 本文件钉三件事，每件都是**换实现时最容易静默坏掉**的那一格：
@@ -91,21 +91,21 @@ describe('readImSettings —— 统一段优先（双向验）', () => {
         enabled: true,
         accounts: [
           { accountId: 'wechat-1', channel: 'weixin', name: '占位甲' },
-          { accountId: 'feishu-1', channel: 'feishu', name: '占位乙' },
+          { accountId: 'qq-1', channel: 'qq', name: '占位乙' },
         ],
         routes: [{ user: 'u-a@example', trajectory: 'traj-a' }],
       },
     })
     const s = readImSettings(dir)
     expect(s.enabled).toBe(true)
-    expect(s.accounts!.map((a) => a.channel)).toEqual(['weixin', 'feishu'])
+    expect(s.accounts!.map((a) => a.channel)).toEqual(['weixin', 'qq'])
     expect(s.routes!.map((r) => r.trajectory)).toEqual(['traj-a'])
   })
 
   it('反控：把 im 段删掉 ⇒ 立刻回退到旧段（证明回退路径真被走过）', () => {
     const legacy = { enabled: true, routes: [{ user: 'old@example', trajectory: 'legacy-traj' }] }
-    writeConfig({ weixin: legacy, im: { enabled: true, accounts: [{ accountId: 'feishu-1', channel: 'feishu' }] } })
-    expect(readImSettings(dir).accounts!.some((a) => a.channel === 'feishu')).toBe(true)
+    writeConfig({ weixin: legacy, im: { enabled: true, accounts: [{ accountId: 'qq-1', channel: 'qq' }] } })
+    expect(readImSettings(dir).accounts!.some((a) => a.channel === 'qq')).toBe(true)
 
     writeConfig({ weixin: legacy })
     const s = readImSettings(dir)
@@ -138,10 +138,10 @@ describe('🔴 退役 ACP 残留不得被误认（这条是本次最容易静默
   })
 
   it('正控：没有残留时，同形状的 im 段**会被认**（防止上两条因为别的原因恒绿）', () => {
-    writeConfig({ im: { enabled: true, accounts: [{ accountId: 'feishu-1', channel: 'feishu' }] } })
+    writeConfig({ im: { enabled: true, accounts: [{ accountId: 'qq-1', channel: 'qq' }] } })
     const s = readImSettings(dir)
     expect(s.enabled).toBe(true)
-    expect(s.accounts!.map((a) => a.channel)).toEqual(['feishu'])
+    expect(s.accounts!.map((a) => a.channel)).toEqual(['qq'])
   })
 })
 

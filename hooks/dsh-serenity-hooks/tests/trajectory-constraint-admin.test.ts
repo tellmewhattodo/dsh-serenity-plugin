@@ -110,7 +110,7 @@ describe('轨迹约束角色逻辑（trajectory-constraint-admin.ts——v1.30 �
 
     // ⑦ 旧断言 `'qa-readonly' / 'code-review'` 的新等价 = **路由与反例**（示例角色名不再出现在 ACC 里，
     //    但"无 trajectory-constraint.json 的轨迹仍是合法路由目标"这条边界必须有）
-    //    🔴 2026-10-20：出站通道不再只有微信（飞书同一张表）⇒ 表名改为 IM，断言跟着改族名不认旧称（D167）
+    //    🔴 2026-10-20：出站通道不再只有微信（第二渠道同一张表）⇒ 表名改为 IM，断言跟着改族名不认旧称（D167）
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('IM routing: user → trajectory code')
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('is still a legal target')
 

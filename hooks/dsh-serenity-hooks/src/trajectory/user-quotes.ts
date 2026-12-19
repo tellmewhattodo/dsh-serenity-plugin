@@ -41,7 +41,7 @@
  * |---|---|
  * | **界面真发言** | `{"kind":"user","rpcId":"…","clientTimeZone":"Asia/Shanghai"}` |
  * | ACC 注入（唤醒/开场白/提醒/打回） | `{"kind":"plugin:dsh-serenity-hooks", form?, summary?}` |
- * | **IM 入站（微信/飞书）** | `{"kind":"plugin:dsh-serenity-hooks"}` ← 🔴 **见下** |
+ * | **IM 入站（微信/QQ）** | `{"kind":"plugin:dsh-serenity-hooks"}` ← 🔴 **见下** |
  *
  * ⇒ **主判据 = `source.kind === 'user'`**（`ACC_MESSAGE_KIND` 是 ACC 侧的单一真相源）。
  *
@@ -51,15 +51,15 @@
  * 会与界面直话混在一起」。**已取证，答案是不会混** —— 因为 IM 入站**根本不是** `kind:'user'`：
  *
  * - 代码面：**两个 IM 渠道共用一个入站投递出口** `deliverToTrajectory`
- *   （`trajectory/session.ts:655`）—— 微信从 `im/bridge.ts` 进来、飞书从 `im/feishu-account.ts` 进来，
+ *   （`trajectory/session.ts:655`）—— 微信从 `im/bridge.ts` 进来、QQ 从 `im/qq-account.ts` 进来，
  *   两者各自造"中立事件"后**都调到同一个** `handleInboundEvent`。该出口构造消息用的是
  *   `createUserMessage({ …, source: PLUGIN_SOURCE })` ⇒ **`kind:'plugin:dsh-serenity-hooks'`**。
- *   🔴 判据落在**那个共用的投递函数**上，**不在渠道上** ⇒ 微信与飞书同结论，不是只讲微信。
+ *   🔴 判据落在**那个共用的投递函数**上，**不在渠道上** ⇒ 微信与 QQ 同结论，不是只讲微信。
  * - 日志面（`dsh-session corpus raw --session skiff-weixin-…`，同一会话两种并存真读）：
  *   微信那条 = `{"kind":"plugin:dsh-serenity-hooks",…}`，正文含 `[serenity:weixin-manual-output]` 标记；
  *   界面那条 = `{"kind":"user","rpcId":…,"clientTimeZone":…}`。
  *
- * ⇒ **按 `kind === 'user'` 过滤，天然只收界面直话，IM（微信／飞书）一条都进不来。**
+ * ⇒ **按 `kind === 'user'` 过滤，天然只收界面直话，IM（微信／QQ）一条都进不来。**
  * ⚠️ **两条边界，别替本模块说满**：
  *   ① 这是**当前实现的属性，不是协议保证**——宿主只承诺"user 位置上可有任意生产者的 kind"，
  *      没有任何东西保证 IM 永远是 `plugin:…`。若哪天 IM 改回 `kind:'user'`，本模块会**开始**收录它；

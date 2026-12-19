@@ -312,7 +312,7 @@ Only `im-bridge` stays registered on its own (incompatible with bash syntax, and
 
 | Tool | What it does |
 |---|---|
-| `im-bridge` (conditional) | send messages to contacts (WeChat / Feishu): text, files, contacts, channel status. Registered only when an IM channel is enabled |
+| `im-bridge` (conditional) | send messages to contacts (WeChat / QQ): text, files, contacts, channel status. Registered only when an IM channel is enabled |
 
 (`browser_slot` was merged into `serenity_bash` as the `browser` command; that tool name is no longer registered.)
 
