@@ -20,6 +20,7 @@ const fakeState = {
   stopped: 0,
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   sent: [] as Array<{ target: unknown; text: string }>,
+  sentMarkdown: [] as Array<{ target: unknown; content: string }>,
   sentFiles: [] as Array<{ target: unknown; source: unknown; opts: unknown }>,
   /** 由 stop() 解决 start() 的挂起（模拟真实 SDK：start 在 stop/abort 后 resolve） */
   resolveStart: null as (() => void) | null,
@@ -44,6 +45,10 @@ const fakeSdk = {
     }
     async sendText(target: unknown, text: string) {
       fakeState.sent.push({ target, text })
+      return { id: 'msg-out' }
+    }
+    async sendMarkdown(target: unknown, content: string) {
+      fakeState.sentMarkdown.push({ target, content })
       return { id: 'msg-out' }
     }
     async sendFile(target: unknown, source: unknown, opts: unknown) {
@@ -126,6 +131,7 @@ beforeEach(async () => {
   fakeState.stopped = 0
   fakeState.handlers.clear()
   fakeState.sent = []
+  fakeState.sentMarkdown = []
   fakeState.sentFiles = []
   fakeState.resolveStart = null
   loops.length = 0
@@ -174,6 +180,25 @@ describe('QQ 账号：凭据就绪判据', () => {
     expect(qqAccountImpl.isReady({ appId: '  ', token: 'sec' })).toBe(false)
     expect(qqAccountImpl.isReady({ appId: 'app-x', token: '' })).toBe(false)
     expect(qqAccountImpl.notReadyReason?.({ appId: '' })).toContain('appId')
+  })
+})
+
+describe('QQ 账号：文本发送（原生 markdown 优先，被拒回落纯文本）', () => {
+  it('sendQqText：markdown 成功 ⇒ { markdown: true }；被平台拒（50056）⇒ 转纯文本重发 { markdown: false }', async () => {
+    const { sendQqText } = await import('../src/im/qq-account.js')
+    const calls: string[] = []
+    const okBot = {
+      sendText: async (_t: unknown, text: string) => { calls.push(`text:${text}`) },
+      sendMarkdown: async (_t: unknown, text: string) => { calls.push(`md:${text}`) },
+    } as never
+    const deniedBot = {
+      sendText: async (_t: unknown, text: string) => { calls.push(`text:${text}`) },
+      sendMarkdown: async () => { throw Object.assign(new Error('不允许发送 markdown content'), { bizCode: 50056 }) },
+    } as never
+    const target = { scope: 'c2c' as const, targetId: 'U' }
+    expect(await sendQqText(okBot, target, '**hi**')).toEqual({ markdown: true })
+    expect(await sendQqText(deniedBot, target, '**hi**')).toEqual({ markdown: false })
+    expect(calls).toEqual(['md:**hi**', 'text:hi'])
   })
 })
 
@@ -315,9 +340,9 @@ describe('QQ 账号：长连接行为（建连 / 注入 / 去重 / 回复目标 
     })
     await waitFor(() => questions.length === 1)
     expect(questions.join('\n')).toContain('来自 QQ 的消息')
-    // 新的对话提示走 io（被动回复：目标带 msgId）
-    await waitFor(() => fakeState.sent.length >= 1)
-    const first = fakeState.sent[0]!
+    // 新的对话提示走 io（被动回复：目标带 msgId；原生 markdown 发出）
+    await waitFor(() => fakeState.sentMarkdown.length >= 1)
+    const first = fakeState.sentMarkdown[0]!
     expect(first.target).toMatchObject({ scope: 'c2c', targetId: 'OPENID_A', msgId: 'm-1' })
   })
 

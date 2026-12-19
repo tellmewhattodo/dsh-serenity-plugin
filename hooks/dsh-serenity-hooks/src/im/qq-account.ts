@@ -81,11 +81,56 @@ export interface QqBotLike {
   start(signal?: AbortSignal): Promise<void>
   stop(): void
   sendText(target: QqReplyTarget, content: string): Promise<unknown>
+  /** 发原生 markdown（`msg_type=2`）。官方 SDK ≥1.1.0 提供；缺失时发送侧回落纯文本。 */
+  sendMarkdown?(target: QqReplyTarget, content: string): Promise<unknown>
   sendFile?(
     target: QqReplyTarget,
     source: { buffer: Buffer },
     opts?: { fileName?: string; content?: string },
   ): Promise<unknown>
+}
+
+/**
+ * QQ markdown 被平台拒绝且应回落纯文本的错误码（权限/能力/语法类）。
+ * 其它错误（如用户拒收、主动消息开关未开）原样上抛——换纯文本也救不了。
+ */
+const QQ_MARKDOWN_FALLBACK_CODES = new Set<number>([
+  50037, 50041, 50042, 50055, 50056, 50057,
+  304014, 304036,
+  40034011, 40034012, 40034013, 40034124, 40034127,
+])
+
+/** 从 SDK 抛出的 ApiError 里取业务错误码（`bizCode` ／ 旧字段 `code` / `err_code`） */
+export function qqErrorBizCode(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined
+  const rec = err as { bizCode?: unknown; code?: unknown; err_code?: unknown }
+  const raw = rec.bizCode ?? rec.code ?? rec.err_code
+  return typeof raw === 'number' ? raw : undefined
+}
+
+/**
+ * 发一条文本给 QQ：优先**原生 markdown（`msg_type=2`）**，平台拒绝 markdown 时回落纯文本。
+ * 返回实际走的方式（hook 记录「真正发出去的那份」要用）。
+ */
+export async function sendQqText(
+  bot: QqBotLike,
+  target: QqReplyTarget,
+  text: string,
+): Promise<{ markdown: boolean }> {
+  if (typeof bot.sendMarkdown === 'function') {
+    try {
+      await bot.sendMarkdown(target, text)
+      return { markdown: true }
+    } catch (err) {
+      const code = qqErrorBizCode(err)
+      if (code === undefined || !QQ_MARKDOWN_FALLBACK_CODES.has(code)) throw err
+      console.log(
+        `[serenity-hooks] qq markdown 被平台拒绝（err_code=${code}）→ 回落纯文本：${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
+  }
+  await bot.sendText(target, markdownToPlainText(text))
+  return { markdown: false }
 }
 
 export interface QqSdk {
@@ -255,7 +300,7 @@ export function qqTargetFromUserId(userId: string, msgId?: string): QqReplyTarge
 function qqIo(bot: QqBotLike, target: QqReplyTarget): ImAccountIo {
   return {
     sendText: async ({ text }) => {
-      await bot.sendText(target, markdownToPlainText(text))
+      await sendQqText(bot, target, text)
     },
     // QQ 打字态只在单聊可用；中立层是可选调用 ⇒ 本期不提供（不实现就是正确用法）
   }

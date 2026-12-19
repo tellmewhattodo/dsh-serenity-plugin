@@ -106,6 +106,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ## 三·补、QQ 渠道（官方 QQ 机器人）
 
 - 发送时 \`channel\` 填 \`"qq"\`：\`im-bridge({channel:"qq", action:"send", user:"c2c:<openid>", text:"…"})\`；\`send-file\` 同样支持（官方 SDK \`sendFile\`）。
+- **出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（\`msg_type=2\`，官方 2026-04 起对所有机器人开放，无需申请模板）——\`text\` 直接按 Markdown 发送（标题 / 加粗 / 斜体 / 删除线 / 链接 / 列表 / 引用 / 分割线都能渲染；列表项按官方格式需空行或 4 空格缩进；markdown 里的图片只支持公网 URL 或 \`qqbot-media://\`，本地图片走 \`send-file\`）。平台拒绝 markdown（权限/内容错误码）时自动回落纯文本重发（日志一行 \`[serenity-hooks] qq markdown 被平台拒绝\`），消息仍可达。微信渠道仍把 markdown 转纯文本。
 - \`user\` 的形状：
   · 单聊 \`c2c:<openid>\`
   · 群聊 \`group:<group_openid>\`

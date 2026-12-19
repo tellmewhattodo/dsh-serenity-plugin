@@ -11,6 +11,8 @@ import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 
 const fakeState = {
   sent: [] as Array<{ target: unknown; text: string }>,
+  sentMarkdown: [] as Array<{ target: unknown; content: string }>,
+  markdownError: null as unknown,
   sentFiles: [] as Array<{ target: unknown; source: unknown; opts: unknown }>,
   created: [] as Array<{ appId: string; appSecret: string }>,
 }
@@ -23,6 +25,11 @@ const fakeSdk = {
     stop() {}
     async sendText(target: unknown, text: string) {
       fakeState.sent.push({ target, text })
+      return { id: 'msg-out' }
+    }
+    async sendMarkdown(target: unknown, content: string) {
+      if (fakeState.markdownError) throw fakeState.markdownError
+      fakeState.sentMarkdown.push({ target, content })
       return { id: 'msg-out' }
     }
     async sendFile(target: unknown, source: unknown, opts: unknown) {
@@ -63,6 +70,8 @@ async function writeQqCred(accountId: string, appId: string, appSecret: string):
 
 beforeEach(async () => {
   fakeState.sent = []
+  fakeState.sentMarkdown = []
+  fakeState.markdownError = null
   fakeState.sentFiles = []
   fakeState.created = []
   invokeWeixinHook.mockReset().mockResolvedValue(undefined)
@@ -161,23 +170,58 @@ describe('QQ 出站通道：用户解析（作用域前缀 + 形状校验）', (
 })
 
 describe('QQ 出站通道：发送', () => {
-  it('文本发送：按 scope 构造目标（主动消息，无 msgId），markdown 转纯文本', async () => {
+  it('文本发送：按 scope 构造目标（主动消息，无 msgId），原生 markdown 发出（不转纯文本）', async () => {
     await readyEnv()
     const { qqChannel } = await import('../src/im/qq-channel.js')
     const result = await qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '**答案**是 42' })
     expect(fakeState.created).toEqual([{ appId: 'APP_X', appSecret: 'SEC_X' }])
-    expect(fakeState.sent).toHaveLength(1)
-    expect(fakeState.sent[0]!.target).toEqual({ scope: 'c2c', targetId: 'OPENID_A' })
-    expect(fakeState.sent[0]!.text).toBe('答案是 42')
+    expect(fakeState.sentMarkdown).toHaveLength(1)
+    expect(fakeState.sentMarkdown[0]!.target).toEqual({ scope: 'c2c', targetId: 'OPENID_A' })
+    expect(fakeState.sentMarkdown[0]!.content).toBe('**答案**是 42')
+    expect(fakeState.sent).toHaveLength(0)
     expect(result.accountId).toBe('qq-1')
     expect(result.userId).toBe('c2c:OPENID_A')
+  })
+
+  it('平台拒绝 markdown（err_code 50056）⇒ 回落纯文本重发，消息仍可达', async () => {
+    await readyEnv()
+    fakeState.markdownError = Object.assign(new Error('不允许发送 markdown content'), { bizCode: 50056 })
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    const result = await qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '**答案**是 42' })
+    expect(fakeState.sentMarkdown).toHaveLength(0)
+    expect(fakeState.sent).toHaveLength(1)
+    expect(fakeState.sent[0]!.text).toBe('答案是 42')
+    expect(result.accountId).toBe('qq-1')
+  })
+
+  it('markdown 被拒回落 ⇒ hook 的 reply 记的是实际发出的纯文本', async () => {
+    await readyEnv()
+    writeConfig({
+      enabled: true,
+      accounts: [{ accountId: 'qq-1', channel: 'qq', enabled: true }],
+      routes: [{ user: 'c2c:OPENID_A', trajectory: 'probe' }],
+      hook: 'scripts/hook.ts',
+    })
+    fakeState.markdownError = Object.assign(new Error('invalid markdown'), { bizCode: 40034011 })
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    await qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '**答案**是 42' })
+    expect(buildOutgoingHookEvent).toHaveBeenCalledWith(expect.objectContaining({ reply: '答案是 42' }))
+  })
+
+  it('非 markdown 类错误（如 40034105 群主动消息开关未开）⇒ 不回落，原样 SEND_FAILED', async () => {
+    await readyEnv()
+    fakeState.markdownError = Object.assign(new Error('群聊主动消息需要群主打开开关'), { bizCode: 40034105 })
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    await expect(qqChannel.send({ root: dir, userId: 'group:GROUP_1', text: '**hi**' }))
+      .rejects.toThrow(/SEND_FAILED: 群聊主动消息需要群主打开开关/)
+    expect(fakeState.sent).toHaveLength(0)
   })
 
   it('群聊目标：`group:` 前缀 ⇒ scope=group, targetId=群 openid', async () => {
     await readyEnv()
     const { qqChannel } = await import('../src/im/qq-channel.js')
     await qqChannel.send({ root: dir, userId: 'group:GROUP_1', text: '群消息' })
-    expect(fakeState.sent[0]!.target).toEqual({ scope: 'group', targetId: 'GROUP_1' })
+    expect(fakeState.sentMarkdown[0]!.target).toEqual({ scope: 'group', targetId: 'GROUP_1' })
   })
 
   it('🔴 发送成功 ⇒ fire 记录 hook，且事件带 `channel:"qq"`', async () => {
@@ -269,7 +313,7 @@ describe('QQ 出站通道：经 im-bridge 工具面分发', () => {
     channels.registerImChannel(qqChannel)
     const r = await channels.runImBridge(dir, { channel: 'qq', action: 'send', user: 'yh', text: 'hi' })
     expect(r.ok).toBe(true)
-    expect(fakeState.sent[0]!.target).toEqual({ scope: 'c2c', targetId: 'OPENID_A' })
+    expect(fakeState.sentMarkdown[0]!.target).toEqual({ scope: 'c2c', targetId: 'OPENID_A' })
   })
 
   it('send-file 分发成功；users 动作返回别名表', async () => {

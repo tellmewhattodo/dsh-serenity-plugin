@@ -49,7 +49,7 @@ export function createImBridgeTool() {
       channel: { type: 'string', description: `IM channel id (e.g. "weixin" / "qq"); available: ${imChannelIds().join(', ') || '(none)'}` , required: true },
       action: { type: 'string', enum: [...ACTIONS], required: true, description: 'send / send-file / users / status / contacts' },
       user: { type: 'string', description: 'Recipient: configured alias (user-a, user-b) or raw channel user id (send / send-file)' },
-      text: { type: 'string', description: 'Message text, plain text only (send)' },
+      text: { type: 'string', description: 'Message text (send). QQ renders Markdown as-is; WeChat converts Markdown to plain text' },
       file: { type: 'string', description: 'File path inside this container, relative to the container root (send-file)' },
       caption: { type: 'string', description: 'Optional caption sent as a separate message (send-file)' },
       account: { type: 'string', description: 'Channel account id (default: the first enabled, bound account)' },

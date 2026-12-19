@@ -426,6 +426,7 @@ cccLifecycle:
 
 - **会话挂在轨迹上**：同一条轨迹固定同一个会话，重启后历史还在。
 - **路由 = 渠道对端 id → 轨迹编码**（微信形如 `xxx@im.wechat`，QQ 为 `c2c:<openid>` 或 `group:<group_openid>`；精确匹配优先，`*` 兜底）。QQ 的用法详见工具手册 `admin config docs im-bridge`。
+- **QQ 出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（`msg_type=2`，官方 2026-04 起对所有机器人开放）——`text` 按 Markdown 直接渲染，平台拒绝时自动回落纯文本；微信仍把 Markdown 转纯文本。细节见 `admin config docs im-bridge`。
 - **给某个 CCC 新建一条专门接 IM 的轨迹**：完整配方在容器内手册 `admin config docs im-bridge` 第 4 节（`trajectory create` → 写 `PROMPT.md` 回复纪律 → 在 `im.routes` 加路由 → `im-bridge status` 验证）。
 - 默认只监听 `127.0.0.1`；要暴露到公网由你决定方式（隧道／反代／端口映射都行），插件不绑定任何一种。
 - **程序化或远程接入走宿主自带的官方 ACP server**（`dsh --profile acp`，纯 stdio）：本插件不提供 ACP 面，认证放在接入层。
