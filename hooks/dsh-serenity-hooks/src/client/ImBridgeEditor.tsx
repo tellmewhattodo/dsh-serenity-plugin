@@ -174,7 +174,7 @@ export function ImBridgeEditor(): React.JSX.Element {
         const body = (await res.json()) as { status?: string; accountId?: string; error?: string }
         if (body.status === 'confirmed') {
           setLoginPhase('confirmed')
-          setLoginNotice(`账号 ${body.accountId} 已绑定 ✓（token 已写入 CCC localstore）`)
+          setLoginNotice(`账号 ${body.accountId} 已绑定`)
           // 刷新状态显示新账号
           if (selectedRoot) {
             const sres = await fetch(`/serenity/weixin?ccc=${encodeURIComponent(selectedRoot)}`, { headers: { accept: 'application/json', 'x-serenity-ui': '1' } })
@@ -332,7 +332,7 @@ export function ImBridgeEditor(): React.JSX.Element {
         setFeishuNotice(body?.error ?? `HTTP ${res.status}`)
         return
       }
-      setFeishuNotice(`账号 ${body?.accountId ?? ''} 已添加 ✓（凭据已写入 localstore）`)
+      setFeishuNotice(`账号 ${body?.accountId ?? ''} 已添加`)
       setFeishuAppId('')
       setFeishuAppSecret('')
       setFeishuName('')
@@ -354,16 +354,7 @@ export function ImBridgeEditor(): React.JSX.Element {
         <div className="ss-rowCard">
           <div className="ss-rowText">
             <span className="ss-rowName">目标 CCC</span>
-            <span className="ss-rowDesc">选择要配置 IM 桥的认知容器</span>
-            <span className="ss-help">
-              <button type="button" className="ss-helpMark" aria-label="目标 CCC 帮助">?</button>
-              <span className="ss-helpTip">{'IM 桥是 CCC 级配置。\n' +
-                '· 一个 dsh 进程可挂多个 CCC，各自独立对接 IM\n' +
-                '· 在这里显式选择目标，不跟随当前会话\n' +
-                '· 各 CCC 的账号、路由、开关互不影响\n' +
-                '· 切换后自动加载该 CCC 的配置'}
-              </span>
-            </span>
+            <span className="ss-rowDesc">按 CCC 分别配置；账号、路由、开关互不影响</span>
           </div>
           <div className="ss-rowControl">
             <select
@@ -401,17 +392,8 @@ export function ImBridgeEditor(): React.JSX.Element {
                 <span className="ss-rowName">总开关 · 账号（{status.accounts.length}）</span>
                 <span className="ss-rowDesc">
                   {status.accounts.length === 0
-                    ? '未绑定账号——微信可扫码绑定，飞书填凭据'
+                    ? '未绑定账号'
                     : status.accounts.map((a) => `${channelLabel(a.channel)}·${a.accountId}${a.bound ? '✓' : '✗'}`).join('  ')}
-                </span>
-                <span className="ss-help">
-                  <button type="button" className="ss-helpMark" aria-label="IM 桥总开关帮助">?</button>
-                  <span className="ss-helpTip">{'IM 桥总开关。\n' +
-                    '· 开启后该 CCC 开始收消息（每个账号各自一条连接）\n' +
-                    '· 前置：至少一个已绑定凭据的账号\n' +
-                    '· 每账号独立连接；✓ = 已绑定凭据，✗ = 未绑定\n' +
-                    '· 关闭 = 停止全部连接，零资源占用'}
-                  </span>
                 </span>
               </div>
               <div className="ss-rowControl">
@@ -457,18 +439,9 @@ export function ImBridgeEditor(): React.JSX.Element {
               <div className="ss-rowText">
                 <span className="ss-rowName">添加账号</span>
                 <span className="ss-rowDesc">
-                  {addChannel === null && '选一个渠道，再按它的方式绑定（一个账号只属于一家）'}
-                  {addChannel === 'weixin' && '微信：手机「扫一扫」确认——每扫一次绑定一个新账号'}
-                  {addChannel === 'feishu' && '飞书：填企业自建应用的 App ID 与 App Secret——每提交一次新增一个账号'}
-                </span>
-                <span className="ss-help">
-                  <button type="button" className="ss-helpMark" aria-label="添加账号帮助">?</button>
-                  <span className="ss-helpTip">{'两个渠道二选一，绑定方式不同：\n' +
-                    '· 微信：走腾讯 iLink 开放协议（个人微信 Bot API），扫码确认，不需要平台审核\n' +
-                    '· 飞书：走企业自建应用，需要 App ID 与 App Secret（开放平台 → 开发者后台 → 凭证与基础信息）\n' +
-                    '· 两者可以同时存在，但**每个账号只属于一家**；账号、路由、开关互不影响\n' +
-                    '· 每绑定一次新增一个账号，各自独立连接'}
-                  </span>
+                  {addChannel === null && '选一个渠道绑定（每个账号只属于一家）'}
+                  {addChannel === 'weixin' && '微信：手机微信扫码确认'}
+                  {addChannel === 'feishu' && '飞书：填企业自建应用的 App ID 与 App Secret'}
                 </span>
               </div>
               <div className="ss-rowControl">
@@ -583,9 +556,6 @@ export function ImBridgeEditor(): React.JSX.Element {
                   // qrcode-generator 生成的 SVG 是可信静态内容（本地生成，非用户输入）
                   dangerouslySetInnerHTML={{ __html: loginQrSvg }}
                 />
-                <div className="ss-rowText">
-                  <span className="ss-rowDesc">微信扫一扫 → 手机上确认绑定</span>
-                </div>
               </div>
             </li>
           )}
@@ -595,16 +565,7 @@ export function ImBridgeEditor(): React.JSX.Element {
             <div className="ss-rowCard">
               <div className="ss-rowText">
                 <span className="ss-rowName">路由表</span>
-                <span className="ss-rowDesc">IM 用户 → 认知轨迹编码（`*` 通配兜底）</span>
-                <span className="ss-help">
-                  <button type="button" className="ss-helpMark" aria-label="路由表帮助">?</button>
-                  <span className="ss-helpTip">{'路由表：IM 用户 → 认知轨迹编码映射。\n' +
-                    '· 格式：[{"user": "xxx@im.wechat", "trajectory": "my-code"}, ...]\n' +
-                    '· user = 该渠道的用户 ID（微信 from_user_id ／ 飞书 open_id）；`*` = 通配兜底\n' +
-                    '· trajectory = 该 CCC 里某条认知轨迹的**编码**（目录名里 `YYYY-MM-DD--<编码>` 那一段）\n' +
-                    '· 未命中路由的用户不回复（不暴露机器人）'}
-                  </span>
-                </span>
+                <span className="ss-rowDesc">IM 用户 → 轨迹编码（* = 通配）</span>
               </div>
               <div className="ss-rowControl">
                 <button type="button" className="ss-loginBtn" onClick={() => void saveRoutes()}>保存路由</button>
@@ -616,6 +577,9 @@ export function ImBridgeEditor(): React.JSX.Element {
               value={routesDraft}
               onChange={(e) => setRoutesDraft(e.target.value)}
             />
+            <p className="ss-rowDesc">
+              {'[{"user":"<渠道用户ID>","trajectory":"<轨迹编码>"}]；* 通配；编码 = 目录名 YYYY-MM-DD--<编码> 的编码段；未命中不回复'}
+            </p>
           </li>
         </>
       )}

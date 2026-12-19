@@ -94,29 +94,29 @@ export function PersonaEditor(): React.JSX.Element {
           className="pe-input"
           type="text"
           value={mode}
-          placeholder="留空 = 彩蛋关闭（默认行为）"
+          placeholder="留空 = 关闭（默认行为）"
           onChange={(e) => setMode(e.target.value)}
         />
       </div>
       <div className="pe-row">
-        <label className="pe-label" htmlFor="pe-text">替换文本（替代输出约束 + 指令遵循约束）</label>
+        <label className="pe-label" htmlFor="pe-text">替换文本（替换 EAP 块与 MSM 原则段）</label>
         <textarea
           id="pe-text"
           className="pe-textarea"
           rows={10}
           value={overrideText}
-          placeholder="配置后：EAP 块 + MSM 原则段被此文本替换；未配置：完全默认。"
+          placeholder="未配置 = 默认行为"
           onChange={(e) => setOverrideText(e.target.value)}
         />
       </div>
       <div className="pe-actions">
         <button className="pe-btn pe-btnGhost" type="button" onClick={fillDemo}>填充「大肥鱼」demo</button>
-        <button className="pe-btn pe-btnGhost" type="button" onClick={clear} disabled={!loaded}>清空（关闭彩蛋）</button>
+        <button className="pe-btn pe-btnGhost" type="button" onClick={clear} disabled={!loaded}>清空</button>
         <button className="pe-btn pe-btnPrimary" type="button" onClick={save} disabled={busy || !loaded}>
           {busy ? '保存中…' : '保存'}
         </button>
       </div>
-      {saved && <p className="pe-hint pe-hintOk">已保存，新会话即时生效</p>}
+      {saved && <p className="pe-hint pe-hintOk">已保存，新会话生效</p>}
       {error && <p className="pe-hint pe-hintErr">{error}</p>}
     </div>
   )

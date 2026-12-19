@@ -70,8 +70,9 @@ function Toggle(props: { checked: boolean; disabled?: boolean; onChange: (on: bo
   )
 }
 
-/** 一个配置行卡（官方 rowCard：标题+说明 左列 / 控件右置）
- *  help：可选——desc 下方渲染「?」帮助浮层（三行以上说明；仅不可展开的行用）
+/** 一个配置行卡（官方 rowCard：标题+一行说明 左列 / 控件右置）
+ *  文案规范（EAP）：标题=名词，desc=一句话（做什么/生效后怎样），只有控件再展开 detail；
+ *  同一条事实只写一处 —— desc 说过的，detail 与控件标签不重述。
  *  expandable：可选——整行点击展开 detail 内联详设（开关与详设合一）。
  *    点击行（标题/desc 区）toggle 展开态；detail 渲染在行内下方（含该功能全部配置项/重型编辑器）。
  *    展开态由标题右侧 ▸/▾ 指示。 */
@@ -80,15 +81,14 @@ function RowCard(props: {
   desc: string
   /** 右置控件；**可选** —— 有"恒开、无开关"的行（如超限重建） */
   control?: React.ReactNode
-  help?: string
   expandable?: boolean
   /** 受控展开态（外部持有 state 时）；缺省内部自管理 */
   open?: boolean
   onToggle?: (open: boolean) => void
-  /** 展开后渲染的内联详设——配置说明 + 配置编辑器 */
+  /** 展开后渲染的内联详设——只放控件 */
   detail?: React.ReactNode
 }): React.JSX.Element {
-  const { title, desc, control, help, expandable, detail } = props
+  const { title, desc, control, expandable, detail } = props
   const isControlled = props.open !== undefined
   const [selfOpen, setSelfOpen] = useState(false)
   const open = isControlled ? !!props.open : selfOpen
@@ -112,12 +112,6 @@ function RowCard(props: {
         </span>
         {/* desc 最多显示两行（紧凑）；截断时靠 title 给出全文，否则用户看不到后半句 */}
         <span className="ss-rowDesc" title={desc}>{desc}</span>
-        {help && !expandable && (
-          <span className="ss-help">
-            <button type="button" className="ss-helpMark" aria-label={`${title} 帮助`}>?</button>
-            <span className="ss-helpTip">{help}</span>
-          </span>
-        )}
       </div>
       {control !== undefined && <div className="ss-rowControl">{control}</div>}
       {expandable && open && detail !== undefined && (
@@ -191,25 +185,20 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
     <div className="ss-section">
       <h2 className="ss-title">Serenity</h2>
       <p className="ss-intro">
-        插件级配置；「轨迹生命周期」块按 CCC 分别设定。点任一行展开设定；改动即时保存。
+        插件级配置；点行展开，改动即保存。轨迹生命周期按 CCC 分别设置。
       </p>
 
       <Group title="宁静号外部访问">
         <li>
           <RowCard
             title="双端口网关"
-            desc="额外监听端口 3081，登录后可从外部访问 Web UI"
+            desc="3081 端口另开一个登录入口，外部可访问 Web UI"
             expandable
             open={openGateway}
             onToggle={setOpenGateway}
             control={<Toggle checked={gatewayOn} onChange={(on) => toggle('gatewayEnabled', on)} />}
             detail={
               <div className="ss-detailStack">
-                <p className="ss-detailIntro">{'在 3081 端口另起一个监听，让外网／局域网经登录页访问本机 Web UI（3080 只监听本机）。\n' +
-                  '· 登录：账号密码 ＋ 可选 TOTP 第二因素\n' +
-                  '· 白名单：登录后只看到名单内的工作区（留空 = 全部）\n' +
-                  '· 改完立即生效，不用重启'}
-                </p>
                 <AccountsEditor gatewayOn={gatewayOn} />
               </div>
             }
@@ -224,18 +213,15 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         <li>
           <RowCard
             title="CRO（轨迹自编程唤起）"
-            desc="让轨迹用自己的一段程序决定何时唤起（全局开关，默认开）"
+            desc="由轨迹目录的 cro-rule.ts 决定何时唤起（默认开）"
             expandable
             open={openCro}
             onToggle={setOpenCro}
             control={<Toggle checked={croOn} onChange={(on) => toggle('croEnabled', on)} />}
             detail={
               <div className="ss-detailStack">
-                <p className="ss-detailIntro">{'轨迹目录下放一个 cro-rule.ts（只写一个纯函数），调度器每 5 分钟跑它一次，由这段判据决定要不要唤、何时唤、唤的时候说什么。\n' +
-                  '· 判据文件在即启用，不必在此配置；本开关只是总闸\n' +
-                  '· 旧形态 continuous-re-occurrence.ts 已不再执行（它只会被提示改写）\n' +
-                  '· 关掉只停 CRO 阶段：定时唤醒（send-later）、即时投递（send-now）与唤醒表投递照常\n' +
-                  '· 没有判据文件的轨迹本来就不参与'}
+                <p className="ss-detailIntro">{'每 5 分钟评估一次；没有 cro-rule.ts 的轨迹不参与。\n' +
+                  '关闭只停 CRO 阶段，定时唤醒与即时投递照常。'}
                 </p>
               </div>
             }
@@ -243,33 +229,26 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         </li>
       </Group>
 
-      <Collapse title="彩蛋模式" desc="替换输出风格提示词（默认关闭）">
+      <Collapse title="彩蛋模式" desc="替换输出风格（默认关闭）">
         <PersonaEditor />
       </Collapse>
 
-      <Collapse title="轨迹生命周期" desc="按 CCC 设定重建阈值与 quiet rebuild（空闲重建，实验性）">
+      <Collapse title="轨迹生命周期" desc="重建阈值与空闲重建，按 CCC 设置">
         <ul className="ss-rows">
           <li>
             <RowCard
               title="超限重建"
-              desc="上下文接近上限时提示调用 trajectory rebuild 清空重建"
+              desc="上下文达到阈值时提示 trajectory rebuild 原地重建"
               expandable
               open={openRebuild}
               onToggle={setOpenRebuild}
               detail={
                 <div className="ss-detailStack">
-                  <p className="ss-detailIntro">{'上下文占用到阈值时，由模型调用 trajectory rebuild 原地清空重建。\n' +
-                    '· 语义：丢弃当前会话 → 新建 → 注入「继续原 SESSION 的工作」\n' +
-                    '· SESSION.md 原位不动，轨迹延续，上下文归零\n' +
-                    '· 恒开、无总闸；要调敏感度只改下面的阈值'}
+                  <p className="ss-detailIntro">{'模型调用 trajectory rebuild：丢弃当前会话 → 新建 → 注入「继续原 SESSION 的工作」；SESSION.md 不动，轨迹延续。恒开、无总闸。'}
                   </p>
                   <RowCard
                     title="重建阈值"
-                    desc="上下文占用到该值（K token，默认 400）时提示重建"
-                    help={'重建触发阈值（K token，默认 400，范围 50~4000）：\n' +
-                      '· 上下文 projected tokens ≥ 阈值 × 1000 时提示\n' +
-                      '· 绝对数值，与窗口大小无关\n' +
-                      '· 调低更早触发，调高更晚触发'}
+                    desc="上下文达到该值（K token，50~4000，全局默认 400）时提示重建"
                     control={
                       <input
                         className="ss-portInput"
@@ -300,12 +279,12 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
           （CCC 级 enabled），保留独立折叠块；内部行已用可展开详设。
           🔴 泛化理由：P2 起「微信」与「飞书」是**并列的账号实现**（`account.channel` 分发），
           而面板属于"设定账号"这一层 ⇒ 标题若仍叫微信，第二家 IM 一接上就开始说谎。 */}
-      <Collapse title="IM 桥" desc="绑定即时通讯账号 · 路由到认知轨迹（CCC 级配置）">
+      <Collapse title="IM 桥" desc="绑定 IM 账号并路由到轨迹（按 CCC 设置）">
         <ImBridgeEditor />
       </Collapse>
 
       {/* 旧会话清理（v1.29 需求③）：DSH 平台会话（对话历史）手动清理——lastActive 基准 + 物理删 */}
-      <Collapse title="会话清理" desc="删除 N 天前无活动的 DSH 会话（手动，不可恢复）">
+      <Collapse title="会话清理" desc="删除 N 天前无活动的 DSH 会话（不可恢复）">
         <SessionCleanupBlock />
       </Collapse>
 
@@ -390,11 +369,7 @@ function SessionCleanupBlock(): React.JSX.Element {
     <div className="ss-detailStack">
       <RowCard
         title="删除前无活动天数"
-        desc="删除最后活动早于该天数的 DSH 会话（默认 30）"
-        help={'删除「最后活动早于 N 天前」的 DSH 会话（对话历史）。\n' +
-          '· lastActive = 会话日志文件最后写入时间（日志只追加，mtime 可靠）\n' +
-          '· 正在运行的会话不会被删（服务端强制跳过）\n' +
-          '· 物理删除不可恢复 —— 先「预览」核列表再执行'}
+        desc="删除最后活动早于该天数的会话（默认 30）"
         control={
           <input
             className="ss-portInput"
@@ -423,11 +398,11 @@ function SessionCleanupBlock(): React.JSX.Element {
       )}
       <div className="ss-switchRow">
         <button type="button" className="ss-wakeBtn" disabled={busy} onClick={() => void previewNow()}>
-          {busy ? '处理中…' : preview ? '刷新预览' : '预览将删会话'}
+          {busy ? '处理中…' : preview ? '刷新预览' : '预览'}
         </button>
         {preview && preview.count > 0 && (
           <button type="button" className="ss-removeBtn" disabled={busy} onClick={() => void execute()}>
-            {confirming ? '确认物理删除（不可恢复）' : '执行删除'}
+            {confirming ? '确认删除（不可恢复）' : '执行删除'}
           </button>
         )}
         {done && <button type="button" className="ss-wakeBtn" onClick={() => { setPreview(null); setDone(null) }}>完成</button>}

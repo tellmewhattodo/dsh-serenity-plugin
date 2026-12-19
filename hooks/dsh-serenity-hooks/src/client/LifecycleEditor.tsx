@@ -97,15 +97,7 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
         <div className="ss-rowCard">
           <div className="ss-rowText">
             <span className="ss-rowName">目标 CCC</span>
-            <span className="ss-rowDesc">每个 CCC 分别设定；键 = CCC 名（.serenity 首行）</span>
-            <span className="ss-help">
-              <button type="button" className="ss-helpMark" aria-label="目标 CCC 帮助">?</button>
-              <span className="ss-helpTip">{'轨迹生命周期按 CCC 分别配置：\n' +
-                '· 一个 dsh 进程可挂多个 CCC，各自的阈值互不影响\n' +
-                '· 在这里显式选择目标；切换后自动加载该 CCC 的当前值\n' +
-                '· CCC 未设置重建阈值时回落到全局重建阈值'}
-              </span>
-            </span>
+            <span className="ss-rowDesc">按 CCC 分别配置，切换即载入该 CCC 的值</span>
           </div>
           <div className="ss-rowControl">
             <select
@@ -127,7 +119,7 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
           <div className="ss-rowText">
             <span className="ss-rowName">重建阈值（K token）</span>
             <span className="ss-rowDesc">
-              上下文占用到该值（K token）时提示重建；留空 ⇒ 回落全局值 {globalRebuildThresholdK}
+              上下文达到该值（K token）时提示重建；留空用全局值 {globalRebuildThresholdK}
             </span>
           </div>
           <div className="ss-rowControl">
@@ -149,8 +141,8 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
       <li>
         <div className="ss-rowCard">
           <div className="ss-rowText">
-            <span className="ss-rowName">quiet rebuild（空闲重建，实验性）</span>
-            <span className="ss-rowDesc">空闲 27 分钟且上下文超过下方阈值时，自动注入一次提示去做静默重建</span>
+            <span className="ss-rowName">空闲重建（quiet rebuild，实验性）</span>
+            <span className="ss-rowDesc">空闲 ≥ 27 分钟且上下文 ≥ 下方阈值时，自动排队一次静默重建</span>
           </div>
           <div className="ss-rowControl">
             <label className="ss-switch">
@@ -168,8 +160,8 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
       <li>
         <div className="ss-rowCard">
           <div className="ss-rowText">
-            <span className="ss-rowName">quiet rebuild 阈值（K token）</span>
-            <span className="ss-rowDesc">上下文投影超过该值（默认 200 = 200k tokens）才触发空闲重建</span>
+            <span className="ss-rowName">空闲重建阈值（K token）</span>
+            <span className="ss-rowDesc">空闲重建的上下文阈值（K token，默认 200，10~2000）</span>
           </div>
           <div className="ss-rowControl">
             <input

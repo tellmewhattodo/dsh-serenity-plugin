@@ -155,7 +155,7 @@ export function AccountsEditor(props: AccountsEditorProps): React.JSX.Element {
   return (
     <div className="ae-root">
       {!gatewayOn && (
-        <p className="ae-warn">⚠️ 双端口网关当前关闭——先开启上方「双端口网关」开关，外部访问才生效。</p>
+        <p className="ae-warn">双端口网关已关闭；打开上方开关后外部访问才生效。</p>
       )}
 
       {/* ── 监听设置（v1.27.5 紧凑化：折叠，默认收起）── */}
@@ -174,7 +174,7 @@ export function AccountsEditor(props: AccountsEditorProps): React.JSX.Element {
           {/* v1.22.4 S7：cookieSecure——反代 TLS（HTTPS）时开启；明文 HTTP 下必须关闭 */}
           <label className="ae-check">
             <input type="checkbox" checked={cookieSecure} onChange={(e) => setCookieSecure(e.target.checked)} />
-            <span>Secure Cookie（仅 HTTPS 反代时开启；明文 HTTP 下关闭，否则登录态不生效）</span>
+            <span>Secure Cookie（反代为 HTTPS 时开启；明文 HTTP 下必须关闭）</span>
           </label>
         </div>
       </details>
@@ -188,11 +188,11 @@ export function AccountsEditor(props: AccountsEditorProps): React.JSX.Element {
         <div className="ae-collapseBody">
           <label className="ae-check">
             <input type="checkbox" checked={allowWorkspaceCreate} onChange={(e) => setAllowWorkspaceCreate(e.target.checked)} />
-            <span>允许外部新建工作区（关闭后经外部网关的 workspace.create 一律拒绝；仅使用已有工作区）</span>
+            <span>允许外部新建工作区（关闭后一律拒绝）</span>
           </label>
           <label className="ae-check">
             <input type="checkbox" checked={totpEnabled} onChange={(e) => setTotpEnabled(e.target.checked)} />
-            <span>启用 Authenticator 登录（开启后，已绑定验证器的账号可用密码 或 6 位验证码任一登录；关闭则完全禁用 TOTP，仅密码）</span>
+            <span>启用 Authenticator 登录（已绑定账号可用密码或 6 位验证码；关闭则仅密码）</span>
           </label>
         </div>
       </details>
@@ -238,7 +238,7 @@ export function AccountsEditor(props: AccountsEditorProps): React.JSX.Element {
                       )}
                       <code className="ae-totpSecret" title="或手动录入到 Authenticator">{d.totpSecret}</code>
                       <a className="ae-totpUri" href={d.totpSecret ? otpauthUriClient(d.totpSecret, `${d.user.trim() || 'user'}@serenity`) : '#'} target="_blank" rel="noreferrer">otpauth://</a>
-                      <span className="ae-totpHint">扫码或手动录入后，点「保存」即完成绑定</span>
+                      <span className="ae-totpHint">扫码或录入后点「保存」完成绑定</span>
                       <button type="button" className="ae-del" onClick={() => cancelTotpBind(d)}>取消</button>
                     </span>
                   ) : d.totpState === 'clear' ? (
@@ -272,7 +272,6 @@ export function AccountsEditor(props: AccountsEditorProps): React.JSX.Element {
           <span className="ae-collapseDesc">未选择 = 全部允许</span>
         </summary>
         <div className="ae-collapseBody">
-          <p className="ae-desc">允许外部访问的已有工作区；未选择 = 全部允许。登录后仅白名单内的工作区可见/可用。</p>
           <div className="ae-wsList">
             {workspaces.length === 0 ? (
               <p className="ae-note">（全部允许）</p>
@@ -286,7 +285,7 @@ export function AccountsEditor(props: AccountsEditorProps): React.JSX.Element {
             )}
           </div>
           {knownWorkspaces.length === 0 ? (
-            <p className="ae-note">暂无可选工作区（workspace.list 未返回条目）</p>
+            <p className="ae-note">暂无可选工作区</p>
           ) : (
             <select
               className="ae-input ae-wsSelect"
