@@ -25,7 +25,7 @@
  * 两者对哈希是同一种影响。⇒ 它必然在每次措辞微调时变红，**不满足单侧要求**。
  *
  * 另有一条硬阻塞：装配结果**不是源码的纯函数** —— 它还读
- * `~/.dsh/serenity-hooks.json`（persona / humor / workRegister）、CCC 的 `SKILL.md`、
+ * `~/.dsh/serenity-hooks.json`（persona / workRegister）、CCC 的 `SKILL.md`、
  * 活跃会话标记、该轨迹的 `PROMPT.md`。⇒ 哈希会随**不同机器的个人配置**变红，
  * 与"我改了一个字"变红**读数上不可分**。
  *
@@ -74,11 +74,11 @@ beforeEach(() => {
   t = makeTempCcc('sp-inv-')
   dir = t.path
   setupCcc()
-  // 🔴 **必须钉死全局配置**：本判据断言的是"块集合"，而 persona / humor / workRegister
-  //    三个块的条件**全部来自全局配置文件**。不钉 ⇒ 断言会随**跑测这台机器的个人配置**变化
-  //    （`personaBlock` 与 `humorBlock` 的启用条件就在里面）。
+  // 🔴 **必须钉死全局配置**：本判据断言的是"块集合"，而 persona / workRegister
+  //    两个块的条件**全部来自全局配置文件**。不钉 ⇒ 断言会随**跑测这台机器的个人配置**变化
+  //    （`personaBlock` 的启用条件就在里面）。
   //    ⚠️ 这同时解释了既有装配用例为什么能一直在不同机器上过：它们只查具名块，
-  //      而缺省下 humor 关（`enabled:false`）、persona 空，故那两块根本不出现。
+  //      而缺省下 persona 空，故那块根本不出现。
   cfg = join(dir, 'serenity-hooks.json')
   oldEnv = process.env.SERENITY_HOOKS_CONFIG
   process.env.SERENITY_HOOKS_CONFIG = cfg
@@ -95,7 +95,7 @@ afterEach(() => {
 
 describe('system-prompt 装配：块清单闭合（多一个/少一个都必须红）', () => {
   it('🔴 缺省配置：装配出的标题序列**恰好**是这七个，且按此序', () => {
-    // 缺省态：workRegister 缺省**开**（config.ts:150），humor 缺省关，persona 空，
+    // 缺省态：workRegister 缺省**开**，persona 空，
     //        无 `.serenity-safe-on` ⇒ Safe Mode 不出现；无 `localstore.json` ⇒ Localstore 不出现；
     //        无活跃会话 ⇒ Session 不出现；未传 dirName ⇒ 无 Trajectory Prompt。
     //        `sessionBlock` / 状态块 / SKILL 段各自的条件彼此独立 ⇒ 这里的集合是确定的。
@@ -126,10 +126,9 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
       cfg,
       JSON.stringify({
         persona: { mode: 'big-fish', overrideText: 'You are a big fish.' },
-        humor: { enabled: true, bits: ['a piece of stand-up'] },
       }),
     )
-    const text = serenitySystemPrompt(dir, 'scope-x', undefined, 'session-x')
+    const text = serenitySystemPrompt(dir, 'scope-x', undefined)
     expect(headingsIn(text)).toEqual([
       'Serenity Soul',
       'Serenity ACC',
@@ -139,8 +138,6 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
       // 🔴 2026-12-04：EAP 与 CCE 换位（见上一条用例的同一判据）
       'Serenity EAP',
       'Serenity CCE',
-      // humor 在 EAP/CCE 之后、persona 之前（先立标准，再路过闲笔，最后谈表达）
-      'Serenity Humor',
       'Serenity Persona',
       'Serenity Work Register',
       // 运行时状态块：Safe Mode 在前、Localstore 在后（state 由二者 join 而来）
@@ -215,10 +212,9 @@ describe('system-prompt 头注：块清单与装配产物必须一致（注释�
       cfg,
       JSON.stringify({
         persona: { mode: 'big-fish', overrideText: 'You are a big fish.' },
-        humor: { enabled: true, bits: ['a piece of stand-up'] },
       }),
     )
-    const emitted = new Set(headingsIn(serenitySystemPrompt(dir, 'scope-x', undefined, 'session-x')))
+    const emitted = new Set(headingsIn(serenitySystemPrompt(dir, 'scope-x', undefined)))
 
     // `=== Serenity Session ===` 只在**有活跃会话**时出现 ⇒ 按 `osp-alignment.test.ts:212-217` 同款建：
     // 先落一份 SESSION.md（`useSession` 会真去盘上找这个会话，⛔ 光写内存 Map 不够）
@@ -226,7 +222,7 @@ describe('system-prompt 头注：块清单与装配产物必须一致（注释�
     mkdirSync(join(dir, 'AGENT_SESSIONS', sessDir), { recursive: true })
     writeFileSync(join(dir, 'AGENT_SESSIONS', sessDir, 'SESSION.md'), '# test')
     useSession(dir, 'S001', 'scope-sess')
-    for (const h of headingsIn(serenitySystemPrompt(dir, 'scope-sess', undefined, 'session-x'))) emitted.add(h)
+    for (const h of headingsIn(serenitySystemPrompt(dir, 'scope-sess', undefined))) emitted.add(h)
 
     // 轨迹块只有传了 dirName 才出现，而头注里点了它 ⇒ 判据要按"可能出现的全集"比
     await withTempCcc(async (trajProbe) => {
@@ -240,7 +236,7 @@ describe('system-prompt 头注：块清单与装配产物必须一致（注释�
         join(trajProbe.path, '.opencode', 'skills', 'other-serenity', 'SKILL.md'),
         '---\nname: other-serenity\ndescription: 系统入口\n---\n顶层入口原文内容',
       )
-      const withTraj = serenitySystemPrompt(trajProbe.path, 'scope-x', '2026-01-01--S001--x', 'session-x')
+      const withTraj = serenitySystemPrompt(trajProbe.path, 'scope-x', '2026-01-01--S001--x')
       for (const h of headingsIn(withTraj)) emitted.add(h)
     })
 

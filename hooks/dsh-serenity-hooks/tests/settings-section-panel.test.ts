@@ -120,6 +120,24 @@ describe('设置面板：每个开关都必须"数据面 ＋ 控件面 ＋ 呈�
     expect(code).not.toContain('轨迹约束调试')
   })
 
+  it('🔴 2026-12-19 owner 截图三处调整：外部访问组更名、超限重建挪进轨迹生命周期、脱口秀片段删除', () => {
+    // ① 分组标题：访问 → 宁静号外部访问（旧标题不得残留成第二组）
+    expect(code).toContain('title="宁静号外部访问"')
+    expect(code).not.toContain('<Group title="访问"')
+    // ② 超限重建（连同全局重建阈值）住进「轨迹生命周期」折叠块内部；原「上下文」组不再存在
+    expect(code).not.toContain('<Group title="上下文"')
+    const start = code.indexOf('<Collapse title="轨迹生命周期"')
+    expect(start, '找不到「轨迹生命周期」折叠块 —— 判据前提没满足').toBeGreaterThan(-1)
+    const end = code.indexOf('</Collapse>', start)
+    expect(end, '找不到「轨迹生命周期」折叠块的闭合 —— 判据取数域无效').toBeGreaterThan(start)
+    const lifecycle = code.slice(start, end)
+    expect(lifecycle).toContain('title="超限重建"')
+    expect(lifecycle).toContain('setThreshold(')
+    // ③ 脱口秀片段整条退役：面板上不得再出现该折叠块与它的编辑器
+    expect(code).not.toContain('脱口秀片段')
+    expect(code).not.toContain('HumorEditor')
+  })
+
   it('对照（防假绿）：`stripComments` 真的会剥掉注释（证明它不是空操作）', () => {
     // 若 stripComments 是个 no-op，上面几条就可能靠"注释里写了"而假绿
     const sample = 'const a = 1 // gatewayEnabled\n/* toggle(\'gatewayEnabled\' */ const b = 2'

@@ -163,7 +163,7 @@ describe('system-prompt: 结构注入（需求③：ACC身份→Metaphor→Princ
 
     let text: string
     try {
-      text = serenitySystemPrompt(dir, 'default', undefined, 'probe-session')
+      text = serenitySystemPrompt(dir, 'default', undefined)
     } finally {
       resetActiveSessionStore()
     }

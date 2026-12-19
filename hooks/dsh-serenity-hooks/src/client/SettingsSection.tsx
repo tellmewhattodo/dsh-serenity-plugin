@@ -5,10 +5,9 @@
  * plugin 级配置，统一在本页设定；CCC 状态栏面板（SafeModePanel）只展示状态。
  *
  * 页面结构（官方 settings 设计语言：section > title + intro + 分组 + 行卡）：
- *  - 访问：双端口网关（展开 → 监听/账号/白名单/TOTP）
- *  - 上下文：超限重建（展开 → 阈值）
+ *  - 宁静号外部访问：双端口网关（展开 → 监听/账号/白名单/TOTP）
  *  - 外部能力：CRO（展开 → 说明）
- *  - 折叠块：彩蛋模式 ／ **IM 桥**（微信 ＋ 飞书，原「微信桥」）／ 会话清理
+ *  - 折叠块：彩蛋模式 ／ 轨迹生命周期（含全局「超限重建」行）／ **IM 桥**（微信 ＋ 飞书，原「微信桥」）／ 会话清理
  * 行卡可展开：点整行 → 行内详设（开关与详设合一）；重型编辑器挂所属开关行下。
  *
  * ⛔ 2026-10-19：原「轨迹约束调试」行已删（3099 调试面整条退役，owner 令）。
@@ -29,7 +28,6 @@ import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-
 import { useState } from 'react'
 import { AccountsEditor } from './AccountsEditor.js'
 import { PersonaEditor } from './PersonaEditor.js'
-import { HumorEditor } from './HumorEditor.js'
 import { ImBridgeEditor } from './ImBridgeEditor.js'
 import { LifecycleEditor } from './LifecycleEditor.js'
 import type { CccLifecycleWire } from './lifecycle-model.js'
@@ -196,7 +194,7 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         插件级配置；「轨迹生命周期」块按 CCC 分别设定。点任一行展开设定；改动即时保存。
       </p>
 
-      <Group title="访问">
+      <Group title="宁静号外部访问">
         <li>
           <RowCard
             title="双端口网关"
@@ -213,47 +211,6 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
                   '· 改完立即生效，不用重启'}
                 </p>
                 <AccountsEditor gatewayOn={gatewayOn} />
-              </div>
-            }
-          />
-        </li>
-      </Group>
-
-      <Group title="上下文">
-        <li>
-          <RowCard
-            title="超限重建"
-            desc="上下文接近上限时提示调用 trajectory rebuild 清空重建"
-            expandable
-            open={openRebuild}
-            onToggle={setOpenRebuild}
-            detail={
-              <div className="ss-detailStack">
-                <p className="ss-detailIntro">{'上下文占用到阈值时，由模型调用 trajectory rebuild 原地清空重建。\n' +
-                  '· 语义：丢弃当前会话 → 新建 → 注入「继续原 SESSION 的工作」\n' +
-                  '· SESSION.md 原位不动，轨迹延续，上下文归零\n' +
-                  '· 恒开、无总闸；要调敏感度只改下面的阈值'}
-                </p>
-                <RowCard
-                  title="重建阈值"
-                  desc="上下文占用到该值（K token，默认 400）时提示重建"
-                  help={'重建触发阈值（K token，默认 400，范围 50~4000）：\n' +
-                    '· 上下文 projected tokens ≥ 阈值 × 1000 时提示\n' +
-                    '· 绝对数值，与窗口大小无关\n' +
-                    '· 调低更早触发，调高更晚触发'}
-                  control={
-                    <input
-                      className="ss-portInput"
-                      type="number"
-                      min={50}
-                      max={4000}
-                      step={50}
-                      value={thresholdK}
-                      title="重建阈值（K token，默认 400）"
-                      onChange={(e) => setThreshold(Number(e.target.value))}
-                    />
-                  }
-                />
               </div>
             }
           />
@@ -291,19 +248,52 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
       </Collapse>
 
       <Collapse title="轨迹生命周期" desc="按 CCC 设定重建阈值与 quiet rebuild（空闲重建，实验性）">
+        <ul className="ss-rows">
+          <li>
+            <RowCard
+              title="超限重建"
+              desc="上下文接近上限时提示调用 trajectory rebuild 清空重建"
+              expandable
+              open={openRebuild}
+              onToggle={setOpenRebuild}
+              detail={
+                <div className="ss-detailStack">
+                  <p className="ss-detailIntro">{'上下文占用到阈值时，由模型调用 trajectory rebuild 原地清空重建。\n' +
+                    '· 语义：丢弃当前会话 → 新建 → 注入「继续原 SESSION 的工作」\n' +
+                    '· SESSION.md 原位不动，轨迹延续，上下文归零\n' +
+                    '· 恒开、无总闸；要调敏感度只改下面的阈值'}
+                  </p>
+                  <RowCard
+                    title="重建阈值"
+                    desc="上下文占用到该值（K token，默认 400）时提示重建"
+                    help={'重建触发阈值（K token，默认 400，范围 50~4000）：\n' +
+                      '· 上下文 projected tokens ≥ 阈值 × 1000 时提示\n' +
+                      '· 绝对数值，与窗口大小无关\n' +
+                      '· 调低更早触发，调高更晚触发'}
+                    control={
+                      <input
+                        className="ss-portInput"
+                        type="number"
+                        min={50}
+                        max={4000}
+                        step={50}
+                        value={thresholdK}
+                        title="重建阈值（K token，默认 400）"
+                        onChange={(e) => setThreshold(Number(e.target.value))}
+                      />
+                    }
+                  />
+                </div>
+              }
+            />
+          </li>
+        </ul>
         <LifecycleEditor
           value={value?.cccLifecycle}
           userValue={userLifecycle}
           globalRebuildThresholdK={thresholdK}
           set={set}
         />
-      </Collapse>
-
-      {/* D287 脱口秀片段（2026-11-04 owner 想法）：独立的折叠块，⛔ 不并进"彩蛋模式"——
-          彩蛋改的是**输出风格**（会改变行为），而它**纯装饰、不影响任何判断**。
-          两类东西放同一个标题下，读者会以为它们是一回事。 */}
-      <Collapse title="脱口秀片段" desc="会话开始时随机注入一段到系统提示词（纯装饰，默认关闭）">
-        <HumorEditor />
       </Collapse>
 
       {/* IM 桥（原「微信桥」，2026-10-19 泛化）：CCC 级配置——无顶层 plugin 开关

@@ -46,7 +46,6 @@
     "human-channel-machine-poller.test.ts",
     "human-channel-poller.test.ts",
     "human-channel-routing.test.ts",
-    "humor-config.test.ts",
     "im-bridge.test.ts",
     "im-feishu-channel.test.ts",
     "im-inbound-event.test.ts",

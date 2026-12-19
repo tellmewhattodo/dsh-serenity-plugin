@@ -29,7 +29,6 @@
  *   3. `=== Serenity Principles ===`   — 信念/边界 ＋ **交付前五问**（原 Creed 的判据形态，2026-12-05 并入）
  *   4. `=== Serenity CCE ===`          — 时间约束（5 行为约束 + H_op，逐字对齐 osp）
  *   5. `=== Serenity EAP ===`          — 质量（E↑ R↓ S↑ 自检）
- *   5b. `=== Serenity Humor ===`（条件）— 脱口秀闲笔（D287；缺省关，会话 id 作种子）
  *   5c. `=== Serenity Persona ===`（条件）— 表达层（⛔ 与 EAP 并存，**不置换**；specs 的 §5.5a 记的是旧语义"替换"，以本行为准）
  *   5d. `=== Serenity Work Register ===` — 工作语域（v1.124.0；**缺省开**，见 work-register.ts）
  *   6. `=== Serenity Safe Mode ===`（条件）— 安全模式（`.serenity-safe-on` 存在时才有）
@@ -72,7 +71,6 @@ import {
 import { recordSkillInjections } from '../surface/usage.js'
 import { localstorePath, readGitTrack } from '../tools/localstore/service.js'
 import { readAdvancedSettings } from '../kernel/config.js'
-import { humorBlock } from './humor.js'
 import { workRegisterBlock } from './work-register.js'
 import { isTrajectoryConstrained, readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
 // 🔴 纯函数，只读 `process.platform`（缺省参数处读一次）；不引入循环依赖 ——
@@ -92,19 +90,8 @@ function readPersonaSettings(): { mode: string; overrideText: string } {
   }
 }
 
-/** 读取脱口秀片段配置（D287；读取失败 ⇒ 视为关闭，不阻断装配） */
-function readHumorSettings(): { enabled: boolean; bits: string[] } {
-  try {
-    const s = readAdvancedSettings()
-    return { enabled: s.humor.enabled === true, bits: s.humor.bits ?? [] }
-  } catch {
-    return { enabled: false, bits: [] }
-  }
-}
-
 /**
  * 读取工作语域配置（2026-11-05；读取失败 ⇒ 视为**开**——它是效率项，缺省即生效）
- * 🔴 注意与 humor 的缺省相反：humor 是装饰（缺省关），本项是效率（缺省开）。
  */
 function readWorkRegisterSettings(): { enabled: boolean } {
   try {
@@ -712,15 +699,6 @@ export function serenitySystemPrompt(
   scope: string = DEFAULT_SESSION_SCOPE,
   /** 活跃轨迹目录名（给了才有第 ⑧ 段；未绑定轨迹 ⇒ undefined，不注入） */
   dirName?: string,
-  /**
-   * 会话 id —— **脱口秀块（D287）的随机种子**。
-   *
-   * 🔴 为什么必须是会话 id 而不是每次现抽：本函数**每次请求都重新求值**，
-   * 现抽会让系统提示词每轮都变（刷新页面都可能换段），且**无法解释为什么变了**。
-   * ⇒ 同一条会话永远是同一段（owner 要的"会话进行中不变动"），换会话才换。
-   * 未传（如某些冷路径）⇒ 不注入该块（`''`），行为等于该功能没开。
-   */
-  sessionId?: string,
 ): string {
   const persona = readPersonaSettings()
   const personaOn = persona.mode !== '' && persona.overrideText.trim() !== ''
@@ -761,20 +739,6 @@ export function serenitySystemPrompt(
   //    不能取消「输出前自检」这件事本身（EAP 是容器纪律，不是风格）。
   if (!plan.replaces.has('eap')) parts.push(eapBlock())
   if (!plan.replaces.has('cce')) parts.push(cceBlock())
-  /**
-   * 🔴 **D287 脱口秀块（2026-11-04 owner 想法）** —— 纯装饰，不进任何判据路径。
-   *
-   * 位置：**质量层（EAP）之后、表达层（persona）之前** —— 先立标准，再路过一段闲笔，
-   * 最后才谈表达风格（persona 才是真正改风格的那一层）。
-   *
-   * ⚠️ **关闭 / 池空 / 无 sessionId ⇒ `humorBlock` 返回 `''`，不 push**
-   * ⇒ 装配结果**逐字节等于没有本功能**。这条由测试钉住（装饰品不许偷偷改变提示词）。
-   */
-  if (sessionId !== undefined && sessionId !== '') {
-    const hum = readHumorSettings()
-    const bit = humorBlock(sessionId, hum.bits, hum.enabled)
-    if (bit !== '') parts.push(bit)
-  }
   // 表达层（可选，紧跟质量层之后：先立标准，再谈表达）
   if (personaOn) {
     const expr = personaBlock(persona.mode, persona.overrideText)
@@ -810,11 +774,10 @@ export function serenitySystemPrompt(
   return parts.join('\n\n')
 }
 
-/** subagent 会话专用装配：不含 Metaphor/CCE/persona/humor/entry skill/Session/轨迹提示词。 */
+/** subagent 会话专用装配：不含 Metaphor/CCE/persona/entry skill/Session/轨迹提示词。 */
 export function subagentSystemPrompt(
   root: string,
   scope: string = DEFAULT_SESSION_SCOPE,
-  sessionId?: string,
 ): string {
   const parts: string[] = [
     soulBlock(),
@@ -956,14 +919,12 @@ export function registerEntrySkillSectionGlobal(ctx: Context): void {
         //
         // ⚠️ 兼容期：`PROMPT.md` 不存在时，轨迹约束的旧 `systemPromptFile` 仍由
         // `trajectory/session.ts` 自己的 section 追加（见那里的说明）——存量 CCC 不会静默失去章程。
-        const sessionId = (context.agent?.session as { id?: string } | undefined)?.id
         const base = isSubagentSession(context.agent?.session)
-          ? subagentSystemPrompt(root, scope, sessionId)
+          ? subagentSystemPrompt(root, scope)
           : serenitySystemPrompt(
               root,
               scope,
               boundDirNameFor(context.agent?.session),
-              sessionId,
             )
         const codeLine = codeModeAdaptationLine(ctx, context.scope)
         return codeLine ? `${base}\n${codeLine}` : base
@@ -1001,14 +962,12 @@ export function registerEntrySkillSection(agent: Agent, root: string): boolean {
       text: (context) => {
         // 🔴 T2（2026-10-19）：这里原先也有 `if (isTrajectoryConstrained(...)) return ''` 的防御性旁路，
         // 与全局版一起**删除** —— 装配只剩一条路径（理由见全局版的同段注释）。
-        const sessionId = (agent.session as { id?: string }).id
         const base = isSubagentSession(agent.session)
-          ? subagentSystemPrompt(root, scope, sessionId)
+          ? subagentSystemPrompt(root, scope)
           : serenitySystemPrompt(
               root,
               scope,
               boundDirNameFor(agent.session),
-              sessionId,
             )
         const codeLine = codeModeAdaptationLine(agent.ctx, context.scope)
         return codeLine ? `${base}\n${codeLine}` : base
