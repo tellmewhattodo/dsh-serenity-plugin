@@ -14,6 +14,23 @@
 
 ---
 
+## v1.165.0 — 2026-12-19（**轨迹空闲 quiet rebuild（按 CCC 可配阈值/开关）＋设置面板按作用域重排与 EAP 文案重做＋IM 桥新增 QQ 渠道（官方 QQ Bot SDK）并移除飞书渠道＋全仓旧 MSM 调用提示清理**）
+
+> **一句话**：owner 2026-12-19 多条令合并入版 —— A156「空闲 30 分钟（默认阈值 27m）静默 rebuild 保缓存」＋「没加载的也要包括」；设置面板「分三层本身就很难用」「加载 eap 重新做下吧，目前好啰嗦」；「im 桥我想扩充下支持 QQ」「qq支持了，飞书渠道就砍了吧」「没写使用说明吗」「各类 CCC 要能方便地新建一条用于 IM 桥集成的轨迹，说明文档请完善」；「别的地方是否还有此类错误；都核查下」；「很好，发一版正式版本吧」。
+
+- **A156 quiet rebuild**（`src/wake/scheduler.ts` `runQuietRebuildPhase`/`buildQuietRebuildPrompt`、`src/trajectory/rebuild.ts`、`src/surface/settings.ts`、`src/kernel/ccc-roots.ts`、`src/index.ts` `cccLifecycle`、`src/tools/serenity-bash/plan.ts` `--quiet`、`src/tools/cognitive-trajectory.ts`）：空闲 ≥27 分钟 AND 上下文 ≥ 阈值（默认 200k）⇒ 静默 rebuild，重建后只 steer「读进度待命」不续跑；按 CCC 配置 `cccLifecycle`（`rebuildThresholdK`／`quietRebuild.enabled`／`thresholdK`，CCC 覆盖全局兜底，默认关）；同一空闲期只注入一次（latch）；未加载的冷会话纳入（读会话日志尾部 `readSessionLogTailInfo`，载入后按 live 复核）；每 tick 最多 1 条（最近活跃优先，其余记 `capped`）；跳过已归档绑定与缺 SESSION.md 的绑定（`archived`/`no-session-md`）。
+- **A156 面板修复**（`src/client/LifecycleEditor.tsx`、`src/client/SettingsSection.tsx`）：`cccLifecycle` 面板可写（`.volatile()` + unwrap）；重建阈值留空不是必填（回落全局）。
+- **设置面板三处调整**（owner 截图批注）：访问组更名「宁静号外部访问」；超限重建与全局重建阈值移入轨迹生命周期；脱口秀片段整条退役（删 `seams/humor.ts`、`HumorEditor.tsx`、config `humor` 节与注入）。
+- **配置面板文案按 EAP 精简**（`SettingsSection`/`LifecycleEditor`/`AccountsEditor`/`PersonaEditor`/`ImBridgeEditor`）：删全部「?」帮助浮层与重复 intro，desc 压一句，detail 只留控件与必要后果；新 `tests/panel-copy-eap.test.ts`。
+- **设置面板排布重设计**（owner 审核意见）：两级作用域（全局设置／按 CCC 设置）、折叠改行展开、唯一 CCC 选择器移到「按 CCC 设置」顶部共用；CRO 并入轨迹生命周期并更名「全局调度器」；超限重建更名「交接式会话重建」。
+- **IM 桥新增 QQ 渠道、移除飞书**（新 `src/im/qq-account.ts`／`qq-channel.ts`，删 `feishu-account.ts`／`feishu-channel.ts` 与飞书测试与 `@larksuiteoapi/node-sdk`）：官方 SDK `@tencent-connect/qqbot-nodejs`（devDependency，node half 内联）；凭据 localstore `QQ_<ID>_APPID|SECRET`；用户 id 带作用域前缀 `c2c:<openid>`／`group:<group_openid>`；出站为主动消息、入站按 messageId 去重、`bot.stop()`；面板渠道二选一 [微信][QQ]；`qq-channel.status` 补 `targetExists`；群消息正文首行带发言人（机器人自身消息丢弃）；入站附件转媒体项（图片/文件/视频）＋语音用服务端 `asr_refer_text` 转正文（无转写走降级）。
+- **IM 文档**（`src/tools/im-docs.ts`、README 中英＋包内同步、`home-serenity` SKILL）：新增「QQ 渠道」段与「给本容器新建一条 IM 桥集成轨迹（完整配方）」第 0~5 步；配置参考 §7 重写为统一 `im` 段（accounts channel weixin/qq、routes 的 user/trajectory、aliases、enabled、hook 事件含 channel）；`trajectory`/`admin` 工具描述与 `trajectory-constraint` 指南加指针。
+- **全仓旧 MSM 调用提示清理**（`src/trajectory/msm-skill.ts` `skillMsmNotice`、`src/tools/msm/index.ts` 文档、`.opencode/skills/**/scripts` 与共享 prompt/9 份 PROMPT/SKILL）：技能加载后的 MSM 清单提示改为 `msm --help <name>`（`serenity_bash` 内）；`help msm` 去掉误导性 `inspect`；旧 `msm(...)`、`dsh-develop`、`cognitive_trajectory`/`container_*`/`browser_slot` 指引统一改现行写法（审计清单 `references/invocation-hint-audit-20261219.md`）。
+- **测试**：全量 **291 files / 4541 tests** 绿；各批变异靶（去 cold 分支／cap 改 5／prompt 公式丢 cacheRead／去重守卫关／形状校验放宽／关发言人前缀／关附件转 media／面板排布／文案长度／helpTip 回加等）均精确红并已还原。
+- 门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.164.0 — 2026-12-18（**`serenity_bash` 参数 `command` → `commands: string[]`：一次调用可传多条简单命令——全量 preflight 后按序串行执行、全部输出保留（单条格式零回归；多条带 `$ <命令>` 段头）；`uncapped` 豁免按数组任一条判；多图 `images[]` 上限 8；README 中英补用法**）
 
 > **一句话**：owner 2026-12-18 16:1x「我理解的多命令肯定是串行执行，输出都是要的」「感觉不如直接把 command 改成 commands」；「我们更新下README吧」；「然后发个正式版本」。
@@ -7057,6 +7074,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.165.0 | 2026-12-19 | **A156 轨迹空闲 quiet rebuild（按 CCC 可配阈值/开关；冷会话纳入；每拍 1 条；跳过已归档/缺 SESSION.md）＋设置面板按作用域重排（CRO→全局调度器、超限重建→交接式会话重建）与 EAP 文案重做＋IM 桥新增 QQ 渠道（官方 QQ Bot SDK，飞书渠道移除）＋QQ 使用说明与新建 IM 桥集成轨迹配方＋全仓旧 MSM 调用提示清理；test **4541**。门禁见正文条目 |
 | v1.164.0 | 2026-12-18 | **`serenity_bash` 参数 `command` → `commands: string[]`：多条简单命令全量 preflight 后按序串行执行、全部输出保留（单条格式零回归／多条 `$ <命令>` 段头）；`uncapped` 豁免按数组任一条判；多图 `images[]` 上限 8；README 中英补用法＋包内同步；test **4500**。门禁见正文条目 |
 | v1.163.1 | 2026-12-18 | **3081 网关 HTML 注入后 gzip（53,797→8,374 B）＋`trajectory create --name`（写 name.md）＋`mkdir` 禁在 `AGENT_SESSIONS/` 下新建轨迹目录＋Principles 补 `trajectory create` 指引＋轨迹归档同时归档载体会话（`workspaceRegistry.archiveSession` 回读归档集）；test **4486**。门禁见正文条目 |
 | v1.163.0 | 2026-12-18 | **CHECKPOINT 提醒去悬空引用＋`browser_slot` 并入为 `browser` 原生命令（30 动作，注册面 3→2）＋`commands` 细到 `browser <action>`＋CCC 级 `toolAllocation`／宿主级 `hostToolAllocation`（按轨迹独占工具，`/serenity/status` 诊断读真实可见性表）＋砍掉图片落 `_tmp` 走 DSH 原生＋`browser-slot` branches 阈值 70→35（登记为下调）；test **4472**。门禁见正文条目 |
