@@ -23,7 +23,7 @@
  */
 import type { ImAccountImpl, ImAccountCredential, ImAccountLoop, ImAccountLoopInput } from './accounts.js'
 import { registerImAccountImpl } from './accounts.js'
-import type { ImInboundEvent, ImAccountIo } from './inbound-event.js'
+import type { ImInboundEvent, ImAccountIo, ImMediaItem } from './inbound-event.js'
 import { handleInboundEvent, resolveInboundTarget } from './inbound-event.js'
 import { markdownToPlainText } from './ilink.js'
 
@@ -44,14 +44,32 @@ export interface QqReplyTarget {
   eventId?: string
 }
 
+/** 官方事件的入站附件（只列本文件读到的字段） */
+export interface QqInboundAttachmentLike {
+  content_type?: string
+  url?: string
+  filename?: string
+  size?: number
+  voice_wav_url?: string
+  asr_refer_text?: string
+}
+
 /** 官方 SDK 的入站消息形状（只列本文件读到的字段） */
 export interface QqInboundMessageLike {
+  rawEventType?: string
   kind?: string
-  author?: { id?: string }
+  author?: { id?: string; name?: string; isBot?: boolean }
   senderId?: string
   content?: string
   messageId?: string
   groupOpenid?: string
+  attachments?: QqInboundAttachmentLike[]
+  mentions?: Array<{ is_you?: boolean; bot?: boolean; username?: string; member_nickname?: string; member_openid?: string }>
+  /** 官方原始事件（SDK 透传；群昵称/角色只有这里有） */
+  raw?: {
+    author?: { member_openid?: string; username?: string; member_nickname?: string; member_role?: string; bot?: boolean }
+    [key: string]: unknown
+  }
   replyTarget?: QqReplyTarget
 }
 
@@ -124,30 +142,101 @@ function qqCredentialReady(cred: ImAccountCredential): boolean {
   return appId !== '' && secret !== ''
 }
 
+/** 附件 MIME → 中立媒体种类（语音单独走 ASR 文本，不在这里） */
+function mediaKindOf(contentType: string): 'image' | 'file' | 'video' | null {
+  const ct = contentType.trim().toLowerCase()
+  if (ct.startsWith('image/')) return 'image'
+  if (ct.startsWith('video/')) return 'video'
+  if (ct === 'voice' || ct.startsWith('audio/')) return null
+  return 'file'
+}
+
+/** 把一个 QQ 附件包装成中立媒体项（取字节 = 直接 GET 官方给的下载 URL） */
+function attachmentToMedia(att: QqInboundAttachmentLike, kind: 'image' | 'file' | 'video'): ImMediaItem {
+  const url = typeof att.url === 'string' ? att.url : ''
+  const fileName = typeof att.filename === 'string' && att.filename.trim() !== '' ? att.filename : undefined
+  return {
+    kind,
+    ...(fileName ? { fileName } : {}),
+    async fetch() {
+      if (url === '') return null
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+        if (!res.ok) return null
+        const data = Buffer.from(await res.arrayBuffer())
+        return { data, ...(fileName ? { fileName } : {}) }
+      } catch {
+        return null
+      }
+    },
+  }
+}
+
 /**
  * 从官方 SDK 的入站消息里取出**中立入站事件**。
  *
  * 🔴 用户标识带作用域前缀：`c2c:<openid>` / `group:<group_openid>`。
  *    出站单聊与群聊走不同端点，不带前缀就分不出该往哪个端点发。
- * ⚠️ 群里 `userId` 是**群 openid**（路由指向「这个群」），不是发言人 openid。
+ * ⚠️ 群里 `userId` 是**群 openid**（路由指向「这个群」），不是发言人 openid
+ *    ⇒ 发言人昵称与 member_openid 写进正文首行（同群多人说话时必须能分辨谁在说）。
+ * 🔴 机器人自己的消息一律丢弃（全量群消息模式下会推自己的，不丢就自激循环）。
  *
- * @returns 不支持的场景（guild/dm）/ 缺目标或缺消息 id ⇒ `null`（调用方丢弃并出声）
+ * @returns 不支持的场景（guild/dm）/ 缺目标或缺消息 id / 机器人自己 ⇒ `null`
  */
 export function qqMessageToInbound(msg: QqInboundMessageLike): ImInboundEvent | null {
   const kind: QqScope | null = msg.kind === 'group' ? 'group' : msg.kind === 'c2c' ? 'c2c' : null
   if (!kind) return null
+  if (msg.author?.isBot === true || msg.raw?.author?.bot === true) return null
   const target = msg.replyTarget
   const targetId = kind === 'group'
     ? (msg.groupOpenid ?? (target?.scope === 'group' ? target.targetId : '') ?? '')
     : (msg.author?.id ?? msg.senderId ?? (target?.scope === 'c2c' ? target.targetId : '') ?? '')
   if (!targetId || !msg.messageId) return null
+
+  const attachments = Array.isArray(msg.attachments) ? msg.attachments : []
+  const media: ImMediaItem[] = []
+  const voiceTexts: string[] = []
+  let hasVoice = false
+  for (const att of attachments) {
+    const ct = typeof att.content_type === 'string' ? att.content_type : ''
+    if (ct.trim().toLowerCase() === 'voice' || ct.trim().toLowerCase().startsWith('audio/')) {
+      const asr = typeof att.asr_refer_text === 'string' ? att.asr_refer_text.trim() : ''
+      if (asr !== '') voiceTexts.push(asr)
+      else hasVoice = true
+      continue
+    }
+    const mediaKind = mediaKindOf(ct)
+    if (mediaKind) media.push(attachmentToMedia(att, mediaKind))
+  }
+
   const raw = typeof msg.content === 'string' ? msg.content.trim() : ''
+  const body = [raw, ...voiceTexts].filter((s) => s !== '').join('\n')
+
+  // 群消息正文首行带发言人：群昵称（回退 QQ 昵称/member_openid）、member_openid、群内角色
+  let prefix = ''
+  if (kind === 'group') {
+    const nick = (msg.raw?.author?.member_nickname ?? '').trim()
+    const name = (msg.author?.name ?? msg.raw?.author?.username ?? '').trim()
+    const senderId = (msg.author?.id ?? msg.raw?.author?.member_openid ?? '').trim()
+    const role = (msg.raw?.author?.member_role ?? '').trim()
+    const who = nick || name || senderId
+    if (who !== '' || senderId !== '') {
+      const bits = [who]
+      if (senderId !== '' && senderId !== who) bits.push(`member_openid=${senderId}`)
+      if (role !== '') bits.push(role)
+      prefix = `（QQ 群成员：${bits.join(' · ')}）`
+    }
+  }
+
+  // 纯语音未转写：交给中立层走「语音无法解析」降级（不要让群成员前缀把它变成一条正文）
+  const text = hasVoice && body === '' && media.length === 0
+    ? null
+    : [prefix, body].filter((s) => s !== '').join('\n')
   return {
     userId: `${kind}:${targetId}`,
-    text: raw === '' ? null : raw,
-    // 附件本期不支持：空数组 ⇒ 若也无文本，中立层按「有消息但无内容」处理
-    media: [],
-    hasVoice: false,
+    text: text === null || text === '' ? null : text,
+    media,
+    hasVoice,
     replyRef: msg.messageId,
   }
 }
@@ -197,6 +286,8 @@ async function runQqAccountLoop(input: ImAccountLoopInput, loop: ImAccountLoop):
         const msg = queue.shift()!
         loop.lastPollAt = Date.now()
         try {
+          // 机器人自己的消息（全量群消息模式会推自己）⇒ 静默跳过，不记 lastError
+          if (msg.author?.isBot === true || msg.raw?.author?.bot === true) continue
           const event = qqMessageToInbound(msg)
           if (!event) {
             loop.lastError = '收到 QQ 消息但取不出发送者/目标/消息 id'

@@ -161,6 +161,7 @@ afterEach(async () => {
   else process.env.SERENITY_HUMAN_CHANNEL_AUDIT = oldAuditEnv
   tcc.cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('QQ 账号：凭据就绪判据', () => {
@@ -199,14 +200,19 @@ describe('QQ 账号：消息 → 中立入站事件', () => {
     const { qqMessageToInbound } = await import('../src/im/qq-account.js')
     const ev = qqMessageToInbound({
       kind: 'group',
-      author: { id: 'SENDER' },
+      author: { id: 'SENDER', name: '小明' },
       groupOpenid: 'GROUP_1',
       content: '群里说',
       messageId: 'm2',
       replyTarget: { scope: 'group', targetId: 'GROUP_1', msgId: 'm2' },
+      raw: { author: { member_openid: 'SENDER', username: '小明', member_nickname: '明明', member_role: 'owner' } },
     })
     expect(ev?.userId).toBe('group:GROUP_1')
-    expect(ev?.text).toBe('群里说')
+    // 群报文首行带发言人（昵称 + member_openid + 群内角色），正文保持原样
+    expect(ev?.text).toContain('QQ 群成员：明明')
+    expect(ev?.text).toContain('member_openid=SENDER')
+    expect(ev?.text).toContain('owner')
+    expect(ev?.text).toContain('群里说')
   })
 
   it('空正文 ⇒ text = null（有消息但没文本）', async () => {
@@ -221,6 +227,67 @@ describe('QQ 账号：消息 → 中立入站事件', () => {
     expect(qqMessageToInbound({ kind: 'c2c', messageId: 'm' })).toBeNull()
     expect(qqMessageToInbound({ kind: 'guild', author: { id: 'U' }, messageId: 'm' })).toBeNull()
     expect(qqMessageToInbound({})).toBeNull()
+  })
+
+  it('机器人自己的消息 ⇒ null（全量群消息模式不自激）', async () => {
+    const { qqMessageToInbound } = await import('../src/im/qq-account.js')
+    expect(qqMessageToInbound({
+      kind: 'group', author: { id: 'BOT', isBot: true }, groupOpenid: 'G', content: 'hi', messageId: 'm-bot',
+    })).toBeNull()
+    expect(qqMessageToInbound({
+      kind: 'c2c', author: { id: 'U' }, content: 'hi', messageId: 'm-bot2', raw: { author: { bot: true } },
+    })).toBeNull()
+  })
+
+  it('入站附件：图片/文件/视频进 media[]，语音用 asr_refer_text 转文本', async () => {
+    const { qqMessageToInbound } = await import('../src/im/qq-account.js')
+    const ev = qqMessageToInbound({
+      kind: 'c2c',
+      author: { id: 'U' },
+      content: '看图',
+      messageId: 'm4',
+      attachments: [
+        { content_type: 'image/jpeg', url: 'https://example.invalid/a.jpg', filename: 'a.jpg' },
+        { content_type: 'file', url: 'https://example.invalid/b.pdf', filename: 'b.pdf' },
+        { content_type: 'video/mp4', url: 'https://example.invalid/c.mp4' },
+        { content_type: 'voice', asr_refer_text: '语音转写' },
+      ],
+    })
+    expect(ev?.media.map((m) => m.kind)).toEqual(['image', 'file', 'video'])
+    expect(ev?.media[1]?.fileName).toBe('b.pdf')
+    expect(ev?.text).toBe('看图\n语音转写')
+    expect(ev?.hasVoice).toBe(false)
+  })
+
+  it('纯语音无转写（且无文本/媒体）⇒ text = null + hasVoice = true（走降级告知）', async () => {
+    const { qqMessageToInbound } = await import('../src/im/qq-account.js')
+    const ev = qqMessageToInbound({
+      kind: 'c2c',
+      author: { id: 'U' },
+      content: '',
+      messageId: 'm5',
+      attachments: [{ content_type: 'voice', voice_wav_url: 'https://example.invalid/v.wav' }],
+    })
+    expect(ev?.text).toBeNull()
+    expect(ev?.hasVoice).toBe(true)
+  })
+
+  it('附件 fetch：用附件 URL GET 字节；失败返回 null（不抛）', async () => {
+    const { qqMessageToInbound } = await import('../src/im/qq-account.js')
+    const ev = qqMessageToInbound({
+      kind: 'c2c',
+      author: { id: 'U' },
+      content: '图',
+      messageId: 'm6',
+      attachments: [{ content_type: 'image/png', url: 'https://example.invalid/a.png' }],
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })))
+    const ok = await ev!.media[0]!.fetch()
+    expect(ok?.data.toString('hex')).toBe('010203')
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })))
+    expect(await ev!.media[0]!.fetch()).toBeNull()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('net down') }))
+    expect(await ev!.media[0]!.fetch()).toBeNull()
   })
 })
 
