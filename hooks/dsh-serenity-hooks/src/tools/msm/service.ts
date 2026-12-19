@@ -21,6 +21,7 @@ import { platform } from 'node:process'
 import { classifyPath, readCccName as readCccNameFromCcc } from '../../kernel/ccc.js'
 import { ACC_VERSION } from '../../kernel/constants.js'
 import { weixinSendEndpoint } from '../../im/endpoint.js'
+import { IM_MANUAL_OUTPUT_MARKER } from '../../im/marker.js'
 import type { JsonValue } from '../../kernel/json.js'
 
 const execFileAsync = promisify(execFile)
@@ -366,7 +367,7 @@ msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
     桥**永不**替你回发最终文本 —— 你说什么、说几条、什么时候说、要不要不说，全由你决定。
     ⛔ 不要指望"我把话写进回答里就会自动发出去"：**不会**。必须真的调工具。
     ⇒ 每轮用户消息末尾都会附一行**已填好参数**的 im-bridge 调用模板（机制标记
-    [serenity:weixin-manual-output]），照它改 text 即可。
+    ${IM_MANUAL_OUTPUT_MARKER}），照它改 text 即可。
     ⇒ 本轮结束仍未成功调用（send / send-file）→ 你会被打回（≤2 次，提示 = 标记 + 事实）；
       达上限后**用户将收不到任何消息**（没有任何兜底转发）。
     ⇒ 成功调用才算送达；失败调用不算（不会被当成本轮已发送）。

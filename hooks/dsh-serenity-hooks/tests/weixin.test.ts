@@ -732,7 +732,7 @@ describe('weixin-bridge: handleIncoming 集成（fake ctx + 注册表）', () =>
 
     // ② 每轮注入**机制标记**（v1.30.16 重构：ACC 只给事实 + 已填参数，措辞归 CCC 角色提示词）
     const q = ctx.questions[0] ?? ''
-    expect(q).toContain('[serenity:weixin-manual-output]')
+    expect(q).toContain('[serenity:im-manual-output]')
     expect(q).toContain('im-bridge({channel:"weixin", action:"send"')
     expect(q).toContain('account:"wechat-1"')
     expect(q).toContain('user:"manual@im.wechat"')
@@ -742,7 +742,7 @@ describe('weixin-bridge: handleIncoming 集成（fake ctx + 注册表）', () =>
     expect(q).not.toContain('no fallback')
     expect(q).not.toContain('will NOT')
     // 标记位于**消息末尾**（recency——旧实现放在用户正文之前，实测被压过）
-    expect(q.indexOf('[serenity:weixin-manual-output]')).toBeGreaterThan(q.indexOf('你好'))
+    expect(q.indexOf('[serenity:im-manual-output]')).toBeGreaterThan(q.indexOf('你好'))
     expect(q.trimEnd().endsWith('})')).toBe(true)
     // 用户原文仍在（标记是追加注入，不吞消息）
     expect(q).toContain('你好')
@@ -847,7 +847,7 @@ describe('weixin-bridge: handleIncoming 集成（fake ctx + 注册表）', () =>
     // ② 也不兜底（哪怕配了 fallbackOnNoSend:true）
     expect(sent.map((s) => s.text)).toEqual(['（新的对话已开始）'])
     // ③ 但机制标记仍然注入（手动模式已是唯一路径 ⇒ 每轮都注入）
-    expect(ctx.questions[0] ?? '').toContain('[serenity:weixin-manual-output]')
+    expect(ctx.questions[0] ?? '').toContain('[serenity:im-manual-output]')
   })
 
   it('进程重启后会话持久化历史存在 → resume 恢复（不发"新对话"通知，直接答案）', async () => {    writeFileSync(join(dir, '.opencode', 'serenity.json'), JSON.stringify({

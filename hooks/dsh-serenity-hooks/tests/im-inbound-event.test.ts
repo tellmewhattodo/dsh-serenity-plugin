@@ -138,7 +138,7 @@ describe('中立入站事件层：一条消息的主流程（与通道无关）'
     expect(sent.some((s) => s.includes('新的对话已开始'))).toBe(true)
     expect(sent.some((s) => s.includes('答案'))).toBe(false)
     // 且机制标记已注入（手动模式是唯一路径）
-    expect(questions.join('\n')).toContain('[serenity:weixin-manual-output]')
+    expect(questions.join('\n')).toContain('[serenity:im-manual-output]')
   })
 
   it('无文本无媒体 + 有语音 ⇒ 发降级提示（不静默、不建会话）', async () => {
@@ -273,7 +273,7 @@ describe('中立入站事件层：一条消息的主流程（与通道无关）'
 describe('中立入站事件层：通道无关的纯机制面', () => {
   it('机制标记仍是已导出、可独立测的纯函数；兜底函数已随 D238 退役', async () => {
     const mod = await import('../src/im/inbound-event.js')
-    expect(mod.manualOutputMarker('acct-a', 'u1')).toContain('[serenity:weixin-manual-output]')
+    expect(mod.manualOutputMarker('acct-a', 'u1')).toContain('[serenity:im-manual-output]')
     // 🔴 D238：`manualOutputFallbackNeeded` 已删除 —— 兜底随 fallbackOnNoSend 一起退役。
     //    判据 = **符号不存在**；它若被"贴心地"恢复回来，这条会红。
     expect('manualOutputFallbackNeeded' in mod).toBe(false)
@@ -283,8 +283,9 @@ describe('中立入站事件层：通道无关的纯机制面', () => {
     const { manualOutputMarker } = await import('../src/im/inbound-event.js')
     expect(manualOutputMarker('acct-a', 'u1')).toContain('channel:"weixin"')
     expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('channel:"qq"')
-    // 协议标记本身**不改名**（CCC 侧角色提示词按它做判据；A85）
-    expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('[serenity:weixin-manual-output]')
+    // 🔴 2026-12-20 owner 令：标记本身也去微信化（渠道只由载荷表达）
+    expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('[serenity:im-manual-output]')
+    expect(manualOutputMarker('acct-a', 'u1', 'qq')).not.toContain('weixin')
   })
 })
 

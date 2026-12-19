@@ -18,6 +18,8 @@
  *    它手边常用的入口是 `im-bridge`（工具描述已指向本章）。⛔ 不能只藏在 container_admin 里。
  */
 
+import { IM_MANUAL_OUTPUT_MARKER } from '../im/marker.js'
+
 export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么配、怎么查
 
 ## 一、它是什么
@@ -158,7 +160,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
     ## 二、每轮工作方式
     1. 读消息，必要时使用容器工具处理。
     2. 回复必须调用 im-bridge 工具（action:"send" 或 "send-file"）：
-       每轮用户消息末尾的 [serenity:weixin-manual-output] 标记已填好 channel/account/user，
+    每轮用户消息末尾的 ${IM_MANUAL_OUTPUT_MARKER} 标记已填好 channel/account/user，
        把 text 换成回复内容即可。
     3. 本轮结束前确认最后一次调用是成功的 im-bridge：不发 = 用户一个字都收不到；
        桥不会替你转发最终文本（未发送会被打回，最多 2 次，之后用户收不到任何消息）。

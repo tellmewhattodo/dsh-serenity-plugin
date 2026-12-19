@@ -34,6 +34,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { appendHumanChannelAudit, planInboundRoute, type InboundRoutePlan } from './inbound.js'
+import { IM_MANUAL_OUTPUT_MARKER } from './marker.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { readWeixinSettings, weixinSessionIdForTrajectory, matchWeixinRoute, sanitizeFileName, weixinInboundDir } from './route.js'
 import { sniffImageExt, sniffVideoExt, markdownToPlainText } from './ilink.js'
@@ -631,12 +632,13 @@ export async function handleInboundEvent(
  * ⇒ 渠道由调用方传入；缺省 `'weixin'` 保留既有调用点与测试的读数。
  *
  * 🔴 2026-10-24（D238）：本标记从"手动模式才注入"变成**每轮必注入**（手动模式已成唯一路径）。
- * ⚠️ **标记字符串 `[serenity:weixin-manual-output]` 不改名**：CCC 侧角色提示词按它做判据，
- *    改名会把已写好的纪律文档全打成废纸；它是**协议标记**，不是渠道名（与 A85 同一处置）。
+ * 🔴 2026-12-20 owner 令「im 桥不能绑死微信」：标记改为渠道中立名
+ *    `[serenity:im-manual-output]`（旧名带微信字样，在 QQ 会话里被误认成渠道）。
+ *    CCC 侧写有旧标记的 PROMPT.md 需同步改名，否则对不上（只影响判据，不影响载荷里的 channel）。
  */
 export function manualOutputMarker(accountId: string, userId: string, channel = 'weixin'): string {
   return [
-    '[serenity:weixin-manual-output]',
+    IM_MANUAL_OUTPUT_MARKER,
     `im-bridge({channel:"${channel}", action:"send", account:"${accountId}", user:"${userId}", text:"<回复>"})`,
   ].join('\n')
 }

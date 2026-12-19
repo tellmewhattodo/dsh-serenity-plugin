@@ -56,7 +56,8 @@
  *   `createUserMessage({ …, source: PLUGIN_SOURCE })` ⇒ **`kind:'plugin:dsh-serenity-hooks'`**。
  *   🔴 判据落在**那个共用的投递函数**上，**不在渠道上** ⇒ 微信与 QQ 同结论，不是只讲微信。
  * - 日志面（`dsh-session corpus raw --session skiff-weixin-…`，同一会话两种并存真读）：
- *   微信那条 = `{"kind":"plugin:dsh-serenity-hooks",…}`，正文含 `[serenity:weixin-manual-output]` 标记；
+ *   微信那条 = `{"kind":"plugin:dsh-serenity-hooks",…}`，正文含出站标记（2026-12-20 前为
+ *   带微信字样的旧名，之后为 `[serenity:im-manual-output]`）；
  *   界面那条 = `{"kind":"user","rpcId":…,"clientTimeZone":…}`。
  *
  * ⇒ **按 `kind === 'user'` 过滤，天然只收界面直话，IM（微信／QQ）一条都进不来。**

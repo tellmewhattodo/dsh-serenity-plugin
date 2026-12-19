@@ -18,15 +18,15 @@
  *     `action=send|send-file`，兼容旧 `msm("weixin-send", …)`）——**只在执行成功时**计入
  *  ③ 订阅 `agent/turn-stopping`：本轮结束仍没有成功发送 → `agent.steer` 打回一次（≤2 次），
  *     提示内容 = **标记 + 事实**（"本轮未发送，用户什么都没收到"），具体怎么做由 CCC 角色
- *     提示词定义（与 per-message 标记同名 `[serenity:weixin-manual-output]`，模型能对上）。
+ *     提示词定义（与 per-message 标记同名 `[serenity:im-manual-output]`，模型能对上）。
  *
  * 🔴 **渠道中立（2026-10-20，Q4 第二渠道出站）**：本模块原先**处处假定微信**——
  * "成功判定"硬比 `channel === 'weixin'`、打回文案硬写 `channel:"weixin"`。
  * 接第二个渠道后那两处会让**非微信会话永远打回**（详见 `isSuccessfulImSend` 的注释）。
  * ⇒ 现在渠道由**登记时**带进来（缺省 `'weixin'`，既有调用点与测试读数不变）。
- * ⚠️ **标记字符串 `[serenity:weixin-manual-output]` 不改名**：CCC 侧的角色提示词按它做判据，
- *    改名会把所有已写好的 CCC 纪律文档打成废纸；它是一个**协议标记**，不是渠道名
- *    （与 `weixinSessionIdForTrajectory` 同一个处置，A85）。
+ * 🔴 2026-12-20 owner 令「im 桥不能绑死微信」：标记由带微信字样的旧名改为渠道中立的
+ *    `[serenity:im-manual-output]`（此前"协议标记不改名"的处置被 owner 推翻）。
+ *    CCC 侧写有旧标记的 PROMPT.md 需同步改名。
  *
  * 为什么不直接替 agent 发送（R↓）：用户拍板的语义是"输出权归 agent"——代发会让 agent 误以为
  * 自己发过、也掩盖了"模型没遵守"这一事实；打回让模型自己完成，且留下可观测的日志。
@@ -37,6 +37,7 @@
 import type { Context } from 'cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { deliver, makeInjection } from '../kernel/injection.js'
+import { IM_MANUAL_OUTPUT_MARKER } from './marker.js'
 // 🔴 D234 修法（2026-10-24）：打回前先判「这条轨迹有没有 im-bridge 发送权」。
 // 两个都是**判据函数**（不是 UI 逻辑）：可见性判据与打回判据必须**同源**。
 import { isImWiredTrajectory } from './channels.js'
@@ -195,7 +196,7 @@ export function isSuccessfulImSend(exec: unknown, result: unknown, channel = 'we
 export function buildManualOutputRebuke(session: ManualOutputSession): string {
   const channel = session.channel ?? 'weixin'
   return [
-    '[serenity:weixin-manual-output] no send detected in this turn — the user has received NOTHING.',
+    `${IM_MANUAL_OUTPUT_MARKER} no send detected in this turn — the user has received NOTHING.`,
     `ccc=${session.root} account=${session.accountId} user=${session.userId} channel=${channel}`,
     `im-bridge({channel:"${channel}", action:"send", account:"${session.accountId}", user:"${session.userId}", text:"<回复>"})`,
   ].join('\n')
@@ -261,7 +262,7 @@ export function registerWeixinOutputGuard(ctx: Context): void {
     })
   } catch {
     /* 事件通道缺失 → 闸门不可用（退化为纯提示词约束，不阻断装配） */
-    console.warn('[serenity-hooks] ✗ weixin 输出闸门未装配：tools/post-execute 不可用')
+    console.warn('[serenity-hooks] ✗ IM 输出闸门未装配：tools/post-execute 不可用')
     return
   }
 
@@ -315,7 +316,7 @@ export function registerWeixinOutputGuard(ctx: Context): void {
         // 达上限：放弃打回但**响亮告警**。
         // 🔴 D238 起不再有兜底（`fallbackOnNoSend` 已退役）⇒ 这句是**唯一的**失败信号。
         console.warn(
-          `[serenity-hooks] ✗ weixin 输出闸门：连续 ${WEIXIN_OUTPUT_REBUKE_MAX} 次打回后仍未发送`
+          `[serenity-hooks] ✗ IM 输出闸门：连续 ${WEIXIN_OUTPUT_REBUKE_MAX} 次打回后仍未发送`
           + `（session=${sessionId}, role=${session.role}）——**本轮用户将收不到任何消息**`
           + `（兜底转发已于 2026-10-24 整条退役，出站只剩 im-bridge 一条路）`,
         )
@@ -336,14 +337,14 @@ export function registerWeixinOutputGuard(ctx: Context): void {
           agent,
         )
         console.log(
-          `[serenity-hooks] weixin 输出闸门：打回 ${count}/${WEIXIN_OUTPUT_REBUKE_MAX}（session=${sessionId}, turn=${payload.turn ?? '?'}）`,
+          `[serenity-hooks] IM 输出闸门：打回 ${count}/${WEIXIN_OUTPUT_REBUKE_MAX}（session=${sessionId}, turn=${payload.turn ?? '?'}）`,
         )
       } catch (error) {
-        console.warn(`[serenity-hooks] ✗ weixin 输出闸门 steer 失败: ${String((error as Error)?.message ?? error)}`)
+        console.warn(`[serenity-hooks] ✗ IM 输出闸门 steer 失败: ${String((error as Error)?.message ?? error)}`)
       }
     })
   } catch {
-    console.warn('[serenity-hooks] ✗ weixin 输出闸门未装配：agent/turn-stopping 不可用')
+    console.warn('[serenity-hooks] ✗ IM 输出闸门未装配：agent/turn-stopping 不可用')
     return
   }
   // 两个事件通道都装配成功 → 桥可信任"未发送"判定（v1.30.17 兜底前置条件）

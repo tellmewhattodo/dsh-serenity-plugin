@@ -115,7 +115,7 @@ describe('im-docs：IM 桥手册（手册描述的必须是已建成的东西，
     expect(g).toContain('trajectory send-now --target')
     // 章程是这条轨迹能回话的前提：必须写明「回复走 im-bridge」与机制标记
     expect(g).toContain('PROMPT.md')
-    expect(g).toContain('[serenity:weixin-manual-output]')
+    expect(g).toContain('[serenity:im-manual-output]')
     // 路由落点与写法
     expect(g).toContain('.opencode/serenity.json')
     expect(g).toContain('im.routes')

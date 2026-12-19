@@ -196,7 +196,7 @@ describe('weixin-output-guard: 登记与注销（桥侧接口）', () => {
 describe('weixin-output-guard: 打回文案（机制事实 + 标记，无纪律措辞）', () => {
   it('含标记 + 已填参数的完整命令（零解析负担）', () => {
     const msg = buildManualOutputRebuke(MANUAL)
-    expect(msg).toContain('[serenity:weixin-manual-output]')
+    expect(msg).toContain('[serenity:im-manual-output]')
     expect(msg).toContain('im-bridge({channel:"weixin", action:"send"')
     expect(msg).toContain(`account:"${MANUAL.accountId}"`)
     expect(msg).toContain(`user:"${MANUAL.userId}"`)
@@ -269,7 +269,7 @@ describe('weixin-output-guard: 闸门接线（tools/post-execute + agent/turn-st
     const { agent, steers } = fakeAgent()
     f.stopTurn(agent)
     expect(steers).toHaveLength(1)
-    expect(steers[0]).toContain('[serenity:weixin-manual-output]')
+    expect(steers[0]).toContain('[serenity:im-manual-output]')
     expect(steers[0]).toContain('im-bridge({channel:"weixin", action:"send"')
     expect(steers[0]).toContain(`user:"${MANUAL.userId}"`)
   })
@@ -436,6 +436,6 @@ describe('weixin-output-guard: 闸门接线（tools/post-execute + agent/turn-st
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const ctx = { on: () => { throw new Error('no event channel') } }
     expect(() => registerWeixinOutputGuard(ctx as never)).not.toThrow()
-    expect(warn.mock.calls.some((c) => String(c[0]).includes('weixin 输出闸门未装配'))).toBe(true)
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('IM 输出闸门未装配'))).toBe(true)
   })
 })
