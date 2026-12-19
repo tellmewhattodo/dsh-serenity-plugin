@@ -160,7 +160,8 @@ export const ADMIN_CAPABILITY: SerenityCapability = {
       //    而 agent 发现"怎么配路由"的入口既可能是本命令（找手册），也可能是 `im-bridge`（干活）
       //    ⇒ 两端都要有指针；只从一端发，从另一端进来的人照样看不到。
       'IM BRIDGE: how to send / configure routes / look up the other party\'s channel user id — ' +
-      'send / send-file / users / status / contacts + the three-step route recipe ⇒ config docs im-bridge. ' +
+      'send / send-file / users / status / contacts + the three-step route recipe + how to create a new ' +
+      'IM-bridge trajectory (create → PROMPT.md → im.routes → verify) ⇒ config docs im-bridge. ' +
       'Execution of registered MSMs belongs to `msm <name> [args...]`; this command manages the container.',
     parameters: {
       domain: {

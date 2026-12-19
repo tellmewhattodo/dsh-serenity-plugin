@@ -106,6 +106,27 @@ describe('im-docs：IM 桥手册（手册描述的必须是已建成的东西，
     expect(g).toContain('只作用于本容器')
   })
 
+  it('🔴 ⑦ 「新建一条 IM 桥集成轨迹」的配方必须写全（create → PROMPT.md → route → 验证）', () => {
+    const g = IM_BRIDGE_GUIDE
+    // 与 trajectory capability 的真实命令/参数一致（不是手编的伪命令）
+    expect(g).toContain('trajectory create --id')
+    expect(g).toContain('--desc')
+    expect(g).toContain('trajectory use')
+    expect(g).toContain('trajectory send-now --target')
+    // 章程是这条轨迹能回话的前提：必须写明「回复走 im-bridge」与机制标记
+    expect(g).toContain('PROMPT.md')
+    expect(g).toContain('[serenity:weixin-manual-output]')
+    // 路由落点与写法
+    expect(g).toContain('.opencode/serenity.json')
+    expect(g).toContain('im.routes')
+    expect(g).toContain('"*"')
+    // 轨迹级可见性的坑必须说清（否则新轨迹看不到 im-bridge 会被当成故障）
+    expect(g).toContain('轨迹级可见')
+    // 轨迹约束轨迹的 tools 白名单坑
+    expect(g).toContain('trajectory.json')
+    expect(g).toContain('白名单')
+  })
+
   it('🔵 正控：正文非空且量级合理（防"扫了空串"式假绿）', () => {
     expect(IM_BRIDGE_GUIDE.length).toBeGreaterThan(2000)
     expect(IM_BRIDGE_GUIDE).toContain('IM 桥')

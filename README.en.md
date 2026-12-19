@@ -462,6 +462,7 @@ of working is not locked to one version.
 - **Sessions hang off trajectories**: the same trajectory keeps the same session, history survives a
   restart.
 - **Routing = channel peer id → trajectory code** (WeChat looks like `xxx@im.wechat`; QQ is `c2c:<openid>` or `group:<group_openid>`; exact match first, `*` as fallback). QQ usage details: `admin config docs im-bridge`.
+- **Create a dedicated trajectory for an IM channel in a CCC**: the full recipe is in the in-container manual `admin config docs im-bridge` §4 (`trajectory create` → write the reply discipline in `PROMPT.md` → add an `im.routes` entry → verify with `im-bridge status`).
 - Everything listens on `127.0.0.1` by default; exposing it to the internet is your call (tunnel,
   reverse proxy, port mapping — the plugin commits to none of them).
 - **Programmatic or remote access goes through the host's own official ACP server**

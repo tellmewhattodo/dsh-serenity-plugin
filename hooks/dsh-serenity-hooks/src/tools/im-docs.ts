@@ -119,7 +119,92 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 - **群全量消息**：官方另有 \`GROUP_MESSAGE_CREATE\`（与 @ 事件同一个 intent，已订阅）——群主在手机 QQ 机器人资料页开启「接收所有消息」后，群里**每条**消息都会进来并各自触发一轮，噪音与成本会显著上升；不开则只有 @机器人 的消息进来。
 - **群成员列表**：官方 \`GET /v2/groups/{group_openid}/members\` 当前标注「内邀接入中」，未对普通机器人开放；机器人只能从消息里看到发言人的 member_openid/群昵称，拿不到完整名单，也没有 QQ 号。
 
-## 四、多账号 / 多渠道
+## 四、🆕 给本容器新建一条「IM 桥集成」轨迹（完整配方）
+
+想让某个 CCC 从 IM（微信 / QQ）收消息、由一条**专线轨迹**负责回复时，照这个顺序做。
+
+### 第 0 步：先看账号与总开关（账号/凭据是**人**做的）
+
+读 \`.opencode/serenity.json\` 的 \`im\` 段（没有 \`im\` 段就看旧的 \`weixin\` 段）：
+
+- \`enabled: true\`（总开关；不是 true 则入站不会投递、出站也会报桥未启用 / \`NO_ACCOUNT\`）
+- \`accounts[]\` 里至少有一条 \`enabled !== false\`、\`channel\` 是 \`"weixin"\` 或 \`"qq"\` 的账号
+- 凭据是否已绑（微信 \`WEIXIN_<ID>_TOKEN\`；QQ \`QQ_<ID>_APPID|SECRET\`，只在 localstore）
+
+账号与凭据只能由人在设置面板「IM 桥」添加（微信扫码 / QQ 填 AppID+AppSecret）——agent 不改凭据。
+本 CCC 还没有账号 ⇒ 先告诉 owner 要加哪个渠道的账号，等账号就绪再做后面的路由。
+
+### 第 1 步：新建轨迹
+
+在 \`serenity_bash\` 里运行（create 是用户意图驱动的：owner/人明确要建才建）：
+
+    trajectory create --id <code> --desc <desc> [--name <显示名>] [--goal <一句话目标>]
+
+- \`--id\` 就是**轨迹编码**，后面 \`im.routes[].trajectory\` 写的就是它：\`[A-Za-z0-9._-]\`、≤64、不以中文/\`--\` 开头、不能与活跃轨迹重码。
+- 例：\`trajectory create --id im-wired --desc im-bridge --name "IM 桥接线" --goal "承接 IM 消息并用 im-bridge 回复"\`
+- 生成目录 \`AGENT_SESSIONS/<YYYY-MM-DD>--<code>--<desc>/\`，内含 \`SESSION.md\`。
+- 当前会话**没有绑定任何轨迹**时，create 会自动激活这条新轨迹；当前已绑定别的轨迹时只建不抢——用 \`trajectory use <code>\` 切过去，或 \`trajectory send-now --target <code> --message "<话>"\` 先让它跑一轮。
+
+### 第 2 步：给它写章程 \`PROMPT.md\`（必须写明「回复走 im-bridge」）
+
+在该轨迹目录下写 \`PROMPT.md\`（保存即生效，只对绑定它的会话可见）。没有它轨迹不会报错，但也不会知道必须调 \`im-bridge\` —— 用户会收不到回复。最小可用模板：
+
+    # 轨迹提示词 · <code>（IM 桥接线）
+
+    ## 一、我是谁
+    我承接 IM 桥路由到本轨迹的消息（渠道：<weixin|qq>），代表本容器与对方对话。
+
+    ## 二、每轮工作方式
+    1. 读消息，必要时使用容器工具处理。
+    2. 回复必须调用 im-bridge 工具（action:"send" 或 "send-file"）：
+       每轮用户消息末尾的 [serenity:weixin-manual-output] 标记已填好 channel/account/user，
+       把 text 换成回复内容即可。
+    3. 本轮结束前确认最后一次调用是成功的 im-bridge：不发 = 用户一个字都收不到；
+       桥不会替你转发最终文本（未发送会被打回，最多 2 次，之后用户收不到任何消息）。
+
+普通轨迹不需要 \`trajectory.json\`；若这条轨迹要做成「轨迹约束」（有 \`trajectory.json\`），其 \`tools\` 白名单里**必须列出 \`im-bridge\`**，否则路由点名了它也看不到这个工具（见 \`admin config docs trajectory-constraint\` / \`trajectory-self\`）。
+
+### 第 3 步：把路由写进 \`.opencode/serenity.json\`
+
+用文件编辑工具**读→改→写**该文件（保留同段其它键），在 \`im.routes\` 里加一行：
+
+    { "im": {
+        "enabled": true,
+        "accounts": [ { "accountId": "qq-1", "channel": "qq", "enabled": true } ],
+        "routes": [
+          { "user": "c2c:<openid>", "trajectory": "<code>" },
+          { "user": "*", "trajectory": "<code>" }
+        ] } }
+
+- \`user\` = **对方在该渠道内的 id**（不是账号 id，也不是别名）：
+  · 微信：形如 \`xxx@im.wechat\`
+  · QQ：\`c2c:<openid>\`（单聊）或 \`group:<group_openid>\`（群聊）
+- 还不知道对方 id ⇒ 先用 \`"*"\` 兜底（任何未精确命中的对端都进这条轨迹）；第一条消息落地后，用 \`im-bridge action:"contacts"\`（或看 \`_im-logs/<channel>/\`）拿到真实 id，再补精确行。
+- \`trajectory\` 必须写**已存在的轨迹编码**；写错/指向不存在 ⇒ 消息不投递（有留痕但不送达），也不会报错。
+- 匹配规则：精确匹配优先，其次 \`*\`；同一 \`user\` 多条时**第一条生效**。
+- 改完无需重启（每轮重读配置）。总开关 \`im.enabled\` 必须是 \`true\`，不然桥根本不起。
+
+### 第 4 步：验证（三步）
+
+1. 让**这条新轨迹**进入一轮（\`trajectory use <code>\`，或 \`trajectory send-now --target <code> --message "自检"\`，或等第一条入站消息——入站会自动为它建载体并投递）。
+2. 在它里面调用 \`im-bridge({channel:"<weixin|qq>", action:"status"})\`：
+   - \`routes[]\` 里你那行 \`targetExists: true\`（\`false\` = 轨迹编码写错）
+   - \`enabled: true\`，\`accounts[]\` 里有启用且已绑定的账号
+3. 出站测试：\`im-bridge({channel:"<渠道>", action:"send", user:"<id|别名>", text:"在线测试"})\` 成功返回 = 出站通；让对方发一条消息 = 入站通；新轨迹按章程回一条 = 闭环。
+
+⚠️ \`im-bridge\` 工具是**轨迹级可见**的：只有 \`routes[].trajectory\` 里被点名的轨迹才看得到它。当前轨迹没被点名 ⇒ 看不到 \`im-bridge\`（不是故障），要么在路由里也点名它，要么切到被点名的轨迹里自检。
+
+排"收到了但没人回"：看目标轨迹的 PROMPT.md 是否要求调 \`im-bridge\`；看 \`status\` 的 \`accounts[].lastError\`；看 \`AGENT_SESSIONS/_im-logs/<channel>/\`（需配 \`im.hook\`）。
+
+### 第 5 步：常见坑
+
+- 只建了轨迹没写路由 ⇒ 入站未命中不投递，轨迹也看不到 \`im-bridge\`。
+- 路由 \`user\` 写的是 QQ 号 / 微信号 / 别名 ⇒ 不会命中（必须是渠道对端 id，或 \`*\`）。
+- \`im.enabled\` 忘开 / 账号没绑凭据 ⇒ 桥不起，消息收不到。
+- 轨迹约束的 \`tools\` 白名单漏了 \`im-bridge\` ⇒ 即使路由点名了也不可见。
+- 一个 CCC 通常**只留一条接线轨迹**（owner 的约定：只有接线轨迹对 owner 说话，其余轨迹找它）；共用一条 \`*\` 兜底，不要每条轨迹都自称接线人。
+
+## 五、多账号 / 多渠道
 
 一个 CCC 绑多个账号是常态（owner 2026-10-22：「一个 CCC 绑定多个账户很常见」）。
 
@@ -128,7 +213,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 - \`contacts\` 的每条带 \`accountIds\`（该对端被哪些账号收过）——**多账号靠它区分**
 - 发消息时可用 \`account\` 参数指定用哪个账号（缺省：第一个启用且已绑定的）
 
-## 五、聊天记录落在哪
+## 六、聊天记录落在哪
 
 \`\`\`
 AGENT_SESSIONS/_im-logs/<channel>/<YYYY-MM-DD>.jsonl
@@ -142,7 +227,7 @@ AGENT_SESSIONS/_im-logs/<channel>/<YYYY-MM-DD>.jsonl
 
 ⚠️ **记录归 CCC**（\`im.hook\` 指向本容器的脚本），ACC 不认识存储格式 —— 这层分离是有意的。
 
-## 六、出错时
+## 七、出错时
 
 工具返回**稳定错误码 + 可行动提示**，常见的：
 
@@ -153,7 +238,7 @@ AGENT_SESSIONS/_im-logs/<channel>/<YYYY-MM-DD>.jsonl
 | \`ACTION_UNSUPPORTED\` | 该渠道没实现这个动作 | 换动作；⛔ 不要重试 |
 | \`FILE_ESCAPE\` | \`file\` 跑出了 CCC 根 | 用容器内相对路径 |
 
-## 七、边界（明确不做）
+## 八、边界（明确不做）
 
 - ⛔ 跨 CCC 发送（只作用于本容器）
 - ⛔ 修改配置（\`contacts\` 只读；加路由要人/CCC 自己写 \`serenity.json\`）

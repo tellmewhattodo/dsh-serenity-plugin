@@ -336,20 +336,29 @@ CCC 的一条 cognitive trajectory = 持久身体（SESSION.md）+ 时间轴（A
           "avoidWakeHours": { "start": 8, "end": 18 }
         } } }
 
-── 7. weixin（微信桥 F4c-3，含消息记录 hook）──
-CCC 级微信个人号接入（iLink 协议）：dsh 一进程多 CCC，每 CCC 独立对接微信桥。
-账号/路由/开关在此文件；**bot_token 凭据在 CCC localstore credential scope**
-（扫码绑定后自动写入，永不进 git 明文面）。
-路由 user → role：exact 优先，* 通配兜底；role 必须 ∈ 该 CCC 轨迹约束.roles。
-面板（WebUI 设置 → 微信桥）可扫码绑定/移除账号/编辑路由；排查走 serenity_bash 的 msm weixin-doctor <status|diag|verify|guide>（用法见 msm --help weixin-doctor）+ 大而全指南。凭据主动查看：localstore get WEIXIN_<ACCOUNT>_TOKEN。
+── 7. im（IM 桥：微信 / QQ，含消息记录 hook）──
+CCC 级 IM 接入：dsh 一进程多 CCC，每 CCC 独立对接。**统一配置段是 \`im\`**
+（旧的 \`weixin\` 段仍被读：没有 \`im\` 段或 \`im\` 无 accounts 数组时回退它）。形状：
+  { "im": { enabled, hook, accounts, routes, aliases } }
+- accounts[]：{ accountId, channel（"weixin" | "qq"，缺省 weixin）, name?, enabled?（缺省 true） }；
+  结构在这里，**凭据在 CCC localstore credential scope**：微信 \`WEIXIN_<ID>_TOKEN|BASEURL|USERID\`
+  （扫码绑定后自动写入）、QQ \`QQ_<ID>_APPID|SECRET\`（面板填 AppID+AppSecret）。凭据永不进 git 明文面。
+- enabled：总开关（缺省 false）。不是 true ⇒ 桥不起（入站不投递、出站报未启用 / NO_ACCOUNT）。
+- routes：[{ user, trajectory }]（旧键 \`role\` 仍读作过渡别名）：exact 优先，\`*\` 通配兜底；
+  \`user\` = 渠道对端 id（微信 \`xxx@im.wechat\`；QQ \`c2c:<openid>\` / \`group:<group_openid>\`）；
+  \`trajectory\` = 轨迹编码（不必是轨迹约束；指向不存在的编码 ⇒ 该消息不投递）。
+- aliases：{ 别名: localstore 凭据键 }，键里的值 = 渠道对端 id（供 im-bridge 的 user 参数用）。
+面板（WebUI 设置 → IM 桥）可加/移账号、扫码绑定（微信）、编辑路由；微信排查走
+msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
+**给本容器新建一条 IM 桥集成轨迹的完整配方 → admin config docs im-bridge（唯一正文入口，不在此复制）。**
   ▸ 主动发送（v1.31.0：**ACC 工具 im-bridge**）：调
-    im-bridge({channel:"weixin", action:"send", user:"<别名|id>", text:"<文本>"}) 给用户发消息——
-    **工具只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText →
-    成功后触发 outgoing hook（source="proactive"）。文件用 action:"send-file" + file:"<CCC 内路径>"
-    （逃逸/缺失/超 20MB 拒绝）+ 可选 caption。**可见性**：本 CCC 配置了 IM 通道
-    （weixin.enabled=true）才出现在模型工具清单里；未配置 → 由 guards 逐 agent
-    tools.restrict({deny:['im-bridge']}) 移除（不是"看得到但被拒"）。轨迹约束角色另需在
-    roles.<role>.tools 白名单列出 im-bridge。
+    im-bridge({channel:"weixin|qq", action:"send", user:"<别名|id>", text:"<文本>"}) 给用户发消息——
+    **工具只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText（微信）
+    或官方 QQ SDK sendText（QQ）→ 成功后触发 outgoing hook（source="proactive"）。
+    文件用 action:"send-file" + file:"<CCC 内路径>"（逃逸/缺失/超 20MB 拒绝）+ 可选 caption。
+    **可见性（轨迹级）**：本 CCC 有启用中的 IM 账号（accounts 非空）**且该轨迹编码出现在
+    im.routes[].trajectory** 里，im-bridge 才在它的模型工具清单里；否则 guards 自动隐藏
+    （不是"看得到但被拒"）。轨迹约束轨迹还须在 trajectory.json 的 tools 白名单列 im-bridge。
     历史（v1.30.9~v1.30.x）：CCC 侧 MSM weixin-send（走 loopback HTTP 入口 3082）——
     v1.31.0 已退役（脚本删除 + 注册表注销）；3082 入口保留给**非 agent 调用者**。
 
@@ -374,15 +383,18 @@ CCC 级微信个人号接入（iLink 协议）：dsh 一进程多 CCC，每 CCC 
     ⚠️ 旧配置里残留这两个键**静默忽略**（不会报错，也不会生效）。
 
   Config:
-    { "weixin": {
+    { "im": {
         "enabled": true,
         "hook": "scripts/weixin-message-hook.ts",
-        "accounts": [{ "accountId": "wechat-1", "name": "家庭助手", "enabled": true }],
-        "routes": [{ "user": "*", "role": "my-role" }]
+        "accounts": [
+          { "accountId": "wechat-1", "channel": "weixin", "name": "家庭助手", "enabled": true },
+          { "accountId": "qq-1", "channel": "qq", "name": "QQ 机器人", "enabled": true }
+        ],
+        "routes": [{ "user": "*", "trajectory": "my-trajectory" }]
       } }
 
-  ▸ weixin.hook（消息记录 hook，v1.27.13）：
-  微信桥每收/发一条消息触发一次 CCC 自写脚本，由 CCC 自行持久化保存（存哪/存成什么
+  ▸ im.hook（消息记录 hook，v1.27.13；旧键 weixin.hook 同义）：
+  桥每收/发一条消息触发一次 CCC 自写脚本，由 CCC 自行持久化保存（存哪/存成什么
   /是否入库全归 CCC——ACC 不绑定存储）。未配置 hook → 零变化（不触发）。
 
   触发（双向）：
@@ -400,10 +412,10 @@ CCC 级微信个人号接入（iLink 协议）：dsh 一进程多 CCC，每 CCC 
 
   事件 schema（**不含任何会话凭据**——context_token/bot_token/token/aes_key 均不出现）：
     { "event": "incoming", "ts": 1788359941488, "cccRoot": "/path/ccc",
-      "accountId": "wechat-1", "userId": "u1@im.wechat",
-      "sessionId": "skiff-weixin-xxx", "role": "my-role",
+      "channel": "weixin", "accountId": "wechat-1", "userId": "u1@im.wechat",
+      "sessionId": "skiff-weixin-xxx", "role": "my-trajectory",
       "message": { "text": "你好", "media": [{ "kind": "image", "relPath": "_tmp/weixin-inbound/<hash>/img_x.jpg" }] } }
-    { "event": "outgoing", "ts": ..., "cccRoot": ..., "accountId": ...,
+    { "event": "outgoing", "ts": ..., "cccRoot": ..., "channel": "qq", "accountId": ...,
       "userId": ..., "sessionId": ..., "role": ...,
       "reply": "已记录（纯文本）", "source": "proactive" }
 

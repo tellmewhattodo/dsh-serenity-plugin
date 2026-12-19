@@ -158,6 +158,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   \`im.routes\`: \`[{ "user": "<channel user id or *>", "trajectory": "<code>" }]\`
   A route pointing at a code with no such trajectory is a hard error (the message is NOT delivered).
   A trajectory WITHOUT \`${TRAJECTORY_CONSTRAINT_FILENAME}\` is still a legal target — it is just an ordinary trajectory.
+  Full recipe for creating a new trajectory that serves the IM bridge ⇒ \`admin config docs im-bridge\` §四.
 
 ── Operating it ──
   Everything is read live: saving \`${TRAJECTORY_CONSTRAINT_FILENAME}\` takes effect on the next turn, no restart.
