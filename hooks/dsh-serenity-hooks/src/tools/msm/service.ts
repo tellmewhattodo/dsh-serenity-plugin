@@ -341,7 +341,7 @@ CCC 级微信个人号接入（iLink 协议）：dsh 一进程多 CCC，每 CCC 
 账号/路由/开关在此文件；**bot_token 凭据在 CCC localstore credential scope**
 （扫码绑定后自动写入，永不进 git 明文面）。
 路由 user → role：exact 优先，* 通配兜底；role 必须 ∈ 该 CCC 轨迹约束.roles。
-面板（WebUI 设置 → 微信桥）可扫码绑定/移除账号/编辑路由；msm("weixin-doctor", ["status"|"diag"|"verify"|"guide"]) 排查 + 大而全指南。凭据主动查看：localstore get WEIXIN_<ACCOUNT>_TOKEN。
+面板（WebUI 设置 → 微信桥）可扫码绑定/移除账号/编辑路由；排查走 serenity_bash 的 msm weixin-doctor <status|diag|verify|guide>（用法见 msm --help weixin-doctor）+ 大而全指南。凭据主动查看：localstore get WEIXIN_<ACCOUNT>_TOKEN。
   ▸ 主动发送（v1.31.0：**ACC 工具 im-bridge**）：调
     im-bridge({channel:"weixin", action:"send", user:"<别名|id>", text:"<文本>"}) 给用户发消息——
     **工具只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText →
@@ -573,7 +573,7 @@ export function findEntry(root: string, name: string): MsmEntry | null {
  *     ⚠️ **"有 `.test.ts`" 不是入口证据** —— 库**同样**有测试
  *     （`home-serenity/scripts/dev-kit/dev-kit.test.ts` 开头自述"**共享库单测**"）。
  *     📌 实现只测**前两条**（shebang / `main()`）：第三条"被 import"是**描述性**的，不作判据 ——
- *     因为**无 CLI 入口的文件本来就不可能被 `msm()` 调用**，上报它只会得到一条无法处置的欠账。
+ *     因为**无 CLI 入口的文件本来就不可能被 `msm` 调用**，上报它只会得到一条无法处置的欠账。
  *     🔗 **与 DC-M2 自洽**：DC-M2 本就要求**已注册**脚本必须有 main() 守卫 ⇒ 把"无入口"的文件
  *     排除出候选，与注册表的契约**同向**（两条判据不会互相打架）。
  *

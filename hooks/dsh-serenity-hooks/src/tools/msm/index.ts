@@ -5,12 +5,12 @@
  *   acc_msm（8 action enum）→ msm（3 参数：name + args + inspect）——
  *   最高频工具参数极简：无 action 选择、无协议 flag 前置学习。
  *
- * LLM 直觉用法：
- *   msm("ssh-connect", ["status"])        — 执行已注册 MSM
- *   msm("ssh-connect")                    — 无参执行
- *   msm("ssh-connect", [], inspect=true)  — 查该 MSM 用法/参数（不执行）
- *   msm("ssh")                            — 未精确命中 → 返回模糊候选（LLM 下轮选对）
- *   msm()                                 — 返回精简分类目录（替代旧全量 list）
+ * 现行用法（serenity_bash 原生命令）：
+ *   msm ssh-connect status                — 执行已注册 MSM
+ *   msm ssh-connect                       — 无参执行
+ *   msm --help ssh-connect                — 查该 MSM 用法/参数（不执行）
+ *   msm ssh                               — 未精确命中 → 返回模糊候选（LLM 下轮选对）
+ *   msm                                   — 返回精简分类目录（替代旧全量 list）
  *
  * 管理面（register/deregister/check/guide/catalog/ccc-config）在 `admin msm` 命令下。
  * 底层 runMsmAsync/prepareExec 全复用；未命中候选为新增 findSuggestions。
@@ -117,7 +117,7 @@ function suggestMsm(root: string, query: string, limit = 5): string {
  * 候选行的**描述截断**（D237：其它调用的"简练结构"那一档）。
  *
  * 判据 = **「帮不帮得了下决定」**：选哪个 MSM 靠前半句的分句就够，后面那些
- * 「子命令清单 / 设计取舍 / 历史沿革」属于**选中之后**才需要的细节（`inspect=true` 给全）。
+ * 「子命令清单 / 设计取舍 / 历史沿革」属于**选中之后**才需要的细节（`msm --help <name>` 给全）。
  * 实测：一条候选描述可达 200+ 字，5 条候选就能吃掉大半屏。
  *
  * ⚠️ 截断点选**分号/句号/破折号**这类天然断句符，不做"每 N 字硬切"——硬切会把词切两半
@@ -171,11 +171,7 @@ export const MSM_CAPABILITY: SerenityCapability = {
       args: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Arguments passed to the MSM (optional; defaults to none). Pass "--help" as first arg to see an MSM\'s own usage.',
-      },
-      inspect: {
-        type: 'boolean',
-        description: 'true = print the MSM\'s usage/flags/params WITHOUT executing (default false)',
+        description: 'Arguments passed to the MSM (optional; defaults to none). To see an MSM\'s usage, run `msm --help <name>`.',
       },
     },
   },

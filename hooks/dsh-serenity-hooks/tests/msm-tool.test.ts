@@ -115,12 +115,12 @@ const THREE = [
 ]
 
 describe('msm 工具面：名字 / 参数 / render', () => {
-  it('工具名 = msm，参数 = name/args/inspect（三参数，单入口形态）', () => {
+  it('工具名 = msm，参数 = name/args（inspect 不是 CLI 参数，用法走 --help）', () => {
     expect(tool.name).toBe('msm')
-    expect(Object.keys(tool.parameters).sort()).toEqual(['args', 'inspect', 'name'])
+    expect(Object.keys(tool.parameters).sort()).toEqual(['args', 'name'])
     expect(tool.parameters.args?.type).toBe('array')
     expect(tool.parameters.args?.items).toEqual({ type: 'string' })
-    expect(tool.parameters.inspect?.type).toBe('boolean')
+    expect(tool.parameters.inspect).toBeUndefined()
     // 描述里必须留着两条最易误用的语义（--help 不执行 / 未命中返候选）
     expect(tool.description).toContain('--help shows usage/flags without running')
     expect(tool.description).toContain('name not found returns matching candidates')
