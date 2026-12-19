@@ -139,7 +139,7 @@ export function skillMsmNotice(entries: readonly MsmEntry[], skill: string): str
   return (
     `—— skill \`${skill}\` 持有的 MSM ——\n` +
     lines.join('\n') +
-    `\n（共 ${mine.length} 个；完整用法以 msm("<name>", [], inspect=true) 为准）`
+    `\n（共 ${mine.length} 个；完整用法在 serenity_bash 里运行 \`msm --help <name>\` 查看）`
   )
 }
 

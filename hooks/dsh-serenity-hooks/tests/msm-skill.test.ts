@@ -119,6 +119,14 @@ describe('面 C：skillMsmNotice —— 不去重（C5）', () => {
     expect(s).toContain('共 2 个')
   })
 
+  it('🔴 用法提示指向当前 serenity_bash 命令（禁止旧 msm(...inspect=true) 写法）', () => {
+    const s = skillMsmNotice(entries, 'sk')
+    expect(s).toContain('serenity_bash')
+    expect(s).toContain('msm --help <name>')
+    expect(s).not.toContain('inspect=true')
+    expect(s).not.toContain('msm("<name>"')
+  })
+
   it('C5 连续调用两次，两次都非空（**没有去重**）', () => {
     expect(skillMsmNotice(entries, 'sk')).not.toBe('')
     expect(skillMsmNotice(entries, 'sk')).not.toBe('')
