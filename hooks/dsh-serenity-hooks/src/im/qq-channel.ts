@@ -29,6 +29,7 @@ import { markdownToPlainText } from './ilink.js'
 import { invokeWeixinHook, buildOutgoingHookEvent } from './hook.js'
 import { loadQqSdk, qqTargetFromUserId } from './qq-account.js'
 import type { ImChannel, ImUserEntry, ImJson } from './channels.js'
+import { findDirNameByCode } from '../trajectory/policy/profile.js'
 
 /** 带作用域前缀的 QQ 用户标识：`c2c:<openid>` / `group:<group_openid>` */
 const QQ_PREFIXED_ID = /^(?:c2c|group):\S+$/
@@ -131,6 +132,16 @@ export function resolveQqAccount(root: string, accountId?: string): QqAccountRes
 /** 把通道层的失败码转成一句可读错误（工具面统一映射为 SEND_FAILED） */
 function channelError(code: string, error: string, remediation?: string): Error {
   return new Error(`${code}: ${error}${remediation ? ` — ${remediation}` : ''}`)
+}
+
+/** 路由目标轨迹是否存在（`status` 的自检列；复用既有判据，不另写目录扫描） */
+function trajectoryDirExists(root: string, code: string): boolean {
+  if (typeof code !== 'string' || code.trim() === '') return false
+  try {
+    return findDirNameByCode(root, code.trim()) !== null
+  } catch {
+    return false
+  }
 }
 
 export const qqChannel: ImChannel = {
@@ -249,7 +260,11 @@ export const qqChannel: ImChannel = {
         lastPollAt: account.lastPollAt,
         ...(account.lastError ? { lastError: account.lastError } : {}),
       })))
-    const routes: ImJson[] = (settings.routes ?? []).map((route) => ({ user: route.user, role: route.trajectory }))
+    const routes: ImJson[] = (settings.routes ?? []).map((route) => ({
+      user: route.user,
+      role: route.trajectory,
+      targetExists: trajectoryDirExists(root, route.trajectory),
+    }))
     return {
       enabled: settings.enabled === true,
       routes,

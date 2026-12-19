@@ -457,10 +457,11 @@ of working is not locked to one version.
 | Web login entry | 3081 (off by default) | reach the full UI from a phone or the internet: password or a 6-digit TOTP, per-account failure lockout, reverse-proxied to 3080 after login |
 | WeChat proactive send | 3082 (`127.0.0.1` only) | scripts outside the container use it to send WeChat messages; the agent inside does not — it uses `im-bridge` directly |
 | WeChat bridge | no port (outbound long poll) | family members talk to the agent directly in WeChat: QR binding, accepts text / voice / image / file |
+| QQ bridge | no port (outbound WebSocket gateway) | family members talk to the agent directly in QQ: add an account under Settings → IM bridge → QQ with the AppID + AppSecret of the QQ Open Platform bot; receives private chats and group @-mentions; outbound messages are proactive (the user must allow proactive messages, the group owner must allow the bot to speak) |
 
 - **Sessions hang off trajectories**: the same trajectory keeps the same session, history survives a
   restart.
-- **Routing = WeChat id → trajectory code** (exact match first, `*` as fallback).
+- **Routing = channel peer id → trajectory code** (WeChat looks like `xxx@im.wechat`; QQ is `c2c:<openid>` or `group:<group_openid>`; exact match first, `*` as fallback). QQ usage details: `admin config docs im-bridge`.
 - Everything listens on `127.0.0.1` by default; exposing it to the internet is your call (tunnel,
   reverse proxy, port mapping — the plugin commits to none of them).
 - **Programmatic or remote access goes through the host's own official ACP server**

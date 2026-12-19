@@ -289,3 +289,24 @@ describe('QQ 出站通道：经 im-bridge 工具面分发', () => {
     expect(channels.imChannelIds()).toContain('qq')
   })
 })
+
+describe('QQ 出站通道：status 的 targetExists 自检列', () => {
+  it('status 的 routes[] 带 targetExists（轨迹存在 true / 写错 false）', async () => {
+    await readyEnv()
+    tcc.write('AGENT_SESSIONS/2026-12-19--probe-code--探针/SESSION.md', '# SESSION: probe\n- ID: probe-code\n')
+    writeConfig({
+      enabled: true,
+      accounts: [{ accountId: 'qq-1', channel: 'qq', enabled: true }],
+      routes: [
+        { user: 'c2c:OPENID_A', trajectory: 'probe-code' },
+        { user: 'group:GROUP_1', trajectory: 'no-such-code' },
+      ],
+    })
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    const s = qqChannel.status(dir) as { routes: Array<{ user: string; role: string; targetExists: boolean }> }
+    expect(s.routes).toEqual([
+      { user: 'c2c:OPENID_A', role: 'probe-code', targetExists: true },
+      { user: 'group:GROUP_1', role: 'no-such-code', targetExists: false },
+    ])
+  })
+})

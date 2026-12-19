@@ -46,7 +46,7 @@ export function createImBridgeTool() {
       + 'Docs: admin config docs im-bridge (how to add a route, where the other party\'s id comes from). '
       + 'Failures return a stable code plus a remediation hint.',
     parameters: {
-      channel: { type: 'string', description: `IM channel id (e.g. "weixin"); available: ${imChannelIds().join(', ') || '(none)'}` , required: true },
+      channel: { type: 'string', description: `IM channel id (e.g. "weixin" / "qq"); available: ${imChannelIds().join(', ') || '(none)'}` , required: true },
       action: { type: 'string', enum: [...ACTIONS], required: true, description: 'send / send-file / users / status / contacts' },
       user: { type: 'string', description: 'Recipient: configured alias (user-a, user-b) or raw channel user id (send / send-file)' },
       text: { type: 'string', description: 'Message text, plain text only (send)' },

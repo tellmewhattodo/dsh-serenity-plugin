@@ -70,7 +70,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ### 那个 \`user\` id 从哪里来 —— 这是本节存在的原因
 
 **你不知道对方 id，而它也不在任何配置文件里。** 它只出现在聊天记录中。
-⇒ 用 \`im-bridge({channel:"weixin", action:"contacts"})\`，它会给出：
+⇒ 用 \`im-bridge({channel:"<渠道>", action:"contacts"})\`（微信 \`"weixin"\` ／ QQ \`"qq"\`），它会给出：
 
 \`\`\`json
 {
@@ -102,6 +102,18 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 🔴 这一格是"配了不生效"的**唯一机械信号**：写错一个编码**不会有任何报错**，
 消息进来找不到目标就静默不投递，你只会看到"没回音"。
+
+## 三·补、QQ 渠道（官方 QQ 机器人）
+
+- 发送时 \`channel\` 填 \`"qq"\`：\`im-bridge({channel:"qq", action:"send", user:"c2c:<openid>", text:"…"})\`；\`send-file\` 同样支持（官方 SDK \`sendFile\`）。
+- \`user\` 的形状：
+  · 单聊 \`c2c:<openid>\`
+  · 群聊 \`group:<group_openid>\`
+  openid 是 QQ 开放平台给机器人的标识，**不是 QQ 号**。裸十六进制 openid 会被当成单聊 \`c2c:\`；微信 id（\`…@im.wechat\`）或飞书式 id 会被判 \`ALIAS_UNKNOWN\`。
+- **对方 id 从哪来**：\`im-bridge({channel:"qq", action:"contacts"})\` 的 \`userId\` 就是上面形状；记录在 \`AGENT_SESSIONS/_im-logs/qq/\`。
+- **出站是主动消息**：agent 主动调 \`im-bridge\` 不在入站上下文里。用户在 QQ 客户端须允许「主动发送」；群里须群主允许「机器人主动在群聊内发言」，否则服务端拒绝（工具返 \`SEND_FAILED\`）。单聊 60 分钟窗口内的被动回复由系统处理，不需要 agent 操心。
+- **账号怎么配**（人做，agent 不改凭据）：设置面板「IM 桥 → 添加账号 → QQ」填 AppID + AppSecret（存 localstore \`QQ_<ID>_APPID|SECRET\`）。个人主体还要在开放平台把对方 QQ 号加为「开发体验用户」；群里要群主把机器人拉进群。
+- **入站范围**：单聊消息、群里 @机器人消息（\`c2c\` / \`group\`）；按 message id 去重；频道（guild）本期不接。
 
 ## 四、多账号 / 多渠道
 
