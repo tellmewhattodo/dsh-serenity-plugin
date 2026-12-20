@@ -181,13 +181,14 @@ interface TrajectoryCatalogNamespace {
 }
 
 /** 条目 → 详情面板的一条轨迹（面板要非空载体 id；无载体的条目面板永远够不着）。 */
-function sidebarTrajectoryOf(entry: TrajectoryCatalogEntry): SidebarTrajectory | null {
+function sidebarTrajectoryOf(entry: TrajectoryCatalogEntry, root: string): SidebarTrajectory | null {
   const carrierSessionId = entry.carrierSessionId
   if (carrierSessionId === null || carrierSessionId === '') return null
   return {
     code: entry.code,
     name: entry.name,
     dirName: entry.dirName,
+    root,
     carrierSessionId,
     carrierAlive: entry.carrierAlive,
     ageDays: entry.ageDays,
@@ -198,6 +199,7 @@ function sidebarTrajectoryOf(entry: TrajectoryCatalogEntry): SidebarTrajectory |
     ...(entry.hasPrompt === undefined ? {} : { hasPrompt: entry.hasPrompt }),
     ...(entry.resident === undefined ? {} : { resident: entry.resident }),
     ...(entry.model === undefined ? {} : { model: entry.model }),
+    ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
   }
 }
 
@@ -411,7 +413,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
           if (catalog.root === null) continue
           const entry = catalog.trajectories.find(row => row.carrierSessionId === carrierSessionId)
           if (entry !== undefined) {
-            const resolved = sidebarTrajectoryOf(entry)
+            const resolved = sidebarTrajectoryOf(entry, catalog.root)
             if (resolved !== null) return resolved
           }
         }

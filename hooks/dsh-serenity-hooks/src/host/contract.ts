@@ -292,6 +292,27 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     required: false,
   },
   {
+    // 🆕 2026-12-20（owner 令「重启自动恢复要照顾到别的会话的 subagent」）：
+    //    sessionController 对 origin=subagent 冷会话直接拒绝，只能经树根调 sendMessage 恢复投递。
+    id: 'subagents',
+    name: 'subagents',
+    access: 'lazy',
+    callSites: ['wake/scheduler'],
+    members: [{ name: 'sendMessage', kind: 'function' }],
+    impact: '被打断的 subagent 会话无法自动续跑（重启后停住的子智能体只能人工恢复）',
+    required: false,
+  },
+  {
+    // 🆕 2026-12-20：读冷会话头部（origin/parentSession）找 subagent 树根；不改载入状态。
+    id: 'sessionQuery',
+    name: 'sessionQuery',
+    access: 'lazy',
+    callSites: ['wake/scheduler'],
+    members: [{ name: 'observeSession', kind: 'function' }],
+    impact: '冷 subagent 的身份/树根判不出 ⇒ 打断的中断兜底退回旧路径并失败',
+    required: false,
+  },
+  {
     /**
      * 🔴 **2026-12-13 第四版（owner 裁「按 A」）**：网关的身份来源是**进程内 Peer**，不是 cookie。
      *

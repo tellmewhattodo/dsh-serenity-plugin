@@ -1723,7 +1723,16 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     sent: string[],
     runningIds: string[] = [],
     hostRunningId: string | null = null,
-    opts: { agentHeader?: Record<string, unknown>; loadedSessionHeader?: Record<string, unknown> } = {},
+    opts: {
+      agentHeader?: Record<string, unknown>
+      loadedSessionHeader?: Record<string, unknown>
+      subagentDelivery?: {
+        rootId: string
+        resolveCalls?: string[]
+        delivered?: Array<{ sender: unknown; targetId: string; text: string }>
+        sendError?: string
+      }
+    } = {},
   ): unknown {
     const agent = {
       session: {
@@ -1771,7 +1780,50 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
       },
       get: (name: string) => {
         if (name === 'sessions') return sessions
-        if (name === 'sessionController') return { resolveAgent: async () => ({ agent }) }
+        if (name === 'sessionController') {
+          return {
+            resolveAgent: async (id: string) => {
+              if (opts.subagentDelivery !== undefined) {
+                if (id === opts.subagentDelivery.rootId) {
+                  opts.subagentDelivery.resolveCalls?.push(id)
+                  return { agent: { id, header: { id } } }
+                }
+                if (id === INTERRUPTED_ID) {
+                  return { error: `RemoteError: session "${id}" is owned by subagent routing` }
+                }
+              }
+              return { agent }
+            },
+          }
+        }
+        if (name === 'sessionQuery' && opts.subagentDelivery !== undefined) {
+          const rootId = opts.subagentDelivery.rootId
+          return {
+            observeSession: async (id: string) => {
+              const dispose = { [Symbol.dispose]: () => {} }
+              if (id === INTERRUPTED_ID) {
+                return { ...dispose, header: { id, origin: 'subagent', parentSession: rootId } }
+              }
+              if (id === rootId) return { ...dispose, header: { id: rootId } }
+              return null
+            },
+          }
+        }
+        if (name === 'subagents' && opts.subagentDelivery !== undefined) {
+          return {
+            sendMessage: async (
+              sender: unknown,
+              targetId: string,
+              content: Array<{ type: string; text?: string }>,
+            ) => {
+              if (opts.subagentDelivery?.sendError !== undefined) {
+                throw new Error(opts.subagentDelivery.sendError)
+              }
+              opts.subagentDelivery?.delivered?.push({ sender, targetId, text: content[0]?.text ?? '' })
+              return 'msg-1'
+            },
+          }
+        }
         return undefined
       },
       on: () => undefined,
@@ -2025,5 +2077,55 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('中断兜底')), 20_000)
     const line = (wakeSchedulerState().lastTickLog ?? []).find((l) => l.includes(INTERRUPTED_ID))
     expect(line).toContain('（subagent 判定不可得）')
+  }, 30_000)
+
+  it('🔴 冷 subagent 走宿主 subagent delivery：载入树根 → sendMessage（不再直接 resolveAgent 子会话）', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    const resolveCalls: string[] = []
+    const delivered: Array<{ sender: unknown; targetId: string; text: string }> = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(safetyCtx(sent, [], null, {
+      subagentDelivery: { rootId: 'session-root-1', resolveCalls, delivered },
+    }) as never)
+    await waitFor(() => delivered.length > 0, 20_000)
+    expect(sent, '不该再走 sessionController 直投子会话').toHaveLength(0)
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0]!.targetId).toBe(INTERRUPTED_ID)
+    expect((delivered[0]!.sender as { id?: string }).id).toBe('session-root-1')
+    expect(delivered[0]!.text).toContain('subagent continuation')
+    expect(delivered[0]!.text).not.toContain('SESSION.md')
+    expect(resolveCalls).toEqual(['session-root-1'])
+    await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('subagent-delivery')), 20_000)
+    const line = (wakeSchedulerState().lastTickLog ?? []).find((l) => l.includes(INTERRUPTED_ID))
+    expect(line).toContain('（subagent 会话 · 树根 session-root-1）')
+  }, 30_000)
+
+  it('🔴 subagent delivery 失败 ⇒ 记未注入，不改走 followup（不双重投递）', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(safetyCtx(sent, [], null, {
+      subagentDelivery: { rootId: 'session-root-2', sendError: 'subagent not continuable' },
+    }) as never)
+    await waitFor(
+      () => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes(INTERRUPTED_ID) && l.includes('未注入')),
+      20_000,
+    )
+    expect(sent).toHaveLength(0)
+    const line = (wakeSchedulerState().lastTickLog ?? []).find((l) => l.includes(INTERRUPTED_ID))
+    expect(line).toContain('未注入：subagent not continuable')
   }, 30_000)
 })

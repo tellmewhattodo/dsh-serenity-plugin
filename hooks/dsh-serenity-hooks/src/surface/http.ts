@@ -27,6 +27,7 @@ import {
 import { readTrajectoryPins, setTrajectoryPinned } from '../trajectory/pins.js'
 import { isCroEnabled } from '../cro/core.js'
 import { hasTrajectoryPrompt } from '../trajectory/prompt.js'
+import { buildTrajectoryDetail } from '../trajectory/detail.js'
 import { readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
 import { claimBinding, findTrajectoryHolding, readBindDeclaration } from '../trajectory/bind-file.js'
@@ -60,6 +61,8 @@ const SUBSCRIPTIONS_PATH = '/serenity/subscriptions'
 const TRAJECTORIES_PATH = '/serenity/trajectories'
 /** `/serenity/trajectory-catalog` —— CCC 工作区的活跃轨迹清单（侧边栏轨迹主体视图的数据源）。 */
 const TRAJECTORY_CATALOG_PATH = '/serenity/trajectory-catalog'
+/** `/serenity/trajectory-detail` —— 轨迹详情面板的详情数据源（PROMPT.md / 绑定 / 约束 / 待唤醒）。 */
+const TRAJECTORY_DETAIL_PATH = '/serenity/trajectory-detail'
 /** `/serenity/trajectory-action` —— 轨迹级写动作（置顶/重命名/归档），侧边栏轨迹行右键菜单的服务端（2026-12-16）。 */
 const TRAJECTORY_ACTION_PATH = '/serenity/trajectory-action'
 /** 文件落盘目录（CCC 根相对；v1.24.1 粘贴任意文件自动落盘——agent 经 CCC 既有 MSM（pdf-extract/archive-extract 等）自主处理） */
@@ -844,6 +847,42 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           return
         }
         sendJson(res, 200, { root, trajectories: describeActiveTrajectories(root, ctx) })
+      } catch (err: any) {
+        sendJson(res, 400, { error: err.message ?? String(err) })
+      }
+    },
+  })
+
+  // /serenity/trajectory-detail?workspace=<path>|workspaceId=<id>&dirName=<目录名>：
+  // 「查看轨迹详情」面板的只读详情（2026-12-20，owner 令：支持看 PROMPT.md＋更详情）。
+  webServer.register({
+    kind: 'exact',
+    path: TRAJECTORY_DETAIL_PATH,
+    handler: async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'method not allowed' })
+          return
+        }
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+        const workspaceId = url.searchParams.get('workspaceId') ?? undefined
+        const workspacePath = workspaceId !== undefined && workspaceId !== ''
+          ? pathOfWorkspaceId(ctx, workspaceId)
+          : url.searchParams.get('workspace') ?? undefined
+        const root = workspacePath === undefined || workspacePath === ''
+          ? null
+          : cccRootForCwd(workspacePath)
+        if (root === null) {
+          sendJson(res, 404, { error: `not a CCC workspace: ${workspacePath ?? ''}` })
+          return
+        }
+        const dirName = url.searchParams.get('dirName') ?? ''
+        const detail = buildTrajectoryDetail(root, dirName)
+        if (detail === null) {
+          sendJson(res, 404, { error: `trajectory not found in active list: ${dirName}` })
+          return
+        }
+        sendJson(res, 200, detail)
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })
       }

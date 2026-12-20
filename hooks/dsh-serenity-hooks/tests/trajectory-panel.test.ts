@@ -16,7 +16,10 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CARRIER_LABEL, carrierStateOf } from '../src/client/trajectory-panel.js'
+import {
+  CARRIER_LABEL, carrierStateOf, createdDateOf, formatBytes, formatTime,
+  whitelistText, formatPromptInjection, cognitiveFlagsText, previewLine, fetchTrajectoryDetail,
+} from '../src/client/trajectory-panel.js'
 
 const src = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'trajectory-panel.ts'),
@@ -66,9 +69,9 @@ describe('D11 —— 详情面板少废话（owner「轨迹详情少点废话」
     expect(panelSrc).not.toContain('口号行')
   })
 
-  it('⛔ 不再有口号行，也不再渲染「目录」一行', () => {
+  it('⛔ 不再有口号行；目录行随 2026-12-20「更详情」回归', () => {
     expect(panelSrc, '⛔ 口号行零信息，已删（不要复活）').not.toContain('口号行')
-    expect(panelSrc, '⛔ 「目录」行与标题重复，已删').not.toMatch(/kv\(\s*'目录'/)
+    expect(panelSrc, '2026-12-20 owner 令更详情 ⇒ 目录行回归').toMatch(/kv\(\s*'目录'/)
   })
 
   it('✅ 留下的三项各答一个别处答不了的问题', () => {
@@ -115,5 +118,88 @@ describe('D6 —— 详情面板窄屏不盖满整屏', () => {
     const block = /@media \(max-width: \d+px\) \{[\s\S]*?\n\}/.exec(src)?.[0] ?? ''
     expect(block).toContain('bottom: 0')
     expect(block).toContain('100vw')
+  })
+})
+
+describe('2026-12-20 轨迹详情增强（owner：支持查看 PROMPT.md＋更详情）', () => {
+  const panelRaw = /export function createTrajectoryPanel[\s\S]*$/.exec(src)?.[0] ?? ''
+  const panelSrc = panelRaw
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1')
+
+  it('🔴 面板异步拉详情并渲染 PROMPT.md 代码块（含复制按钮）', () => {
+    expect(panelSrc).toContain('fetchTrajectoryDetail')
+    expect(panelSrc).toContain('章程 · PROMPT.md')
+    expect(panelSrc).toContain("el('pre', 'sr-pre'")
+    expect(panelSrc).toContain('复制')
+    expect(panelSrc).toContain('PROMPT.md')
+    expect(panelSrc).toContain('读取失败：')
+  })
+
+  it('🔴 更详情：目录/创建日/绑定/SESSION.md 元数据/唤醒/约束/待唤醒都上屏', () => {
+    expect(panelSrc).toContain('createdDateOf')
+    expect(panelSrc).toContain('绑定')
+    expect(panelSrc).toContain('SESSION.md')
+    expect(panelSrc).toContain('formatBytes')
+    expect(panelSrc).toContain('唤醒')
+    expect(panelSrc).toContain('待唤醒')
+    expect(panelSrc).toContain('约束 · ')
+    expect(panelSrc).toContain('工具白名单')
+    expect(panelSrc).toContain('MSM 白名单')
+    expect(panelSrc).toContain('命令白名单')
+    expect(panelSrc).toContain('写白名单')
+    expect(panelSrc).toContain('提示词注入')
+    expect(panelSrc).toContain('常驻自述')
+  })
+})
+
+describe('详情面板纯函数', () => {
+  it('createdDateOf：只认 YYYY-MM-DD-- 前缀', () => {
+    expect(createdDateOf('2026-12-20--S999--demo')).toBe('2026-12-20')
+    expect(createdDateOf('plain')).toBeNull()
+  })
+
+  it('formatBytes / formatTime：可读且缺省不炸', () => {
+    expect(formatBytes(0)).toBe('0 B')
+    expect(formatBytes(1536)).toBe('1.5 KB')
+    expect(formatBytes(null)).toBe('?')
+    expect(formatTime(null)).toBe('—')
+    expect(formatTime('not-a-date')).toBe('not-a-date')
+    expect(formatTime(1766160000000)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+  })
+
+  it('whitelistText：缺省＝不收窄／空数组＝全部禁止／非空＝列出', () => {
+    expect(whitelistText(undefined)).toBe('不收窄')
+    expect(whitelistText([])).toBe('空数组（全部禁止）')
+    expect(whitelistText(['read', 'grep'])).toBe('read、grep')
+  })
+
+  it('formatPromptInjection / cognitiveFlagsText / previewLine', () => {
+    expect(formatPromptInjection(undefined)).toBe('append（追加）')
+    expect(formatPromptInjection({ injection: 'replace', replaces: ['eap'] })).toBe('replace（取代 eap）')
+    expect(formatPromptInjection({})).toBe('append（追加）')
+    expect(cognitiveFlagsText({ session: false, keeper: false, rebuild: false })).toBe('全关')
+    expect(cognitiveFlagsText({ session: true, keeper: false, rebuild: true })).toBe('session、rebuild')
+    expect(previewLine('a\n  b')).toBe('a b')
+    expect(previewLine('x'.repeat(20), 10)).toBe('xxxxxxxxx…')
+  })
+
+  it('fetchTrajectoryDetail：带 workspace 与 dirName；非 200 抛错', async () => {
+    const orig = globalThis.fetch
+    const calls: string[] = []
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        calls.push(String(input))
+        return new Response(JSON.stringify({ dirName: 'd' }), { status: 200 })
+      }) as typeof fetch
+      const d = await fetchTrajectoryDetail({ root: '/ccc/root', dirName: '2026-12-20--S1--x' })
+      expect(d.dirName).toBe('d')
+      expect(calls[0]).toContain('/serenity/trajectory-detail?workspace=%2Fccc%2Froot&dirName=')
+
+      globalThis.fetch = (async () => new Response('nope', { status: 404 })) as typeof fetch
+      await expect(fetchTrajectoryDetail({ root: '/c', dirName: 'd' })).rejects.toThrow('HTTP 404')
+    } finally {
+      globalThis.fetch = orig
+    }
   })
 })

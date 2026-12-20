@@ -258,6 +258,8 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
           '/serenity/trajectories',
           // 2026-12-16：侧边栏「轨迹主体」视图的活跃轨迹清单
           '/serenity/trajectory-catalog',
+          // 2026-12-20：轨迹详情面板的详情数据源（PROMPT.md / 绑定 / 约束 / 待唤醒）
+          '/serenity/trajectory-detail',
           // 2026-12-16：轨迹行右键菜单的写面（置顶/重命名/归档）
           '/serenity/trajectory-action',
         ]
@@ -470,6 +472,32 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
     try {
       const r = await raw({ port: api.port, method: 'POST', path: `/serenity/trajectory-catalog?workspace=${encodeURIComponent(ccc)}` })
       expect(r.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('🔴 /serenity/trajectory-detail：返回 PROMPT.md 正文与详情；非法目录/非 CCC ⇒ 404；非 GET ⇒ 405', async () => {
+    const dir = join(ccc, 'AGENT_SESSIONS', '2026-12-20--S999--demo')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'SESSION.md'), '# SESSION: demo\n', 'utf-8')
+    writeFileSync(join(dir, 'PROMPT.md'), '# 章程\n只做演示。\n', 'utf-8')
+    const api = await bootApi()
+    try {
+      const ok = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-detail?workspace=${encodeURIComponent(ccc)}&dirName=${encodeURIComponent('2026-12-20--S999--demo')}` })
+      expect(ok.status).toBe(200)
+      const body = JSON.parse(ok.body) as { dirName: string; promptMd: { exists: boolean; text: string | null }; sessionMd: { exists: boolean } }
+      expect(body.dirName).toBe('2026-12-20--S999--demo')
+      expect(body.promptMd.exists).toBe(true)
+      expect(body.promptMd.text).toContain('只做演示。')
+      expect(body.sessionMd.exists).toBe(true)
+
+      const bad = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-detail?workspace=${encodeURIComponent(ccc)}&dirName=${encodeURIComponent('../etc')}` })
+      expect(bad.status).toBe(404)
+      const noCcc = await raw({ port: api.port, method: 'GET', path: `/serenity/trajectory-detail?workspace=${encodeURIComponent(plain)}&dirName=${encodeURIComponent('2026-12-20--S999--demo')}` })
+      expect(noCcc.status).toBe(404)
+      const post = await raw({ port: api.port, method: 'POST', path: `/serenity/trajectory-detail?workspace=${encodeURIComponent(ccc)}&dirName=x` })
+      expect(post.status).toBe(405)
     } finally {
       await api.close()
     }

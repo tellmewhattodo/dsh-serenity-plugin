@@ -50,6 +50,7 @@ import {
   scanInterruptedSessions,
 } from '../trajectory/interrupted.js'
 import { isSubagentSession } from '../trajectory/user-quotes.js'
+import { resolveSubagentRootId } from '../trajectory/subagent-recovery.js'
 import { hostAgents, hostService, hostSessions } from '../host/access.js'
 import { registerDisposer } from '../host/effect.js'
 import { readSimpleSettings, resolveQuietRebuild, QUIET_REBUILD_IDLE_MINUTES } from '../surface/settings.js'
@@ -1468,6 +1469,104 @@ function agentSessionKindOf(agent: unknown): SubagentVerdict {
   return fromSession !== 'unknown' ? fromSession : sessionKindOf(agent)
 }
 
+interface HostSessionQueryLike {
+  observeSession?: (id: string, options?: { signal?: AbortSignal }) => Promise<unknown>
+}
+
+interface HostSubagentsLike {
+  sendMessage?: (
+    sender: unknown,
+    targetId: string,
+    content: Array<{ type: 'text'; text: string }>,
+    options: { signal: AbortSignal },
+  ) => Promise<unknown>
+}
+
+interface SessionHeaderLike {
+  id?: string
+  origin?: string
+  parentSession?: string
+}
+
+/** 释放 `observeSession` 的 observation lease（Symbol.dispose；取不到符号则跳过）。 */
+function disposeObservation(obs: unknown): void {
+  if (obs === null || typeof obs !== 'object') return
+  const sym = (Symbol as unknown as { dispose?: symbol }).dispose
+  if (sym === undefined) return
+  const fn = (obs as Record<PropertyKey, unknown>)[sym]
+  if (typeof fn === 'function') fn.call(obs)
+}
+
+/**
+ * 会话头读取（判 subagent 身份与追 `parentSession` 链）：载入的会话直接用内存头，
+ * 冷会话走宿主 `sessionQuery.observeSession`（不改载入状态）。
+ */
+function createSessionHeaderReader(ctx: unknown): (id: string) => Promise<SessionHeaderLike | null> {
+  const sq = hostService<HostSessionQueryLike>(ctx, 'sessionQuery')
+  return async (id: string) => {
+    try {
+      const loaded = hostSessions(ctx)?.get?.(id) as { header?: SessionHeaderLike } | undefined
+      if (loaded?.header !== undefined && typeof loaded.header === 'object') return loaded.header
+    } catch {
+      /* 内存头读不到 ⇒ 走冷观察 */
+    }
+    if (typeof sq?.observeSession !== 'function') return null
+    let obs: unknown
+    try {
+      obs = await sq.observeSession(id)
+      const header = (obs as { header?: unknown } | undefined)?.header
+      return header !== null && typeof header === 'object' ? (header as SessionHeaderLike) : null
+    } catch {
+      return null
+    } finally {
+      try { disposeObservation(obs) } catch { /* 释放失败不阻断 */ }
+    }
+  }
+}
+
+/**
+ * subagent 续跑的宿主正路：`sessionController.resolveAgent` 对子会话直接拒绝（归 subagent routing），
+ * 必须经所在子智能体树的**活树根**调 `subagents.sendMessage(rootAgent, childId, …)` 冷恢复并唤醒它。
+ */
+async function deliverSubagentContinuation(
+  ctx: unknown,
+  agents: { get?: (id: string) => unknown } | undefined,
+  sc: { resolveAgent?: (id: string) => Promise<{ agent?: unknown; error?: string }> } | undefined,
+  hit: { sessionId: string; turn: number | null; pendingTools: string[] },
+  rootId: string,
+): Promise<{ ok: boolean; how?: string; error?: string }> {
+  const subagents = hostService<HostSubagentsLike>(ctx, 'subagents')
+  if (typeof subagents?.sendMessage !== 'function') {
+    return { ok: false, error: '宿主 subagents 服务不可用（无 sendMessage）' }
+  }
+  let rootAgent = agents?.get?.(rootId)
+  if (rootAgent === undefined) {
+    if (typeof sc?.resolveAgent !== 'function') {
+      return { ok: false, error: `树根 ${rootId} 未载入且无 sessionController` }
+    }
+    try {
+      const out = await sc.resolveAgent(rootId)
+      if (!out?.agent) {
+        return { ok: false, error: `树根 ${rootId} 冷载入未返回 agent: ${String(out?.error ?? '未知原因')}` }
+      }
+      rootAgent = out.agent
+    } catch (err) {
+      return { ok: false, error: `树根 ${rootId} 冷载入失败: ${err instanceof Error ? err.message : String(err)}` }
+    }
+  }
+  const text = buildSubagentContinueText(hit.sessionId, hit.turn, hit.pendingTools)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30_000)
+  try {
+    await subagents.sendMessage(rootAgent, hit.sessionId, [{ type: 'text', text }], { signal: controller.signal })
+    return { ok: true, how: `subagent-delivery(root=${rootId})` }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]): Promise<Set<string>> {
   const injected = new Set<string>()
   // 🔴 **A106：本拍编号 —— 必须先取，且要分清是哪一种拍**
@@ -1572,6 +1671,7 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
       `· ${root}: 中断兜底 ${tickTag} → 扫 ${scan.scanned} 个 · 命中 ${scan.sessions.length}` +
         ` · 排除在跑 ${liveIds.size} 个`,
     )
+    const readHeader = createSessionHeaderReader(ctx)
     for (const hit of scan.sessions) {
       try {
         // 同轮去重：窗内已成功注入过同一轮 ⇒ 不再重复塞一条进上下文（见 SAFETY_NET_DEDUPE_MS）
@@ -1582,17 +1682,27 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
           )
           continue
         }
-        const out = await resumeOne(hit)
+        let subagentRootId: string | null = null
+        try {
+          subagentRootId = await resolveSubagentRootId(hit.sessionId, readHeader)
+        } catch {
+          subagentRootId = null
+        }
+        const out = subagentRootId !== null
+          ? await deliverSubagentContinuation(ctx, agents, sc, hit, subagentRootId)
+          : await resumeOne(hit)
         if (out.ok) {
           safetyNetLastInject.set(hit.sessionId, { at: Date.now(), turn: hit.turn })
           injected.add(hit.sessionId)
         }
-        const kind = kindByHit.get(hit.sessionId) ?? 'unknown'
+        const kind: SubagentVerdict = subagentRootId !== null ? 'subagent' : (kindByHit.get(hit.sessionId) ?? 'unknown')
         const kindNote =
-          kind === 'subagent' ? '（subagent 会话）' : kind === 'unknown' ? '（subagent 判定不可得）' : ''
+          kind === 'subagent'
+            ? `（subagent 会话${subagentRootId === null ? '' : ` · 树根 ${subagentRootId}`}）`
+            : kind === 'unknown' ? '（subagent 判定不可得）' : ''
         log.push(
           `· ${root}: 中断兜底 ${hit.sessionId}（turn ${hit.turn ?? '?'}）${kindNote}→ ` +
-            (out.ok ? `已注入（${out.how ?? '?'}）` : `未注入：${out.error ?? '未知'}`),
+            (out.ok ? `已注入（${out.how ?? '?'}）` : `未注入：${(out as { error?: string }).error ?? '未知'}`),
         )
       } catch (err) {
         log.push(`· ${root}: 中断兜底 ${hit.sessionId} 注入抛错（已忽略）：${String((err as Error)?.message ?? err)}`)
