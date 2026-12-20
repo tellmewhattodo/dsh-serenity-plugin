@@ -14,6 +14,18 @@
 
 ---
 
+## v1.165.1 — 2026-12-20（**QQ 出站原生 Markdown（被拒回落纯文本）＋IM 出站提示标记去微信化＋轨迹详情支持查看 PROMPT.md 并补足详情＋重启自动恢复覆盖 subagent**）
+
+> **一句话**：owner 2026-12-19/20 多条令合并入版 ——「qq 渠道是支持 markdown 的；强化支持下」；「im 桥不能绑死微信」；「轨迹右键查看轨迹详情支持看 PROMPT.md（有则显示）＋轨迹详情更详情」；「重启会导致别的会话的 subagent 停止，重启自动恢复需要照顾到这类 subagent」；「发个正式版」。
+
+- **QQ 出站原生 Markdown**（`src/im/qq-account.ts` `sendQqText`、`src/im/qq-channel.ts`、`src/tools/im-bridge.ts`、`src/tools/im-docs.ts`、README 中英＋包内同步）：QQ 单聊/群聊出站优先 `sendMarkdown`（`msg_type=2`）；平台以 markdown 相关错误码拒绝时自动回落 `markdownToPlainText` 纯文本重发并记一行日志，其它错误原样上抛；outgoing hook 的 `reply` 记实际发出那份。微信渠道仍把 Markdown 转纯文本。
+- **IM 出站提示标记去微信化**（新 `src/im/marker.ts` 单一常量、`src/im/inbound-event.ts`、`src/im/guard.ts`、`src/tools/im-docs.ts`、`src/tools/msm/service.ts`）：`[serenity:weixin-manual-output]` → `[serenity:im-manual-output]`；guard 日志「weixin 输出闸门」→「IM 输出闸门」。🔴 **行为变更**：CCC 侧写有旧标记的轨迹 `PROMPT.md` 需同步改名，否则对不上判据。
+- **轨迹详情支持看 PROMPT.md ＋ 更详情**（新 `src/trajectory/detail.ts`、`GET /serenity/trajectory-detail`、`src/client/trajectory-panel.ts`）：返回 PROMPT.md 正文/大小/mtime/截断、SESSION.md 元数据、绑定声明、约束白名单/提示词注入/常驻自述、待唤醒；侧栏详情面板异步拉取并渲染（目录/创建日/绑定/SESSION.md 元数据/唤醒/装配/待唤醒/约束/PROMPT.md 代码块，PROMPT.md 排在约束之前，支持滚动与复制）。
+- **重启后自动恢复覆盖 subagent**（新 `src/trajectory/subagent-recovery.ts`、`src/wake/scheduler.ts`、`src/host/contract.ts`）：中断兜底对 subagent 冷会话沿 `parentSession` 找树根 → 树根未载入则 `sessionController.resolveAgent(rootId)` 载入 → 经宿主 `subagents.sendMessage(rootAgent, childId, …)` 投递续跑正文（不再直接 `resolveAgent` 子会话）；`host/contract.ts` 登记 `subagents`/`sessionQuery`。
+- **测试**：全量 **294 files / 4566 tests** 绿；变异靶各精确红并还原。门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.165.0 — 2026-12-19（**轨迹空闲 quiet rebuild（按 CCC 可配阈值/开关）＋设置面板按作用域重排与 EAP 文案重做＋IM 桥新增 QQ 渠道（官方 QQ Bot SDK）并移除飞书渠道＋全仓旧 MSM 调用提示清理**）
 
 > **一句话**：owner 2026-12-19 多条令合并入版 —— A156「空闲 30 分钟（默认阈值 27m）静默 rebuild 保缓存」＋「没加载的也要包括」；设置面板「分三层本身就很难用」「加载 eap 重新做下吧，目前好啰嗦」；「im 桥我想扩充下支持 QQ」「qq支持了，飞书渠道就砍了吧」「没写使用说明吗」「各类 CCC 要能方便地新建一条用于 IM 桥集成的轨迹，说明文档请完善」；「别的地方是否还有此类错误；都核查下」；「很好，发一版正式版本吧」。
@@ -7074,6 +7086,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.165.1 | 2026-12-20 | **QQ 出站原生 Markdown（`msg_type=2`，被平台拒绝回落纯文本）＋IM 出站提示标记去微信化（`[serenity:im-manual-output]`）＋轨迹详情支持查看 PROMPT.md 并补足详情（`GET /serenity/trajectory-detail`）＋重启自动恢复覆盖 subagent（树根 `subagents.sendMessage`）；test **4566**。门禁见正文条目 |
 | v1.165.0 | 2026-12-19 | **A156 轨迹空闲 quiet rebuild（按 CCC 可配阈值/开关；冷会话纳入；每拍 1 条；跳过已归档/缺 SESSION.md）＋设置面板按作用域重排（CRO→全局调度器、超限重建→交接式会话重建）与 EAP 文案重做＋IM 桥新增 QQ 渠道（官方 QQ Bot SDK，飞书渠道移除）＋QQ 使用说明与新建 IM 桥集成轨迹配方＋全仓旧 MSM 调用提示清理；test **4541**。门禁见正文条目 |
 | v1.164.0 | 2026-12-18 | **`serenity_bash` 参数 `command` → `commands: string[]`：多条简单命令全量 preflight 后按序串行执行、全部输出保留（单条格式零回归／多条 `$ <命令>` 段头）；`uncapped` 豁免按数组任一条判；多图 `images[]` 上限 8；README 中英补用法＋包内同步；test **4500**。门禁见正文条目 |
 | v1.163.1 | 2026-12-18 | **3081 网关 HTML 注入后 gzip（53,797→8,374 B）＋`trajectory create --name`（写 name.md）＋`mkdir` 禁在 `AGENT_SESSIONS/` 下新建轨迹目录＋Principles 补 `trajectory create` 指引＋轨迹归档同时归档载体会话（`workspaceRegistry.archiveSession` 回读归档集）；test **4486**。门禁见正文条目 |
