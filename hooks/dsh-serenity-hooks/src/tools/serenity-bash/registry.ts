@@ -128,6 +128,7 @@ export function serenityBashHelpFor(name: string): string | null {
 export function serenityBashToolDescription(): string {
   return 'Run one or more commands in a sandboxed bash-like shell confined to the CCC root (the single ACC entry point). '
     + '`commands` is an array of simple commands: each entry runs serially in order, every output kept. '
+    + 'A failing command does not stop the rest. '
     + 'No pipes, redirections, substitution, variables, globbing, assignments, control flow, or `;`/`&&`/`||` lists. '
     + 'Paths resolve against the CCC root (the only cwd); escaping it is blocked. '
     + 'All commands are native; no other ACC tool exists. '

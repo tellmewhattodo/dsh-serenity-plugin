@@ -579,4 +579,19 @@ describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge �
     expect(bad.exitCode).toBe(2)
     expect(bad.stderr).toContain('INVALID_ARGS')
   })
+
+  it('多命令逐条预检（async 入口）：原生命令预检失败只让它自己失败，后面的条照常执行', async () => {
+    const o = await runSerenityBashAsync(
+      ['im-bridge weixin status', 'ls docs', 'grep nope docs'],
+      { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null, sessionId: 'sess-not-wired' },
+      async (p) => `ran ${p.command}`,
+    )
+    expect(o.results).toHaveLength(3)
+    expect(o.results![0]!.exitCode).toBe(126)
+    expect(o.results![0]!.stderr).toContain('COMMAND_DENIED')
+    expect(o.results![1]!.exitCode).toBe(0)
+    expect(o.results![1]!.stdout).toContain('a.md')
+    expect(o.results![2]!.exitCode).toBe(0)
+    expect(o.results![2]!.stdout).toContain('ran grep')
+  })
 })

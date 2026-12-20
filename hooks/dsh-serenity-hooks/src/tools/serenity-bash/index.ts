@@ -43,7 +43,7 @@ export function createSerenityBashTool(ctx: Context) {
         type: 'array',
         items: { type: 'string' },
         required: true,
-        description: 'The command lines to execute — one simple command per entry, run serially in order and every output is kept; write each command itself without prefixing the tool name `serenity_bash` (run `help` to list the supported commands).',
+        description: 'The command lines to execute — one simple command per entry, run serially in order and every output is kept; a failing entry does not stop the rest; write each command itself without prefixing the tool name `serenity_bash` (run `help` to list the supported commands).',
       },
     },
     output: {

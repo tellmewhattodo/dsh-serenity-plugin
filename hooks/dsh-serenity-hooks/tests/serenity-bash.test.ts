@@ -421,19 +421,34 @@ describe('serenity-bash 多命令（commands: string[]）', () => {
     expect(text).toContain('$ ls docs')
   })
 
-  it('全量 preflight：任一条不过 ⇒ 整条拒、零执行（前一条写也落不了盘）', () => {
+  it('逐条预检：一条不过只让那一条失败，其余条照常执行（不连坐）', () => {
     const denied = runMany(['touch should-not-exist.txt', 'ls /etc'])
+    expect(denied.results).toHaveLength(2)
+    expect(denied.results![0]!.exitCode).toBe(0)
+    expect(existsSync(join(root, 'should-not-exist.txt'))).toBe(true)
+    expect(denied.results![1]!.exitCode).toBe(126)
+    expect(denied.results![1]!.stderr).toContain('PATH_DENIED')
+    expect(denied.results![1]!.stderr).toContain('commands[1]')
     expect(denied.exitCode).toBe(126)
-    expect(denied.stderr).toContain('PATH_DENIED')
-    expect(denied.stderr).toContain('commands[1]')
-    expect(existsSync(join(root, 'should-not-exist.txt'))).toBe(false)
 
     const tc = { tools: ['serenity_bash'], commands: ['ls'] } as unknown as SerenityBashRunOptions['trajectoryConstraint']
     const whitelisted = runMany(['ls docs', 'touch x.txt'], { trajectoryConstraint: tc })
-    expect(whitelisted.exitCode).toBe(126)
-    expect(whitelisted.stderr).toContain('COMMAND_DENIED')
-    expect(whitelisted.stderr).toContain('commands[1]')
+    expect(whitelisted.results).toHaveLength(2)
+    expect(whitelisted.results![0]!.exitCode).toBe(0)
+    expect(whitelisted.results![0]!.stdout).toContain('a.md')
+    expect(whitelisted.results![1]!.exitCode).toBe(126)
+    expect(whitelisted.results![1]!.stderr).toContain('COMMAND_DENIED')
+    expect(whitelisted.results![1]!.stderr).toContain('commands[1]')
     expect(existsSync(join(root, 'x.txt'))).toBe(false)
+  })
+
+  it('前面一条预检失败不挡后面一条执行；总退出码仍是最后一条的退出码', () => {
+    const o = runMany(['ls /etc', 'pwd'])
+    expect(o.results).toHaveLength(2)
+    expect(o.results![0]!.exitCode).toBe(126)
+    expect(o.results![1]!.exitCode).toBe(0)
+    expect(o.results![1]!.stdout.trim()).toBe(root)
+    expect(o.exitCode).toBe(0)
   })
 
   it('单条（数组一项）形状与渲染与旧格式逐字一致（无 results 字段、无段头）', () => {

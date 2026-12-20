@@ -257,9 +257,9 @@ command — the array expresses order, not a shell list operator):
 {"commands": ["ls docs", "info docs/a.md"]}
 ```
 
-- Every entry is fully preflighted first (parse / command allow-list / path guard / mkdir gate, …):
-  if any entry fails, the whole call is refused and nothing runs
-- Once all pass, entries run **serially** in array order; a failure in one does not stop the next
+- Each entry is preflighted independently (parse / command allow-list / path guard / mkdir gate, …):
+  a failing entry returns its own error block and exit code; the other entries still run
+- Entries run **serially** in array order; a failure in one (preflight or runtime) does not stop the next
 - Each entry collects its own stdout / stderr / exit code and **every output is kept**: a single
   command keeps the old format verbatim; multiple commands get a `$ <command>` header each —
 

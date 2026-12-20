@@ -265,7 +265,8 @@ function plannedSubcommand(ir: SerenityBashIr): string | undefined {
 
 /**
  * 校验、白名单与守卫闭包（同步与异步两个入口共用；无副作用）。
- * 先对全部命令做完整预检：任一条不过 ⇒ 整次调用拒绝、一条都不执行（不执行半条）。
+ * 逐条预检：某一条不过 ⇒ 该条以错误 outcome 返回，其余条照常执行（单条失败不影响整体）。
+ * 只有调用级参数（空数组 / 非字符串条目 / 总字节超限）才整次拒绝。
  */
 function preflight(
   commands: readonly string[],
@@ -325,21 +326,26 @@ function preflight(
 
     const parsed = parseSerenityBash(command)
     if (!parsed.ok) {
-      return { refused: indexed(fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2)) }
+      prepared.push({ kind: 'result', command, outcome: indexed(fail(`${parsed.failure.code}: ${parsed.failure.message}`, 2)) })
+      continue
     }
     const call = parsed.call
     if (call.name === 'serenity_bash') {
-      return {
-        refused: indexed(fail(
+      prepared.push({
+        kind: 'result',
+        command,
+        outcome: indexed(fail(
           'UNSUPPORTED_COMMAND: do not prefix the command with the tool name "serenity_bash" — write the command itself, e.g. `msm <name>`',
           127,
         )),
-      }
+      })
+      continue
     }
     const translated = translateCall(call)
     if (!translated.ok) {
       const code = translated.failure.code === 'UNSUPPORTED_COMMAND' ? 127 : 2
-      return { refused: indexed(fail(`${translated.failure.code}: ${translated.failure.message}`, code)) }
+      prepared.push({ kind: 'result', command, outcome: indexed(fail(`${translated.failure.code}: ${translated.failure.message}`, code)) })
+      continue
     }
     const ir = translated.ir
     if (ir.op === 'help') {
@@ -355,26 +361,38 @@ function preflight(
     if (allowedCommands !== undefined && !allowedCommands.includes(commandName)) {
       const sub = plannedSubcommand(ir)
       if (sub === undefined || !allowedCommands.includes(`${commandName} ${sub}`)) {
-        return { refused: indexed(fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126)) }
+        prepared.push({ kind: 'result', command, outcome: indexed(fail(`COMMAND_DENIED: command "${commandName}" is not in this trajectory's commands whitelist`, 126)) })
+        continue
       }
     }
 
     // 2026-12-16（owner 令，subagent 能力定义 §6）：subagent 不得代表轨迹做任何事 ——
     // trajectory 整条命令对它禁用（含读动词：它用不上，少一条口径少一处漂）。
     if (options.subagent === true && commandName === 'trajectory') {
-      return {
-        refused: indexed(fail(
+      prepared.push({
+        kind: 'result',
+        command,
+        outcome: indexed(fail(
           'COMMAND_DENIED: a subagent cannot use the trajectory command — trajectory lifecycle and cross-trajectory messages belong to the parent trajectory',
           126,
         )),
-      }
+      })
+      continue
     }
 
     // 2026-12-18 owner 令：轨迹目录只能由 trajectory create 建，mkdir 不得在 AGENT_SESSIONS/ 下新建轨迹目录。
     if (ir.op === 'mkdir') {
+      let refused: SerenityBashOutcome | null = null
       for (const target of ir.targets) {
         const refusal = trajectoryMkdirRefusal(root, target)
-        if (refusal !== null) return { refused: indexed(fail(`COMMAND_DENIED: ${refusal}`, 126)) }
+        if (refusal !== null) {
+          refused = indexed(fail(`COMMAND_DENIED: ${refusal}`, 126))
+          break
+        }
+      }
+      if (refused !== null) {
+        prepared.push({ kind: 'result', command, outcome: refused })
+        continue
       }
     }
 
@@ -388,28 +406,39 @@ function preflight(
 
     if (ir.op === 'command') {
       const planned = planSerenityCommand(ir.command, ir.args)
-      if (!planned.ok) return { refused: indexed(fail(`INVALID_ARGS: ${planned.message}`, 2)) }
+      if (!planned.ok) {
+        prepared.push({ kind: 'result', command, outcome: indexed(fail(`INVALID_ARGS: ${planned.message}`, 2)) })
+        continue
+      }
       const plan = planned.plan
       // 2026-12-21：im-bridge 并入原生命令后，保留「只有 IM 接线轨迹能用」的判据（原独立工具的可见性门）。
       if (ir.command === 'im-bridge') {
         const wired = options.sessionId !== undefined
           && isImWiredTrajectory(root, trajectoryCodeForSession(root, options.sessionId))
         if (!wired) {
-          return {
-            refused: indexed(fail(
+          prepared.push({
+            kind: 'result',
+            command,
+            outcome: indexed(fail(
               'COMMAND_DENIED: im-bridge is only available to IM-wired trajectories (add this trajectory to im.routes)',
               126,
             )),
-          }
+          })
+          continue
         }
       }
       // 2026-12-21：只读原生命令（read / grep / read_image / im-bridge 的 file）也走同一路径守卫；
       // 写动作仍按 writeAction 判写类语义，只读按命令名判（decideGuard 的 isWriteTool 会分开）。
       if (plan.guardPaths.length > 0) {
         const action = plan.writeAction ?? plan.command
+        let blocked: SerenityBashOutcome | null = null
         for (const path of plan.guardPaths) {
           const relOrFail = checkPath(path, action)
-          if (typeof relOrFail !== 'string') return { refused: indexed(relOrFail) }
+          if (typeof relOrFail !== 'string') { blocked = relOrFail; break }
+        }
+        if (blocked !== null) {
+          prepared.push({ kind: 'result', command, outcome: indexed(blocked) })
+          continue
         }
       }
       prepared.push({ kind: 'native', command, run, plan })
@@ -418,10 +447,15 @@ function preflight(
 
     // fs 命令的路径操作数在预检阶段全部过守卫（执行阶段不再能因路径被拒半路停下）
     const checked = new Map<string, string>()
+    let blocked: SerenityBashOutcome | null = null
     for (const operand of pathOperandsOf(ir)) {
       const relOrFail = checkPath(operand, commandName)
-      if (typeof relOrFail !== 'string') return { refused: indexed(relOrFail) }
+      if (typeof relOrFail !== 'string') { blocked = relOrFail; break }
       checked.set(operand, relOrFail)
+    }
+    if (blocked !== null) {
+      prepared.push({ kind: 'result', command, outcome: indexed(blocked) })
+      continue
     }
     run.checked = checked
     prepared.push({ kind: 'fs', command, run })
