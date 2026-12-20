@@ -22,11 +22,10 @@ import {
   type BlacklistRule,
 } from '../kernel/ccc.js'
 import { cccRootForCwd } from '../kernel/ccc-roots.js'
-import { trajectoryConstraintForSession, trajectoryCodeForSession, trajectoryIdentityForSession, type TrajectoryConstraint } from '../trajectory/policy/profile.js'
+import { trajectoryConstraintForSession, trajectoryIdentityForSession, type TrajectoryConstraint } from '../trajectory/policy/profile.js'
 import { profileToolWhitelist, profileWriteWhitelist, toolAllocationAllows, toolAllocationDenyNames, hostToolAllocationAllows, hostToolAllocationDenyNames, type HostToolAllocation, type HostToolAllocationScope } from '../trajectory/policy/rules.js'
-import { isImWiredTrajectory } from '../im/channels.js'
 import { REGISTERED_TOOLS, CONDITIONAL_TOOL_COUNT } from '../kernel/invariant.js'
-import { isSerenityBashWriteCommand } from '../tools/serenity-bash/registry.js'
+import { ABSORBED_HOST_COMMAND_NAMES, isSerenityBashWriteCommand } from '../tools/serenity-bash/registry.js'
 import { isoLocal } from '../kernel/time.js'
 import { isSubagentSession } from '../trajectory/user-quotes.js'
 import {
@@ -407,7 +406,7 @@ export function computeVisibilitySources(
 
   // 非 CCC 时其余五源都没有意义（没有 CCC 就没有配置可读）⇒ 显式记空
   if (root === null) {
-    for (const id of ['safeMode', 'imBridge', 'hostSchedule', 'trajectoryConstraint', 'subagentSurface', 'toolAllocation'] as const) {
+    for (const id of ['safeMode', 'absorbedHostTools', 'hostSchedule', 'trajectoryConstraint', 'subagentSurface', 'toolAllocation'] as const) {
       out.push({ id, deny: [], ok: false })
     }
     return out
@@ -428,27 +427,10 @@ export function computeVisibilitySources(
     }),
   )
 
-  // ③ im-bridge：**轨迹级**判据（2026-10-23 owner 令）
-  //
-  // owner 原话（**去标识改写**：原文含私有角色名，按 D145 不入仓库）：
-  // 「很多轨迹发消息给我，但是我没空回，它们就会等待我，其实并不是，我希望他们继续工作；
-  //   所以只有 IM 桥绑定了任意账户的认知轨迹才拥有 im-bridge 这个 tool，
-  //   这样可以确保只有一个接线角色和我联系，其它轨迹和它联系即可，它会自行回复它们的」
-  //
-  // **旧判据 = CCC 级**（`hasEnabledImChannel(root)`：本 CCC 有任一启用账号 ⇒ **全体可见**）。
-  // 后果不是"少一个工具"，而是**一条错误的工作流**：每条轨迹都以为自己该直接对 owner 说话
-  // ⇒ 发完就**停下来等人回**，而 owner 根本没空逐条回。**工具在，就把"等待"也一起给了。**
-  //
-  // **新判据 = 轨迹级**：本会话所属轨迹出现在 IM 路由表（`routes[].trajectory`）里才可见。
-  // ⚠️ **取不到轨迹编码 ⇒ 不可见**（fail-closed，与 `exclusive` 同向）：
-  //    反向放行会让"绑定坏了"表现成"工具还在"，而那正是本判据要防的形态（D179）。
-  out.push(
-    sourceOf('imBridge', () =>
-      isImWiredTrajectory(root, trajectoryCodeForSession(root, sessionId))
-        ? { deny: [] }
-        : { deny: [IM_BRIDGE_TOOL_NAME] },
-    ),
-  )
+  // ③ 2026-12-21（owner 令）：被收进 serenity_bash 的宿主工具在 CCC 内隐藏（隐藏不是禁用）。
+  //    im-bridge 已并入原生命令；其访问门由 `service.ts` 的预检按 `isImWiredTrajectory` 判
+  //    （原独立工具的那条 `imBridge` 可见性源随之退役——模型面已没有这个工具）。
+  out.push(sourceOf('absorbedHostTools', () => ({ deny: [...ABSORBED_HOST_COMMAND_NAMES] })))
 
   // ④ （原「专属工具」源已于 v1.106.0 删除 —— owner 2026-11-01 裁「机制整体删」）
   //    原语义：`EXCLUSIVE_TOOL_NAMES` 里的名字要 CCC 在 `exclusiveTools` 点名才可见（fail-closed）。

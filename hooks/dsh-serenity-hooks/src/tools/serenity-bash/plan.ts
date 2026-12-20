@@ -7,6 +7,7 @@
 import { parseArgs } from './translate.js'
 import { SERENITY_BASH_COMMAND_NAMES } from './registry.js'
 import { SLOT_ACTIONS } from '../../browser/actions.js'
+import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
 
 export interface SerenityCommandPlan {
   /** 原生命令名（与 `native.ts` 的 SERENITY_CAPABILITIES 键同名） */
@@ -91,6 +92,7 @@ function knownSubcommandsOf(command: string): readonly string[] | null {
     case 'skill': return SKILL_ACTIONS
     case 'trajectory': return TRAJECTORY_ACTIONS
     case 'browser': return SLOT_ACTIONS
+    case 'im-bridge': return IM_BRIDGE_ACTIONS
     case 'admin':
       return [
         ...ADMIN_CONFIG_ACTIONS.map((a) => `config ${a}`),
@@ -522,6 +524,92 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         if (list !== undefined && list.length > 0) a[browserArgKey(f)] = list
       }
       return { ok: true, plan: { command: 'browser', args: a, guardPaths: [], subcommand: action } }
+    }
+    // ── 2026-12-21 收编：read / grep / read_image / web_fetch / im-bridge ─────────
+    case 'read': {
+      const p = parseArgs(args, { value: ['--offset', '--limit'] })
+      if (typeof p === 'string') return invalid(`read: ${p}`)
+      if (p.positional.length !== 1) return invalid('read: usage: read <path> [--offset N] [--limit N]')
+      const path = p.positional[0]!
+      const a: Record<string, unknown> = { path }
+      const rawOffset = strFlag(p.flags, '--offset')
+      if (rawOffset !== undefined) {
+        const n = parseIntStrict(rawOffset)
+        if (n === null || n < 1) return invalid(`read: --offset must be an integer >= 1 (got: ${rawOffset})`)
+        a.offset = n
+      }
+      const rawLimit = strFlag(p.flags, '--limit')
+      if (rawLimit !== undefined) {
+        const n = parseIntStrict(rawLimit)
+        if (n === null || n < 1 || n > 5000) return invalid(`read: --limit must be an integer between 1 and 5000 (got: ${rawLimit})`)
+        a.limit = n
+      }
+      return { ok: true, plan: { command: 'read', args: a, guardPaths: [path], subcommand: '(read)' } }
+    }
+    case 'grep': {
+      const p = parseArgs(args, { bool: ['-i', '--ignore-case', '--all'], value: ['--include', '--max'] })
+      if (typeof p === 'string') return invalid(`grep: ${p}`)
+      if (p.positional.length < 1 || p.positional.length > 2) {
+        return invalid('grep: usage: grep <pattern> [path] [--include <glob>] [-i] [--max <n>] [--all]')
+      }
+      const pattern = p.positional[0]!
+      const path = p.positional[1]
+      const a: Record<string, unknown> = { pattern }
+      if (path !== undefined) a.path = path
+      const include = strFlag(p.flags, '--include')
+      if (include !== undefined) a.include = include
+      const rawMax = strFlag(p.flags, '--max')
+      if (rawMax !== undefined) {
+        const n = parseIntStrict(rawMax)
+        if (n === null || n < 1 || n > 1000) return invalid(`grep: --max must be an integer between 1 and 1000 (got: ${rawMax})`)
+        a.max = n
+      }
+      if (p.flags.has('-i') || p.flags.has('--ignore-case')) a.ignoreCase = true
+      if (p.flags.has('--all')) a.all = true
+      return { ok: true, plan: { command: 'grep', args: a, guardPaths: [path ?? '.'], subcommand: '(grep)' } }
+    }
+    case 'read_image': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`read_image: ${p}`)
+      if (p.positional.length !== 1) return invalid('read_image: usage: read_image <path>')
+      const path = p.positional[0]!
+      return { ok: true, plan: { command: 'read_image', args: { path }, guardPaths: [path], subcommand: '(read_image)' } }
+    }
+    case 'web_fetch': {
+      const p = parseArgs(args, { value: ['--max-time'] })
+      if (typeof p === 'string') return invalid(`web_fetch: ${p}`)
+      if (p.positional.length !== 1) return invalid('web_fetch: usage: web_fetch <url> [--max-time N]')
+      const url = p.positional[0]!
+      const a: Record<string, unknown> = { url }
+      const rawTime = strFlag(p.flags, '--max-time')
+      if (rawTime !== undefined) {
+        const n = parseIntStrict(rawTime)
+        if (n === null || n < 1 || n > 60) return invalid(`web_fetch: --max-time must be an integer between 1 and 60 (got: ${rawTime})`)
+        a.maxTime = n
+      }
+      return { ok: true, plan: { command: 'web_fetch', args: a, guardPaths: [], subcommand: '(web_fetch)' } }
+    }
+    case 'im-bridge': {
+      const p = parseArgs(args, { value: ['--user', '--text', '--file', '--caption', '--account'] })
+      if (typeof p === 'string') return invalid(`im-bridge: ${p}`)
+      const [channel, action, ...extra] = p.positional
+      if (channel === undefined || action === undefined) {
+        return invalid('im-bridge: usage: im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]')
+      }
+      if (!(IM_BRIDGE_ACTIONS as readonly string[]).includes(action)) {
+        return invalid(`im-bridge: unknown action: ${action} (${IM_BRIDGE_ACTIONS.join('|')})`)
+      }
+      if (extra.length > 0) return invalid(`im-bridge ${action}: unexpected extra argument: ${extra[0]!}`)
+      const a: Record<string, unknown> = { channel, action }
+      for (const [key, flag] of [['user', '--user'], ['text', '--text'], ['file', '--file'], ['caption', '--caption'], ['account', '--account']] as const) {
+        const v = strFlag(p.flags, flag)
+        if (v !== undefined) a[key] = v
+      }
+      const file = typeof a.file === 'string' ? a.file : undefined
+      return {
+        ok: true,
+        plan: { command: 'im-bridge', args: a, guardPaths: file === undefined ? [] : [file], subcommand: action },
+      }
     }
     default:
       return invalid(`unknown native command: ${command}`)

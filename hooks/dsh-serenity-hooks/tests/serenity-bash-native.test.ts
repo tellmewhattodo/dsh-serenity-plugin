@@ -522,3 +522,61 @@ describe('browser：轨迹 commands 白名单细粒度（`browser <action>`）',
     expect(o.stdout).toContain('Browser slot manager')
   })
 })
+
+describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge 访问门', () => {
+  it('规划器：read / grep / read_image / web_fetch / im-bridge（含 file 进 guardPaths）', () => {
+    expect(plan('read docs/a.md --offset 2 --limit 10')).toEqual({
+      ok: true,
+      plan: { command: 'read', args: { path: 'docs/a.md', offset: 2, limit: 10 }, guardPaths: ['docs/a.md'], subcommand: '(read)' },
+    })
+    expect(plan('grep foo docs --include *.md --ignore-case --max 5 --all')).toEqual({
+      ok: true,
+      plan: {
+        command: 'grep',
+        args: { pattern: 'foo', path: 'docs', include: '*.md', max: 5, ignoreCase: true, all: true },
+        guardPaths: ['docs'],
+        subcommand: '(grep)',
+      },
+    })
+    expect(plan('read_image docs/a.png')).toEqual({
+      ok: true,
+      plan: { command: 'read_image', args: { path: 'docs/a.png' }, guardPaths: ['docs/a.png'], subcommand: '(read_image)' },
+    })
+    expect(plan('web_fetch https://example.com --max-time 5')).toEqual({
+      ok: true,
+      plan: { command: 'web_fetch', args: { url: 'https://example.com', maxTime: 5 }, guardPaths: [], subcommand: '(web_fetch)' },
+    })
+    expect(plan('im-bridge weixin send --user u1 --text hi --account a1')).toEqual({
+      ok: true,
+      plan: { command: 'im-bridge', args: { channel: 'weixin', action: 'send', user: 'u1', text: 'hi', account: 'a1' }, guardPaths: [], subcommand: 'send' },
+    })
+    expect(plan('im-bridge weixin send-file --file docs/a.md --user u1')).toEqual({
+      ok: true,
+      plan: { command: 'im-bridge', args: { channel: 'weixin', action: 'send-file', file: 'docs/a.md', user: 'u1' }, guardPaths: ['docs/a.md'], subcommand: 'send-file' },
+    })
+    expect(plan('im-bridge weixin nope')).toEqual({ ok: false, message: expect.stringContaining('unknown action') })
+    expect(plan('read')).toEqual({ ok: false, message: expect.stringContaining('usage: read') })
+  })
+
+  it('只读原生命令的路径守卫：越界 / 凭据硬名单 都拒（126），根内文件放行', async () => {
+    const esc = await runAsync('read ../outside.md')
+    expect(esc.exitCode).toBe(126)
+    expect(esc.stderr).toContain('PATH_DENIED')
+    const cred = await runAsync('read localstore.json')
+    expect(cred.exitCode).toBe(126)
+    expect(cred.stderr).toContain('access blocked')
+    let seen = ''
+    const ok = await runAsync('read docs/a.md', {}, async (p) => { seen = p.command; return 'content' })
+    expect(ok.exitCode).toBe(0)
+    expect(seen).toBe('read')
+  })
+
+  it('im-bridge：非 IM 接线轨迹 ⇒ COMMAND_DENIED 126；未知动作仍先报 INVALID_ARGS 2', async () => {
+    const denied = await runAsync('im-bridge weixin send --user u1 --text hi', { sessionId: 'sess-not-wired' })
+    expect(denied.exitCode).toBe(126)
+    expect(denied.stderr).toContain('COMMAND_DENIED')
+    const bad = await runAsync('im-bridge weixin nope')
+    expect(bad.exitCode).toBe(2)
+    expect(bad.stderr).toContain('INVALID_ARGS')
+  })
+})

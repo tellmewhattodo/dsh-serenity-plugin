@@ -151,6 +151,11 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       admin: ['config', 'view'],
       diagram: ['<diagram/>'],
       browser: ['list'],
+      read: ['docs/a.md'],
+      grep: ['foo', 'docs'],
+      read_image: ['docs/a.png'],
+      web_fetch: ['https://example.com'],
+      'im-bridge': ['weixin', 'send'],
     }
     expect(Object.keys(VALID).sort()).toEqual([...SERENITY_BASH_COMMAND_NAMES].sort())
     for (const [name, args] of Object.entries(VALID)) {
@@ -672,8 +677,9 @@ describe('serenity-bash 两层 help（v1.154.0）', () => {
   it('description 只列命令名（用法交给 help <command>）且长度有上界', () => {
     const desc = serenityBashToolDescription()
     // 2026-12-16 实测：v1.152/1.153 = 907 chars（15 条用法平铺）→ v1.154.0 两层 help = 666
-    // → v1.155.0（P1＋P2 吸收，24 条命令只列名字，加「ACC 工具单一入口」一句）实测 745；上界 800
-    expect(desc.length).toBeLessThanOrEqual(800)
+    // → v1.155.0（P1＋P2 吸收，24 条命令只列名字，加「ACC 工具单一入口」一句）实测 745；
+    // 2026-12-21 收编 5 条命令后实测 827；owner 令「prompt 不省」⇒ 上界 800→1200（不删命令名）。
+    expect(desc.length).toBeLessThanOrEqual(1200)
     expect(desc).toContain('help <command>')
     for (const c of SERENITY_BASH_COMMANDS) expect(desc).toContain(c.name)
   })
@@ -707,6 +713,11 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     admin: ['config', 'view'],
     diagram: ['<diagram/>'],
     browser: ['list'],
+    read: ['docs/a.md'],
+    grep: ['foo', 'docs'],
+    read_image: ['docs/a.png'],
+    web_fetch: ['https://example.com'],
+    'im-bridge': ['weixin', 'send'],
   }
 
   function operandCountFromSpec(spec: (typeof SERENITY_BASH_COMMANDS)[number], args: string[]): number {

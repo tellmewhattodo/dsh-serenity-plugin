@@ -141,7 +141,8 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     // v1.158.0（owner 19:28 令）：ACC 的能力全是 serenity_bash 的原生命令 ⇒ 那 10 个旧工具**不再注册**
     expect(names).toContain('serenity_bash')
     expect(names).not.toContain('cheap-worker')
-    expect(names).toContain('im-bridge')
+    // 2026-12-21：im-bridge 也并入 serenity_bash 原生命令 ⇒ 不再独立注册
+    expect(names).not.toContain('im-bridge')
     // 🔴 2026-12-17 owner 裁「browser_slot 搬进去」：它成了 serenity_bash 的 `browser` 原生命令，工具名不再注册
     expect(names).not.toContain('browser_slot')
     // 🔒 v1.106.0 回归钉：acc-diag 已并入 dashboard diag ⇒ **不得**再有独立工具

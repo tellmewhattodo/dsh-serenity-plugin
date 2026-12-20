@@ -6,3 +6,16 @@
  * （channel=… / account=…），故改为渠道中立名。
  */
 export const IM_MANUAL_OUTPUT_MARKER = '[serenity:im-manual-output]'
+
+/**
+ * 出站命令模板（2026-12-21 im-bridge 并入 serenity_bash 后，模型要拿到的是 command 形态）。
+ * 返回一条可直接放进 `serenity_bash.commands[0]` 的命令行；账户/用户 id 用 JSON 引号包住。
+ */
+export function imBridgeSendCommand(channel: string, accountId: string, userId: string): string {
+  return `im-bridge ${channel} send --account ${JSON.stringify(accountId)} --user ${JSON.stringify(userId)} --text "<回复>"`
+}
+
+/** 给模型看的整行提示：带 `commands` 数组形状（与 `serenity_bash` 参数一致，零转义负担） */
+export function imBridgeCommandHint(channel: string, accountId: string, userId: string): string {
+  return `serenity_bash commands: [${JSON.stringify(imBridgeSendCommand(channel, accountId, userId))}]`
+}

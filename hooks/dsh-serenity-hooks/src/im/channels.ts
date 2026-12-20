@@ -264,6 +264,9 @@ interface ImToolRequest {
   account?: string
 }
 
+/** im-bridge 动作全集（工具参数 enum、`plan.ts` 校验与 im-docs 测试共用这一份） */
+export const IM_BRIDGE_ACTIONS = ['send', 'send-file', 'users', 'status', 'contacts'] as const
+
 /**
  * 错误码 → 可行动提示（模型视角：说清怎么改）。
  *

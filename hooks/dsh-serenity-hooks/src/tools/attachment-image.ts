@@ -87,19 +87,21 @@ async function routeDeclaresImage(ctx: Context, exec: unknown): Promise<boolean>
  * 四条降级**都不抛错**（图的价值不允许"附不上图"把整条回执一起带走），且都**如实带回原因**：
  *  ① 附件服务不在（未挂载） ② 部署不收 `image/png` ③ 当前路由未声明图像输入 ④ `saveImage` 自身报错。
  *
- * @param png      要贴的 PNG 字节
+ * @param bytes    要贴的图片字节
  * @param name     附件名（也用于降级落盘的文件名）
  * @param opts.fallbackDir  降级时 PNG 落到 `<CCC 根>/<fallbackDir>/`（`diagram` 用 `_tmp/diagram`；
  *                          `browser_slot shot` 自己已经落了一份，传 `null` 表示**不再落一次**）
  * @param opts.resolveRoot  取 CCC 根（降级落盘才需要）
+ * @param opts.mediaType    图片媒体类型（缺省 `image/png`；read_image 用 jpeg/webp/gif）
  */
 export async function resolveAttachmentImage(
   ctx: Context,
   exec: unknown,
-  png: Uint8Array,
+  bytes: Uint8Array,
   name: string,
-  opts: { fallbackDir: string | null; resolveRoot: (exec: unknown) => string | null },
+  opts: { fallbackDir: string | null; resolveRoot: (exec: unknown) => string | null; mediaType?: string },
 ): Promise<{ image: AttachmentImage | null; imageSkip: string | null; fallbackRel: string | null }> {
+  const mediaType = opts.mediaType ?? 'image/png'
   const saveFallback = (): string | null => {
     if (opts.fallbackDir === null) return null
     const root = opts.resolveRoot(exec)
@@ -107,9 +109,9 @@ export async function resolveAttachmentImage(
     try {
       const dir = join(root, opts.fallbackDir)
       mkdirSync(dir, { recursive: true })
-      const base = name.replace(/\.png$/i, '')
-      writeFileSync(join(dir, `${base}.png`), png)
-      return join(opts.fallbackDir, `${base}.png`)
+      const fileName = /\.[a-z0-9]+$/i.test(name) ? name : `${name}.png`
+      writeFileSync(join(dir, fileName), bytes)
+      return join(opts.fallbackDir, fileName)
     } catch {
       return null
     }
@@ -119,8 +121,8 @@ export async function resolveAttachmentImage(
   if (attachments === undefined || typeof attachments.saveImage !== 'function') {
     return skip('附件服务未挂载（ctx.attachments 不在）')
   }
-  if (!attachments.imageLimits.mediaTypes.includes('image/png')) {
-    return skip('本部署不收 image/png')
+  if (!attachments.imageLimits.mediaTypes.includes(mediaType)) {
+    return skip(`本部署不收 ${mediaType}`)
   }
   try {
     if (!(await routeDeclaresImage(ctx, exec))) {
@@ -130,7 +132,7 @@ export async function resolveAttachmentImage(
     return skip(`模型路由未能解析：${String((err as Error)?.message ?? err)}`)
   }
   try {
-    const ref = await attachments.saveImage({ data: png, mediaType: 'image/png', name })
+    const ref = await attachments.saveImage({ data: bytes, mediaType, name })
     return {
       image: {
         attachmentId: ref.attachmentId,

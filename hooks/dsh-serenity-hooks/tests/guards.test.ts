@@ -373,89 +373,18 @@ describe('safe-mode 工具隐藏（源 = computeVisibilitySources.safeMode）', 
     expect(src.error).toBeUndefined()
   })
 })
-describe('guards: im-bridge 条件可见（源 = computeVisibilitySources.imBridge，**轨迹级**）', () => {
-  /**
-   * 🔴🔴 **2026-10-23 owner 令：判据从「CCC 级」改为「轨迹级」**（D212）。
-   *
-   * 旧判据 = 本 CCC 有任一启用账号 ⇒ **全体可见**。owner 报的问题不是"少一个工具"，
-   * 而是**一条错误的工作流**：每条轨迹都以为自己该直接对 owner 说话 ⇒ 发完就**停下来等人回**，
-   * 而 owner 根本没空逐条回（原话见 `src/im/channels.ts` 的去标识改写）。
-   *
-   * ⇒ 新判据：**本会话所属轨迹出现在 IM 路由表（`routes[].trajectory`）里**才可见。
-   *
-   * ⚠️ **这组用例的前置条件变了，不是"放宽"**（D184：改判据必须能说出原前提被谁取代）：
-   * 原来的 3 条只造了 `accounts`、**不造 `routes`、也不造轨迹绑定** ——
-   * 那在旧判据下足以判可见，在新判据下则**必然不可见**（没有点名）。
-   * ⇒ 每条用例现在都要显式造出"这条会话属于哪条轨迹"＋"路由表点了谁"，
-   *    这样测的才是判据本身，而不是"夹具恰好空着"。
-   */
-  /** 造一条会话 → 轨迹的**持久绑定**（`trajectoryCodeForSession` 第二来源） */
-  function bindSessionTo(sessionId: string, dirName: string): void {
-    const trajDir = join(dir, 'AGENT_SESSIONS', dirName)
-    mkdirSync(trajDir, { recursive: true })
-    writeFileSync(
-      join(trajDir, 'current.dsh_session_bind'),
-      JSON.stringify({ sessionId, at: Date.now(), action: 'activate' }),
-      'utf-8',
-    )
-  }
-
-  /** 写 `weixin` 段（accounts ＋ routes 一起，夹具长成真形态） */
-  function writeIm(accounts: unknown[], routes: unknown[]): void {
-    mkdirSync(join(dir, '.opencode'), { recursive: true })
-    writeFileSync(
-      join(dir, '.opencode', 'serenity.json'),
-      JSON.stringify({ weixin: { enabled: true, accounts, routes } }),
-    )
-  }
-
-  const LIVE_ACCOUNT = [{ accountId: 'w1', channel: 'weixin', enabled: true }]
-
-  it('没有可用账号 → deny im-bridge（工具不可见）', () => {
-    expect(denyOf('imBridge', dir)).toEqual(['im-bridge'])
+describe('guards: 收编宿主工具的隐藏（源 = absorbedHostTools）', () => {
+  it('CCC 内恒 deny 收编的四个宿主工具（隐藏不是禁用；能力改走 serenity_bash 同名命令）', () => {
+    expect(denyOf('absorbedHostTools', dir)).toEqual(['grep', 'read', 'read_image', 'web_fetch'])
   })
 
-  it('有账号但仍不隐藏的前提是**轨迹被路由点名**（连带验证"不看总开关"）', () => {
-    mkdirSync(join(dir, '.opencode'), { recursive: true })
-    writeFileSync(
-      join(dir, '.opencode', 'serenity.json'),
-      JSON.stringify({
-        weixin: {
-          enabled: false, // 总开关关着也不影响可见性（owner 2026-10-22 令，保留）
-          accounts: [{ accountId: 'q1', channel: 'qq', enabled: true }],
-          routes: [{ user: 'u-owner', trajectory: 'S999' }],
-        },
-      }),
-    )
-    bindSessionTo('s-test', '2026-01-01--S999--wired')
-    expect(denyOf('imBridge', dir)).toEqual([])
+  it('非 CCC ⇒ 该源不贡献 deny（只在 CCC 内隐藏）', () => {
+    const src = computeVisibilitySources('s-test', null).find((x) => x.id === 'absorbedHostTools')!
+    expect(src.deny).toEqual([])
   })
 
-  it('账号被显式停用 → 视为没有可用账号 ⇒ 隐藏（即使轨迹被点名）', () => {
-    writeIm([{ accountId: 'w1', channel: 'weixin', enabled: false }], [
-      { user: 'u-owner', trajectory: 'S999' },
-    ])
-    bindSessionTo('s-test', '2026-01-01--S999--wired')
-    expect(denyOf('imBridge', dir)).toEqual(['im-bridge'])
-  })
-
-  // ── 🆕 D212 的核心：**同样有账号，差别只在轨迹有没有被点名** ──
-  it('🔴 有账号但这**条轨迹没被路由点名** ⇒ 隐藏（这就是 owner 要的那条边界）', () => {
-    writeIm(LIVE_ACCOUNT, [{ user: 'u-owner', trajectory: 'S888' }]) // 点名的是**别人**
-    bindSessionTo('s-test', '2026-01-01--S999--not-wired')
-    expect(denyOf('imBridge', dir)).toEqual(['im-bridge'])
-  })
-
-  it('🔴 取不到轨迹归属（会话没绑定任何轨迹）⇒ 隐藏（fail-closed）', () => {
-    writeIm(LIVE_ACCOUNT, [{ user: 'u-owner', trajectory: 'S999' }])
-    // ⛔ 刻意不调 bindSessionTo：这就是"or"的另一侧
-    expect(denyOf('imBridge', dir)).toEqual(['im-bridge'])
-  })
-
-  it('通配路由 `{user:"*"}` 也算点名（与 matchWeixinRoute 兜底同源）', () => {
-    writeIm(LIVE_ACCOUNT, [{ user: '*', trajectory: 'S999' }])
-    bindSessionTo('s-test', '2026-01-01--S999--wired')
-    expect(denyOf('imBridge', dir)).toEqual([])
+  it('imBridge 可见性源已退役（im-bridge 并入原生命令，门在 service 预检）', () => {
+    expect(computeVisibilitySources('s-test', dir).find((x) => x.id === 'imBridge')).toBeUndefined()
   })
 })
 describe('guards: 常驻拒绝表（源 = computeVisibilitySources.alwaysDeny，v1.106.0）', () => {
@@ -615,7 +544,7 @@ describe('guards: 非 CCC 会话的全工具面隐藏（源 = computeVisibilityS
   it('🔴 非 CCC 时其余四源一律不贡献（没有 CCC 就没有配置可读）', () => {
     // v1.106.0：候选从五源降为四源（`exclusive` 已删）
     const sources = computeVisibilitySources('s-test', null)
-    for (const id of ['safeMode', 'imBridge', 'hostSchedule', 'trajectoryConstraint']) {
+    for (const id of ['safeMode', 'absorbedHostTools', 'hostSchedule', 'trajectoryConstraint']) {
       const s = sources.find((x) => x.id === id)!
       expect(s.ok, `${id} 在非 CCC 下应当 ok=false`).toBe(false)
       expect([...s.deny]).toEqual([])
@@ -712,9 +641,8 @@ describe('guards: 轨迹约束 工具白名单（F4b ⑧）', () => {
     }
     // ② 正控：本插件的工具**确实**在表里（证明 ① 不是"表是空的"这种假通过）
     expect(REGISTERED_TOOLS as readonly string[]).toContain('serenity_bash')
-    // 2026-12-17：browser_slot 并入 serenity_bash（`browser` 原生命令）⇒ 不再在注册表里；
-    // 条件工具 im-bridge 是另一条正控（证明 ① 不是"表是空的"）
-    expect(REGISTERED_TOOLS as readonly string[]).toContain('im-bridge')
+    // 2026-12-21：im-bridge 也并入 serenity_bash 原生命令 ⇒ 不再在注册表里
+    expect(REGISTERED_TOOLS as readonly string[]).not.toContain('im-bridge')
     expect(REGISTERED_TOOLS as readonly string[]).not.toContain('browser_slot')
     // ③ 调用面与 schema 面必须同向：通过 decideGuard 直接问平台工具 —— 白名单不含它，
     //    所以**调用面会拒**。⚠️ 这是已知的两面差异（schema 可见但调不动），如实钉出来：

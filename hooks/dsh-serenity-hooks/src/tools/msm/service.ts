@@ -352,27 +352,27 @@ CCC 级 IM 接入：dsh 一进程多 CCC，每 CCC 独立对接。**统一配置
 面板（WebUI 设置 → IM 桥）可加/移账号、扫码绑定（微信）、编辑路由；微信排查走
 msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
 **给本容器新建一条 IM 桥集成轨迹的完整配方 → admin config docs im-bridge（唯一正文入口，不在此复制）。**
-  ▸ 主动发送（v1.31.0：**ACC 工具 im-bridge**）：调
-    im-bridge({channel:"weixin|qq", action:"send", user:"<别名|id>", text:"<文本>"}) 给用户发消息——
-    **工具只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText（微信）
+  ▸ 主动发送（v1.31.0 工具 im-bridge → 2026-12-21 起为 serenity_bash 原生命令）：运行
+    im-bridge <weixin|qq> send --user "<别名|id>" --text "<文本>" 给用户发消息——
+    **命令只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText（微信）
     或官方 QQ SDK sendText（QQ）→ 成功后触发 outgoing hook（source="proactive"）。
-    文件用 action:"send-file" + file:"<CCC 内路径>"（逃逸/缺失/超 20MB 拒绝）+ 可选 caption。
+    文件用 im-bridge <渠道> send-file --user "<别名|id>" --file "<CCC 内路径>"（逃逸/缺失/超 20MB 拒绝）+ 可选 --caption。
     **可见性（轨迹级）**：本 CCC 有启用中的 IM 账号（accounts 非空）**且该轨迹编码出现在
-    im.routes[].trajectory** 里，im-bridge 才在它的模型工具清单里；否则 guards 自动隐藏
-    （不是"看得到但被拒"）。轨迹约束轨迹还须在 trajectory.json 的 tools 白名单列 im-bridge。
+    im.routes[].trajectory** 里，才可运行 im-bridge 命令；否则预检拒绝（COMMAND_DENIED）。
+    轨迹约束轨迹还须在 trajectory.json 的 tools 白名单列 serenity_bash，且 commands 白名单（若收窄）含 im-bridge。
     历史（v1.30.9~v1.30.x）：CCC 侧 MSM weixin-send（走 loopback HTTP 入口 3082）——
     v1.31.0 已退役（脚本删除 + 注册表注销）；3082 入口保留给**非 agent 调用者**。
 
-  ▸ 🔴🔴 **出站只有一条路：agent 自己调 im-bridge**（2026-10-24 起，owner 令）。
+  ▸ 🔴🔴 **出站只有一条路：agent 自己运行 im-bridge 命令**（2026-10-24 起，owner 令）。
     桥**永不**替你回发最终文本 —— 你说什么、说几条、什么时候说、要不要不说，全由你决定。
     ⛔ 不要指望"我把话写进回答里就会自动发出去"：**不会**。必须真的调工具。
     ⇒ 每轮用户消息末尾都会附一行**已填好参数**的 im-bridge 调用模板（机制标记
-    ${IM_MANUAL_OUTPUT_MARKER}），照它改 text 即可。
+    ${IM_MANUAL_OUTPUT_MARKER}），照它改 --text 即可。
     ⇒ 本轮结束仍未成功调用（send / send-file）→ 你会被打回（≤2 次，提示 = 标记 + 事实）；
       达上限后**用户将收不到任何消息**（没有任何兜底转发）。
     ⇒ 成功调用才算送达；失败调用不算（不会被当成本轮已发送）。
-    ⚠️ **前提**：本轨迹必须在 \`.opencode/serenity.json\` 的 \`im.routes\` 里被点名，否则 \`im-bridge\`
-      对你不**可见**——那种情况下闸门不会打回你（改成一条响亮告警，指明"该轨迹无发送权"），
+    ⚠️ **前提**：本轨迹必须在 \`.opencode/serenity.json\` 的 \`im.routes\` 里被点名，否则运行 \`im-bridge\`
+      会被拒（COMMAND_DENIED）——那种情况下闸门不会打回你（改成一条响亮告警，指明"该轨迹无发送权"），
       因为打回一个你根本满足不了的要求只会空转。
 
   ▸ **已退役（不要再配，配了也不生效）**：

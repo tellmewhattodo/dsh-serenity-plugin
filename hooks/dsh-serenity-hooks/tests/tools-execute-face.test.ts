@@ -1,5 +1,5 @@
 /**
- * tools-execute-face.test.ts — 工具面的 `execute` 通路（v1.158.0 重写：工具面只剩 4 个，
+ * tools-execute-face.test.ts — 工具面的 `execute` 通路（2026-12-21：工具面只剩 1 个，
  * ACC 能力全是 `serenity_bash` 的原生命令 ⇒ 本件钉「无 CCC 的政策」与「CCC 内真执行」两条承重线）。
  *
  * 🔴 与 v1.155.0 前的差别（R↓）：旧版并排钉 6 个工具各自的 execute（那时 ACC 有 14 个工具、
@@ -22,7 +22,6 @@ import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 
 import { NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
 import { runKit } from '../src/tools/kit/service.js'
-import { createImBridgeTool } from '../src/tools/im-bridge.js'
 import { createSerenityBashTool } from '../src/tools/serenity-bash/index.js'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 
@@ -81,16 +80,15 @@ afterEach(() => {
   tg.cleanup()
 })
 
-/** 本件覆盖的工具面（v1.158.0：4 个工具里的 2 个 —— 另两个是条件工具 diagram／im-bridge 的 diagram 不属本件） */
+/** 本件覆盖的工具面（2026-12-21：注册面只剩 serenity_bash 一个） */
 const ALL: Array<{ label: string; make: () => unknown }> = [
-  { label: 'im-bridge', make: () => createImBridgeTool() },
   { label: 'serenity_bash', make: () => createSerenityBashTool(ctx) },
 ]
 
 describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
-  it('🔴 可达性自证：2 个工具对象都真的暴露 execute（本件全部断言的前提）', () => {
+  it('🔴 可达性自证：1 个工具对象真的暴露 execute（本件全部断言的前提）', () => {
     // ⚠️ 扫描域自证：先钉"靶确实是 2 个"，否则"零个不合格"会永远绿
-    expect(ALL).toHaveLength(2)
+    expect(ALL).toHaveLength(1)
     const unreachable = ALL.filter((t) => {
       try {
         execOf(t.make(), t.label)
@@ -103,23 +101,14 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
   })
 
   // ───────────────────────────────────────────────────────────────────────────
-  // A. 「无 CCC」的两种政策（serenity_bash 抛；im-bridge 返回结构化错误）
+  // A. 「无 CCC」的政策（serenity_bash 抛）
   // ───────────────────────────────────────────────────────────────────────────
 
-  describe('A · 无 CCC 时的政策（两工具并排钉住）', () => {
+  describe('A · 无 CCC 时的政策', () => {
     it('政策①：serenity_bash ⇒ **抛** NO_CCC_FROM_AGENT_CWD', async () => {
       await expect(
         execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ commands: ['ls'] }, execIn(outside)),
       ).rejects.toThrow(NO_CCC_FROM_AGENT_CWD)
-    })
-
-    it('政策②：im-bridge ⇒ **不抛**，返回结构化 `{ok:false, code:CCC_UNRESOLVED}`', async () => {
-      const res = (await execOf(createImBridgeTool(), 'im-bridge').execute(
-        { channel: 'weixin', action: 'status' },
-        execIn(outside),
-      )) as { ok: boolean; code: string }
-      expect(res.ok).toBe(false)
-      expect(res.code).toBe('CCC_UNRESOLVED')
     })
 
     it('dashboard 的 degraded 报告仍可达（`runKit(null, …)` —— 根的缺失它自己处理，不抛）', async () => {
@@ -173,14 +162,13 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
       expect(JSON.parse(res.stdout)).toEqual({ scope: 'credential', keys: [] })
     })
 
-    it('im-bridge ⇒ 通道未知：稳定错误码 ＋ 提示里列出已注册通道', async () => {
-      const res = (await execOf(createImBridgeTool(), 'im-bridge').execute(
-        { channel: 'no-such-channel', action: 'status' },
-        execIn(ccc),
-      )) as { ok: boolean; code: string; error: string }
-      expect(res.ok).toBe(false)
-      expect(res.code).toBe('CHANNEL_UNKNOWN')
-      expect(res.error).toContain('no-such-channel')
+    it('规划错误（im-bridge 未知动作）经工具面回到 outcome（不是抛异常）', async () => {
+      const res = await bash().execute({ commands: ['im-bridge weixin nope'] }, execIn(ccc)) as {
+        exitCode: number; stderr: string
+      }
+      expect(res.exitCode).toBe(2)
+      expect(res.stderr).toContain('INVALID_ARGS')
+      expect(res.stderr).toContain('unknown action')
     })
   })
 

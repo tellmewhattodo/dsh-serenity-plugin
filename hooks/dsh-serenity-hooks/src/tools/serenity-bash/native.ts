@@ -23,6 +23,8 @@ import { ONTOLOGY_CAPABILITY } from '../ontology-eng.js'
 import { PRAXIS_CAPABILITY } from '../praxis.js'
 import { SKILL_CAPABILITY } from '../skill-creator.js'
 import { BROWSER_CAPABILITY } from '../browser-slot/index.js'
+import { IM_BRIDGE_CAPABILITY } from '../im-bridge.js'
+import { GREP_CAPABILITY, READ_CAPABILITY, READ_IMAGE_CAPABILITY, WEB_FETCH_CAPABILITY } from './host-commands.js'
 
 /** 命令名 → 能力（命令名与 `registry.ts` 的元数据表同名；规划器只产出这里的键） */
 export const SERENITY_CAPABILITIES: Readonly<Record<string, SerenityCapability>> = {
@@ -37,6 +39,11 @@ export const SERENITY_CAPABILITIES: Readonly<Record<string, SerenityCapability>>
   admin: ADMIN_CAPABILITY,
   diagram: DIAGRAM_CAPABILITY,
   browser: BROWSER_CAPABILITY,
+  read: READ_CAPABILITY,
+  grep: GREP_CAPABILITY,
+  read_image: READ_IMAGE_CAPABILITY,
+  web_fetch: WEB_FETCH_CAPABILITY,
+  'im-bridge': IM_BRIDGE_CAPABILITY,
 }
 
 /** 能力返回值 → 文本：字符串原样，其余 JSON.stringify（与旧各工具 `output.render` 同一形态） */

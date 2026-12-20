@@ -37,11 +37,13 @@
 import type { Context } from 'cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { deliver, makeInjection } from '../kernel/injection.js'
-import { IM_MANUAL_OUTPUT_MARKER } from './marker.js'
+import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint } from './marker.js'
 // 🔴 D234 修法（2026-10-24）：打回前先判「这条轨迹有没有 im-bridge 发送权」。
 // 两个都是**判据函数**（不是 UI 逻辑）：可见性判据与打回判据必须**同源**。
 import { isImWiredTrajectory } from './channels.js'
 import { trajectoryCodeForSession } from '../trajectory/policy/profile.js'
+import { parseSerenityBash } from '../tools/serenity-bash/parse.js'
+import { planSerenityCommand } from '../tools/serenity-bash/plan.js'
 
 /** 打回上限（超过则放弃并告警——避免与模型无限拉扯） */
 export const WEIXIN_OUTPUT_REBUKE_MAX = 2
@@ -187,9 +189,64 @@ export function isSuccessfulImSend(exec: unknown, result: unknown, channel = 'we
     const action = typeof args?.action === 'string' ? args.action : ''
     return action === 'send' || action === 'send-file'
   }
+  // 2026-12-21：im-bridge 并入 serenity_bash —— 从 commands[] 里认 im-bridge 发送命令
+  if (e?.name === 'serenity_bash') {
+    const matched = imBridgeCommandIn(e.arguments, channel)
+    if (matched === null) return false
+    const text = toolResultText(result)
+    // 宿主成功结果可只有 isError（测试/窄口径）：无正文时按命令匹配（与旧工具口径一致）
+    if (text === '') return true
+    const block = commandBlockText(text, matched)
+    if (block.includes('[exit code:')) return false
+    if (block.includes('"ok": true')) return true
+    return block.trim() !== '' && !block.startsWith('serenity_bash:')
+  }
   // 旧形态只存在于微信时代 ⇒ 只对微信渠道认它（QQ 从来没有过这个 MSM）
   if (e?.name === 'msm') return channel === 'weixin' && args?.name === 'weixin-send'
   return false
+}
+
+/** 从 serenity_bash 的 commands[] 里找一条发往本渠道的 im-bridge send/send-file 命令 */
+function imBridgeCommandIn(execArgs: unknown, channel: string): string | null {
+  const commands = (execArgs as { commands?: unknown } | null | undefined)?.commands
+  if (!Array.isArray(commands)) return null
+  for (const raw of commands) {
+    if (typeof raw !== 'string') continue
+    const parsed = parseSerenityBash(raw)
+    if (!parsed.ok || parsed.call.name !== 'im-bridge') continue
+    const planned = planSerenityCommand('im-bridge', parsed.call.args)
+    if (!planned.ok) continue
+    const a = planned.plan.args
+    if (a.channel !== channel) continue
+    if (a.action === 'send' || a.action === 'send-file') return raw
+  }
+  return null
+}
+
+/** 工具结果正文（content 里的 text 块拼起来）；没有 content 时返回空串 */
+function toolResultText(result: unknown): string {
+  const content = (result as { content?: unknown } | null | undefined)?.content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((b) => (b !== null && typeof b === 'object' && (b as { type?: unknown }).type === 'text' ? String((b as { text?: unknown }).text ?? '') : ''))
+    .join('\n')
+}
+
+/** 多命令输出里按 `$ <命令>` 段头截出该命令的块；单命令时整段就是它 */
+function commandBlockText(text: string, command: string): string {
+  if (!text.includes('$ ')) return text
+  const lines = text.split('\n')
+  const out: string[] = []
+  let capturing = false
+  for (const line of lines) {
+    if (line.startsWith('$ ')) {
+      if (capturing) break
+      capturing = line.slice(2) === command
+      continue
+    }
+    if (capturing) out.push(line)
+  }
+  return capturing || out.length > 0 ? out.join('\n') : text
 }
 
 /** 打回消息（机制事实 + 标记；怎么做由 CCC 角色提示词定义） */
@@ -198,7 +255,7 @@ export function buildManualOutputRebuke(session: ManualOutputSession): string {
   return [
     `${IM_MANUAL_OUTPUT_MARKER} no send detected in this turn — the user has received NOTHING.`,
     `ccc=${session.root} account=${session.accountId} user=${session.userId} channel=${channel}`,
-    `im-bridge({channel:"${channel}", action:"send", account:"${session.accountId}", user:"${session.userId}", text:"<回复>"})`,
+    imBridgeCommandHint(channel, session.accountId, session.userId),
   ].join('\n')
 }
 

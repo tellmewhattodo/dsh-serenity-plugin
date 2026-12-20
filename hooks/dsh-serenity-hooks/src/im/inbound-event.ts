@@ -34,7 +34,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { appendHumanChannelAudit, planInboundRoute, type InboundRoutePlan } from './inbound.js'
-import { IM_MANUAL_OUTPUT_MARKER } from './marker.js'
+import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint } from './marker.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { readWeixinSettings, weixinSessionIdForTrajectory, matchWeixinRoute, sanitizeFileName, weixinInboundDir } from './route.js'
 import { sniffImageExt, sniffVideoExt, markdownToPlainText } from './ilink.js'
@@ -639,7 +639,7 @@ export async function handleInboundEvent(
 export function manualOutputMarker(accountId: string, userId: string, channel = 'weixin'): string {
   return [
     IM_MANUAL_OUTPUT_MARKER,
-    `im-bridge({channel:"${channel}", action:"send", account:"${accountId}", user:"${userId}", text:"<回复>"})`,
+    imBridgeCommandHint(channel, accountId, userId),
   ].join('\n')
 }
 

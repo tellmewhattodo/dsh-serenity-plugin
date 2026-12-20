@@ -43,15 +43,16 @@ const SESSION = 'skiff-weixin-0123456789abcdef'
 const MANUAL = { root: '/ccc/home-serenity', accountId: 'wechat-1', userId: 'u@im.wechat', role: 'my-role' }
 
 /**
- * 成功的 im-bridge 调用（v1.31.0 主形态：ACC 工具，channel=weixin + action=send/send-file）
+ * 成功的 im-bridge 调用（2026-12-21 起主形态：serenity_bash 的 im-bridge 命令）
  *
  * @param turn 这个工具调用发生在**第几轮**。真机上它由会话事件序推出来
  *   （`guard.currentTurnOf` 的三级兜底），夹具里显式给 —— 因为"是哪一轮"正是本组要验的维度。
  */
 function sendExec(sessionId = SESSION, args: Record<string, unknown> = {}, action = 'send', turn?: number) {
+  const channel = typeof args.channel === 'string' ? args.channel : 'weixin'
   return {
-    name: 'im-bridge',
-    arguments: { channel: 'weixin', action, user: MANUAL.userId, text: 'hi', ...args },
+    name: 'serenity_bash',
+    arguments: { commands: [`im-bridge ${channel} ${action}`] },
     ...(turn !== undefined ? { turn } : {}),
     agent: { session: { id: sessionId } },
   }
@@ -126,10 +127,33 @@ afterEach(() => {
 })
 
 describe('weixin-output-guard: 成功发送判定（isSuccessfulImSend）', () => {
-  it('im-bridge + channel=weixin + action=send / send-file + 无错误 → 计入', () => {
+  it('serenity_bash 的 im-bridge 命令 + channel=weixin + action=send / send-file + 无错误 → 计入', () => {
     expect(isSuccessfulImSend(sendExec(), { isError: false })).toBe(true)
     expect(isSuccessfulImSend(sendExec(SESSION, {}, 'send-file'), { isError: false })).toBe(true)
     expect(isSuccessfulImSend(sendExec(), undefined)).toBe(true) // 宿主成功结果无 isError 字段时也算成功
+  })
+
+  it('旧独立工具形态仍计入（兼容旧会话/旧日志的回放夹具）', () => {
+    expect(isSuccessfulImSend(
+      { name: 'im-bridge', arguments: { channel: 'weixin', action: 'send' } },
+      { isError: false },
+    )).toBe(true)
+  })
+
+  it('serenity_bash 结果正文：含 "[exit code:" ⇒ 不算送达；含 "ok": true ⇒ 算', () => {
+    const exec = sendExec()
+    const failed = { isError: false, content: [{ type: 'text', text: '[stderr]\nserenity_bash: COMMAND_FAILED: SEND_FAILED: x\n[exit code: 1]' }] }
+    expect(isSuccessfulImSend(exec, failed)).toBe(false)
+    const ok = { isError: false, content: [{ type: 'text', text: '{\n  "ok": true\n}' }] }
+    expect(isSuccessfulImSend(exec, ok)).toBe(true)
+  })
+
+  it('serenity_bash 多命令：按 `$ <命令>` 段头找本命令的块', () => {
+    const exec = sendExec()
+    const okText = '$ ls docs\n$ im-bridge weixin send\n{\n  "ok": true\n}\n$ dashboard time\nx'
+    expect(isSuccessfulImSend(exec, { isError: false, content: [{ type: 'text', text: okText }] })).toBe(true)
+    const badText = '$ im-bridge weixin send\n[stderr]\nserenity_bash: COMMAND_FAILED: boom\n[exit code: 1]\n$ dashboard time\nx'
+    expect(isSuccessfulImSend(exec, { isError: false, content: [{ type: 'text', text: badText }] })).toBe(false)
   })
 
   it('兼容形态 msm("weixin-send") 仍计入（迁移期并存，逐步退役）', () => {
@@ -197,9 +221,9 @@ describe('weixin-output-guard: 打回文案（机制事实 + 标记，无纪律�
   it('含标记 + 已填参数的完整命令（零解析负担）', () => {
     const msg = buildManualOutputRebuke(MANUAL)
     expect(msg).toContain('[serenity:im-manual-output]')
-    expect(msg).toContain('im-bridge({channel:"weixin", action:"send"')
-    expect(msg).toContain(`account:"${MANUAL.accountId}"`)
-    expect(msg).toContain(`user:"${MANUAL.userId}"`)
+    expect(msg).toContain('im-bridge weixin send')
+    expect(msg).toContain(MANUAL.accountId)
+    expect(msg).toContain(MANUAL.userId)
     expect(msg).toContain('ccc=/ccc/home-serenity')
     expect(msg).not.toContain('--ccc') // v1.31.0：工具只能操作本会话 CCC → 命令里不再有目标 CCC 参数
   })
@@ -214,15 +238,15 @@ describe('weixin-output-guard: 打回文案（机制事实 + 标记，无纪律�
 
   it('🔴 QQ 会话的打回文案写的是 `channel:"qq"`（不是写死的 weixin）', () => {
     const msg = buildManualOutputRebuke({ ...MANUAL, channel: 'qq' })
-    expect(msg).toContain('im-bridge({channel:"qq", action:"send"')
-    expect(msg).not.toContain('channel:"weixin"')
+    expect(msg).toContain('im-bridge qq send')
+    expect(msg).not.toContain('im-bridge weixin send')
     // 事实行也带上渠道（排查时要一眼看出是哪条渠道没发出去）
     expect(msg).toContain('channel=qq')
   })
 
   it('未给渠道 ⇒ 文案仍是 weixin（既有调用点读数不变）', () => {
     const msg = buildManualOutputRebuke(MANUAL)
-    expect(msg).toContain('im-bridge({channel:"weixin", action:"send"')
+    expect(msg).toContain('im-bridge weixin send')
     expect(msg).toContain('channel=weixin')
   })
 })
@@ -270,8 +294,8 @@ describe('weixin-output-guard: 闸门接线（tools/post-execute + agent/turn-st
     f.stopTurn(agent)
     expect(steers).toHaveLength(1)
     expect(steers[0]).toContain('[serenity:im-manual-output]')
-    expect(steers[0]).toContain('im-bridge({channel:"weixin", action:"send"')
-    expect(steers[0]).toContain(`user:"${MANUAL.userId}"`)
+    expect(steers[0]).toContain('im-bridge weixin send')
+    expect(steers[0]).toContain(MANUAL.userId)
   })
 
   /**

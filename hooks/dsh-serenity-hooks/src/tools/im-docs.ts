@@ -72,7 +72,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ### 那个 \`user\` id 从哪里来 —— 这是本节存在的原因
 
 **你不知道对方 id，而它也不在任何配置文件里。** 它只出现在聊天记录中。
-⇒ 用 \`im-bridge({channel:"<渠道>", action:"contacts"})\`（微信 \`"weixin"\` ／ QQ \`"qq"\`），它会给出：
+⇒ 在 \`serenity_bash\` 里运行 \`im-bridge <渠道> contacts\`（微信 \`weixin\` ／ QQ \`qq\`），它会给出：
 
 \`\`\`json
 {
@@ -97,7 +97,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 ### 写完怎么自检
 
-\`im-bridge({channel:"weixin", action:"status"})\` 的 \`routes[]\` 每条都带 **\`targetExists\`**：
+\`im-bridge weixin status\` 的 \`routes[]\` 每条都带 **\`targetExists\`**：
 
 - \`true\` ⇒ 该轨迹目录真实存在，路由**有机会**生效
 - \`false\` ⇒ **轨迹编码写错了**（或那条轨迹已被归档/删除）
@@ -107,14 +107,14 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 ## 三·补、QQ 渠道（官方 QQ 机器人）
 
-- 发送时 \`channel\` 填 \`"qq"\`：\`im-bridge({channel:"qq", action:"send", user:"c2c:<openid>", text:"…"})\`；\`send-file\` 同样支持（官方 SDK \`sendFile\`）。
+- 发送时渠道填 \`qq\`：\`im-bridge qq send --user "c2c:<openid>" --text "…"\`；\`send-file\` 同样支持（官方 SDK \`sendFile\`）：\`im-bridge qq send-file --user "c2c:<openid>" --file "docs/a.txt"\`。
 - **出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（\`msg_type=2\`，官方 2026-04 起对所有机器人开放，无需申请模板）——\`text\` 直接按 Markdown 发送（标题 / 加粗 / 斜体 / 删除线 / 链接 / 列表 / 引用 / 分割线都能渲染；列表项按官方格式需空行或 4 空格缩进；markdown 里的图片只支持公网 URL 或 \`qqbot-media://\`，本地图片走 \`send-file\`）。平台拒绝 markdown（权限/内容错误码）时自动回落纯文本重发（日志一行 \`[serenity-hooks] qq markdown 被平台拒绝\`），消息仍可达。微信渠道仍把 markdown 转纯文本。
 - \`user\` 的形状：
   · 单聊 \`c2c:<openid>\`
   · 群聊 \`group:<group_openid>\`
   openid 是 QQ 开放平台给机器人的标识，**不是 QQ 号**。裸十六进制 openid 会被当成单聊 \`c2c:\`；微信 id（\`…@im.wechat\`）或飞书式 id 会被判 \`ALIAS_UNKNOWN\`。
-- **对方 id 从哪来**：\`im-bridge({channel:"qq", action:"contacts"})\` 的 \`userId\` 就是上面形状；记录在 \`AGENT_SESSIONS/_im-logs/qq/\`。
-- **出站是主动消息**：agent 主动调 \`im-bridge\` 不在入站上下文里。用户在 QQ 客户端须允许「主动发送」；群里须群主允许「机器人主动在群聊内发言」，否则服务端拒绝（工具返 \`SEND_FAILED\`）。单聊 60 分钟窗口内的被动回复由系统处理，不需要 agent 操心。
+- **对方 id 从哪来**：\`im-bridge qq contacts\` 的 \`userId\` 就是上面形状；记录在 \`AGENT_SESSIONS/_im-logs/qq/\`。
+- **出站是主动消息**：agent 主动运行 \`im-bridge\` 命令不在入站上下文里。用户在 QQ 客户端须允许「主动发送」；群里须群主允许「机器人主动在群聊内发言」，否则服务端拒绝（命令返 \`SEND_FAILED\`）。单聊 60 分钟窗口内的被动回复由系统处理，不需要 agent 操心。
 - **账号怎么配**（人做，agent 不改凭据）：设置面板「IM 桥 → 添加账号 → QQ」填 AppID + AppSecret（存 localstore \`QQ_<ID>_APPID|SECRET\`）。个人主体还要在开放平台把对方 QQ 号加为「开发体验用户」；群里要群主把机器人拉进群。
 - **入站范围**：单聊消息、群里 @机器人消息（\`c2c\` / \`group\`）；按 message id 去重；频道（guild）本期不接。
 - **群发言人归属**：群消息正文首行会带 \`（QQ 群成员：<群昵称> · member_openid=<id> · <群内角色>）\`；昵称缺失时只给 member_openid。机器人的消息一律丢弃（全量模式下不自激）。
@@ -159,13 +159,13 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
     ## 二、每轮工作方式
     1. 读消息，必要时使用容器工具处理。
-    2. 回复必须调用 im-bridge 工具（action:"send" 或 "send-file"）：
+    2. 回复必须用 \`serenity_bash\` 运行 \`im-bridge <渠道> send\`（或 \`send-file\`）：
     每轮用户消息末尾的 ${IM_MANUAL_OUTPUT_MARKER} 标记已填好 channel/account/user，
-       把 text 换成回复内容即可。
+       把 --text 换成回复内容即可。
     3. 本轮结束前确认最后一次调用是成功的 im-bridge：不发 = 用户一个字都收不到；
        桥不会替你转发最终文本（未发送会被打回，最多 2 次，之后用户收不到任何消息）。
 
-普通轨迹不需要 \`trajectory.json\`；若这条轨迹要做成「轨迹约束」（有 \`trajectory.json\`），其 \`tools\` 白名单里**必须列出 \`im-bridge\`**，否则路由点名了它也看不到这个工具（见 \`admin config docs trajectory-constraint\` / \`trajectory-self\`）。
+普通轨迹不需要 \`trajectory.json\`；若这条轨迹要做成「轨迹约束」（有 \`trajectory.json\`），其 \`tools\` 白名单里**必须包含 \`serenity_bash\`**，且 \`commands\` 白名单（若收窄）必须包含 \`im-bridge\`（或具体动作）；否则路由点名了它也会被拒（见 \`admin config docs trajectory-constraint\` / \`trajectory-self\`）。
 
 ### 第 3 步：把路由写进 \`.opencode/serenity.json\`
 
@@ -182,7 +182,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 - \`user\` = **对方在该渠道内的 id**（不是账号 id，也不是别名）：
   · 微信：形如 \`xxx@im.wechat\`
   · QQ：\`c2c:<openid>\`（单聊）或 \`group:<group_openid>\`（群聊）
-- 还不知道对方 id ⇒ 先用 \`"*"\` 兜底（任何未精确命中的对端都进这条轨迹）；第一条消息落地后，用 \`im-bridge action:"contacts"\`（或看 \`_im-logs/<channel>/\`）拿到真实 id，再补精确行。
+- 还不知道对方 id ⇒ 先用 \`"*"\` 兜底（任何未精确命中的对端都进这条轨迹）；第一条消息落地后，用 \`im-bridge <渠道> contacts\`（或看 \`_im-logs/<channel>/\`）拿到真实 id，再补精确行。
 - \`trajectory\` 必须写**已存在的轨迹编码**；写错/指向不存在 ⇒ 消息不投递（有留痕但不送达），也不会报错。
 - 匹配规则：精确匹配优先，其次 \`*\`；同一 \`user\` 多条时**第一条生效**。
 - 改完无需重启（每轮重读配置）。总开关 \`im.enabled\` 必须是 \`true\`，不然桥根本不起。
@@ -190,21 +190,21 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ### 第 4 步：验证（三步）
 
 1. 让**这条新轨迹**进入一轮（\`trajectory use <code>\`，或 \`trajectory send-now --target <code> --message "自检"\`，或等第一条入站消息——入站会自动为它建载体并投递）。
-2. 在它里面调用 \`im-bridge({channel:"<weixin|qq>", action:"status"})\`：
+2. 在它里面运行 \`im-bridge <weixin|qq> status\`：
    - \`routes[]\` 里你那行 \`targetExists: true\`（\`false\` = 轨迹编码写错）
    - \`enabled: true\`，\`accounts[]\` 里有启用且已绑定的账号
-3. 出站测试：\`im-bridge({channel:"<渠道>", action:"send", user:"<id|别名>", text:"在线测试"})\` 成功返回 = 出站通；让对方发一条消息 = 入站通；新轨迹按章程回一条 = 闭环。
+3. 出站测试：\`im-bridge <渠道> send --user "<id|别名>" --text "在线测试"\` 成功返回 = 出站通；让对方发一条消息 = 入站通；新轨迹按章程回一条 = 闭环。
 
-⚠️ \`im-bridge\` 工具是**轨迹级可见**的：只有 \`routes[].trajectory\` 里被点名的轨迹才看得到它。当前轨迹没被点名 ⇒ 看不到 \`im-bridge\`（不是故障），要么在路由里也点名它，要么切到被点名的轨迹里自检。
+⚠️ \`im-bridge\` 命令是**轨迹级受限**的：只有 \`routes[].trajectory\` 里被点名的轨迹才能运行它（否则 \`COMMAND_DENIED\`）。当前轨迹没被点名不是故障；在路由里点名它，或切到被点名的轨迹里自检。
 
 排"收到了但没人回"：看目标轨迹的 PROMPT.md 是否要求调 \`im-bridge\`；看 \`status\` 的 \`accounts[].lastError\`；看 \`AGENT_SESSIONS/_im-logs/<channel>/\`（需配 \`im.hook\`）。
 
 ### 第 5 步：常见坑
 
-- 只建了轨迹没写路由 ⇒ 入站未命中不投递，轨迹也看不到 \`im-bridge\`。
+- 只建了轨迹没写路由 ⇒ 入站未命中不投递，轨迹也跑不了 \`im-bridge\`。
 - 路由 \`user\` 写的是 QQ 号 / 微信号 / 别名 ⇒ 不会命中（必须是渠道对端 id，或 \`*\`）。
 - \`im.enabled\` 忘开 / 账号没绑凭据 ⇒ 桥不起，消息收不到。
-- 轨迹约束的 \`tools\` 白名单漏了 \`im-bridge\` ⇒ 即使路由点名了也不可见。
+- 轨迹约束的 \`tools\` 白名单漏了 \`serenity_bash\`／\`commands\` 白名单漏了 \`im-bridge\` ⇒ 即使路由点名了也无法运行。
 - 一个 CCC 通常**只留一条接线轨迹**（owner 的约定：只有接线轨迹对 owner 说话，其余轨迹找它）；共用一条 \`*\` 兜底，不要每条轨迹都自称接线人。
 
 ## 五、多账号 / 多渠道

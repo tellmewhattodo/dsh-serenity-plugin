@@ -218,13 +218,14 @@ lose nothing.
 
 ## 4 Tools and command reference
 
-### 4.1 Two tools (one of them conditional)
+### 4.1 One tool
 
-Only **2 tools** are registered: the always-on `serenity_bash`, plus the conditional
-`im-bridge`.
+Only **1 tool** is registered: the always-on `serenity_bash` (as of 2026-12-21 `im-bridge` is also a
+native command of it).
 
 Every ACC capability is a **native command of `serenity_bash`** — file operations, instruments, git,
-MSMs, credentials, skills, trajectories, container administration and the browser all go through one command entry
+MSMs, credentials, skills, trajectories, container administration, the browser, and the absorbed host
+tools (`read`/`grep`/`read_image`/`web_fetch`) plus `im-bridge` all go through one command entry
 (§4.3). There is no layer of "hidden old tools": nothing else is registered, hidden from the model and
 then proxied by `serenity_bash`. Each command's full documentation is exactly what
 `help <command>` prints.
@@ -302,22 +303,26 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `admin <config\|msm> <action>` | the maintenance bay: `config` (manual index / trajectory constraint / current values) + `msm` (registry management) |
 | `diagram '<source>' [--width N] [--name X]` | tag source → diagram, rasterized in-process and shown in the conversation (no browser, no file) |
 | `browser <action> [--slot b1] [--flag value]` | browser slot manager (up to 20 independent Chromes) + page control + extensions: slot actions (`acquire`/`release`/`list`…) and page actions (`open`/`goto`/`ax`/`shot`/`click`…); `help browser` lists all 30 actions. Slots carry ownership and state; if you forget to release one, the watchman nudges the session holding it |
+| `read <path> [--offset N] [--limit N]` | read a text file with line numbers (default 2000 lines; binary refused) — the former host `read` tool |
+| `grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]` | search file contents with a regex (`path:line: text`; skips `.git`/`node_modules`/`coverage`/`dist` and binary by default) — the former host `grep` tool |
+| `read_image <path>` | read an image (PNG/JPEG/WebP/GIF) and attach it to the conversation — the former host `read_image` tool |
+| `web_fetch <url> [--max-time N]` | fetch a http(s) URL and return its text (up to 100k chars) — the former host `web_fetch` tool |
+| `im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]` | send messages to contacts (WeChat / QQ): `send`/`send-file`/`users`/`status`/`contacts`; only trajectories named in `im.routes` may run it (the former standalone `im-bridge` tool) |
 
-**Read-only note**: things like `sort`/`grep`/`awk` do not exist — use `find`, `ls -l`, `info`, or
-the file-read tool when you need them.
+**Read-only note**: `sort`/`awk` do not exist; `grep` is now a native command, and `find` still finds files by name.
 
-### 4.4 The tool not merged into `serenity_bash`
+### 4.4 Absorbed host tools and old tools
 
-Only `im-bridge` stays registered on its own (incompatible with bash syntax, and conditional):
+Only 1 tool is registered: the always-on `serenity_bash` (`im-bridge` became a native command on 2026-12-21).
 
-| Tool | What it does |
-|---|---|
-| `im-bridge` (conditional) | send messages to contacts (WeChat / QQ): text, files, contacts, channel status. Registered only when an IM channel is enabled |
+These host tools are hidden in CCC sessions (their capabilities are the same-named `serenity_bash`
+commands, see §4.3): `read`, `grep`, `read_image`, `web_fetch`.
 
-(`browser_slot` was merged into `serenity_bash` as the `browser` command; that tool name is no longer registered.)
+Still provided by the host and not in `serenity_bash`: `write`/`edit`/`apply_patch` (multiline or
+structured payloads), `glob` (use `find`), `web_search`, `skill` loading, the `subagent` family,
+`timeline_*`, the goal tools, etc.
 
-Conditional tools are not registered at all when their condition is unmet (the agent cannot see them,
-and they cost no context).
+`browser_slot` was merged into `serenity_bash` as the `browser` command; that tool name is no longer registered.
 
 ### 4.5 Trajectory-level constraint actions
 
@@ -463,7 +468,7 @@ of working is not locked to one version.
   restart.
 - **Routing = channel peer id → trajectory code** (WeChat looks like `xxx@im.wechat`; QQ is `c2c:<openid>` or `group:<group_openid>`; exact match first, `*` as fallback). QQ usage details: `admin config docs im-bridge`.
 - **QQ outbound Markdown**: QQ renders native Markdown in private and group chats (`msg_type=2`, open to all bots since 2026-04) — `text` is sent as-is and falls back to plain text if the platform rejects Markdown; WeChat still converts Markdown to plain text. Details: `admin config docs im-bridge`.
-- **Create a dedicated trajectory for an IM channel in a CCC**: the full recipe is in the in-container manual `admin config docs im-bridge` §4 (`trajectory create` → write the reply discipline in `PROMPT.md` → add an `im.routes` entry → verify with `im-bridge status`).
+- **Create a dedicated trajectory for an IM channel in a CCC**: the full recipe is in the in-container manual `admin config docs im-bridge` §4 (`trajectory create` → write the reply discipline in `PROMPT.md` → add an `im.routes` entry → verify with `im-bridge <channel> status`).
 - Everything listens on `127.0.0.1` by default; exposing it to the internet is your call (tunnel,
   reverse proxy, port mapping — the plugin commits to none of them).
 - **Programmatic or remote access goes through the host's own official ACP server**
@@ -481,8 +486,8 @@ Safe mode is on. That is by design, not a fault: turn the SAFE slider off and na
 `serenity_bash` is available either way.
 
 **Why does the agent's tool list contain only `serenity_bash`?**
-Only 2 tools are registered: `serenity_bash` always on, `im-bridge`
-conditional. Every ACC capability is a native command of `serenity_bash` (§4.3) — not a separately
+Only 1 tool is registered: `serenity_bash` (always on; `im-bridge` is now a native command).
+Every ACC capability (and the absorbed `read`/`grep`/`read_image`/`web_fetch`) is a native command of `serenity_bash` (§4.3) — not a separately
 registered tool that gets hidden and then proxied: the model faces one bash-style command vocabulary
 and one set of exit codes.
 

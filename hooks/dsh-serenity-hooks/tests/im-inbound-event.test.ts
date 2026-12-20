@@ -281,8 +281,10 @@ describe('中立入站事件层：通道无关的纯机制面', () => {
 
   it('🔴 渠道不是常量：传 `channel:"qq"` ⇒ 注入的命令写 qq（缺省仍是 weixin）', async () => {
     const { manualOutputMarker } = await import('../src/im/inbound-event.js')
-    expect(manualOutputMarker('acct-a', 'u1')).toContain('channel:"weixin"')
-    expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('channel:"qq"')
+    expect(manualOutputMarker('acct-a', 'u1')).toContain('im-bridge weixin send')
+    expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('im-bridge qq send')
+    expect(manualOutputMarker('acct-a', 'u1')).toContain('acct-a')
+    expect(manualOutputMarker('acct-a', 'u1')).toContain('u1')
     // 🔴 2026-12-20 owner 令：标记本身也去微信化（渠道只由载荷表达）
     expect(manualOutputMarker('acct-a', 'u1', 'qq')).toContain('[serenity:im-manual-output]')
     expect(manualOutputMarker('acct-a', 'u1', 'qq')).not.toContain('weixin')

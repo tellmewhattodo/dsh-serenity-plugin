@@ -21,43 +21,20 @@ describe('invariant: 清单与注册工具一致性', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('REGISTERED_TOOLS：常驻段在前、条件段在后（数量由两个常量对账，⛔ 不写死总数）', () => {
-    // 🔴 只钉**结构不变量**（常驻/条件两段的划分），不钉总数：
-    //    总数每加一个工具就要改一次数字，而那个数字**不承载任何判据**（真正的判据是
-    //    "与清单同集合"，由上面那条用例守）。写死它 ⇒ 每次加工具都制造一条必然过期的断言。
-    //
-    // 🔴 **2026-11-09 自纠（v1.128.0 加 browser_slot 时这条自己红了）**：
-    //    原文写着"⛔ 不写死总数"，而下一行就是 `toBe(10)` —— **它违反了它自己写下的判据**。
-    //    这是本仓反复付代价的那种形态：判据是对的，**生成它的那一行没照做**。
-    //    ⇒ 改成钉**结构**：常驻段（前 n-CONDITIONAL 项）一个条件工具都不许有；
-    //      条件段（末 CONDITIONAL 项）必须恰好是那三个。加工具时**不需要改本用例**。
-    const cond = (REGISTERED_TOOLS as readonly string[]).slice(-CONDITIONAL_TOOL_COUNT)
-    const pinned = (REGISTERED_TOOLS as readonly string[]).slice(0, REGISTERED_TOOLS.length - CONDITIONAL_TOOL_COUNT)
-    expect(CONDITIONAL_TOOL_COUNT).toBe(1)
-    // 条件段 ⊆ 已知的条件工具集合；且常驻段与条件段不相交（顺序错了会在这里红）
-    // 🔴 2026-12-16：diagram 并入 serenity_bash 原生命令 ⇒ 条件段只剩 im-bridge
-    const CONDITIONAL = ['im-bridge']
-    for (const n of cond) expect(CONDITIONAL).toContain(n)
-    for (const n of pinned) expect(CONDITIONAL).not.toContain(n)
+  it('REGISTERED_TOOLS：2026-12-21 起只剩 serenity_bash 一个常驻工具（条件段为空）', () => {
+    expect(CONDITIONAL_TOOL_COUNT).toBe(0)
+    expect([...REGISTERED_TOOLS]).toEqual(['serenity_bash'])
+    // im-bridge 于 2026-12-21 并入 serenity_bash 原生命令
+    expect(REGISTERED_TOOLS as readonly string[]).not.toContain('im-bridge')
     expect(REGISTERED_TOOLS as readonly string[]).not.toContain('diagram')
-    // 🔴 v1.158.0（owner 2026-12-16 19:28 令）：ACC 的能力全是 serenity_bash 的原生命令 ⇒
-    //    旧 10 个工具（container_fs / cognitive_trajectory / dashboard / container_git / msm /
-    //    praxis / ontology / serenity-skill-creator / localstore / container_admin）不再注册。
-    expect(pinned).toContain('serenity_bash')
-    expect(REGISTERED_TOOLS).toContain('im-bridge')
     for (const retired of [
       'container_fs', 'cognitive_trajectory', 'dashboard', 'container_git', 'msm',
       'praxis', 'ontology', 'serenity-skill-creator', 'localstore', 'container_admin',
     ]) {
       expect(REGISTERED_TOOLS as readonly string[], `${retired} 是旧工具，不应再注册`).not.toContain(retired)
     }
-    // 2026-12-17：browser_slot 并入 serenity_bash（`browser` 原生命令）⇒ 不得再出现在注册表里
-    //    （正控 = serenity_bash 在 pinned，见上）
     expect(REGISTERED_TOOLS as readonly string[]).not.toContain('browser_slot')
-    // 🔴 v1.137.12：`reconstruct` 工具面已删除 ⇒ 反向钉：它**不得**再出现在清单或条件段里。
-    //    这条防的是"删了工具忘了改清单"与"清单改回来了工具却不在"两个方向。
     expect(REGISTERED_TOOLS as readonly string[]).not.toContain('reconstruct')
-    expect(cond).not.toContain('reconstruct')
   })
 
   it('真实清单与 REGISTERED_TOOLS 一致（防双侧陈旧再次静默通过）', () => {

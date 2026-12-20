@@ -79,6 +79,7 @@ import { shellToolNameFor } from './guards.js'
 import { createTrajectoryPromptReader, trajectoryPromptBlock } from '../trajectory/prompt.js'
 import { planPromptInjection, type RawPromptInjection } from '../trajectory/prompt-injection.js'
 import { isSubagentSession } from '../trajectory/user-quotes.js'
+import { absorbedCommandsPromptBlock } from '../tools/serenity-bash/registry.js'
 
 /** 读取 persona 彩蛋配置（plugin 全局；未配置 → mode='' 彩蛋关闭） */
 function readPersonaSettings(): { mode: string; overrideText: string } {
@@ -721,6 +722,8 @@ export function serenitySystemPrompt(
   //    所以这里没有 `if (!plan.replaces.has('identity'))` 的分支 —— 那不是漏写。
   //    若哪天要开放身份块替换（标准级决定），**两处必须同批改**：词表 ＋ 本行。
   parts.push(identityBlock(root))
+  const absorbedCommands = absorbedCommandsPromptBlock()
+  if (absorbedCommands !== '') parts.push(absorbedCommands)
   // 🔴 2026-12-05：这里原先 `parts.push(creedBlock())`（操作员宪章，v1.135.0）。
   //    **整块已删**，判据并进 `principlesBlock()` 的 "Before calling work done" 一节
   //    （owner 裁「同意C 执行」）。⛔ 别在这一位补一个空块或空串：
@@ -782,6 +785,7 @@ export function subagentSystemPrompt(
   const parts: string[] = [
     soulBlock(),
     identityBlock(root),
+    absorbedCommandsPromptBlock(),
     subagentBlock(),
     principlesBlock(root, false, { subagent: true }),
     eapBlock(),

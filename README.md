@@ -166,11 +166,12 @@ my-container/
 
 ## 4 工具与命令参考
 
-### 4.1 两个工具（其中一个按条件出现）
+### 4.1 一个工具
 
-注册面只有 **2 个工具**：常驻的 `serenity_bash`，以及按条件出现的 `im-bridge`。
+注册面只有 **1 个工具**：常驻的 `serenity_bash`（2026-12-21 起 `im-bridge` 也并入为原生命令）。
 
 ACC 的能力**全部是 `serenity_bash` 的原生命令**——文件操作、仪表、git、MSM、凭据、技能、轨迹、容器管理、浏览器
+以及收编的宿主工具（`read`/`grep`/`read_image`/`web_fetch`）与 `im-bridge`
 都经同一个命令入口调用（§4.3）。没有「被隐藏的旧工具」这回事：不存在另外注册、模型侧藏起来、
 再由 `serenity_bash` 代理调用的一层；每条命令的完整说明就是 `help <command>` 打出来的那份。
 
@@ -234,20 +235,25 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `admin <config\|msm> <action>` | 机务舱：`config`（说明目录／轨迹约束／当前配置）＋ `msm`（注册表管理） |
 | `diagram '<source>' [--width N] [--name X]` | 标签源码 → 图，进程内光栅化并贴进对话（不起浏览器、不落文件） |
 | `browser <action> [--slot b1] [--flag value]` | 浏览器槽位管理器（最多 20 个独立 Chrome）＋ 页面操作＋扩展：`acquire`/`release`/`list` 等槽位动作与 `open`/`goto`/`ax`/`shot`/`click` 等页面动作；`help browser` 列全 30 个动作。槽位有归属、有状态；忘了归还时看守会提醒占用它的会话 |
+| `read <path> [--offset N] [--limit N]` | 读文本文件（带行号；默认 2000 行；二进制拒绝）——原宿主 `read` 工具 |
+| `grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]` | 按正则搜文件内容（`路径:行号: 行`；默认跳过 `.git`/`node_modules`/`coverage`/`dist` 与二进制）——原宿主 `grep` 工具 |
+| `read_image <path>` | 读图片（PNG/JPEG/WebP/GIF）并附进对话——原宿主 `read_image` 工具 |
+| `web_fetch <url> [--max-time N]` | 抓取 http(s) URL 文本（最多 100k 字符）——原宿主 `web_fetch` 工具 |
+| `im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]` | 给联系人发消息（微信／QQ）：`send`/`send-file`/`users`/`status`/`contacts`；只有 `im.routes` 点名的轨迹可运行（原独立工具 `im-bridge`） |
 
-**只读清单**：`sort`/`grep`/`awk` 一类不存在——需要时用 `find`、`ls -l`、`info` 或读文件工具。
+**只读清单**：`sort`/`awk` 一类不存在；`grep` 已收为原生命令，按名字找文件用 `find`。
 
-### 4.4 不并入 `serenity_bash` 的工具
+### 4.4 收编的宿主工具与旧工具
 
-只有 `im-bridge` 保持独立注册（与 bash 语法不兼容，且按条件出现）：
+注册面只有 1 个工具：常驻的 `serenity_bash`（`im-bridge` 于 2026-12-21 并入为原生命令）。
 
-| 工具 | 能做什么 |
-|---|---|
-| `im-bridge`（按条件） | 给联系人发消息（微信／QQ）：文本、文件、联系人、通道状态。要有已启用的 IM 通道才注册 |
+以下宿主工具在 CCC 会话内被隐藏（能力改走 `serenity_bash` 的同名命令，见 §4.3）：
+`read`、`grep`、`read_image`、`web_fetch`。
+
+仍由宿主提供、不在 `serenity_bash` 内的：`write`/`edit`/`apply_patch`（多行或结构化载荷）、`glob`（用 `find` 等价）、
+`web_search`、`skill` 加载、`subagent` 系列、`timeline_*`、goal 系列等。
 
 （`browser_slot` 已并入 `serenity_bash`，命令名 `browser`；旧工具名不再注册。）
-
-按条件出现的工具：条件不满足时根本不注册（AI 看不到，也不占上下文）。
 
 ### 4.5 轨迹级约束动作
 
@@ -440,8 +446,8 @@ cccLifecycle:
 安全模式开着。这是设计，不是故障：关掉胶囊里的 SAFE 滑块，原生 `bash` 回来；`serenity_bash` 无论开关都在。
 
 **AI 的工具清单里为什么只有 `serenity_bash`？**
-注册面就 2 个工具：`serenity_bash` 常驻，`im-bridge` 按条件出现。
-ACC 的每项能力都是 `serenity_bash` 的原生命令（§4.3）——不是「另外注册后被隐藏、再由它代理」：
+注册面就 1 个工具：`serenity_bash` 常驻（`im-bridge` 已并入原生命令）。
+ACC 的每项能力（以及收编的 `read`/`grep`/`read_image`/`web_fetch`）都是 `serenity_bash` 的原生命令（§4.3）——不是「另外注册后被隐藏、再由它代理」：
 模型只面对一套 bash 式命令语汇与一套退出码。
 
 **3081 登录被锁了？**

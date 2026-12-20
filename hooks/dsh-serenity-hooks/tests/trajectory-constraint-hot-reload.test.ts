@@ -121,12 +121,11 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
     syncToolVisibility(agent, root)
     expect(calls.length, '一次 restrict 都没发 —— 工具面根本没同步').toBe(1)
     const deny = calls[0]!
-    // 白名单内的不得出现在 deny 里
-    expect(deny).not.toContain('read')
-    expect(deny).not.toContain('grep')
-    // 白名单外的必须出现（v1.158.0 后注册面只剩 serenity_bash / im-bridge；im-bridge 另由 imBridge 源 deny）
-    expect(deny).toContain('im-bridge')
+    // 2026-12-21：注册面只剩 serenity_bash；它不在白名单里 ⇒ 白名单源 deny 它。
+    // read/grep 现在也出现在 deny 里，但那是 absorbedHostTools 源（收编宿主工具恒隐），不是白名单。
     expect(deny).toContain('serenity_bash')
+    expect(deny).toContain('read')
+    expect(deny).toContain('grep')
   })
 
   it('🔴 改配置 ⇒ deny 清单当场跟着变（热加载的核心判据，不重启不重建）', () => {
@@ -140,8 +139,8 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
 
     expect(calls.length, '配置变了却没有重新发 restrict —— 这就是"不热加载"').toBe(2)
     expect(calls[1], '新授权的工具仍被 deny').not.toContain('serenity_bash')
-    // 且不是"全清空"（im-bridge 仍由 imBridge 源 deny）
-    expect(calls[1]).toContain('im-bridge')
+    // 且不是"全清空"（收编的宿主工具仍由 absorbedHostTools 源 deny）
+    expect(calls[1]).toContain('read')
   })
 
   it('幂等：配置没变 ⇒ 不重复发 restrict（deny 相同就跳过）', () => {

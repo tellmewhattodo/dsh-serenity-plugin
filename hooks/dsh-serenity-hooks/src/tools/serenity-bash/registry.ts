@@ -24,6 +24,8 @@ export interface SerenityBashCommandSpec {
   readonly writeSubcommands?: readonly string[]
   /** 输出不走 32k 截断（内部方法文档要读全；owner 2026-12-16「对于我们内部的方法不要 truncated」） */
   readonly uncapped?: boolean
+  /** 2026-12-21 收编来源：`host` = 宿主工具收进命令（宿主同名工具在 CCC 内隐藏）；`acc-tool` = 原独立 ACC 工具 */
+  readonly absorbedFrom?: 'host' | 'acc-tool'
 }
 
 export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
@@ -53,6 +55,12 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'admin', usage: 'admin <config|msm> <action> [args...] [--chapter C] [--name N] [--path P] [--category C] [--description D] [--skill S] [--flags JSON] [--usage U]', summary: 'CCC administration: config (docs/view/guide/validate/apply/list) / msm registry (register/deregister/check/guide/catalog/ccc-config)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['msm register', 'msm deregister'] },
   { name: 'diagram', usage: "diagram '<source>' [--width N] [--name X]", summary: 'draw a diagram (tag-format source) and show it in the conversation', write: false, pathArgs: [], kind: 'native' },
   { name: 'browser', usage: 'browser <action> [--slot b1] [--flag value] ...', summary: 'browser slot manager and page control (30 actions: slots / pages / extensions; run `help browser`)', write: false, pathArgs: [], kind: 'native' },
+  // ── v1.166.0（owner 2026-12-21 令）：收编宿主工具 + im-bridge 工具 → 原生命令 ──
+  { name: 'read', usage: 'read <path> [--offset N] [--limit N]', summary: 'read a text file with line numbers (default 2000 lines; binary refused)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'grep', usage: 'grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]', summary: 'search file contents with a regex (skips .git / node_modules / coverage / dist)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'read_image', usage: 'read_image <path>', summary: 'read an image (PNG/JPEG/WebP/GIF) and attach it to the conversation', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'web_fetch', usage: 'web_fetch <url> [--max-time N]', summary: 'fetch a http(s) URL and return its text (max 100k chars)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'im-bridge', usage: 'im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]', summary: 'send IM messages for this container (IM-wired trajectories only)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'acc-tool' },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]
 
@@ -61,6 +69,16 @@ export const SERENITY_BASH_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMM
 /** 原生命令名（v1.158.0；`native.ts` 的 SERENITY_CAPABILITIES 键一等一对应） */
 export const SERENITY_BASH_NATIVE_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMMANDS
   .filter((c) => c.kind === 'native')
+  .map((c) => c.name)
+
+/** 收编自宿主工具的命令名（宿主同名工具在 CCC 内隐藏；见 guards.ts 的 absorbedHostTools 源） */
+export const ABSORBED_HOST_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMMANDS
+  .filter((c) => c.absorbedFrom === 'host')
+  .map((c) => c.name)
+
+/** 收编自 ACC 独立工具的命令名（供系统提示词说明块列出） */
+export const ABSORBED_ACC_TOOL_COMMAND_NAMES: readonly string[] = SERENITY_BASH_COMMANDS
+  .filter((c) => c.absorbedFrom === 'acc-tool')
   .map((c) => c.name)
 
 /** 输出不走 32k 截断的命令（由元数据 `uncapped` 派生；⛔ 别在 service 里再写一份名单） */
@@ -116,4 +134,17 @@ export function serenityBashToolDescription(): string {
     + 'A non-zero exit is reported as `[exit code: N]`. '
     + 'Write each command itself — do not prefix `serenity_bash`. '
     + `Commands: ${SERENITY_BASH_COMMANDS.map((c) => c.name).join(', ')} (run \`help <command>\` for usage).`
+}
+
+/**
+ * 2026-12-21 收编说明块：收进 serenity_bash 的命令（宿主同名工具已隐藏）逐条给用法。
+ * 从注册表派生，不另写名单；注入位置与开销由 owner 2026-12-21 令明确接受（prompt 不省）。
+ */
+export function absorbedCommandsPromptBlock(): string {
+  const specs = SERENITY_BASH_COMMANDS.filter((c) => c.absorbedFrom !== undefined)
+  if (specs.length === 0) return ''
+  return [
+    'Absorbed commands — these are commands of `serenity_bash` (inside the `commands` array; their standalone tools are not registered in CCC sessions):',
+    ...specs.map((c) => `  - ${c.usage} — ${c.summary}`),
+  ].join('\n')
 }

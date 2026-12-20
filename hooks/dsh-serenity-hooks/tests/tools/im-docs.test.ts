@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { IM_BRIDGE_GUIDE } from '../../src/tools/im-docs.js'
 
 const HOOKS_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
-const IM_BRIDGE_SRC = join(HOOKS_DIR, 'src', 'tools', 'im-bridge.ts')
+const IM_BRIDGE_SRC = join(HOOKS_DIR, 'src', 'im', 'channels.ts')
 
 /**
  * 从工具源码里**读出** action 枚举（而不是在这里再抄一份）。
@@ -33,8 +33,8 @@ const IM_BRIDGE_SRC = join(HOOKS_DIR, 'src', 'tools', 'im-bridge.ts')
  */
 function actionsOfTool(): string[] {
   const src = readFileSync(IM_BRIDGE_SRC, 'utf-8')
-  const m = /const ACTIONS = \[([^\]]+)\] as const/.exec(src)
-  if (!m) throw new Error('im-bridge.ts 里找不到 ACTIONS 常量（判据的前提没了，先修探针）')
+  const m = /export const IM_BRIDGE_ACTIONS = \[([^\]]+)\] as const/.exec(src)
+  if (!m) throw new Error('channels.ts 里找不到 IM_BRIDGE_ACTIONS 常量（判据的前提没了，先修探针）')
   return [...m[1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]!)
 }
 
@@ -74,9 +74,9 @@ describe('im-docs：IM 桥手册（手册描述的必须是已建成的东西，
   it('🔴 ③ 配路由三步法必须写全（contacts → 写 → status 自检），且自检要给出判读方法', () => {
     const g = IM_BRIDGE_GUIDE
     // 三步各自的动作名都在
-    expect(g).toContain('action:"contacts"')
+    expect(g).toContain('im-bridge <渠道> contacts')
     expect(g).toContain('routes')
-    expect(g).toContain('action:"status"')
+    expect(g).toContain('im-bridge weixin status')
     // 🔴 自检那一格的判读：写错编码**不会报错**，只会静默不投递 —— 这句才是这一节的价值
     expect(g).toContain('targetExists')
     expect(g).toContain('不会有任何报错')
@@ -120,8 +120,8 @@ describe('im-docs：IM 桥手册（手册描述的必须是已建成的东西，
     expect(g).toContain('.opencode/serenity.json')
     expect(g).toContain('im.routes')
     expect(g).toContain('"*"')
-    // 轨迹级可见性的坑必须说清（否则新轨迹看不到 im-bridge 会被当成故障）
-    expect(g).toContain('轨迹级可见')
+    // 轨迹级受限的坑必须说清（否则新轨迹跑不了 im-bridge 会被当成故障）
+    expect(g).toContain('轨迹级受限')
     // 轨迹约束轨迹的 tools 白名单坑
     expect(g).toContain('trajectory.json')
     expect(g).toContain('白名单')

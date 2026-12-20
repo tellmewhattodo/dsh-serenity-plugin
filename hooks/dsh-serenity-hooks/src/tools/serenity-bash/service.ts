@@ -12,7 +12,8 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../../kernel/ccc.js'
-import { trajectoryConstraintForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
+import { trajectoryConstraintForSession, trajectoryCodeForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
+import { isImWiredTrajectory } from '../../im/channels.js'
 import { trajectoryMkdirRefusal } from '../../trajectory/core.js'
 import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, type CcFsArgs } from '../fs/service.js'
@@ -389,9 +390,25 @@ function preflight(
       const planned = planSerenityCommand(ir.command, ir.args)
       if (!planned.ok) return { refused: indexed(fail(`INVALID_ARGS: ${planned.message}`, 2)) }
       const plan = planned.plan
-      if (plan.writeAction !== undefined) {
+      // 2026-12-21：im-bridge 并入原生命令后，保留「只有 IM 接线轨迹能用」的判据（原独立工具的可见性门）。
+      if (ir.command === 'im-bridge') {
+        const wired = options.sessionId !== undefined
+          && isImWiredTrajectory(root, trajectoryCodeForSession(root, options.sessionId))
+        if (!wired) {
+          return {
+            refused: indexed(fail(
+              'COMMAND_DENIED: im-bridge is only available to IM-wired trajectories (add this trajectory to im.routes)',
+              126,
+            )),
+          }
+        }
+      }
+      // 2026-12-21：只读原生命令（read / grep / read_image / im-bridge 的 file）也走同一路径守卫；
+      // 写动作仍按 writeAction 判写类语义，只读按命令名判（decideGuard 的 isWriteTool 会分开）。
+      if (plan.guardPaths.length > 0) {
+        const action = plan.writeAction ?? plan.command
         for (const path of plan.guardPaths) {
-          const relOrFail = checkPath(path, plan.writeAction)
+          const relOrFail = checkPath(path, action)
           if (typeof relOrFail !== 'string') return { refused: indexed(relOrFail) }
         }
       }
