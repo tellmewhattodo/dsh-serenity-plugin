@@ -524,7 +524,7 @@ describe('browser：轨迹 commands 白名单细粒度（`browser <action>`）',
 })
 
 describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge 访问门', () => {
-  it('规划器：read / grep / read_image / web_fetch / im-bridge（含 file 进 guardPaths）', () => {
+  it('规划器：read / grep / read_image / web_fetch / glob / web_search / im-bridge（含 file 进 guardPaths）', () => {
     expect(plan('read docs/a.md --offset 2 --limit 10')).toEqual({
       ok: true,
       plan: { command: 'read', args: { path: 'docs/a.md', offset: 2, limit: 10 }, guardPaths: ['docs/a.md'], subcommand: '(read)' },
@@ -546,6 +546,16 @@ describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge �
       ok: true,
       plan: { command: 'web_fetch', args: { url: 'https://example.com', maxTime: 5 }, guardPaths: [], subcommand: '(web_fetch)' },
     })
+    expect(plan('glob **/*.ts docs')).toEqual({
+      ok: true,
+      plan: { command: 'glob', args: { pattern: '**/*.ts', path: 'docs' }, guardPaths: ['docs'], subcommand: '(glob)' },
+    })
+    expect(plan('glob')).toEqual({ ok: false, message: expect.stringContaining('usage: glob') })
+    expect(plan('web_search deepseek')).toEqual({
+      ok: true,
+      plan: { command: 'web_search', args: { query: 'deepseek' }, guardPaths: [], subcommand: '(web_search)' },
+    })
+    expect(plan('web_search a b')).toEqual({ ok: false, message: expect.stringContaining('usage: web_search') })
     expect(plan('im-bridge weixin send --user u1 --text hi --account a1')).toEqual({
       ok: true,
       plan: { command: 'im-bridge', args: { channel: 'weixin', action: 'send', user: 'u1', text: 'hi', account: 'a1' }, guardPaths: [], subcommand: 'send' },
@@ -565,6 +575,9 @@ describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge �
     const cred = await runAsync('read localstore.json')
     expect(cred.exitCode).toBe(126)
     expect(cred.stderr).toContain('access blocked')
+    const globEsc = await runAsync("glob '*.md' ../outside")
+    expect(globEsc.exitCode).toBe(126)
+    expect(globEsc.stderr).toContain('PATH_DENIED')
     let seen = ''
     const ok = await runAsync('read docs/a.md', {}, async (p) => { seen = p.command; return 'content' })
     expect(ok.exitCode).toBe(0)
@@ -593,5 +606,15 @@ describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge �
     expect(o.results![1]!.stdout).toContain('a.md')
     expect(o.results![2]!.exitCode).toBe(0)
     expect(o.results![2]!.stdout).toContain('ran grep')
+  })
+
+  it('web_search：带空格的 query 引号后作为一个参数送达能力', async () => {
+    let seenArgs: Record<string, unknown> | null = null
+    const o = await runAsync("web_search 'deepseek harness'", {}, async (p) => {
+      seenArgs = p.args
+      return 'found'
+    })
+    expect(o.exitCode).toBe(0)
+    expect(seenArgs).toEqual({ query: 'deepseek harness' })
   })
 })

@@ -155,6 +155,8 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       grep: ['foo', 'docs'],
       read_image: ['docs/a.png'],
       web_fetch: ['https://example.com'],
+      glob: ['*.md'],
+      web_search: ['foo'],
       'im-bridge': ['weixin', 'send'],
     }
     expect(Object.keys(VALID).sort()).toEqual([...SERENITY_BASH_COMMAND_NAMES].sort())
@@ -732,6 +734,8 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     grep: ['foo', 'docs'],
     read_image: ['docs/a.png'],
     web_fetch: ['https://example.com'],
+    glob: ['*.md'],
+    web_search: ['foo'],
     'im-bridge': ['weixin', 'send'],
   }
 

@@ -1,13 +1,15 @@
 /**
- * host-commands.ts — 吸收进 serenity_bash 的宿主工具命令：read / grep / read_image / web_fetch。
+ * host-commands.ts — 吸收进 serenity_bash 的宿主工具命令：
+ * read / grep / read_image / web_fetch / glob / web_search。
  *
  * owner 2026-12-21 令：把这些宿主工具收进 serenity_bash，缩短工具面；对应宿主工具在 CCC 内
  * 由 `seams/guards.ts` 的 `absorbedHostTools` 源隐藏（不是禁用）。
- * 四条命令都走 `SerenityCapability`（`plan.ts` 标准化参数 → `native.ts` 直调 `run`）。
+ * 各条命令都走 `SerenityCapability`（`plan.ts` 标准化参数 → `native.ts` 直调 `run`）。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, extname, relative } from 'node:path'
 import { resolveInside } from '../../kernel/ccc.js'
+import { hostWeb, type HostWebSearchResult } from '../../host/access.js'
 import { resolveAttachmentImage } from '../attachment-image.js'
 import type { CapabilityMedia, SerenityCapability } from './capability.js'
 
@@ -31,6 +33,11 @@ const IMAGE_MEDIA_TYPES: Record<string, string> = {
 
 const WEB_FETCH_DEFAULT_TIMEOUT_S = 15
 const WEB_FETCH_MAX_CHARS = 100_000
+
+const GLOB_MAX_RESULTS = 100
+const GLOB_VCS_DIRS = new Set(['.git', '.svn', '.hg', '.bzr', '.jj', '.sl'])
+
+const WEB_SEARCH_MAX_RESULTS = 8
 
 function relPath(root: string, abs: string): string {
   return relative(root, abs).split('\\').join('/') || '.'
@@ -325,5 +332,163 @@ export const WEB_FETCH_CAPABILITY: SerenityCapability = {
       '',
       clipped,
     ].join('\n')
+  },
+}
+
+/** glob 模式 → 正则：`**` 任意深度（`**` 后跟 `/` 时含零层目录）、`*` 段内任意、`?` 单字符；其余按字面量 */
+function globPatternRegExp(pattern: string): RegExp {
+  let out = ''
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i]!
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        i += 1
+        if (pattern[i + 1] === '/') {
+          out += '(?:.*/)?'
+          i += 1
+        } else {
+          out += '.*'
+        }
+      } else {
+        out += '[^/]*'
+      }
+    } else if (ch === '?') {
+      out += '[^/]'
+    } else {
+      out += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    }
+  }
+  return new RegExp(`^${out}$`)
+}
+
+interface GlobItem {
+  readonly rel: string
+  readonly mtimeMs: number
+}
+
+interface GlobState {
+  readonly regex: RegExp
+  readonly baseOnly: boolean
+  readonly items: GlobItem[]
+}
+
+/** 递归收集文件（跳过符号链接与 VCS 元数据目录；隐藏/被忽略的文件照收，对齐宿主 glob 语义） */
+function globWalk(dirAbs: string, rootRel: string, searchRel: string, state: GlobState): void {
+  let entries
+  try {
+    entries = readdirSync(dirAbs, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const e of entries) {
+    if (e.isSymbolicLink()) continue
+    const childAbs = `${dirAbs}/${e.name}`
+    const childRootRel = rootRel === '' ? e.name : `${rootRel}/${e.name}`
+    const childSearchRel = searchRel === '' ? e.name : `${searchRel}/${e.name}`
+    if (e.isDirectory()) {
+      if (GLOB_VCS_DIRS.has(e.name)) continue
+      globWalk(childAbs, childRootRel, childSearchRel, state)
+      continue
+    }
+    if (!e.isFile()) continue
+    const target = state.baseOnly ? e.name : childSearchRel
+    if (!state.regex.test(target)) continue
+    let mtimeMs = 0
+    try {
+      mtimeMs = statSync(childAbs).mtimeMs
+    } catch {
+      /* 读不到 mtime 就按 0 排（仍可列出） */
+    }
+    state.items.push({ rel: childRootRel, mtimeMs })
+  }
+}
+
+/** glob：按 glob 模式找文件（mtime 倒序、上限 100、无目录条目） */
+export const GLOB_CAPABILITY: SerenityCapability = {
+  doc: {
+    details:
+      'Find files, not directories, whose paths match a glob pattern (supports `**`, `*`, `?`). '
+      + 'Paths are matched relative to the search directory (default: the CCC root); a pattern without `/` '
+      + 'matches the basename at any depth. Includes hidden and ignored files, skips VCS metadata directories '
+      + '(.git/.svn/.hg/.bzr/.jj/.sl), returns up to 100 paths in modification-time order (newest first), and '
+      + 'reports when the list is truncated. This replaces the host glob tool inside CCC sessions.',
+    parameters: {
+      pattern: { type: 'string', required: true, description: 'Glob pattern (e.g. "**/*.ts" or "src/**/*.test.js"); quote it when it contains shell glob characters' },
+      path: { type: 'string', description: 'Directory to search in (default: the CCC root)' },
+    },
+  },
+  run(args, env) {
+    const pattern = typeof args.pattern === 'string' ? args.pattern.trim() : ''
+    if (pattern === '') throw new Error('glob: <pattern> is required')
+    const targetRaw = typeof args.path === 'string' && args.path !== '' ? args.path : '.'
+    const targetAbs = resolveInside(env.root, targetRaw)
+    let st
+    try {
+      st = statSync(targetAbs)
+    } catch {
+      throw new Error(`glob: path not found: ${targetRaw}`)
+    }
+    if (!st.isDirectory()) throw new Error(`glob: ${targetRaw} is not a directory`)
+    const rootRel = relPath(env.root, targetAbs)
+    const state: GlobState = {
+      regex: globPatternRegExp(pattern.replaceAll('\\', '/')),
+      baseOnly: !pattern.includes('/'),
+      items: [],
+    }
+    globWalk(targetAbs, rootRel === '.' ? '' : rootRel, '', state)
+    const all = [...state.items].sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel))
+    if (all.length === 0) return '(no matches)'
+    const shown = all.slice(0, GLOB_MAX_RESULTS)
+    const lines = shown.map((x) => x.rel)
+    if (all.length > shown.length) {
+      lines.push(`... (showing first ${GLOB_MAX_RESULTS} of ${all.length} matches; narrow the pattern or path)`)
+    }
+    return lines.join('\n')
+  },
+}
+
+function formatWebSearchResult(result: HostWebSearchResult): string {
+  const parts: string[] = []
+  if (typeof result.content === 'string' && result.content.length > 0) parts.push(result.content)
+  if (result.sources.length > 0) {
+    const lines = result.sources.map((s) => {
+      let label = s.title !== undefined && s.title.length > 0 ? s.title : s.url
+      if (s.title === undefined || s.title.length === 0) {
+        try { label = new URL(s.url).hostname } catch { /* keep raw url */ }
+      }
+      const meta: string[] = []
+      if (s.snippet !== undefined && s.snippet.length > 0) meta.push(s.snippet)
+      if (s.publishedAt !== undefined && s.publishedAt.length > 0) meta.push(`(${s.publishedAt})`)
+      return `- [${label}](${s.url})${meta.length > 0 ? ` — ${meta.join(' ')}` : ''}`
+    })
+    parts.push(`Sources:\n${lines.join('\n')}`)
+  } else if (!(typeof result.content === 'string' && result.content.length > 0)) {
+    parts.push('No results found.')
+  }
+  if (result.truncated) parts.push(`(Showing the first ${result.sources.length} sources. Refine the query for more.)`)
+  parts.push('Cite the relevant URLs above as markdown links in your answer.')
+  return parts.join('\n\n')
+}
+
+/** web_search：走宿主 web seam（ctx.web.search）检索，格式化答案与来源 */
+export const WEB_SEARCH_CAPABILITY: SerenityCapability = {
+  doc: {
+    details:
+      'Search the web for current information through the host web provider (ctx.web). Returns an optional summary '
+      + 'answer plus a markdown list of source URLs (with snippets / dates when provided). Cite the relevant URLs '
+      + 'as markdown links in your answer. This replaces the host web_search tool inside CCC sessions.',
+    parameters: {
+      query: { type: 'string', required: true, description: 'The search query (quote it when it contains spaces)' },
+    },
+  },
+  async run(args, env) {
+    const query = typeof args.query === 'string' ? args.query.trim() : ''
+    if (query === '') throw new Error('web_search: <query> is required')
+    const web = hostWeb(env.ctx)
+    if (typeof web?.search !== 'function') {
+      throw new Error('web_search: host web service unavailable (ctx.web.search) — is a search provider configured?')
+    }
+    const result = await web.search({ query, maxResults: WEB_SEARCH_MAX_RESULTS }, env.exec?.signal)
+    return formatWebSearchResult(result)
   },
 }

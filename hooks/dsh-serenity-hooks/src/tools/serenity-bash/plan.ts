@@ -589,6 +589,22 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       }
       return { ok: true, plan: { command: 'web_fetch', args: a, guardPaths: [], subcommand: '(web_fetch)' } }
     }
+    case 'glob': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`glob: ${p}`)
+      if (p.positional.length < 1 || p.positional.length > 2) return invalid('glob: usage: glob <pattern> [path]')
+      const pattern = p.positional[0]!
+      const path = p.positional[1]
+      const a: Record<string, unknown> = { pattern }
+      if (path !== undefined) a.path = path
+      return { ok: true, plan: { command: 'glob', args: a, guardPaths: [path ?? '.'], subcommand: '(glob)' } }
+    }
+    case 'web_search': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`web_search: ${p}`)
+      if (p.positional.length !== 1) return invalid('web_search: usage: web_search <query>')
+      return { ok: true, plan: { command: 'web_search', args: { query: p.positional[0]! }, guardPaths: [], subcommand: '(web_search)' } }
+    }
     case 'im-bridge': {
       const p = parseArgs(args, { value: ['--user', '--text', '--file', '--caption', '--account'] })
       if (typeof p === 'string') return invalid(`im-bridge: ${p}`)

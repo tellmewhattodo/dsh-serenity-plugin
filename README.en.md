@@ -225,7 +225,7 @@ native command of it).
 
 Every ACC capability is a **native command of `serenity_bash`** — file operations, instruments, git,
 MSMs, credentials, skills, trajectories, container administration, the browser, and the absorbed host
-tools (`read`/`grep`/`read_image`/`web_fetch`) plus `im-bridge` all go through one command entry
+tools (`read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`) plus `im-bridge` all go through one command entry
 (§4.3). There is no layer of "hidden old tools": nothing else is registered, hidden from the model and
 then proxied by `serenity_bash`. Each command's full documentation is exactly what
 `help <command>` prints.
@@ -307,20 +307,21 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]` | search file contents with a regex (`path:line: text`; skips `.git`/`node_modules`/`coverage`/`dist` and binary by default) — the former host `grep` tool |
 | `read_image <path>` | read an image (PNG/JPEG/WebP/GIF) and attach it to the conversation — the former host `read_image` tool |
 | `web_fetch <url> [--max-time N]` | fetch a http(s) URL and return its text (up to 100k chars) — the former host `web_fetch` tool |
+| `glob <pattern> [path]` | find files whose paths match a glob pattern (`**`/`*`/`?`): mtime order, up to 100 results, skips VCS metadata dirs, includes hidden/ignored files — the former host `glob` tool |
+| `web_search <query>` | search the web via the host web provider: optional summary answer plus a list of source URLs (with snippet/date) — the former host `web_search` tool |
 | `im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]` | send messages to contacts (WeChat / QQ): `send`/`send-file`/`users`/`status`/`contacts`; only trajectories named in `im.routes` may run it (the former standalone `im-bridge` tool) |
 
-**Read-only note**: `sort`/`awk` do not exist; `grep` is now a native command, and `find` still finds files by name.
+**Read-only note**: `sort`/`awk` do not exist; `grep` / `glob` are now native commands, and `find` still finds files by name.
 
 ### 4.4 Absorbed host tools and old tools
 
 Only 1 tool is registered: the always-on `serenity_bash` (`im-bridge` became a native command on 2026-12-21).
 
 These host tools are hidden in CCC sessions (their capabilities are the same-named `serenity_bash`
-commands, see §4.3): `read`, `grep`, `read_image`, `web_fetch`.
+commands, see §4.3): `read`, `grep`, `read_image`, `web_fetch`, `glob`, `web_search`.
 
 Still provided by the host and not in `serenity_bash`: `write`/`edit`/`apply_patch` (multiline or
-structured payloads), `glob` (use `find`), `web_search`, `skill` loading, the `subagent` family,
-`timeline_*`, the goal tools, etc.
+structured payloads), `skill` loading, the `subagent` family, `timeline_*`, the goal tools, etc.
 
 `browser_slot` was merged into `serenity_bash` as the `browser` command; that tool name is no longer registered.
 
@@ -487,7 +488,7 @@ Safe mode is on. That is by design, not a fault: turn the SAFE slider off and na
 
 **Why does the agent's tool list contain only `serenity_bash`?**
 Only 1 tool is registered: `serenity_bash` (always on; `im-bridge` is now a native command).
-Every ACC capability (and the absorbed `read`/`grep`/`read_image`/`web_fetch`) is a native command of `serenity_bash` (§4.3) — not a separately
+Every ACC capability (and the absorbed `read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`) is a native command of `serenity_bash` (§4.3) — not a separately
 registered tool that gets hidden and then proxied: the model faces one bash-style command vocabulary
 and one set of exit codes.
 

@@ -90,10 +90,30 @@ interface HostSettings {
   update?: (ns: string, patch: object, expectedRevision?: number) => Promise<void>
 }
 
-/** `ctx.web`（injected；v1.30.12：fetch provider 注册通道） */
+/** `ctx.web.search` 的返回源（形状对照宿主 dsh-web WebSearchSource） */
+export interface HostWebSearchSource {
+  readonly url: string
+  readonly title?: string
+  readonly snippet?: string
+  readonly publishedAt?: string
+}
+
+/** `ctx.web.search` 的返回（形状对照宿主 dsh-web WebSearchResult） */
+export interface HostWebSearchResult {
+  readonly content?: string
+  readonly sources: readonly HostWebSearchSource[]
+  readonly truncated: boolean
+}
+
+/** `ctx.web`（injected；v1.30.12：fetch provider 注册通道；2026-12-21：web_search 也走它的 `search`） */
 interface HostWeb {
   registerFetchProvider?: (provider: unknown) => unknown
   registerSearchProvider?: (provider: unknown) => unknown
+  /** 宿主 web seam 的检索执行面（宿主 tool-web 的 web_search 也走它） */
+  search?: (
+    request: { query: string; maxResults?: number },
+    signal?: AbortSignal,
+  ) => Promise<HostWebSearchResult>
 }
 
 /** `ctx.sessions`（injected） */

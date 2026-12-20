@@ -374,8 +374,8 @@ describe('safe-mode 工具隐藏（源 = computeVisibilitySources.safeMode）', 
   })
 })
 describe('guards: 收编宿主工具的隐藏（源 = absorbedHostTools）', () => {
-  it('CCC 内恒 deny 收编的四个宿主工具（隐藏不是禁用；能力改走 serenity_bash 同名命令）', () => {
-    expect(denyOf('absorbedHostTools', dir)).toEqual(['grep', 'read', 'read_image', 'web_fetch'])
+  it('CCC 内恒 deny 收编的六个宿主工具（隐藏不是禁用；能力改走 serenity_bash 同名命令）', () => {
+    expect(denyOf('absorbedHostTools', dir)).toEqual(['glob', 'grep', 'read', 'read_image', 'web_fetch', 'web_search'])
   })
 
   it('非 CCC ⇒ 该源不贡献 deny（只在 CCC 内隐藏）', () => {

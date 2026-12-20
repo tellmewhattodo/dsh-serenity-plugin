@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { writeFileSync } from 'node:fs'
+import { utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeTempCcc, type TempDir } from '../../helpers/temp-dir.js'
 import {
+  GLOB_CAPABILITY,
   GREP_CAPABILITY,
   READ_CAPABILITY,
   READ_IMAGE_CAPABILITY,
   WEB_FETCH_CAPABILITY,
+  WEB_SEARCH_CAPABILITY,
 } from '../../../src/tools/serenity-bash/host-commands.js'
 
 let tc: TempDir
@@ -171,5 +173,87 @@ describe('web_fetch 原生命令（收编宿主 web_fetch）', () => {
     await expect(WEB_FETCH_CAPABILITY.run({ url: 'not a url' }, env())).rejects.toThrow(/invalid URL/)
     await expect(WEB_FETCH_CAPABILITY.run({ url: 'ftp://example.com/a' }, env())).rejects.toThrow(/only http\/https/)
     await expect(WEB_FETCH_CAPABILITY.run({ url: 'https://example.com', maxTime: 99 }, env())).rejects.toThrow(/maxTime/)
+  })
+})
+
+describe('glob 原生命令（收编宿主 glob）', () => {
+  beforeEach(() => {
+    tc.write('docs/a.ts', 'a')
+    tc.write('docs/sub/b.ts', 'b')
+    tc.write('src/c.md', 'c')
+    tc.write('.git/config', 'git')
+    tc.write('.hidden/secret.ts', 'h')
+    const now = Date.now() / 1000
+    utimesSync(join(root, 'docs', 'a.ts'), now - 300, now - 300)
+    utimesSync(join(root, 'docs', 'sub', 'b.ts'), now - 100, now - 100)
+    utimesSync(join(root, 'src', 'c.md'), now - 200, now - 200)
+    utimesSync(join(root, '.hidden', 'secret.ts'), now - 400, now - 400)
+  })
+
+  it('**/ 任意深度、不含 / 匹配 basename、排除 VCS 目录、隐藏文件照收', async () => {
+    const all = await GLOB_CAPABILITY.run({ pattern: '**/*.ts' }, env()) as string
+    expect(all).toContain('docs/a.ts')
+    expect(all).toContain('docs/sub/b.ts')
+    expect(all).toContain('.hidden/secret.ts')
+    expect(all).not.toContain('.git/config')
+    const base = await GLOB_CAPABILITY.run({ pattern: '*.ts' }, env()) as string
+    expect(base).toContain('docs/a.ts')
+    expect(base).toContain('docs/sub/b.ts')
+    const anchored = await GLOB_CAPABILITY.run({ pattern: 'docs/*.ts' }, env()) as string
+    expect(anchored).toContain('docs/a.ts')
+    expect(anchored).not.toContain('docs/sub/b.ts')
+  })
+
+  it('mtime 倒序（新的在前）；path 子目录；无匹配 (no matches)', async () => {
+    const out = await GLOB_CAPABILITY.run({ pattern: '**/*.ts' }, env()) as string
+    expect(out.split('\n')).toEqual(['docs/sub/b.ts', 'docs/a.ts', '.hidden/secret.ts'])
+    const sub = await GLOB_CAPABILITY.run({ pattern: '*.ts', path: 'docs' }, env()) as string
+    expect(sub.split('\n')).toEqual(['docs/sub/b.ts', 'docs/a.ts'])
+    expect(await GLOB_CAPABILITY.run({ pattern: '**/*.nope' }, env())).toBe('(no matches)')
+  })
+
+  it('缺 pattern / 路径不存在 / 非目录 / 越界 都响亮报错', async () => {
+    expect(() => GLOB_CAPABILITY.run({}, env())).toThrow(/pattern/)
+    expect(() => GLOB_CAPABILITY.run({ pattern: '*', path: 'nope' }, env())).toThrow(/path not found/)
+    tc.write('docs/file.txt', 'x')
+    expect(() => GLOB_CAPABILITY.run({ pattern: '*', path: 'docs/file.txt' }, env())).toThrow(/not a directory/)
+    expect(() => GLOB_CAPABILITY.run({ pattern: '*', path: '../outside' }, env())).toThrow(/Path escape blocked/)
+  })
+})
+
+describe('web_search 原生命令（收编宿主 web_search）', () => {
+  it('调用 ctx.web.search 并格式化答案与来源（含 snippet/date/截断提示）', async () => {
+    const calls: Array<{ req: unknown; signal?: AbortSignal }> = []
+    const web = {
+      search: async (req: unknown, signal?: AbortSignal) => {
+        calls.push({ req, signal })
+        return {
+          content: 'deep answer',
+          sources: [
+            { url: 'https://a.test/x', title: 'Alpha', snippet: 'snip', publishedAt: '2026-01-01' },
+            { url: 'https://b.test/y' },
+          ],
+          truncated: true,
+        }
+      },
+    }
+    const ctx = { get: (n: string) => (n === 'web' ? web : undefined) }
+    const out = await WEB_SEARCH_CAPABILITY.run({ query: '  what?  ' }, env(ctx)) as string
+    expect(out).toContain('deep answer')
+    expect(out).toContain('Sources:')
+    expect(out).toContain('- [Alpha](https://a.test/x) — snip (2026-01-01)')
+    expect(out).toContain('- [b.test](https://b.test/y)')
+    expect(out).toContain('Showing the first 2 sources')
+    expect(out).toContain('Cite the relevant URLs')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.req).toEqual({ query: 'what?', maxResults: 8 })
+  })
+
+  it('无结果 → No results found；空白 query / web 服务缺失 ⇒ 响亮报错', async () => {
+    const ctx = { get: (n: string) => (n === 'web' ? { search: async () => ({ sources: [], truncated: false }) } : undefined) }
+    const out = await WEB_SEARCH_CAPABILITY.run({ query: 'nothing' }, env(ctx)) as string
+    expect(out).toContain('No results found.')
+    await expect(WEB_SEARCH_CAPABILITY.run({ query: '   ' }, env(ctx))).rejects.toThrow(/query/)
+    await expect(WEB_SEARCH_CAPABILITY.run({ query: 'x' }, env({}))).rejects.toThrow(/web service unavailable/)
   })
 })

@@ -60,6 +60,8 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'grep', usage: 'grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]', summary: 'search file contents with a regex (skips .git / node_modules / coverage / dist)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'read_image', usage: 'read_image <path>', summary: 'read an image (PNG/JPEG/WebP/GIF) and attach it to the conversation', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'web_fetch', usage: 'web_fetch <url> [--max-time N]', summary: 'fetch a http(s) URL and return its text (max 100k chars)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'glob', usage: 'glob <pattern> [path]', summary: 'find files whose paths match a glob pattern (mtime order, max 100; skips VCS dirs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'web_search', usage: 'web_search <query>', summary: 'search the web via the host web provider (answer + source URLs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'im-bridge', usage: 'im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]', summary: 'send IM messages for this container (IM-wired trajectories only)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'acc-tool' },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]
