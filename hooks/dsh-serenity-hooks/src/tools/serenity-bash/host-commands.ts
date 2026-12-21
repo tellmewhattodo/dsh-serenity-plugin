@@ -6,7 +6,7 @@
  * 由 `seams/guards.ts` 的 `absorbedHostTools` 源隐藏（不是禁用）。
  * 各条命令都走 `SerenityCapability`（`plan.ts` 标准化参数 → `native.ts` 直调 `run`）。
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, extname, relative } from 'node:path'
 import { resolveInside } from '../../kernel/ccc.js'
 import { hostWeb, type HostWebSearchResult } from '../../host/access.js'
@@ -71,17 +71,17 @@ export const READ_CAPABILITY: SerenityCapability = {
       limit: { type: 'number', description: `Max lines to read (default ${READ_DEFAULT_LIMIT}, max ${READ_MAX_LIMIT})` },
     },
   },
-  run(args, env) {
+  async run(args, env) {
     const raw = requirePathArg(args, 'read')
     const abs = resolveInside(env.root, raw)
     let st
     try {
-      st = statSync(abs)
+      st = await stat(abs)
     } catch {
       throw new Error(`read: file not found: ${raw}`)
     }
     if (st.isDirectory()) throw new Error(`read: ${raw} is a directory (use ls or tree)`)
-    const buf = readFileSync(abs)
+    const buf = await readFile(abs)
     if (buf.subarray(0, 8192).includes(0)) throw new Error(`read: ${raw} appears to be binary`)
     const text = buf.toString('utf8').replace(/\r\n/g, '\n')
     const lines = text === '' ? [] : (text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n'))
@@ -119,127 +119,314 @@ function clipped(line: string): string {
   return line.length > GREP_LINE_MAX ? `${line.slice(0, GREP_LINE_MAX)}…` : line
 }
 
+function globListArg(value: unknown): string[] {
+  if (typeof value === 'string' && value !== '') return [value]
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string' && v !== '')
+  return []
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 interface GrepState {
-  readonly pattern: RegExp
-  readonly include: RegExp | undefined
+  readonly testRegex: RegExp
+  readonly matchRegex: RegExp
+  readonly include: readonly RegExp[]
+  readonly exclude: readonly RegExp[]
+  readonly excludeDir: readonly RegExp[]
   readonly all: boolean
+  readonly invert: boolean
+  readonly count: boolean
+  readonly filesWithMatches: boolean
+  readonly filesWithoutMatch: boolean
+  readonly onlyMatching: boolean
+  readonly quiet: boolean
+  readonly noFilename: boolean
+  readonly maxCount: number | undefined
+  readonly before: number
+  readonly after: number
   readonly max: number
+  readonly text: boolean
+  readonly binaryFiles: 'binary' | 'without-match'
   readonly lines: string[]
+  matchedAny: boolean
+  listedAny: boolean
   truncated: boolean
   skippedUnreadable: number
+  stop: boolean
 }
 
-function grepFile(abs: string, rel: string, state: GrepState): boolean {
+function pushLine(state: GrepState, line: string): void {
+  if (state.lines.length >= state.max) {
+    state.truncated = true
+    state.stop = true
+    return
+  }
+  state.lines.push(line)
+}
+
+function matchPrefix(rel: string, lineNo: number, state: GrepState): string {
+  return state.noFilename ? `${lineNo}: ` : `${rel}:${lineNo}: `
+}
+
+function contextPrefix(rel: string, lineNo: number, state: GrepState): string {
+  return state.noFilename ? `${lineNo}- ` : `${rel}-${lineNo}- `
+}
+
+function emitContextGroups(rel: string, lines: readonly string[], selected: readonly number[], state: GrepState): void {
+  const groups: Array<[number, number]> = []
+  for (const idx of selected) {
+    const start = Math.max(0, idx - state.before)
+    const end = Math.min(lines.length - 1, idx + state.after)
+    const last = groups[groups.length - 1]
+    if (last !== undefined && start <= last[1] + 1) {
+      if (end > last[1]) last[1] = end
+    } else {
+      groups.push([start, end])
+    }
+  }
+  const selectedSet = new Set(selected)
+  for (let g = 0; g < groups.length; g += 1) {
+    if (g > 0) pushLine(state, '--')
+    if (state.stop) return
+    const [start, end] = groups[g]!
+    for (let i = start; i <= end; i += 1) {
+      const prefix = selectedSet.has(i) ? matchPrefix(rel, i + 1, state) : contextPrefix(rel, i + 1, state)
+      pushLine(state, `${prefix}${clipped(lines[i]!)}`)
+      if (state.stop) return
+    }
+  }
+}
+
+async function grepFile(abs: string, rel: string, state: GrepState): Promise<void> {
+  if (state.stop) return
   let st
   try {
-    st = statSync(abs)
+    st = await stat(abs)
   } catch {
     state.skippedUnreadable += 1
-    return false
+    return
   }
-  if (!st.isFile() || st.size > GREP_MAX_FILE_BYTES) return false
+  if (!st.isFile() || st.size > GREP_MAX_FILE_BYTES) return
   let buf: Buffer
   try {
-    buf = readFileSync(abs)
+    buf = await readFile(abs)
   } catch {
     state.skippedUnreadable += 1
-    return false
+    return
   }
-  if (buf.subarray(0, 8192).includes(0)) return false
-  const lines = buf.toString('utf8').replace(/\r\n/g, '\n').split('\n')
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!
-    if (!state.pattern.test(line)) continue
-    if (state.lines.length >= state.max) {
-      state.truncated = true
-      return true
+  if (!state.text && buf.subarray(0, 8192).includes(0)) {
+    if (state.binaryFiles === 'binary') {
+      const hit = buf.toString('utf8').split('\n').some((line) => state.testRegex.test(line))
+      if (hit) {
+        state.matchedAny = true
+        if (!state.quiet) pushLine(state, `Binary file ${rel} matches`)
+      }
     }
-    state.lines.push(`${rel}:${i + 1}: ${clipped(line)}`)
+    return
   }
-  return false
+  const lines = buf.toString('utf8').replace(/\r\n/g, '\n').split('\n')
+  const selected: number[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const hit = state.testRegex.test(lines[i]!)
+    if (hit !== state.invert) selected.push(i)
+    if (state.maxCount !== undefined && selected.length >= state.maxCount) break
+  }
+  if (selected.length > 0) state.matchedAny = true
+  if (state.quiet) {
+    if (state.matchedAny) state.stop = true
+    return
+  }
+  if (state.filesWithMatches) {
+    if (selected.length > 0) pushLine(state, rel)
+    return
+  }
+  if (state.filesWithoutMatch) {
+    if (selected.length === 0) {
+      state.listedAny = true
+      pushLine(state, rel)
+    }
+    return
+  }
+  if (state.count) {
+    pushLine(state, state.noFilename ? String(selected.length) : `${rel}:${selected.length}`)
+    return
+  }
+  if (!state.onlyMatching && (state.before > 0 || state.after > 0)) {
+    emitContextGroups(rel, lines, selected, state)
+    return
+  }
+  for (const i of selected) {
+    const line = lines[i]!
+    if (state.onlyMatching) {
+      if (state.invert) continue
+      state.matchRegex.lastIndex = 0
+      for (const m of line.matchAll(state.matchRegex)) {
+        if (m[0] === '') continue
+        pushLine(state, `${matchPrefix(rel, i + 1, state)}${clipped(m[0])}`)
+        if (state.stop) break
+      }
+    } else {
+      pushLine(state, `${matchPrefix(rel, i + 1, state)}${clipped(line)}`)
+    }
+    if (state.stop) return
+  }
 }
 
-function grepDir(dirAbs: string, dirRel: string, state: GrepState): boolean {
+async function grepDir(dirAbs: string, dirRel: string, state: GrepState): Promise<void> {
+  if (state.stop) return
   let entries
   try {
-    entries = readdirSync(dirAbs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
+    entries = (await readdir(dirAbs, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))
   } catch {
     state.skippedUnreadable += 1
-    return false
+    return
   }
   for (const e of entries) {
+    if (state.stop) return
     if (e.isSymbolicLink()) continue
     const childAbs = `${dirAbs}/${e.name}`
     const childRel = dirRel === '' ? e.name : `${dirRel}/${e.name}`
     if (e.isDirectory()) {
+      if (state.excludeDir.some((r) => r.test(e.name))) continue
       if (!state.all && GREP_SKIP_DIRS.has(e.name)) continue
-      if (grepDir(childAbs, childRel, state)) return true
+      await grepDir(childAbs, childRel, state)
       continue
     }
     if (!e.isFile()) continue
-    if (state.include !== undefined && !state.include.test(e.name)) continue
-    if (grepFile(childAbs, childRel, state)) return true
+    if (state.include.length > 0 && !state.include.some((r) => r.test(e.name))) continue
+    if (state.exclude.some((r) => r.test(e.name))) continue
+    await grepFile(childAbs, childRel, state)
   }
-  return false
 }
 
-/** grep：按正则搜文件内容（路径:行号: 行）；默认跳过 .git/node_modules/coverage/dist 与二进制 */
+/**
+ * grep：按 GNU grep 用法搜文件内容。
+ * 选项对齐原生 bash 习惯（-i/-v/-c/-l/-L/-o/-w/-x/-F/-E/-e/-m/-A/-B/-C/-h/-H/-q/-r/-n 等），
+ * 默认递归目录、输出 `path:line: text`；无命中退出码 1（原生 grep 语义），命中 0。
+ */
 export const GREP_CAPABILITY: SerenityCapability = {
   doc: {
     details:
-      'Search file contents under a path (default: the CCC root) with a JavaScript regular expression. '
-      + 'Output lines are `path:line: text`. Skips `.git`, `node_modules`, `coverage`, `dist` and binary files '
-      + 'unless `--all` is given. Pattern is a regex — quote it when it contains shell glob characters. '
-      + 'This replaces the host grep tool inside CCC sessions.',
+      'Search file contents (GNU grep-like usage). Recurses into directories by default and prints `path:line: text`. '
+      + 'Options: -i/--ignore-case, -v/--invert-match, -c/--count, -l/--files-with-matches, -L/--files-without-match, '
+      + '-o/--only-matching, -w/--word-regexp, -x/--line-regexp, -F/--fixed-strings, -E/-G (accepted; JS regex), '
+      + '-e/--regexp (repeatable; then all positionals are paths), -m/--max-count N (per file), '
+      + '-A/-B/-C N (context), -h/--no-filename, -H/--with-filename, -q/--quiet, -n/-r/-R/-I/-a/-s/-y accepted, '
+      + '--include G, --exclude G, --exclude-dir D (repeatable), --binary-files=binary|text|without-match, '
+      + '--max N (output cap, default 200), --all (also search .git/node_modules/coverage/dist). '
+      + 'Exit code: 0 when matched, 1 when no match. Skips .git/node_modules/coverage/dist and binary files by default. '
+      + 'Quote patterns/globs that contain shell glob characters.',
     parameters: {
-      pattern: { type: 'string', required: true, description: 'Regular expression (quote special characters)' },
+      pattern: { type: 'string', description: 'Regular expression (or list via -e)' },
       path: { type: 'string', description: 'File or directory to search (default: .)' },
-      include: { type: 'string', description: 'Only search files whose basename matches this glob (e.g. *.ts)' },
-      ignoreCase: { type: 'boolean', description: '-i: case-insensitive match' },
-      max: { type: 'number', description: `Max matches to print (default ${GREP_DEFAULT_MAX}, max ${GREP_MAX_LIMIT})` },
-      all: { type: 'boolean', description: '--all: do not skip .git/node_modules/coverage/dist' },
+      include: { type: 'string', description: '--include: only search files whose basename matches this glob' },
+      max: { type: 'number', description: `--max: max output lines (default ${GREP_DEFAULT_MAX}, max ${GREP_MAX_LIMIT})` },
     },
   },
-  run(args, env) {
-    const rawPattern = typeof args.pattern === 'string' ? args.pattern : ''
-    if (rawPattern === '') throw new Error('grep: <pattern> is required')
-    let pattern: RegExp
+  async run(args, env) {
+    const rawPatterns = Array.isArray(args.patterns)
+      ? args.patterns.filter((p): p is string => typeof p === 'string' && p !== '')
+      : typeof args.pattern === 'string' && args.pattern !== '' ? [args.pattern] : []
+    if (rawPatterns.length === 0) throw new Error('grep: <pattern> is required')
+    const ignoreCase = args.ignoreCase === true
+    const fixed = args.fixed === true
+    const word = args.word === true
+    const lineRegexp = args.lineRegexp === true
+    const sourceParts = rawPatterns.map((raw) => {
+      let src = fixed ? escapeRegExp(raw) : raw
+      if (word) src = `(?<![A-Za-z0-9_])(?:${src})(?![A-Za-z0-9_])`
+      if (lineRegexp) src = `^(?:${src})$`
+      return src
+    })
+    const source = sourceParts.length === 1 ? sourceParts[0]! : sourceParts.map((p) => `(?:${p})`).join('|')
+    const flags = ignoreCase ? 'i' : ''
+    let testRegex: RegExp
+    let matchRegex: RegExp
     try {
-      pattern = new RegExp(rawPattern, args.ignoreCase === true ? 'i' : '')
+      testRegex = new RegExp(source, flags)
+      matchRegex = new RegExp(source, `${flags}g`)
     } catch (err) {
       throw new Error(`grep: invalid regex: ${err instanceof Error ? err.message : String(err)}`)
     }
-    const includeRaw = typeof args.include === 'string' && args.include !== '' ? globToRegExp(args.include) : undefined
     const max = intArg(args, 'max', GREP_DEFAULT_MAX)
     if (!Number.isInteger(max) || max < 1 || max > GREP_MAX_LIMIT) {
       throw new Error(`grep: max must be an integer between 1 and ${GREP_MAX_LIMIT}`)
     }
-    const targetRaw = typeof args.path === 'string' && args.path !== '' ? args.path : '.'
-    const targetAbs = resolveInside(env.root, targetRaw)
-    let st
-    try {
-      st = statSync(targetAbs)
-    } catch {
-      throw new Error(`grep: path not found: ${targetRaw}`)
+    const maxCountRaw = args.maxCount
+    if (maxCountRaw !== undefined && (typeof maxCountRaw !== 'number' || !Number.isInteger(maxCountRaw) || maxCountRaw < 0)) {
+      throw new Error('grep: maxCount must be a non-negative integer')
     }
+    const before = intArg(args, 'beforeContext', 0)
+    const after = intArg(args, 'afterContext', 0)
+    if (!Number.isInteger(before) || before < 0 || !Number.isInteger(after) || after < 0) {
+      throw new Error('grep: context counts must be non-negative integers')
+    }
+    const rawPaths = Array.isArray(args.paths)
+      ? args.paths.filter((p): p is string => typeof p === 'string' && p !== '')
+      : typeof args.path === 'string' && args.path !== '' ? [args.path] : []
+    const paths = rawPaths.length > 0 ? rawPaths : ['.']
+    const absoluteTargets: Array<{ abs: string; rel: string; isDir: boolean }> = []
+    for (const p of paths) {
+      const abs = resolveInside(env.root, p)
+      let st
+      try {
+        st = await stat(abs)
+      } catch {
+        throw new Error(`grep: path not found: ${p}`)
+      }
+      absoluteTargets.push({ abs, rel: relPath(env.root, abs), isDir: st.isDirectory() })
+    }
+    const binaryFiles = args.binaryFiles === 'binary' ? 'binary' : 'without-match'
     const state: GrepState = {
-      pattern,
-      include: includeRaw,
+      testRegex,
+      matchRegex,
+      include: globListArg(args.include).map(globToRegExp),
+      exclude: globListArg(args.exclude).map(globToRegExp),
+      excludeDir: globListArg(args.excludeDir).map(globToRegExp),
       all: args.all === true,
+      invert: args.invertMatch === true,
+      count: args.count === true,
+      filesWithMatches: args.filesWithMatches === true,
+      filesWithoutMatch: args.filesWithoutMatch === true,
+      onlyMatching: args.onlyMatching === true,
+      quiet: args.quiet === true,
+      noFilename: args.noFilename === true,
+      maxCount: typeof maxCountRaw === 'number' ? maxCountRaw : undefined,
+      before,
+      after,
       max,
+      text: args.text === true,
+      binaryFiles,
       lines: [],
+      matchedAny: false,
+      listedAny: false,
       truncated: false,
       skippedUnreadable: 0,
+      stop: false,
     }
-    if (st.isDirectory()) {
-      grepDir(targetAbs, relPath(env.root, targetAbs) === '.' ? '' : relPath(env.root, targetAbs), state)
-    } else if (includeRaw === undefined || includeRaw.test(basename(targetAbs))) {
-      grepFile(targetAbs, relPath(env.root, targetAbs), state)
+    for (const t of absoluteTargets) {
+      if (state.stop) break
+      if (t.isDir) {
+        await grepDir(t.abs, t.rel === '.' ? '' : t.rel, state)
+      } else {
+        const base = basename(t.abs)
+        if (state.include.length > 0 && !state.include.some((r) => r.test(base))) continue
+        if (state.exclude.some((r) => r.test(base))) continue
+        await grepFile(t.abs, t.rel, state)
+      }
     }
-    const out = state.lines.length > 0 ? [...state.lines] : ['(no matches)']
-    if (state.truncated) out.push(`... (stopped at --max ${max}; narrow the pattern or path)`)
-    if (state.skippedUnreadable > 0) out.push(`(grep: skipped ${state.skippedUnreadable} unreadable paths)`)
-    return out.join('\n')
+    const lines = [...state.lines]
+    if (!state.quiet && lines.length === 0) lines.push('(no matches)')
+    if (state.truncated) lines.push(`... (stopped at --max ${max}; narrow the pattern or path)`)
+    if (state.skippedUnreadable > 0 && args.noMessages !== true) {
+      lines.push(`(grep: skipped ${state.skippedUnreadable} unreadable paths)`)
+    }
+    const exitCode = state.filesWithoutMatch
+      ? (state.listedAny ? 0 : 1)
+      : (state.matchedAny ? 0 : 1)
+    return { __exit: exitCode, text: lines.join('\n') }
   },
 }
 
@@ -264,7 +451,7 @@ export const READ_IMAGE_CAPABILITY: SerenityCapability = {
     }
     let st
     try {
-      st = statSync(abs)
+      st = await stat(abs)
     } catch {
       throw new Error(`read_image: file not found: ${raw}`)
     }
@@ -272,7 +459,7 @@ export const READ_IMAGE_CAPABILITY: SerenityCapability = {
     if (st.size > READ_IMAGE_MAX_BYTES) {
       throw new Error(`read_image: file too large (${st.size} bytes > ${READ_IMAGE_MAX_BYTES})`)
     }
-    const bytes = readFileSync(abs)
+    const bytes = await readFile(abs)
     const rel = relPath(env.root, abs)
     const res = await resolveAttachmentImage(env.ctx, env.exec, bytes, basename(abs), {
       fallbackDir: null,
@@ -373,10 +560,10 @@ interface GlobState {
 }
 
 /** 递归收集文件（跳过符号链接与 VCS 元数据目录；隐藏/被忽略的文件照收，对齐宿主 glob 语义） */
-function globWalk(dirAbs: string, rootRel: string, searchRel: string, state: GlobState): void {
+async function globWalk(dirAbs: string, rootRel: string, searchRel: string, state: GlobState): Promise<void> {
   let entries
   try {
-    entries = readdirSync(dirAbs, { withFileTypes: true })
+    entries = await readdir(dirAbs, { withFileTypes: true })
   } catch {
     return
   }
@@ -387,7 +574,7 @@ function globWalk(dirAbs: string, rootRel: string, searchRel: string, state: Glo
     const childSearchRel = searchRel === '' ? e.name : `${searchRel}/${e.name}`
     if (e.isDirectory()) {
       if (GLOB_VCS_DIRS.has(e.name)) continue
-      globWalk(childAbs, childRootRel, childSearchRel, state)
+      await globWalk(childAbs, childRootRel, childSearchRel, state)
       continue
     }
     if (!e.isFile()) continue
@@ -395,7 +582,7 @@ function globWalk(dirAbs: string, rootRel: string, searchRel: string, state: Glo
     if (!state.regex.test(target)) continue
     let mtimeMs = 0
     try {
-      mtimeMs = statSync(childAbs).mtimeMs
+      mtimeMs = (await stat(childAbs)).mtimeMs
     } catch {
       /* 读不到 mtime 就按 0 排（仍可列出） */
     }
@@ -417,14 +604,14 @@ export const GLOB_CAPABILITY: SerenityCapability = {
       path: { type: 'string', description: 'Directory to search in (default: the CCC root)' },
     },
   },
-  run(args, env) {
+  async run(args, env) {
     const pattern = typeof args.pattern === 'string' ? args.pattern.trim() : ''
     if (pattern === '') throw new Error('glob: <pattern> is required')
     const targetRaw = typeof args.path === 'string' && args.path !== '' ? args.path : '.'
     const targetAbs = resolveInside(env.root, targetRaw)
     let st
     try {
-      st = statSync(targetAbs)
+      st = await stat(targetAbs)
     } catch {
       throw new Error(`glob: path not found: ${targetRaw}`)
     }
@@ -435,7 +622,7 @@ export const GLOB_CAPABILITY: SerenityCapability = {
       baseOnly: !pattern.includes('/'),
       items: [],
     }
-    globWalk(targetAbs, rootRel === '.' ? '' : rootRel, '', state)
+    await globWalk(targetAbs, rootRel === '.' ? '' : rootRel, '', state)
     const all = [...state.items].sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel))
     if (all.length === 0) return '(no matches)'
     const shown = all.slice(0, GLOB_MAX_RESULTS)

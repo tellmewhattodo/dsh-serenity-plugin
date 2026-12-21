@@ -45,6 +45,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import {
+  readdir as readdirAsync,
+  readFile as readFileAsync,
+  stat as statAsync,
+} from 'node:fs/promises'
 import { join, basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { pathInside } from '../kernel/ccc.js'
 import { localDate, localDateTimeMinutes } from '../kernel/time.js'
@@ -53,6 +58,7 @@ import { readTrajectoryFile } from './policy/files.js'
 //    反向 import 会成环。`bind-file.ts` 是**零依赖层**（只用 node:fs / node:path），
 //    正是为了"谁 import 它都不会成环"而设计的。
 import { readBindDeclaration } from './bind-file.js'
+import { readBindDeclarationAsync, readTrajectoryFileAsync } from './read-async.js'
 
 /**
  * `cognitive_trajectory` 工具的动作集合（v1.33，S142 §32 用户裁决后的收敛结果）。
@@ -250,6 +256,41 @@ function readAllSessions(sessionsDir: string): SessionEntry[] {
   }
 }
 
+async function readSessionEntryAsync(dirPath: string): Promise<SessionEntry | null> {
+  try {
+    const st = await statAsync(dirPath)
+    if (!st.isDirectory()) return null
+    const dirName = basename(dirPath)
+    const mdPath = join(dirPath, SESSION_MD)
+    let hasSessionMd = false
+    try {
+      hasSessionMd = (await statAsync(mdPath)).isFile()
+    } catch {
+      /* 无 SESSION.md = hasSessionMd false */
+    }
+    return { dirName, path: dirPath, mtime: st.mtime, status: { hasSessionMd } }
+  } catch {
+    return null
+  }
+}
+
+async function readAllSessionsAsync(sessionsDir: string): Promise<SessionEntry[]> {
+  let dirents
+  try {
+    dirents = await readdirAsync(sessionsDir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const out: SessionEntry[] = []
+  for (const e of dirents) {
+    if (!e.isDirectory()) continue
+    if (e.name.startsWith('_') || e.name.startsWith('.')) continue
+    const s = await readSessionEntryAsync(join(sessionsDir, e.name))
+    if (s !== null) out.push(s)
+  }
+  return out.sort((a, b) => b.mtime.getTime() - a.mtime.getTime())
+}
+
 // ── 轨迹编码（code）：目录名固定位置的唯一标识 ──────────────────────────────
 //
 // 🔴 owner 2026-10-19（轨迹约束 重做令，逐字）：「**认知轨迹固定唯一标识规则，固定为目录中的固定位置编码**；
@@ -441,6 +482,25 @@ export function readTrajectoryUid(sessionPath: string): string | null {
     return isValidUid(raw) ? raw : null
   } catch {
     return null // 无该文件 = 未设定（常态，不是错误）
+  }
+}
+
+export async function readTrajectoryUidAsync(sessionPath: string): Promise<string | null> {
+  try {
+    const decl = await readTrajectoryFileAsync(sessionPath)
+    const fromJson = decl?.data?.['uid']
+    if (typeof fromJson === 'string') {
+      const trimmed = fromJson.trim()
+      if (isValidUid(trimmed)) return trimmed
+    }
+  } catch {
+    /* 声明面读不动 ⇒ 回落独立文件（不抛：本函数在每一次 findSession 里） */
+  }
+  try {
+    const raw = (await readFileAsync(join(sessionPath, UID_FILENAME), 'utf-8')).trim()
+    return isValidUid(raw) ? raw : null
+  } catch {
+    return null
   }
 }
 
@@ -1116,6 +1176,29 @@ export function listActiveTrajectories(
   })
 }
 
+export async function listActiveTrajectoriesAsync(
+  root: string,
+  alive?: (sessionId: string) => boolean,
+): Promise<TrajectorySummary[]> {
+  const now = Date.now()
+  const sessions = await readAllSessionsAsync(sessionsRoot(root))
+  const out: TrajectorySummary[] = []
+  for (const s of sessions) {
+    const decl = await readBindDeclarationAsync(s.path)
+    const carrierSessionId = decl?.sessionId ?? null
+    out.push({
+      dirName: s.dirName,
+      sessionId: extractSessionId(s.dirName),
+      uid: await readTrajectoryUidAsync(s.path),
+      ageDays: ageDaysOf(s.dirName, s.mtime, now),
+      hasSessionMd: s.status.hasSessionMd,
+      carrierSessionId,
+      carrierAlive: carrierSessionId === null ? false : probeAlive(alive, carrierSessionId),
+    })
+  }
+  return out
+}
+
 /**
  * 调判活探针，**把异常与"缺省"都映射成 `null`**（未知）而不是 `false`（死）。
  *
@@ -1170,14 +1253,26 @@ export const TRAJECTORY_NAME_FILENAME = 'name.md'
  */
 export function readTrajectoryName(root: string, dirName: string): string | null {
   try {
-    const raw = readFileSync(join(sessionsRoot(root), dirName, TRAJECTORY_NAME_FILENAME), 'utf-8')
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim()
-      if (trimmed === '') continue
-      const name = trimmed.replace(/^#{1,6}\s+/, '').trim()
-      if (name !== '') return name
-    }
+    return parseTrajectoryNameText(readFileSync(join(sessionsRoot(root), dirName, TRAJECTORY_NAME_FILENAME), 'utf-8'))
+  } catch {
     return null
+  }
+}
+
+function parseTrajectoryNameText(raw: string): string | null {
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed === '') continue
+    const name = trimmed.replace(/^#{1,6}\s+/, '').trim()
+    if (name !== '') return name
+  }
+  return null
+}
+
+export async function readTrajectoryNameAsync(root: string, dirName: string): Promise<string | null> {
+  try {
+    const raw = await readFileAsync(join(sessionsRoot(root), dirName, TRAJECTORY_NAME_FILENAME), 'utf-8')
+    return parseTrajectoryNameText(raw)
   } catch {
     return null
   }
@@ -1189,6 +1284,10 @@ export function readTrajectoryName(root: string, dirName: string): string | null
  */
 export function trajectoryDisplayName(root: string, dirName: string): string {
   return readTrajectoryName(root, dirName) ?? trajectoryNameOf(dirName)
+}
+
+export async function trajectoryDisplayNameAsync(root: string, dirName: string): Promise<string> {
+  return (await readTrajectoryNameAsync(root, dirName)) ?? trajectoryNameOf(dirName)
 }
 
 /** 轨迹显示名上限（与侧边栏单行可读长度对齐；超长会挤掉代号与时间） */
@@ -1233,12 +1332,28 @@ export function trajectoryMkdirRefusal(root: string, target: string): string | n
  * 真实存在且是目录。不命中 ⇒ `null`（调用方回 404，⛔ 不猜模糊匹配）。
  */
 export function activeTrajectoryDirPath(root: string, dirName: string): string | null {
+  const dir = activeTrajectoryDirPathCandidate(root, dirName)
+  if (dir === null) return null
+  try {
+    if (!statSync(dir).isDirectory()) return null
+  } catch {
+    return null
+  }
+  return dir
+}
+
+function activeTrajectoryDirPathCandidate(root: string, dirName: string): string | null {
   if (typeof dirName !== 'string' || dirName === '') return null
   if (dirName.includes('/') || dirName.includes('\\') || dirName === '.' || dirName === '..') return null
   if (dirName.startsWith('_') || dirName.startsWith('.')) return null
-  const dir = join(sessionsRoot(root), dirName)
+  return join(sessionsRoot(root), dirName)
+}
+
+export async function activeTrajectoryDirPathAsync(root: string, dirName: string): Promise<string | null> {
+  const dir = activeTrajectoryDirPathCandidate(root, dirName)
+  if (dir === null) return null
   try {
-    if (!statSync(dir).isDirectory()) return null
+    if (!(await statAsync(dir)).isDirectory()) return null
   } catch {
     return null
   }

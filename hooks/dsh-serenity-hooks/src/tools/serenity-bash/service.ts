@@ -16,7 +16,7 @@ import { trajectoryConstraintForSession, trajectoryCodeForSession, type Trajecto
 import { isImWiredTrajectory } from '../../im/channels.js'
 import { trajectoryMkdirRefusal } from '../../trajectory/core.js'
 import { decideGuard } from '../../seams/guards.js'
-import { runCcFs, type CcFsArgs } from '../fs/service.js'
+import { runCcFs, runCcFsAsync, type CcFsArgs } from '../fs/service.js'
 import { parseSerenityBash } from './parse.js'
 import { pathOperandsOf, translateCall, type SerenityBashIr } from './translate.js'
 import { planSerenityCommand, type SerenityCommandPlan } from './plan.js'
@@ -67,7 +67,7 @@ export interface SerenityBashRunOptions {
 /** 原生命令执行器：把一条已规划好的命令交给能力执行，返回给模型看的文本与可选图片（index.ts 注入） */
 export type SerenityBashCommandRunner = (
   plan: SerenityCommandPlan,
-) => Promise<string | { text: string; image?: AttachmentImage | null }>
+) => Promise<string | { text: string; image?: AttachmentImage | null; exitCode?: number }>
 
 /** 单条命令的输出渲染：与 dsh-tool-bash 的 renderResult 同形（stdout → [stderr] 段 → 标记行） */
 function renderSingleOutcome(outcome: { stdout: string; stderr: string; exitCode: number }): string {
@@ -463,22 +463,30 @@ function preflight(
   return { prepared }
 }
 
-/** 内建文件命令：路径操作数已在 preflight 过守卫（`run.checked`），这里只落 `runCcFs` */
-function executeFs(run: PreparedRun): SerenityBashOutcome {
+type FsPlan =
+  | { outcome: SerenityBashOutcome }
+  | { ccfs: CcFsArgs; root: string; ir: SerenityBashIr }
+
+/** 内建文件命令的参数装配（路径操作数已在 preflight 过守卫）；同步/异步执行器共用 */
+function planFs(run: PreparedRun): FsPlan {
   const { root, baseRel, ir, checked } = run
-  if (checked === undefined) return fail('UNSUPPORTED_COMMAND: unreachable', 127)
+  if (checked === undefined) return { outcome: fail('UNSUPPORTED_COMMAND: unreachable', 127) }
   const rel = (value: string): string => checked.get(value)!
 
-  if (ir.op === 'list') return executeList(run, rel)
+  if (ir.op === 'list') return { outcome: executeList(run, rel) }
 
   let ccfs: CcFsArgs
   switch (ir.op) {
     case 'resolve':
       ccfs = { action: 'resolve', path: rel(ir.target) }
       break
-    case 'exists':
-      ccfs = { action: 'exists', path: rel(ir.target) }
-      break
+    case 'exists': {
+      const abs = resolve(root, rel(ir.target))
+      let ok = existsSync(abs)
+      if (ok && ir.kind === 'f') ok = statSync(abs).isFile()
+      if (ok && ir.kind === 'd') ok = statSync(abs).isDirectory()
+      return { outcome: normaliseOutput(ir, ok ? 'true' : 'false', root) }
+    }
     case 'tree':
       ccfs = {
         action: 'tree',
@@ -496,7 +504,7 @@ function executeFs(run: PreparedRun): SerenityBashOutcome {
         for (let i = 0; i < rels.length; i += 1) {
           const abs = resolve(root, rels[i]!)
           if (!existsSync(dirname(abs))) {
-            return fail(`COMMAND_FAILED: mkdir: parent directory does not exist: ${ir.targets[i]!} (use -p)`, 1)
+            return { outcome: fail(`COMMAND_FAILED: mkdir: parent directory does not exist: ${ir.targets[i]!} (use -p)`, 1) }
           }
         }
       }
@@ -527,20 +535,41 @@ function executeFs(run: PreparedRun): SerenityBashOutcome {
         path: ir.target === undefined ? baseRel : rel(ir.target),
         pattern: ir.pattern,
         ...(ir.maxDepth === undefined ? {} : { maxDepth: ir.maxDepth }),
+        ...(ir.type === undefined ? {} : { type: ir.type }),
+        ...(ir.caseInsensitive === true ? { caseInsensitive: true } : {}),
         absolute: ir.absolute,
       }
       break
     default:
-      return fail('UNSUPPORTED_COMMAND: unreachable', 127)
+      return { outcome: fail('UNSUPPORTED_COMMAND: unreachable', 127) }
   }
+  return { ccfs, root, ir }
+}
 
+/** 内建文件命令（同步入口）：路径操作数已在 preflight 过守卫（`run.checked`），这里只落 `runCcFs` */
+function executeFs(run: PreparedRun): SerenityBashOutcome {
+  const p = planFs(run)
+  if ('outcome' in p) return p.outcome
   let value: unknown
   try {
-    value = runCcFs(root, ccfs)
+    value = runCcFs(p.root, p.ccfs)
   } catch (error) {
     return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
   }
-  return normaliseOutput(ir, value, root)
+  return normaliseOutput(p.ir, value, p.root)
+}
+
+/** 内建文件命令（异步入口，真实工具路径）：重 IO 动作走 runCcFsAsync，不阻塞宿主事件循环 */
+async function executeFsAsync(run: PreparedRun): Promise<SerenityBashOutcome> {
+  const p = planFs(run)
+  if ('outcome' in p) return p.outcome
+  let value: unknown
+  try {
+    value = await runCcFsAsync(p.root, p.ccfs)
+  } catch (error) {
+    return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
+  }
+  return normaliseOutput(p.ir, value, p.root)
 }
 
 function listEntries(root: string, relPath: string): ListEntryLite[] {
@@ -646,7 +675,7 @@ export async function runSerenityBashAsync(
       continue
     }
     if (step.kind === 'fs') {
-      entries.push({ command: step.command, outcome: executeFs(step.run) })
+      entries.push({ command: step.command, outcome: await executeFsAsync(step.run) })
       continue
     }
     let outcome: SerenityBashOutcome
@@ -654,12 +683,13 @@ export async function runSerenityBashAsync(
       const result = await runCommand(step.plan)
       const text = typeof result === 'string' ? result : result.text
       const image = typeof result === 'string' ? null : (result.image ?? null)
+      const exitCode = typeof result === 'string' ? 0 : (result.exitCode ?? 0)
       const body = text.length === 0 || text.endsWith('\n') ? text : `${text}\n`
       outcome = {
         // 内部方法文档（praxis）不截断：截了就只能读尾部，EAP 这类整篇方法要读全（owner 2026-12-16）
         stdout: isUncappedCommand(step.plan.command) ? body : capStream(body, step.run.root, 'stdout'),
         stderr: '',
-        exitCode: 0,
+        exitCode,
         ...(image === null ? {} : { image }),
       }
     } catch (error) {

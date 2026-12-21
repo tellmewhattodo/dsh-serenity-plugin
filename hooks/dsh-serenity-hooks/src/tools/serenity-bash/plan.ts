@@ -8,6 +8,7 @@ import { parseArgs } from './translate.js'
 import { SERENITY_BASH_COMMAND_NAMES } from './registry.js'
 import { SLOT_ACTIONS } from '../../browser/actions.js'
 import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
+import { NATIVE_GIT_SUBCOMMANDS } from '../git/native.js'
 
 export interface SerenityCommandPlan {
   /** 原生命令名（与 `native.ts` 的 SERENITY_CAPABILITIES 键同名） */
@@ -39,6 +40,62 @@ function parseIntStrict(value: string): number | null {
   const n = Number(value)
   return Number.isSafeInteger(n) ? n : null
 }
+
+/** grep 数值选项：返回数字 / undefined（未给）/ 错误串（给了但不合法） */
+function grepNumFlag(
+  flags: Map<string, string | true>,
+  names: readonly string[],
+  label: string,
+  min: number,
+  max: number,
+): number | undefined | string {
+  let raw: string | undefined
+  for (const name of names) {
+    const v = strFlag(flags, name)
+    if (v !== undefined) raw = v
+  }
+  if (raw === undefined) return undefined
+  const n = parseIntStrict(raw)
+  if (n === null || n < min || n > max) {
+    return `${label} must be an integer between ${min} and ${max} (got: ${raw})`
+  }
+  return n
+}
+
+/** grep 选项表：与 GNU grep 同名的常用选项（-E/-G/-n/-r/-H/-I 等为已接受的对齐项） */
+const GREP_BOOL_FLAGS = [
+  '-i', '--ignore-case', '-y',
+  '-v', '--invert-match',
+  '-c', '--count',
+  '-l', '--files-with-matches',
+  '-L', '--files-without-match',
+  '-n', '--line-number',
+  '-r', '-R', '--recursive', '--dereference-recursive',
+  '-h', '--no-filename',
+  '-H', '--with-filename',
+  '-q', '--quiet', '--silent',
+  '-o', '--only-matching',
+  '-w', '--word-regexp',
+  '-x', '--line-regexp',
+  '-E', '--extended-regexp',
+  '-F', '--fixed-strings',
+  '-G', '--basic-regexp',
+  '-a', '--text',
+  '-I',
+  '-s', '--no-messages',
+  '--all',
+] as const
+
+const GREP_VALUE_FLAGS = [
+  '-m', '--max-count',
+  '-A', '--after-context',
+  '-B', '--before-context',
+  '-C', '--context',
+  '--max',
+  '--binary-files',
+] as const
+
+const GREP_REPEAT_FLAGS = ['-e', '--regexp', '--include', '--exclude', '--exclude-dir'] as const
 
 const DASHBOARD_ACTIONS = ['health', 'time', 'diag'] as const
 const PRAXIS_SECTIONS = ['eap', 'neat', 'cce', 'ontology'] as const
@@ -87,7 +144,8 @@ function knownSubcommandsOf(command: string): readonly string[] | null {
     case 'dashboard': return DASHBOARD_ACTIONS
     case 'praxis': return PRAXIS_SECTIONS
     case 'ontology': return ONTOLOGY_COMMANDS
-    case 'git': return GIT_ACTIONS
+    case 'container_git': return GIT_ACTIONS
+    case 'git': return NATIVE_GIT_SUBCOMMANDS
     case 'localstore': return LOCALSTORE_ACTIONS
     case 'skill': return SKILL_ACTIONS
     case 'trajectory': return TRAJECTORY_ACTIONS
@@ -167,38 +225,38 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         },
       }
     }
-    // ── git ──────────────────────────────────────────────────────────────────
-    case 'git': {
+    // ── container_git（CCC 仓库操作；原 `git` 命令；2026-12-21 owner 令改名） ──────
+    case 'container_git': {
       const sub = args[0]
-      if (sub === undefined) return invalid('git: usage: git <status|log|diff|commit|push|pull> ...')
+      if (sub === undefined) return invalid('container_git: usage: container_git <status|log|diff|commit|push|pull> ...')
       if (!(GIT_ACTIONS as readonly string[]).includes(sub)) {
-        return invalid(`git: unknown subcommand: ${sub} (status|log|diff|commit|push|pull)`)
+        return invalid(`container_git: unknown subcommand: ${sub} (status|log|diff|commit|push|pull)`)
       }
       const rest = args.slice(1)
       switch (sub) {
         case 'status': {
           const p = parseArgs(rest, { bool: ['--short'] })
-          if (typeof p === 'string') return invalid(`git status: ${p}`)
-          if (p.positional.length > 0) return invalid('git status: usage: git status [--short]')
+          if (typeof p === 'string') return invalid(`container_git status: ${p}`)
+          if (p.positional.length > 0) return invalid('container_git status: usage: container_git status [--short]')
           const a: Record<string, unknown> = { action: 'status' }
           if (p.flags.has('--short')) a.short = true
-          return { ok: true, plan: { command: 'git', args: a, guardPaths: [], subcommand: 'status' } }
+          return { ok: true, plan: { command: 'container_git', args: a, guardPaths: [], subcommand: 'status' } }
         }
         case 'log': {
           const p = parseArgs(rest, { value: ['-n'] })
-          if (typeof p === 'string') return invalid(`git log: ${p}`)
-          if (p.positional.length > 1) return invalid('git log: usage: git log [n] | git log -n <n>')
+          if (typeof p === 'string') return invalid(`container_git log: ${p}`)
+          if (p.positional.length > 1) return invalid('container_git log: usage: container_git log [n] | container_git log -n <n>')
           let count: number | undefined
           const rawN = strFlag(p.flags, '-n') ?? p.positional[0]
           if (rawN !== undefined) {
             const n = parseIntStrict(rawN)
-            if (n === null) return invalid(`git log: count must be an integer (got: ${rawN})`)
+            if (n === null) return invalid(`container_git log: count must be an integer (got: ${rawN})`)
             count = n
           }
           return {
             ok: true,
             plan: {
-              command: 'git',
+              command: 'container_git',
               args: count === undefined ? { action: 'log' } : { action: 'log', count },
               guardPaths: [],
               subcommand: 'log',
@@ -207,47 +265,84 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         }
         case 'diff': {
           const p = parseArgs(rest, { bool: ['--staged'], value: ['--ref'] })
-          if (typeof p === 'string') return invalid(`git diff: ${p}`)
-          if (p.positional.length > 1) return invalid('git diff: usage: git diff [path] [--staged] [--ref R]')
+          if (typeof p === 'string') return invalid(`container_git diff: ${p}`)
+          if (p.positional.length > 1) return invalid('container_git diff: usage: container_git diff [path] [--staged] [--ref R]')
           const path = p.positional[0]
           const ref = strFlag(p.flags, '--ref')
           const a: Record<string, unknown> = { action: 'diff' }
           if (path !== undefined) a.path = path
           if (p.flags.has('--staged')) a.staged = true
           if (ref !== undefined) a.ref = ref
-          return { ok: true, plan: { command: 'git', args: a, guardPaths: [], subcommand: 'diff' } }
+          return { ok: true, plan: { command: 'container_git', args: a, guardPaths: [], subcommand: 'diff' } }
         }
         case 'commit': {
           const p = parseArgs(rest, { bool: ['--no-push'], value: ['-m', '--message'] })
-          if (typeof p === 'string') return invalid(`git commit: ${p}`)
+          if (typeof p === 'string') return invalid(`container_git commit: ${p}`)
           const message = strFlag(p.flags, '-m') ?? strFlag(p.flags, '--message')
-          if (message === undefined || message.trim() === '') return invalid('git commit: -m <message> is required')
+          if (message === undefined || message.trim() === '') return invalid('container_git commit: -m <message> is required')
           const paths = p.positional
           const a: Record<string, unknown> = { action: 'commit', message }
           if (p.flags.has('--no-push')) a.noPush = true
           if (paths.length > 0) a.paths = paths
           return {
             ok: true,
-            plan: { command: 'git', args: a, writeAction: 'git commit', guardPaths: paths, subcommand: 'commit' },
+            plan: { command: 'container_git', args: a, writeAction: 'container_git commit', guardPaths: paths, subcommand: 'commit' },
           }
         }
         case 'push':
         case 'pull': {
-          if (rest.length > 0) return invalid(`git ${sub}: takes no arguments`)
+          if (rest.length > 0) return invalid(`container_git ${sub}: takes no arguments`)
           return {
             ok: true,
             plan: {
-              command: 'git',
+              command: 'container_git',
               args: { action: sub },
-              writeAction: `git ${sub}`,
+              writeAction: `container_git ${sub}`,
               guardPaths: [],
               subcommand: sub,
             },
           }
         }
         default:
-          return invalid(`git: unsupported subcommand: ${sub}`)
+          return invalid(`container_git: unsupported subcommand: ${sub}`)
       }
+    }
+    // ── git（通用只读原生 git；2026-12-21 owner 令） ─────────────────────────────
+    case 'git': {
+      if (args.length === 0) {
+        return invalid("git: usage: git [-C <path>] <status|log|diff|show|branch|rev-parse|...> [git args...] (run `help git`)")
+      }
+      const guardPaths: string[] = []
+      let cwdRel = ''
+      let i = 0
+      while (i < args.length) {
+        const a = args[i]!
+        if (a === '-C') {
+          const p = args[i + 1]
+          if (p === undefined || p === '') return invalid('git: -C requires a path')
+          cwdRel = cwdRel === '' ? p : (p.startsWith('/') ? p : `${cwdRel}/${p}`)
+          guardPaths.push(cwdRel)
+          i += 2
+          continue
+        }
+        if (a === '-c') {
+          if (args[i + 1] === undefined) return invalid('git: -c requires key=value')
+          i += 2
+          continue
+        }
+        if (a === '--no-pager' || a === '--no-color' || a === '--paginate') {
+          i += 1
+          continue
+        }
+        break
+      }
+      const sub = args[i]
+      if (sub === undefined) return invalid('git: missing subcommand (run `help git`)')
+      if (sub.startsWith('-')) return invalid(`git: unsupported global option: ${sub}`)
+      if (!(NATIVE_GIT_SUBCOMMANDS as readonly string[]).includes(sub)) {
+        return invalid(`git: subcommand "${sub}" is not supported (read-only git commands only; use container_git for CCC repo write ops)`)
+      }
+      return { ok: true, plan: { command: 'git', args: { argv: args }, guardPaths, subcommand: sub } }
     }
     // ── msm ──────────────────────────────────────────────────────────────────
     case 'msm': {
@@ -547,26 +642,82 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       return { ok: true, plan: { command: 'read', args: a, guardPaths: [path], subcommand: '(read)' } }
     }
     case 'grep': {
-      const p = parseArgs(args, { bool: ['-i', '--ignore-case', '--all'], value: ['--include', '--max'] })
+      const p = parseArgs(args, {
+        bool: GREP_BOOL_FLAGS,
+        value: GREP_VALUE_FLAGS,
+        repeat: GREP_REPEAT_FLAGS,
+      })
       if (typeof p === 'string') return invalid(`grep: ${p}`)
-      if (p.positional.length < 1 || p.positional.length > 2) {
-        return invalid('grep: usage: grep <pattern> [path] [--include <glob>] [-i] [--max <n>] [--all]')
+      const ePatterns = [...(p.repeated.get('-e') ?? []), ...(p.repeated.get('--regexp') ?? [])]
+      let pattern: string | undefined
+      let patterns: string[] | undefined
+      let pathArgs: string[]
+      if (ePatterns.length > 0) {
+        patterns = ePatterns
+        pathArgs = p.positional
+      } else {
+        if (p.positional.length === 0 || p.positional[0] === '') {
+          return invalid("grep: usage: grep [OPTIONS] '<pattern>' [path...] (run `help grep`)")
+        }
+        pattern = p.positional[0]!
+        pathArgs = p.positional.slice(1)
       }
-      const pattern = p.positional[0]!
-      const path = p.positional[1]
-      const a: Record<string, unknown> = { pattern }
-      if (path !== undefined) a.path = path
-      const include = strFlag(p.flags, '--include')
-      if (include !== undefined) a.include = include
-      const rawMax = strFlag(p.flags, '--max')
-      if (rawMax !== undefined) {
-        const n = parseIntStrict(rawMax)
-        if (n === null || n < 1 || n > 1000) return invalid(`grep: --max must be an integer between 1 and 1000 (got: ${rawMax})`)
-        a.max = n
-      }
-      if (p.flags.has('-i') || p.flags.has('--ignore-case')) a.ignoreCase = true
+      const a: Record<string, unknown> = {}
+      if (patterns !== undefined) a.patterns = patterns
+      else a.pattern = pattern
+      if (pathArgs.length === 1) a.path = pathArgs[0]
+      else if (pathArgs.length > 1) a.paths = pathArgs
+      const includes = p.repeated.get('--include') ?? []
+      if (includes.length === 1) a.include = includes[0]
+      else if (includes.length > 1) a.include = includes
+      const excludes = p.repeated.get('--exclude') ?? []
+      if (excludes.length > 0) a.exclude = excludes
+      const excludeDirs = p.repeated.get('--exclude-dir') ?? []
+      if (excludeDirs.length > 0) a.excludeDir = excludeDirs
+
+      const hasAny = (names: readonly string[]): boolean => names.some((n) => p.flags.has(n))
+      if (hasAny(['-i', '--ignore-case', '-y'])) a.ignoreCase = true
+      if (hasAny(['-v', '--invert-match'])) a.invertMatch = true
+      if (hasAny(['-c', '--count'])) a.count = true
+      if (hasAny(['-l', '--files-with-matches'])) a.filesWithMatches = true
+      if (hasAny(['-L', '--files-without-match'])) a.filesWithoutMatch = true
+      if (hasAny(['-o', '--only-matching'])) a.onlyMatching = true
+      if (hasAny(['-q', '--quiet', '--silent'])) a.quiet = true
+      if (hasAny(['-h', '--no-filename'])) a.noFilename = true
+      if (hasAny(['-w', '--word-regexp'])) a.word = true
+      if (hasAny(['-x', '--line-regexp'])) a.lineRegexp = true
+      if (hasAny(['-F', '--fixed-strings'])) a.fixed = true
+      if (hasAny(['-a', '--text'])) a.text = true
+      if (hasAny(['-s', '--no-messages'])) a.noMessages = true
       if (p.flags.has('--all')) a.all = true
-      return { ok: true, plan: { command: 'grep', args: a, guardPaths: [path ?? '.'], subcommand: '(grep)' } }
+
+      const max = grepNumFlag(p.flags, ['--max'], '--max', 1, 1000)
+      if (typeof max === 'string') return invalid(`grep: ${max}`)
+      if (max !== undefined) a.max = max
+      const maxCount = grepNumFlag(p.flags, ['-m', '--max-count'], '--max-count', 0, 1_000_000)
+      if (typeof maxCount === 'string') return invalid(`grep: ${maxCount}`)
+      if (maxCount !== undefined) a.maxCount = maxCount
+      const afterContext = grepNumFlag(p.flags, ['-A', '--after-context'], '--after-context', 0, 10_000)
+      if (typeof afterContext === 'string') return invalid(`grep: ${afterContext}`)
+      const beforeContext = grepNumFlag(p.flags, ['-B', '--before-context'], '--before-context', 0, 10_000)
+      if (typeof beforeContext === 'string') return invalid(`grep: ${beforeContext}`)
+      const context = grepNumFlag(p.flags, ['-C', '--context'], '--context', 0, 10_000)
+      if (typeof context === 'string') return invalid(`grep: ${context}`)
+      const after = afterContext ?? context
+      const before = beforeContext ?? context
+      if (after !== undefined) a.afterContext = after
+      if (before !== undefined) a.beforeContext = before
+
+      const binaryFiles = strFlag(p.flags, '--binary-files')
+      if (binaryFiles !== undefined) {
+        if (binaryFiles !== 'binary' && binaryFiles !== 'text' && binaryFiles !== 'without-match') {
+          return invalid(`grep: --binary-files must be binary|text|without-match (got: ${binaryFiles})`)
+        }
+        a.binaryFiles = binaryFiles
+        if (binaryFiles === 'text') a.text = true
+      }
+      const guardPaths = pathArgs.length > 0 ? pathArgs : ['.']
+      return { ok: true, plan: { command: 'grep', args: a, guardPaths, subcommand: '(grep)' } }
     }
     case 'read_image': {
       const p = parseArgs(args)

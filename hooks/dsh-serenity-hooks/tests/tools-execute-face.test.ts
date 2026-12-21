@@ -137,10 +137,10 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
       expect(res.stdout.split('\n')).toEqual(expect.arrayContaining(['.serenity', '.opencode']))
     })
 
-    it('serenity_bash `git status` ⇒ 走真仓库，如实报告未跟踪文件（真 git ＋ 真解析）', async () => {
-      const res = await bash().execute({ commands: ['git status'] }, execIn(gitCcc)) as { stdout: string }
+    it('serenity_bash `container_git status` ⇒ 走真仓库，如实报告未跟踪文件（真 git ＋ 真解析）', async () => {
+      const res = await bash().execute({ commands: ['container_git status'] }, execIn(gitCcc)) as { stdout: string }
       expect(res.stdout).toContain('keep.txt')
-      const short = await bash().execute({ commands: ['git status --short'] }, execIn(gitCcc)) as { stdout: string }
+      const short = await bash().execute({ commands: ['container_git status --short'] }, execIn(gitCcc)) as { stdout: string }
       expect(short.stdout).toContain('?? keep.txt')
     })
 

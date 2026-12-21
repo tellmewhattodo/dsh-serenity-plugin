@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import {
-  activeTrajectoryDirPath, createSession, readTrajectoryName, trajectoryDisplayName, trajectoryNameOf, writeTrajectoryName,
+  activeTrajectoryDirPath, activeTrajectoryDirPathAsync, createSession, listActiveTrajectories,
+  listActiveTrajectoriesAsync, readTrajectoryName, readTrajectoryNameAsync, readTrajectoryUidAsync,
+  trajectoryDisplayName, trajectoryDisplayNameAsync, trajectoryNameOf, writeTrajectoryName,
 } from '../src/trajectory/core.js'
 import { withTempCcc } from './helpers/temp-dir.js'
 
@@ -80,6 +82,44 @@ describe('activeTrajectoryDirPath —— 写动作的第一道闸', () => {
       expect(activeTrajectoryDirPath(t.path, '.trajectory-pins.json')).toBeNull()
       expect(activeTrajectoryDirPath(t.path, '2026-12-14--nope')).toBeNull()
       expect(activeTrajectoryDirPath(t.path, '')).toBeNull()
+    })
+  })
+})
+
+describe('async 版轨迹扫描（HTTP 只读路由使用）与同步版一致', () => {
+  it('readTrajectoryNameAsync / trajectoryDisplayNameAsync 与同步版同结果', async () => {
+    await withTempCcc(async (t) => {
+      const dir = '2026-12-14--platform-9231--平台需求'
+      expect(await readTrajectoryNameAsync(t.path, dir)).toBeNull()
+      expect(await trajectoryDisplayNameAsync(t.path, dir)).toBe(trajectoryDisplayName(t.path, dir))
+      t.write(`AGENT_SESSIONS/${dir}/name.md`, '\n# 平台 9231 需求\n正文\n')
+      expect(await readTrajectoryNameAsync(t.path, dir)).toBe(readTrajectoryName(t.path, dir))
+      expect(await trajectoryDisplayNameAsync(t.path, dir)).toBe(trajectoryDisplayName(t.path, dir))
+    })
+  })
+
+  it('listActiveTrajectoriesAsync / readTrajectoryUidAsync 与同步版一致（含声明、归档跳过、UID）', async () => {
+    await withTempCcc(async (t) => {
+      t.write('AGENT_SESSIONS/2026-12-14--S001--甲/SESSION.md', '# SESSION\n')
+      t.writeJSON('AGENT_SESSIONS/2026-12-14--S001--甲/current.dsh_session_bind', { sessionId: 's-1' })
+      t.writeJSON('AGENT_SESSIONS/2026-12-14--S001--甲/trajectory.json', { uid: 'UID-1' })
+      t.write('AGENT_SESSIONS/2026-12-15--S002--乙/SESSION.md', '# SESSION\n')
+      t.write('AGENT_SESSIONS/_archived/2026-12-13--S000--旧/SESSION.md', '# SESSION\n')
+
+      const syncList = listActiveTrajectories(t.path)
+      const asyncList = await listActiveTrajectoriesAsync(t.path)
+      expect(asyncList).toEqual(syncList)
+      expect(await readTrajectoryUidAsync(t.join('AGENT_SESSIONS', '2026-12-14--S001--甲'))).toBe('UID-1')
+    })
+  })
+
+  it('activeTrajectoryDirPathAsync 同闸门（拒绝穿越与隐藏/下划线目录）', async () => {
+    await withTempCcc(async (t) => {
+      t.write('AGENT_SESSIONS/2026-12-14--ok/name.md', 'x')
+      expect(await activeTrajectoryDirPathAsync(t.path, '2026-12-14--ok')).not.toBeNull()
+      for (const bad of ['../2026-12-14--ok', 'a/b', '_archived', '.hidden', '2026-12-14--nope', '']) {
+        expect(await activeTrajectoryDirPathAsync(t.path, bad)).toBeNull()
+      }
     })
   })
 })

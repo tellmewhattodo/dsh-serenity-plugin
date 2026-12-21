@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  readTrajectoryPins, setTrajectoryPinned, TRAJECTORY_PINS_FILENAME,
+  readTrajectoryPins, readTrajectoryPinsAsync, setTrajectoryPinned, TRAJECTORY_PINS_FILENAME,
 } from '../src/trajectory/pins.js'
 import { listActiveTrajectories } from '../src/trajectory/core.js'
 import { withTempCcc } from './helpers/temp-dir.js'
@@ -35,6 +35,17 @@ describe('轨迹级置顶读写', () => {
       expect(readTrajectoryPins(t.path)).toEqual([])
       t.write('AGENT_SESSIONS/2026-01-01--A--甲/SESSION.md', '# SESSION\n')
       expect(listActiveTrajectories(t.path).map(x => x.dirName)).toEqual(['2026-01-01--A--甲'])
+    })
+  })
+
+  it('readTrajectoryPinsAsync 与同步版一致（无文件/坏 JSON/去重保序）', async () => {
+    await withTempCcc(async (t) => {
+      expect(await readTrajectoryPinsAsync(t.path)).toEqual([])
+      t.write(`AGENT_SESSIONS/${TRAJECTORY_PINS_FILENAME}`, JSON.stringify({ pins: ['b', 'a', 'b', ''] }))
+      expect(await readTrajectoryPinsAsync(t.path)).toEqual(readTrajectoryPins(t.path))
+      expect(await readTrajectoryPinsAsync(t.path)).toEqual(['b', 'a'])
+      t.write(`AGENT_SESSIONS/${TRAJECTORY_PINS_FILENAME}`, '{not json')
+      expect(await readTrajectoryPinsAsync(t.path)).toEqual([])
     })
   })
 })

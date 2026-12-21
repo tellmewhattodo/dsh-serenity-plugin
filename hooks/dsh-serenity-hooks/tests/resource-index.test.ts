@@ -11,8 +11,15 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   buildResourceIndex,
+  buildResourceIndexAsync,
+  buildResourceNames,
+  buildResourceNamesAsync,
+  buildResourceNameSuffix,
+  buildResourceNameSuffixAsync,
   firstHeading,
+  firstHeadingAsync,
   hasSkillOntology,
+  hasSkillOntologyAsync,
   SKILL_ONTOLOGY_FILE,
   REFERENCE_DIR,
 } from '../src/skills/resource-index.js'
@@ -193,5 +200,42 @@ describe('两层披露树 · 第二层索引', () => {
   it('字节列用千分位分组，且**不依赖 locale**（同一目录跨机器产出相同文本）', () => {
     ref('big.md', 'x'.repeat(12345))
     expect(buildResourceIndex(dir)).toContain('| 12,345 |')
+  })
+})
+
+describe('第二层索引 · async 变体（每请求路径去同步读盘；输出与同步版逐字相同）', () => {
+  it('同一目录：索引/名字/后缀（含子目录、本体、非 md）async 与 sync 逐字相同', async () => {
+    ref('00-a.md', '# Alpha 标题\n正文\n')
+    ref('10-b.md', '---\nname: x\n---\n\n# Beta 标题\n')
+    mkdirSync(join(dir, REFERENCE_DIR, 'sub'), { recursive: true })
+    writeFileSync(join(dir, REFERENCE_DIR, 'sub', 'inner.md'), '# 内层\n')
+    writeFileSync(join(dir, REFERENCE_DIR, 'data.json'), '{"#":"x"}')
+    writeFileSync(join(dir, SKILL_ONTOLOGY_FILE), '@prefix sr: <x> .\n')
+
+    expect(await buildResourceIndexAsync(dir)).toBe(buildResourceIndex(dir))
+    expect(await buildResourceNamesAsync(dir)).toEqual(buildResourceNames(dir))
+    expect(await buildResourceNameSuffixAsync(dir)).toBe(buildResourceNameSuffix(dir))
+    expect(await firstHeadingAsync(join(dir, REFERENCE_DIR, '00-a.md'))).toBe(
+      firstHeading(join(dir, REFERENCE_DIR, '00-a.md')),
+    )
+    expect(await hasSkillOntologyAsync(dir)).toBe(hasSkillOntology(dir))
+  })
+
+  it('上限选项透传：maxItems / maxChars 的截断与省略提示与同步版相同', async () => {
+    for (let i = 0; i < 5; i++) ref(`${i}0-f.md`, `# 标题${i}\n`)
+    expect(await buildResourceIndexAsync(dir, { maxItems: 2 })).toBe(buildResourceIndex(dir, { maxItems: 2 }))
+    expect(await buildResourceIndexAsync(dir, { maxChars: 300 })).toBe(buildResourceIndex(dir, { maxChars: 300 }))
+    expect(await buildResourceNamesAsync(dir, { maxItems: 2 })).toEqual(buildResourceNames(dir, { maxItems: 2 }))
+    expect(await buildResourceNameSuffixAsync(dir, { maxItems: 2 })).toBe(
+      buildResourceNameSuffix(dir, { maxItems: 2 }),
+    )
+  })
+
+  it('空 skill / 读不到的文件：async 与 sync 的降级形态一致', async () => {
+    expect(await buildResourceIndexAsync(dir)).toBe('')
+    expect(await buildResourceNamesAsync(dir)).toEqual({ names: [], hidden: 0 })
+    expect(await buildResourceNameSuffixAsync(dir)).toBe('')
+    expect(await hasSkillOntologyAsync(dir)).toBe(false)
+    expect(await firstHeadingAsync(join(dir, 'missing.md'))).toBe('')
   })
 })

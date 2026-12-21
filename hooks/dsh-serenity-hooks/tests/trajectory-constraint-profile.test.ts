@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { makeTempCcc, makeTempDir, type TempDir } from './helpers/temp-dir.js'
 import {
   readTrajectoryConstraintAt,
+  readTrajectoryConstraintAtAsync,
   readTrajectoryConstraintByCode,
   listTrajectoryConstraints,
   findDirNameByCode,
@@ -160,6 +161,40 @@ describe('轨迹约束-profile: 缺省值与容错', () => {
     expect(p.systemPromptFile).toBeUndefined()
     expect(p.tools, '其余约束不得因一个越界路径而失效').toEqual(['read'])
     expect(warn.mock.calls.some((c) => String(c[0]).includes('越界'))).toBe(true)
+    warn.mockRestore()
+  })
+
+  it('readTrajectoryConstraintAtAsync 与同步版逐字段一致（含缺失/坏 JSON/族回退/BOM）', async () => {
+    const plain = mkTraj('async-plain')
+    expect(await readTrajectoryConstraintAtAsync(plain.dir, root)).toBeNull()
+
+    const filled = mkTraj('async-filled', {
+      model: 'p/m', tools: ['read'], msms: [], commands: ['ls'], writes: ['docs/'],
+      cognitiveTrajectory: { keeper: false }, resident: { serves: '演示' },
+      prompt: { injection: 'replace', replaces: ['eap'] }, systemPrompt: '内嵌',
+      systemPromptFile: 'docs/old.md',
+    })
+    expect(await readTrajectoryConstraintAtAsync(filled.dir, root)).toEqual(
+      readTrajectoryConstraintAt(filled.dir, root),
+    )
+
+    const bom = mkTraj('async-bom')
+    writeFileSync(join(bom.dir, TRAJECTORY_CONSTRAINT_FILENAME), '\uFEFF{"tools":["read"]}', 'utf-8')
+    expect(await readTrajectoryConstraintAtAsync(bom.dir, root)).toEqual(
+      readTrajectoryConstraintAt(bom.dir, root),
+    )
+
+    const legacy = mkTraj('async-legacy')
+    writeFileSync(join(legacy.dir, 'skiff.json'), JSON.stringify({ model: 'old/m' }), 'utf-8')
+    expect(await readTrajectoryConstraintAtAsync(legacy.dir, root)).toEqual(
+      readTrajectoryConstraintAt(legacy.dir, root),
+    )
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const broken = mkTraj('async-broken')
+    writeFileSync(join(broken.dir, TRAJECTORY_CONSTRAINT_FILENAME), '{ bad', 'utf-8')
+    expect(await readTrajectoryConstraintAtAsync(broken.dir, root)).toBeNull()
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('解析失败'))).toBe(true)
     warn.mockRestore()
   })
 })

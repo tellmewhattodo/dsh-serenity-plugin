@@ -28,6 +28,7 @@ import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { basename, join } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { findSession, parseTrajectoryCode, sessionEvents, sessionsRoot, trajectoryDescOf } from '../trajectory/core.js'
 import { listBindDeclarations } from '../trajectory/bind-file.js'
@@ -35,7 +36,7 @@ import { readCccName } from '../kernel/ccc.js'
 import { buildCarrierOpening, deliverCarrierOpening } from '../trajectory/user-carrier.js'
 import { listBoundSessionIds, appendBound, carrierState } from '../trajectory/bound.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
-import { findSessionLog, hasSessionLogById, sessionsRootDir } from '../trajectory/cleanup.js'
+import { findSessionLogAsync, hasSessionLogById, sessionsRootDir } from '../trajectory/cleanup.js'
 import { evaluateCro, listCroCognitiveTrajectories, listLegacyCroCognitiveTrajectories, readCroSnapshotInput, renderCroOutcome, resolveCroHostBinding } from '../cro/core.js'
 import { markNotified, noticeKindFor, shouldNotify } from '../cro/failure-notice.js'
 import type { NoticeKind } from '../cro/failure-notice.js'
@@ -1619,7 +1620,7 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
     }
 
     const projectDir = `${sessionsRootDir()}/${projectDirNameForCwd(root)}`
-    const scan = scanInterruptedSessions(projectDir, { liveIds })
+    const scan = await scanInterruptedSessions(projectDir, { liveIds })
 
     /**
      * 🔴 **A106：无命中也要出声**（`ok`/`fail`/`not-ready`/`no-wake` 之后缺的第五格）。
@@ -1825,11 +1826,11 @@ async function runQuietRebuildPhase(
     const now = Date.now()
     const projectDir = projectDirNameForCwd(root)
     const sessionsRootPath = sessionsRootDir()
-    const coldLogPath = (sessionId: string): string | null => {
+    const coldLogPath = async (sessionId: string): Promise<string | null> => {
       const names = sessionId.startsWith('session-') ? [sessionId] : [sessionId, `session-${sessionId}`]
       for (const name of names) {
         try {
-          const p = findSessionLog(join(sessionsRootPath, projectDir, name))
+          const p = await findSessionLogAsync(join(sessionsRootPath, projectDir, name))
           if (p !== null) return p
         } catch {
           /* 读盘失败 ⇒ 下一个候选名 */
@@ -1852,7 +1853,13 @@ async function runQuietRebuildPhase(
         skip('archived')
         continue
       }
-      if (!existsSync(join(agentSessionsRoot, dirName, 'SESSION.md'))) {
+      let hasSessionMd = true
+      try {
+        await access(join(agentSessionsRoot, dirName, 'SESSION.md'))
+      } catch {
+        hasSessionMd = false
+      }
+      if (!hasSessionMd) {
         skip('no-session-md')
         continue
       }
@@ -1887,12 +1894,12 @@ async function runQuietRebuildPhase(
         tokens = readContextPressure(ctx, session)?.projectedTokens ?? null
       } else {
         // 冷会话：进程内没有 Session 对象 ⇒ 从磁盘日志尾部读空闲与最近 usage（估算）
-        const logPath = coldLogPath(sessionId)
+        const logPath = await coldLogPath(sessionId)
         if (logPath === null) {
           skip('not-loaded')
           continue
         }
-        const info = readSessionLogTailInfo(logPath)
+        const info = await readSessionLogTailInfo(logPath)
         lastAt = info.lastEventAt
         tokens = info.promptTokens
       }

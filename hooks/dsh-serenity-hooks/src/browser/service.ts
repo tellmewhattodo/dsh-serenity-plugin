@@ -11,7 +11,8 @@
  *   注入走 `sendToCognitiveTrajectory`（现成通道，语义 = 已注入，不证已执行）。
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   DEFAULT_POLICY,
@@ -110,11 +111,11 @@ export type { SlotAction } from './actions.js'
 const sampleCache = new Map<number, ProcSample>()
 
 /** 按 profile 目录采一次样（有 prev 才给出瞬时 CPU） */
-function readProcFor(root: string, n: number, now: number, pidHint = 0): ProcSample {
+async function readProcFor(root: string, n: number, now: number, pidHint = 0): Promise<ProcSample> {
   const paths = slotPaths(n)
-  const pids = findPidsByProfile(paths.profile)
+  const pids = await findPidsByProfile(paths.profile)
   const prev = sampleCache.get(n) ?? null
-  const cur = sampleProcTree(pids, prev, now)
+  const cur = await sampleProcTree(pids, prev, now)
   sampleCache.set(n, cur)
   /**
    * 🔴🔴 **"还没启动" ≠ "已经死了"（本条是测试抓出来的真缺陷）**。
@@ -388,13 +389,13 @@ export function autoXvfbMode(env: Record<string, string | undefined> = process.e
  * 判据来源 = 进程的命令行（`/proc/<pid>/cmdline`，含 `--ozone-platform`）。
  * ⚠️ 读不到就**直说读不到**，⛔ 不猜成 either（承"读不到 ≠ 存在且不同"）。
  */
-function liveBackendNote(n: number): string {
-  const ps = findPidsByProfile(slotPaths(n).profile)
+async function liveBackendNote(n: number): Promise<string> {
+  const ps = await findPidsByProfile(slotPaths(n).profile)
   const pid = ps[0]
   if (pid === undefined) return ''
   let backend = ''
   try {
-    backend = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+    backend = await readFile(`/proc/${pid}/cmdline`, 'utf8')
   } catch {
     return '\n  · ⚠️ 读不到该进程的命令行 ⇒ 显示后端未知（⛔ 不猜）'
   }
@@ -426,16 +427,16 @@ async function ensureRunning(
   pidHint: number,
 ): Promise<{ ok: boolean; pid: number; detail: string }> {
   const paths = slotPaths(n)
-  const live = findPidsByProfile(paths.profile)
+  const live = await findPidsByProfile(paths.profile)
   if (live.length > 0) {
     // 🔴 2026-12-01：**已在跑的槽位不会热切后端**（同一个 profile 不能被两个实例同时用）。
     //    而 owner 报障时，坏的那个槽位**恰恰是早就跑着的** —— 只说"已运行"会让人以为
     //    "锁屏自动启用 Xvfb"已经生效，其实这一格对它**从来不生效**。
     //    ⇒ 所以这里必须**主动说出**它现在跑在哪个显示后端、以及为什么没换。
-    return { ok: true, pid: live[0]!, detail: `Slot ${slotLabel(n)} already running (pid ${live[0]})${liveBackendNote(n)}` }
+    return { ok: true, pid: live[0]!, detail: `Slot ${slotLabel(n)} already running (pid ${live[0]})${await liveBackendNote(n)}` }
   }
   if (pidHint > 0 && existsSync(`/proc/${pidHint}`)) {
-    return { ok: true, pid: pidHint, detail: `Slot ${slotLabel(n)} already running (pid ${pidHint})${liveBackendNote(n)}` }
+    return { ok: true, pid: pidHint, detail: `Slot ${slotLabel(n)} already running (pid ${pidHint})${await liveBackendNote(n)}` }
   }
   const wait = backoffWaitMs(root, n, Date.now())
   if (wait > 0) {
@@ -478,7 +479,7 @@ async function ensureRunning(
 async function launchSlotWithPolicy(n: number): Promise<LaunchResult> {
   let policy: DisplayPolicy
   try {
-    const lock = detectLock()
+    const lock = await detectLock()
     policy = decideDisplayPolicy({
       platform: process.platform,
       xvfbBin: findXvfb(),
@@ -488,19 +489,19 @@ async function launchSlotWithPolicy(n: number): Promise<LaunchResult> {
     })
   } catch {
     // 判据本身坏了 ⇒ 不能因此不给槽位（同 INV-3 方向：失效偏向"仍可用"）
-    return launchSlot(n)
+    return await launchSlot(n)
   }
-  if (!policy.useXvfb) return launchSlot(n)
+  if (!policy.useXvfb) return await launchSlot(n)
 
   const outcome = await ensureXvfb(n)
   if (!outcome.ok) {
-    const base = launchSlot(n)
+    const base = await launchSlot(n)
     return {
       ...base,
       detail: `${base.detail}\n  ⚠️ Xvfb 未启用（${outcome.detail}）⇒ 已回落到既有显示后端`,
     }
   }
-  const r = launchSlot(n, { display: 'xvfb', xvfbDisplay: outcome.display })
+  const r = await launchSlot(n, { display: 'xvfb', xvfbDisplay: outcome.display })
   return { ...r, detail: `${r.detail}\n  · ${policy.reason}${outcome.alreadyRunning ? '（复用已在跑的 Xvfb）' : ''}` }
 }
 
@@ -545,11 +546,11 @@ function stampIdentity(
 }
 
 /** release：交还槽位（**杀进程** + 删记录，⛔ 保留 profile 目录） */
-export function releaseSlot(
+export async function releaseSlot(
   root: string,
   sessionId: string,
   target: number,
-): { ok: boolean; detail: string; released: boolean } {
+): Promise<{ ok: boolean; detail: string; released: boolean }> {
   const ledger = readLedger()
   const lease = ledger.leases[String(target)]
   if (!lease) {
@@ -567,7 +568,7 @@ export function releaseSlot(
       released: false,
     }
   }
-  const destroyed = destroySlot(target, lease.pid)
+  const destroyed = await destroySlot(target, lease.pid)
   withLedger((lg) => {
     delete lg.leases[String(target)]
     return { ledger: lg, result: null }
@@ -585,13 +586,16 @@ export function releaseSlot(
 }
 
 /** list：全部槽位一览（含空槽） */
-export function listSlots(root: string, policy = policyFromEnv()): { views: SlotView[]; ledgerAgeMin: number } {
+export async function listSlots(
+  root: string,
+  policy = policyFromEnv(),
+): Promise<{ views: SlotView[]; ledgerAgeMin: number }> {
   const ledger = readLedger()
   const now = Date.now()
   const views: SlotView[] = []
   for (let n = 1; n <= MAX_SLOTS; n++) {
     const lease = ledger.leases[String(n)] ?? null
-    const proc = lease ? readProcFor(root, n, now, lease.pid) : { alive: false, cpuPct: 0, rssMb: 0, at: now }
+    const proc = lease ? await readProcFor(root, n, now, lease.pid) : { alive: false, cpuPct: 0, rssMb: 0, at: now }
     views.push(toView(root, n, lease, proc, now, policy))
   }
   return {
@@ -601,12 +605,12 @@ export function listSlots(root: string, policy = policyFromEnv()): { views: Slot
 }
 
 /** status：单槽位详情 */
-export function slotStatus(root: string, target: number, policy = policyFromEnv()): SlotView | null {
+export async function slotStatus(root: string, target: number, policy = policyFromEnv()): Promise<SlotView | null> {
   if (target < 1 || target > MAX_SLOTS) return null
   const ledger = readLedger()
   const lease = ledger.leases[String(target)] ?? null
   const now = Date.now()
-  const proc = lease ? readProcFor(root, target, now, lease.pid) : { alive: false, cpuPct: 0, rssMb: 0, at: now }
+  const proc = lease ? await readProcFor(root, target, now, lease.pid) : { alive: false, cpuPct: 0, rssMb: 0, at: now }
   return toView(root, target, lease, proc, now, policy)
 }
 
@@ -614,10 +618,10 @@ export function slotStatus(root: string, target: number, policy = policyFromEnv(
  * reap：看守动作 —— 回收一个异常槽位。
  * ⛔ 与 release 的区别：release 是**占用者的自觉**，reap 是**兜底**，故必须记录原因。
  */
-export function reapSlot(root: string, target: number, reason: string): { ok: boolean; detail: string } {
+export async function reapSlot(root: string, target: number, reason: string): Promise<{ ok: boolean; detail: string }> {
   const ledger = readLedger()
   const lease = ledger.leases[String(target)]
-  const destroyed = destroySlot(target, lease?.pid ?? 0)
+  const destroyed = await destroySlot(target, lease?.pid ?? 0)
   withLedger((lg) => {
     delete lg.leases[String(target)]
     return { ledger: lg, result: null }
@@ -690,12 +694,12 @@ export async function forceReapIdleSlots(
   let scanned = 0
   for (const lease of listLeases(ledger)) {
     scanned += 1
-    const proc = readProcFor(root, lease.slot, now, lease.pid)
+    const proc = await readProcFor(root, lease.slot, now, lease.pid)
     const verdict = shouldForceReap(lease, proc, now, policy)
     if (!verdict) continue
     // 🔴 复用 reapSlot：它已经做全了「杀进程 ＋ 删租约 ＋ 清 identity ＋ 清采样缓存」。
     //    ⛔ 不在这里再写一遍 —— 两套清理逻辑必然分叉（本仓栽过多次）。
-    const res = reapSlot(root, lease.slot, `idle ${verdict.idleMin}m (nudged ${verdict.nudges}x)`)
+    const res = await reapSlot(root, lease.slot, `idle ${verdict.idleMin}m (nudged ${verdict.nudges}x)`)
     // 台账留痕（⚠️ 租约已被删，所以写的是 recentKills，不是 leases）
     recordRecentKill(lease.slot, lease.trajectory, verdict.idleMin, verdict.nudges, res.ok)
     const target = lease.trajectory || lease.sessionId
@@ -812,7 +816,7 @@ export async function nudgeStaleSlots(
   let scanned = 0
   for (const lease of listLeases(ledger)) {
     scanned += 1
-    const proc = readProcFor(root, lease.slot, now, lease.pid)
+    const proc = await readProcFor(root, lease.slot, now, lease.pid)
     const { state, reasons } = deriveSlotState(lease, proc, now, policy)
     if (!shouldNudge(lease, state, now, policy)) continue
     const target = lease.trajectory || lease.sessionId
@@ -853,14 +857,14 @@ export function touchSlot(root: string, target: number): void {
 }
 
 /** doctor：自检（⛔ 不修改任何东西） */
-export function doctorSlots(root: string, policy = policyFromEnv()): Record<string, unknown> {
+export async function doctorSlots(root: string, policy = policyFromEnv()): Promise<Record<string, unknown>> {
   const ledger = readLedger()
   const now = Date.now()
   const drift: string[] = []
   // ① 台账里记的 pid 与 /proc 实际指向该 profile 的 pid 是否一致
   for (const lease of listLeases(ledger)) {
     const paths = slotPaths(lease.slot)
-    const live = findPidsByProfile(paths.profile)
+    const live = await findPidsByProfile(paths.profile)
     if (lease.pid > 0 && live.length > 0 && !live.includes(lease.pid)) {
       drift.push(`槽位 ${slotLabel(lease.slot)}：台账 pid=${lease.pid}，实际=${live.join(',')}`)
     }
@@ -868,7 +872,7 @@ export function doctorSlots(root: string, policy = policyFromEnv()): Record<stri
       drift.push(`槽位 ${slotLabel(lease.slot)}：台账无 pid，实际在跑 ${live.join(',')}`)
     }
   }
-  const views = listSlots(root, policy).views.filter((v) => v.state !== 'free')
+  const views = (await listSlots(root, policy)).views.filter((v) => v.state !== 'free')
   // ② identity.json 与台账的对账。
   //   🔴 为什么必须在这里出现：identity 是**冗余**记录，冗余的价值只在"能被对账"时才成立。
   //      没有这一格，一份写坏/写旧/根本没写的 identity 与一份正确的在读数上完全一样。
@@ -1546,7 +1550,7 @@ export async function slotDownloads(
   mkdirSync(dir, { recursive: true })
   await enableDownloads(slot, targetId, dir)
   pageTouched(root, slot)
-  return { dir: `${DOWNLOAD_DIR_REL}/${slotLabel(slot)}`, files: listDownloaded(dir) }
+  return { dir: `${DOWNLOAD_DIR_REL}/${slotLabel(slot)}`, files: await listDownloaded(dir) }
 }
 
 /** dialog：默认 dismiss（见 cdp.ts handleDialog 判据） */

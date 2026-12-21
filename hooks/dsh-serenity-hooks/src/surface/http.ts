@@ -12,6 +12,7 @@
 import type { Context } from 'cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 // 类型引用：拉入 webserver / session 包的 cordis 声明增强（ctx.webServer / ctx.sessions）；运行时擦除
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -23,12 +24,13 @@ import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../k
 import {
   parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryDisplayName,
   writeTrajectoryName, archiveSession, activeTrajectoryDirPath, createSession, sessionsRoot,
+  listActiveTrajectoriesAsync, trajectoryDisplayNameAsync, type TrajectorySummary,
 } from '../trajectory/core.js'
-import { readTrajectoryPins, setTrajectoryPinned } from '../trajectory/pins.js'
-import { isCroEnabled } from '../cro/core.js'
-import { hasTrajectoryPrompt } from '../trajectory/prompt.js'
-import { buildTrajectoryDetail } from '../trajectory/detail.js'
-import { readTrajectoryConstraintAt } from '../trajectory/policy/profile.js'
+import { readTrajectoryPins, readTrajectoryPinsAsync, setTrajectoryPinned } from '../trajectory/pins.js'
+import { croRulePath, isCroEnabled } from '../cro/core.js'
+import { hasTrajectoryPrompt, trajectoryPromptPath } from '../trajectory/prompt.js'
+import { buildTrajectoryDetailAsync } from '../trajectory/detail.js'
+import { readTrajectoryConstraintAt, readTrajectoryConstraintAtAsync } from '../trajectory/policy/profile.js'
 import { hostAliveProbe } from '../trajectory/alive.js'
 import { claimBinding, findTrajectoryHolding, readBindDeclaration } from '../trajectory/bind-file.js'
 import { archiveCarrierSession } from '../trajectory/session-archive.js'
@@ -336,9 +338,15 @@ export interface TrajectoryCatalogEntry {
   pinned: boolean
 }
 
-export function describeActiveTrajectories(root: string, ctx: Context): TrajectoryCatalogEntry[] {
-  const alive = hostAliveProbe(ctx, root)
-  const pins = new Set(readTrajectoryPins(root))
+interface TrajectoryCatalogFacts {
+  name: string
+  resident: boolean
+  model?: string
+  cro: boolean
+  hasPrompt: boolean
+}
+
+function collectWakesByDir(root: string): { wakesByDir: Map<string, string[]>; wakeOk: boolean } {
   const wakesByDir = new Map<string, string[]>()
   let wakeOk = true
   try {
@@ -354,11 +362,60 @@ export function describeActiveTrajectories(root: string, ctx: Context): Trajecto
     /* 读不到注册表 ⇒ 该维作废（omit 字段），⛔ 不冒充成"没有唤醒" */
     wakeOk = false
   }
+  return { wakesByDir, wakeOk }
+}
+
+function buildCatalogEntry(
+  t: TrajectorySummary,
+  facts: TrajectoryCatalogFacts,
+  pins: ReadonlySet<string>,
+  wakesByDir: Map<string, string[]>,
+  wakeOk: boolean,
+): TrajectoryCatalogEntry {
+  const at = wakesByDir.get(t.dirName)
+  const nextWakeAt = at === undefined || at.length === 0
+    ? null
+    : [...at].sort((a, b) => Date.parse(a) - Date.parse(b))[0]!
+  return {
+    dirName: t.dirName,
+    code: t.sessionId === '' ? t.dirName : t.sessionId,
+    name: facts.name,
+    carrierSessionId: t.carrierSessionId,
+    carrierAlive: t.carrierAlive,
+    ageDays: t.ageDays,
+    hasSessionMd: t.hasSessionMd,
+    cro: facts.cro,
+    hasPrompt: facts.hasPrompt,
+    resident: facts.resident,
+    pinned: pins.has(t.dirName),
+    ...(facts.model !== undefined ? { model: facts.model } : {}),
+    ...(wakeOk ? { nextWakeAt, pendingWakes: at?.length ?? 0 } : {}),
+  }
+}
+
+async function isCroEnabledAsync(root: string, dirName: string): Promise<boolean> {
+  try {
+    await access(croRulePath(root, dirName))
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function hasTrajectoryPromptAsync(root: string, dirName: string): Promise<boolean> {
+  try {
+    await access(trajectoryPromptPath(root, dirName))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function describeActiveTrajectories(root: string, ctx: Context): TrajectoryCatalogEntry[] {
+  const alive = hostAliveProbe(ctx, root)
+  const pins = new Set(readTrajectoryPins(root))
+  const { wakesByDir, wakeOk } = collectWakesByDir(root)
   return listActiveTrajectories(root, alive).map((t) => {
-    const at = wakesByDir.get(t.dirName)
-    const nextWakeAt = at === undefined || at.length === 0
-      ? null
-      : [...at].sort((a, b) => Date.parse(a) - Date.parse(b))[0]!
     let resident = false
     let model: string | undefined
     try {
@@ -368,22 +425,44 @@ export function describeActiveTrajectories(root: string, ctx: Context): Trajecto
     } catch {
       /* 约束文件读不到 ⇒ 两项按"没有"报 */
     }
-    return {
-      dirName: t.dirName,
-      code: t.sessionId === '' ? t.dirName : t.sessionId,
+    return buildCatalogEntry(t, {
       name: trajectoryDisplayName(root, t.dirName),
-      carrierSessionId: t.carrierSessionId,
-      carrierAlive: t.carrierAlive,
-      ageDays: t.ageDays,
-      hasSessionMd: t.hasSessionMd,
       cro: isCroEnabled(root, t.dirName),
       hasPrompt: hasTrajectoryPrompt(root, t.dirName),
       resident,
-      pinned: pins.has(t.dirName),
       ...(model !== undefined ? { model } : {}),
-      ...(wakeOk ? { nextWakeAt, pendingWakes: at?.length ?? 0 } : {}),
-    }
+    }, pins, wakesByDir, wakeOk)
   })
+}
+
+export async function describeActiveTrajectoriesAsync(
+  root: string,
+  ctx: Context,
+): Promise<TrajectoryCatalogEntry[]> {
+  const alive = hostAliveProbe(ctx, root)
+  const pins = new Set(await readTrajectoryPinsAsync(root))
+  const { wakesByDir, wakeOk } = collectWakesByDir(root)
+  const summaries = await listActiveTrajectoriesAsync(root, alive)
+  const out: TrajectoryCatalogEntry[] = []
+  for (const t of summaries) {
+    let resident = false
+    let model: string | undefined
+    try {
+      const prof = await readTrajectoryConstraintAtAsync(join(root, 'AGENT_SESSIONS', t.dirName), root)
+      resident = prof?.resident?.serves !== undefined
+      if (prof?.model !== undefined) model = prof.model
+    } catch {
+      /* 约束文件读不到 ⇒ 两项按"没有"报 */
+    }
+    out.push(buildCatalogEntry(t, {
+      name: await trajectoryDisplayNameAsync(root, t.dirName),
+      cro: await isCroEnabledAsync(root, t.dirName),
+      hasPrompt: await hasTrajectoryPromptAsync(root, t.dirName),
+      resident,
+      ...(model !== undefined ? { model } : {}),
+    }, pins, wakesByDir, wakeOk))
+  }
+  return out
 }
 
 /**
@@ -788,7 +867,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         const groups: Array<{ root: string; sessions: unknown[] }> = []
         for (const [root, ids] of byRoot) {
           const owned = new Set(ids)
-          const sessions = describeActiveTrajectories(root, ctx)
+          const sessions = (await describeActiveTrajectoriesAsync(root, ctx))
             .filter((t) => t.carrierSessionId !== null && owned.has(t.carrierSessionId))
             .map((t) => ({
               sessionId: t.carrierSessionId,
@@ -846,7 +925,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           sendJson(res, 200, { root: null, trajectories: [] })
           return
         }
-        sendJson(res, 200, { root, trajectories: describeActiveTrajectories(root, ctx) })
+        sendJson(res, 200, { root, trajectories: await describeActiveTrajectoriesAsync(root, ctx) })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })
       }
@@ -877,7 +956,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           return
         }
         const dirName = url.searchParams.get('dirName') ?? ''
-        const detail = buildTrajectoryDetail(root, dirName)
+        const detail = await buildTrajectoryDetailAsync(root, dirName)
         if (detail === null) {
           sendJson(res, 404, { error: `trajectory not found in active list: ${dirName}` })
           return
@@ -1342,11 +1421,11 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             if (id) liveIds.add(id)
           }
         }
-        const { sessionsRootDir, collectEligibleSessions, performCleanup, cutoffDaysAgo } = await import('../trajectory/cleanup.js')
+        const { sessionsRootDir, collectEligibleSessions, performCleanupAsync, cutoffDaysAgo } = await import('../trajectory/cleanup.js')
         const root = sessionsRootDir()
 
         if (req.method === 'GET') {
-          const { candidates } = performCleanup(root, cutoffDaysAgo(days), liveIds, { dryRun: true })
+          const { candidates } = await performCleanupAsync(root, cutoffDaysAgo(days), liveIds, { dryRun: true })
           sendJson(res, 200, {
             root,
             olderThanDays: days,
@@ -1366,7 +1445,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           return
         }
         if (!requireWebUi(req, res, '会话清理仅限 WebUI（client 专用）')) return
-        const { result } = performCleanup(root, cutoffDaysAgo(days), liveIds)
+        const { result } = await performCleanupAsync(root, cutoffDaysAgo(days), liveIds)
         sendJson(res, 200, {
           root,
           olderThanDays: days,

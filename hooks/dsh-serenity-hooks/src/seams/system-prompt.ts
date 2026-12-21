@@ -591,7 +591,7 @@ export function localstoreBlock(root: string): string {
           '=== Serenity Localstore ===',
           'localstore.json is a local private file (gitTrack=deny — not committed to git,',
           '.gitignore enforced). Credentials/config live only on this machine: do not write',
-          'them into conversation or logs; do not attempt to commit this file (`git commit` will refuse).',
+          'them into conversation or logs; do not attempt to commit this file (`container_git commit` will refuse).',
           '',
         ]
   return lines.join('\n')

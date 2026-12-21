@@ -24,7 +24,8 @@
  * 那些行为有真实使用与踩坑记录（4 条轨迹的手册在用）。搬的时候**不为好看改语义**。
  */
 
-import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { slotPort } from './state.js'
 import type { KeyStroke } from './keys.js'
@@ -1371,17 +1372,17 @@ export async function enableDownloads(slot: number, targetId: string, absDir: st
  * ⚠️ 返回**文件名与大小**，⛔ 不读内容：读内容会让一个「下载了 40 MB 视频」的动作
  *    把 40 MB 塞进上下文。要看内容由调用方自己决定怎么读。
  */
-export function listDownloaded(absDir: string): Array<{ name: string; bytes: number }> {
+export async function listDownloaded(absDir: string): Promise<Array<{ name: string; bytes: number }>> {
   let names: string[]
   try {
-    names = readdirSync(absDir) as string[];
+    names = await readdir(absDir)
   } catch {
     return [];
   }
   const out: Array<{ name: string; bytes: number }> = [];
   for (const n of names) {
     try {
-      const st = statSync(join(absDir, n));
+      const st = await stat(join(absDir, n));
       if (st.isFile()) out.push({ name: n, bytes: st.size });
     } catch {
         /* 读不到就跳过：下载中的 .crdownload 可能恰好被删 */

@@ -143,6 +143,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       dashboard: ['time'],
       praxis: ['eap'],
       ontology: ['check', 'x.ttl'],
+      container_git: ['status'],
       git: ['status'],
       msm: ['--help'],
       localstore: ['list'],
@@ -204,7 +205,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'tree', args: ['-L', '11'] }, /-L must be an integer/i],
     [{ name: 'tree', args: ['-L', 'abc'] }, /-L must be an integer/i],
     [{ name: 'tree', args: ['--files-only', '--dirs-only'] }, /mutually exclusive/i],
-    [{ name: 'test', args: ['-f', 'docs'] }, /usage/i],
+    [{ name: 'test', args: ['-x', 'docs'] }, /usage/i],
     [{ name: 'mkdir', args: [] }, /usage/i],
     [{ name: 'rm', args: [] }, /usage/i],
     [{ name: 'mv', args: ['a'] }, /usage/i],
@@ -678,7 +679,7 @@ describe('serenity-bash 两层 help（v1.154.0）', () => {
   it('help <command> 给出该命令的用法与读写属性', () => {
     const o = run('help ls')
     expect(o.exitCode).toBe(0)
-    expect(o.stdout).toContain('ls [-l] [path]')
+    expect(o.stdout).toContain('ls [-l] [-a|-A] [-1] [-h] [path]')
     expect(o.stdout).toContain('read-only')
     expect(run('help rm').stdout).toContain('write command')
     expect(serenityBashHelpFor('ls')).toContain('read-only')
@@ -722,6 +723,7 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     dashboard: ['time'],
     praxis: ['eap'],
     ontology: ['check', 'x.ttl'],
+    container_git: ['status'],
     git: ['status'],
     msm: ['--help'],
     localstore: ['list'],

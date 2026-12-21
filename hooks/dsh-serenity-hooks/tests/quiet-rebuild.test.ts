@@ -549,9 +549,9 @@ describe('调度器 quiet rebuild 阶段：冷会话（未加载）', () => {
     return wakeSchedulerState().lastTickLog
   }
 
-  it('🔴 readSessionLogTailInfo：多帧 zstd 回扫拿到末事件时间与最近 usage 的 prompt 压力', () => {
+  it('🔴 readSessionLogTailInfo：多帧 zstd 回扫拿到末事件时间与最近 usage 的 prompt 压力', async () => {
     const logPath = writeColdLog(dshHome, 'session-tail-probe', coldLogEvents(coldNow - 30 * 60_000, 250_000))
-    const info = readSessionLogTailInfo(logPath)
+    const info = await readSessionLogTailInfo(logPath)
     expect(info.lastEventAt).toBeGreaterThan(0)
     expect(info.promptTokens).toBe(250_000)
   })

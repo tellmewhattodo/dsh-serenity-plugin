@@ -386,7 +386,7 @@ describe('Windows 兼容：采样降级必须**在读数上看得见**', () => {
 })
 
 describe('Windows 兼容：pidClaimsProfile 在 win32 上真的走 win 分支', () => {
-  it('🔴 win32 ⇒ 调 winClaim（⛔ 不靠 /proc 的 catch 兜出 false）', () => {
+  it('🔴 win32 ⇒ 调 winClaim（⛔ 不靠 /proc 的 catch 兜出 false）', async () => {
     let winCalls = 0
     let macCalls = 0
     const winClaim = (): boolean => {
@@ -398,60 +398,60 @@ describe('Windows 兼容：pidClaimsProfile 在 win32 上真的走 win 分支', 
       return true
     }
     // 4242 在 Linux 的 /proc 里不存在 ⇒ 若没走 win 分支会得到 false
-    expect(pidClaimsProfile(4242, PROFILE, 'win32', macClaim, winClaim)).toBe(true)
+    expect(await pidClaimsProfile(4242, PROFILE, 'win32', macClaim, winClaim)).toBe(true)
     expect(winCalls).toBe(1)
     expect(macCalls).toBe(0)
     // 反控：一样本走 darwin ⇒ 调 mac 不调 win
-    expect(pidClaimsProfile(4242, PROFILE, 'darwin', macClaim, winClaim)).toBe(true)
+    expect(await pidClaimsProfile(4242, PROFILE, 'darwin', macClaim, winClaim)).toBe(true)
     expect(macCalls).toBe(1)
     expect(winCalls).toBe(1)
     // 再反控：走 linux ⇒ 两个探针都不碰，且 /proc 里没有 ⇒ false
-    expect(pidClaimsProfile(4242, PROFILE, 'linux', macClaim, winClaim)).toBe(false)
+    expect(await pidClaimsProfile(4242, PROFILE, 'linux', macClaim, winClaim)).toBe(false)
     expect(winCalls).toBe(1)
     expect(macCalls).toBe(1)
   })
 
-  it('非法 pid 在三条分支上都不调探针（⛔ 不为无效输入做归属判定）', () => {
+  it('非法 pid 在三条分支上都不调探针（⛔ 不为无效输入做归属判定）', async () => {
     let calls = 0
     const probe = (): boolean => {
       calls += 1
       return true
     }
     for (const plat of ['linux', 'darwin', 'win32']) {
-      expect(pidClaimsProfile(0, PROFILE, plat, probe, probe)).toBe(false)
-      expect(pidClaimsProfile(-1, PROFILE, plat, probe, probe)).toBe(false)
-      expect(pidClaimsProfile(1.5, PROFILE, plat, probe, probe)).toBe(false)
+      expect(await pidClaimsProfile(0, PROFILE, plat, probe, probe)).toBe(false)
+      expect(await pidClaimsProfile(-1, PROFILE, plat, probe, probe)).toBe(false)
+      expect(await pidClaimsProfile(1.5, PROFILE, plat, probe, probe)).toBe(false)
     }
     expect(calls).toBe(0)
   })
 })
 
 describe('Windows 兼容：薄包装的失败方向（Linux 上只验不抛）', () => {
-  it('winProcessSnapshot 在 Linux 上回空数组（⛔ 不抛）', () => {
-    expect(Array.isArray(winProcessSnapshot())).toBe(true)
+  it('winProcessSnapshot 在 Linux 上回空数组（⛔ 不抛）', async () => {
+    expect(Array.isArray(await winProcessSnapshot())).toBe(true)
   })
 
-  it('winFindPidsByProfile 在 Linux 上回空数组（⛔ 不误认领）', () => {
-    expect(winFindPidsByProfile(PROFILE)).toEqual([])
+  it('winFindPidsByProfile 在 Linux 上回空数组（⛔ 不误认领）', async () => {
+    expect(await winFindPidsByProfile(PROFILE)).toEqual([])
   })
 
-  it('winPidClaimsProfile 在 Linux 上回 false（保守：不杀）', () => {
-    expect(winPidClaimsProfile(4242, PROFILE)).toBe(false)
+  it('winPidClaimsProfile 在 Linux 上回 false（保守：不杀）', async () => {
+    expect(await winPidClaimsProfile(4242, PROFILE)).toBe(false)
     // 空 profile / 非法 pid 直接 false，⛔ 不落到查进程
-    expect(winPidClaimsProfile(4242, '')).toBe(false)
-    expect(winPidClaimsProfile(0, PROFILE)).toBe(false)
+    expect(await winPidClaimsProfile(4242, '')).toBe(false)
+    expect(await winPidClaimsProfile(0, PROFILE)).toBe(false)
   })
 
-  it('winPortHolders 失败/无匹配 ⇒ 空数组（⛔ 不抛、不返回 NaN）', () => {
-    const pids = winPortHolders(9301)
+  it('winPortHolders 失败/无匹配 ⇒ 空数组（⛔ 不抛、不返回 NaN）', async () => {
+    const pids = await winPortHolders(9301)
     expect(Array.isArray(pids)).toBe(true)
     for (const p of pids) expect(Number.isInteger(p)).toBe(true)
   })
 
-  it('winKillTree 对非法 pid ⇒ absent（⛔ 不去调 taskkill）', () => {
-    expect(winKillTree(0)).toBe('absent')
-    expect(winKillTree(-1)).toBe('absent')
-    expect(winKillTree(1.5)).toBe('absent')
+  it('winKillTree 对非法 pid ⇒ absent（⛔ 不去调 taskkill）', async () => {
+    expect(await winKillTree(0)).toBe('absent')
+    expect(await winKillTree(-1)).toBe('absent')
+    expect(await winKillTree(1.5)).toBe('absent')
   })
 
   it('winIsAlive：本进程 alive；不存在的 pid 为 false；非法入参 ⛔ 不抛', () => {

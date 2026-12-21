@@ -12,13 +12,16 @@
  *    · `list()` = **目录面**（`available_skills` 的 `SkillSummary`）⇒ 参考件只能挂在 `description` 上（**只有名字**）；
  *    · `get()`  = **载入面**（`SkillDefinition.content`）⇒ 挂**完整索引**（名字 ＋ 首标题 ＋ 字节）。
  *    两处**同源**（`src/skills/resource-index.ts`），不是各写一遍。
+ *
+ * 🔴 每请求路径（`list()` / `get()`）**不再同步读盘**：扫描、载入、索引一律走 `fs/promises`
+ *    版函数（`*Async`），避免把 dsh 事件循环卡住。
  */
 
 import type { Context } from 'cordis'
 import type { SkillProvider, SkillCandidate, SkillDefinition, SkillLookupOptions } from '@deepseek-ai/dsh-skill'
 import { cccRootForCwd } from '../kernel/ccc-roots.js'
-import { listOpencodeSkillDirs, loadOpencodeSkill } from '../skills/opencode-scan.js'
-import { buildResourceIndex, buildResourceNameSuffix } from '../skills/resource-index.js'
+import { listOpencodeSkillDirsAsync, loadOpencodeSkillAsync } from '../skills/opencode-scan.js'
+import { buildResourceIndexAsync, buildResourceNameSuffixAsync } from '../skills/resource-index.js'
 
 export const OPENCODE_PROVIDER = 'opencode-skills'
 export const OPENCODE_RANK = 250
@@ -32,15 +35,15 @@ export function registerOpencodeSkills(ctx: Context): void {
       if (!root) return { candidates: [], complete: true }
 
       const candidates: SkillCandidate[] = []
-      for (const dir of listOpencodeSkillDirs(root)) {
-        const skill = loadOpencodeSkill(dir)
+      for (const dir of await listOpencodeSkillDirsAsync(root)) {
+        const skill = await loadOpencodeSkillAsync(dir)
         if (!skill || !skill.meta.name) continue
         // 🆕 第二层披露树的**第四条落点 = 目录面**（`available_skills`，owner 裁决 O2）：
         //    `SkillSummary` 契约上**只能带 name/description/whenToUse**（无资源清单字段）⇒ 想让它
         //    带参考件，**唯一位置就是 `description`**，且必须**自动生成**（手写必漂）。
         //    这里追加的是**只有名字**的清单：这条路径**不读任何文件正文**（见 buildResourceNames）。
         const baseDesc = skill.meta.description || '(opencode skill)'
-        const nameSuffix = buildResourceNameSuffix(dir)
+        const nameSuffix = await buildResourceNameSuffixAsync(dir)
         candidates.push({
           name: skill.meta.name,
           description: nameSuffix ? `${baseDesc}${nameSuffix}` : baseDesc,
@@ -58,11 +61,11 @@ export function registerOpencodeSkills(ctx: Context): void {
     },
     async get(candidate: SkillCandidate): Promise<SkillDefinition | undefined> {
       const dir = candidate.locator as string
-      const skill = loadOpencodeSkill(dir)
+      const skill = await loadOpencodeSkillAsync(dir)
       if (!skill) return undefined
       // 🆕 第二层披露树（serenity-skill P1，设计 §4.2）：**第三条通路** —— `skill` 工具/显式调用
       //   走的正是这里 ⇒ 索引必须同源附在 `content` 上，否则"两层树"只在注入通路上成立。
-      const index = buildResourceIndex(dir)
+      const index = await buildResourceIndexAsync(dir)
       return {
         name: skill.meta.name,
         description: skill.meta.description || candidate.description,

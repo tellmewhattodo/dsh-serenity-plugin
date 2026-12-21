@@ -11,12 +11,13 @@
  *   ③ 能力返回值 → 给模型看的文本（宿主的 `output.render` 交回给本插件的唯一一处）
  */
 
-import { isCapabilityMedia, type SerenityCapability, type SerenityCapabilityEnv } from './capability.js'
+import { isCapabilityExit, isCapabilityMedia, type SerenityCapability, type SerenityCapabilityEnv } from './capability.js'
 import { DIAGRAM_CAPABILITY } from '../diagram.js'
 import { ADMIN_CAPABILITY } from '../container-admin.js'
 import { TRAJECTORY_CAPABILITY } from '../cognitive-trajectory.js'
 import { DASHBOARD_CAPABILITY } from '../kit/index.js'
 import { GIT_CAPABILITY } from '../git/index.js'
+import { GIT_NATIVE_CAPABILITY } from '../git/native.js'
 import { LOCALSTORE_CAPABILITY } from '../localstore/index.js'
 import { MSM_CAPABILITY } from '../msm/index.js'
 import { ONTOLOGY_CAPABILITY } from '../ontology-eng.js'
@@ -38,7 +39,8 @@ export const SERENITY_CAPABILITIES: Readonly<Record<string, SerenityCapability>>
   dashboard: DASHBOARD_CAPABILITY,
   praxis: PRAXIS_CAPABILITY,
   ontology: ONTOLOGY_CAPABILITY,
-  git: GIT_CAPABILITY,
+  container_git: GIT_CAPABILITY,
+  git: GIT_NATIVE_CAPABILITY,
   msm: MSM_CAPABILITY,
   localstore: LOCALSTORE_CAPABILITY,
   skill: SKILL_CAPABILITY,
@@ -58,6 +60,7 @@ export const SERENITY_CAPABILITIES: Readonly<Record<string, SerenityCapability>>
 /** 能力返回值 → 文本：字符串原样，其余 JSON.stringify（与旧各工具 `output.render` 同一形态） */
 export function renderCapabilityValue(value: unknown): string {
   if (isCapabilityMedia(value)) return value.text
+  if (isCapabilityExit(value)) return value.text
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
 }
 

@@ -32,7 +32,17 @@ import {
   chmodSync,
   type Stats,
 } from 'node:fs'
-import { spawn, execFileSync } from 'node:child_process'
+import {
+  chmod as chmodAsync,
+  cp as cpAsync,
+  mkdir as mkdirAsync,
+  readdir as readdirAsync,
+  rm as rmAsync,
+  rmdir as rmdirAsync,
+  stat as statAsync,
+  unlink as unlinkAsync,
+} from 'node:fs/promises'
+import { spawn, execFile, execFileSync } from 'node:child_process'
 import { join, relative, dirname, resolve } from 'node:path'
 import { platform } from 'node:os'
 import { resolveInside, pathInside, readCccName } from '../../kernel/ccc.js'
@@ -79,6 +89,10 @@ export interface CcFsArgs {
   absolute?: boolean
   /** 对齐 osp：find 最大递归深度（缺省不限） */
   maxDepth?: number
+  /** find -type：只收文件或目录（缺省两者） */
+  type?: 'file' | 'dir'
+  /** find -iname：模式匹配大小写不敏感 */
+  caseInsensitive?: boolean
 }
 
 type CcFsResult = JsonValue
@@ -123,6 +137,27 @@ function getFileInfo(absPath: string, name: string): FileInfo {
 
 function safeRel(root: string, abs: string): string {
   return relative(root, abs) || '.'
+}
+
+/** find 的 basename 匹配器（同步 runCcFs 与异步 runCcFsAsync 共用同一份判据） */
+function findNameMatcher(pattern: string, caseInsensitive: boolean): (name: string) => boolean {
+  const hasGlobChars = /[*?]/.test(pattern)
+  const ci = caseInsensitive || platform() === 'win32'
+  return (name: string): boolean => {
+    if (hasGlobChars) {
+      const regexStr = '^' + pattern
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '.*')
+        .replace(/\?/g, '.') + '$'
+      try {
+        // win32 大小写不敏感 glob：`*.PNG` 应匹配 assistant.png
+        return new RegExp(regexStr, ci ? 'i' : undefined).test(name)
+      } catch {
+        return name.includes(pattern)
+      }
+    }
+    return name.toLowerCase().includes(pattern.toLowerCase())
+  }
 }
 
 // ── 写操作路径校验（对齐 osp validateWritePath/assertNotProtected）──
@@ -479,22 +514,7 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
       const pattern = args.pattern
       const absolutePaths = args.absolute ?? false
       const maxDepth = args.maxDepth ?? -1
-      const hasGlobChars = /[*?]/.test(pattern)
-      const matchFilename = (name: string): boolean => {
-        if (hasGlobChars) {
-          const regexStr = '^' + pattern
-            .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-            .replace(/\*/g, '.*')
-            .replace(/\?/g, '.') + '$'
-          try {
-            // win32 大小写不敏感 glob：`*.PNG` 应匹配 assistant.png
-            return new RegExp(regexStr, platform() === 'win32' ? 'i' : undefined).test(name)
-          } catch {
-            return name.includes(pattern)
-          }
-        }
-        return name.toLowerCase().includes(pattern.toLowerCase())
-      }
+      const matchFilename = findNameMatcher(pattern, args.caseInsensitive === true)
       const matches: string[] = []
       const walkFind = (dir: string, depth: number): void => {
         if (maxDepth >= 0 && depth > maxDepth) return
@@ -512,7 +532,9 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
           } catch {
             continue
           }
-          if (matchFilename(name)) {
+          const kindOk = args.type === undefined
+            || (args.type === 'dir' ? stat.isDirectory() : stat.isFile())
+          if (kindOk && matchFilename(name)) {
             matches.push(absolutePaths ? full : safeRel(root, full))
           }
           if (stat.isDirectory()) walkFind(full, depth + 1)
@@ -529,6 +551,220 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
         `Unknown action: ${a as string}. Valid actions: ${CC_FS_ACTIONS.join('/')}` +
           (a === 'append' ? '（`append` 已于 v1.101.0 退役 —— 改用 edit 或 write）' : ''),
       )
+  }
+}
+
+async function runTreeAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+  const relPath = args.path || '.'
+  const absPath = relPath.startsWith('/') ? resolve(relPath) : resolveInside(root, relPath)
+  if (!existsSync(absPath)) throw new Error(`tree: path "${absPath}" does not exist`)
+  const maxDepth = args.depth ?? 3
+  const filesOnly = args.filesOnly ?? false
+  const dirsOnly = args.dirsOnly ?? false
+  if (filesOnly && dirsOnly) {
+    throw new Error('tree: files-only and dirs-only are mutually exclusive')
+  }
+  const filterTree = (entries: TreeEntry[], keepType: string): TreeEntry[] =>
+    entries.filter((e) => {
+      if (e.type === keepType) {
+        if (e.children) e.children = filterTree(e.children, keepType)
+        return true
+      }
+      return false
+    })
+  const walk = async (dir: string, currentDepth: number): Promise<TreeEntry[]> => {
+    if (currentDepth > maxDepth) return []
+    const names = (await readdirAsync(dir)).sort()
+    const entries: TreeEntry[] = []
+    for (const name of names) {
+      const full = join(dir, name)
+      const st = await statAsync(full)
+      const entry: TreeEntry = {
+        name,
+        type: detectFileType(st),
+        size: st.size,
+        sizeHuman: humanSize(st.size),
+      }
+      if (st.isDirectory()) entry.children = await walk(full, currentDepth + 1)
+      entries.push(entry)
+    }
+    return entries
+  }
+  let entries = await walk(absPath, 1)
+  if (filesOnly) entries = filterTree(entries, 'file')
+  if (dirsOnly) entries = filterTree(entries, 'dir')
+  return { path: absPath, entries, maxDepth } as unknown as JsonValue
+}
+
+async function runFindAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+  if (!args.pattern) throw new Error('find requires pattern')
+  const relPath = args.path || '.'
+  const absPath = relPath.startsWith('/') ? resolve(relPath) : resolveInside(root, relPath)
+  if (!existsSync(absPath)) throw new Error(`find: path "${absPath}" does not exist`)
+  const pattern = args.pattern
+  const absolutePaths = args.absolute ?? false
+  const maxDepth = args.maxDepth ?? -1
+  const matchFilename = findNameMatcher(pattern, args.caseInsensitive === true)
+  const matches: string[] = []
+  const walkFind = async (dir: string, depth: number): Promise<void> => {
+    if (maxDepth >= 0 && depth > maxDepth) return
+    let names: string[]
+    try {
+      names = await readdirAsync(dir)
+    } catch {
+      return
+    }
+    for (const name of names.sort()) {
+      const full = join(dir, name)
+      let st: Stats
+      try {
+        st = await statAsync(full)
+      } catch {
+        continue
+      }
+      const kindOk = args.type === undefined
+        || (args.type === 'dir' ? st.isDirectory() : st.isFile())
+      if (kindOk && matchFilename(name)) {
+        matches.push(absolutePaths ? full : safeRel(root, full))
+      }
+      if (st.isDirectory()) await walkFind(full, depth + 1)
+    }
+  }
+  await walkFind(absPath, 1)
+  matches.sort()
+  return { path: absPath, pattern, matches, count: matches.length }
+}
+
+async function runRmAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+  const targets: string[] = [...(args.paths ?? [])]
+  if (args.path) targets.push(args.path)
+  if (targets.length === 0) throw new Error('rm requires at least one path argument (path or paths)')
+  const dryRun = args.dryRun ?? false
+  const recursive = args.recursive ?? false
+  const results: string[] = []
+  for (const target of targets) {
+    let absPath: string
+    try {
+      absPath = validateWritePath(root, target)
+    } catch (e) {
+      results.push(`[SKIP] ${(e as Error).message}`)
+      continue
+    }
+    if (!existsSync(absPath)) {
+      results.push(`[SKIP] not found: ${target}`)
+      continue
+    }
+    const st = await statAsync(absPath)
+    const isDir = st.isDirectory()
+    try {
+      assertNotProtected(root, absPath, target)
+    } catch (e) {
+      results.push(`[SKIP] ${(e as Error).message}`)
+      continue
+    }
+    const relLabel = safeRel(root, absPath)
+    if (dryRun) {
+      const extra = isDir ? (recursive ? ' (recursive)' : '') : ''
+      results.push(`[DRY-RUN] ${isDir ? 'directory' : 'file'}: ${relLabel}${extra}`)
+      continue
+    }
+    if (isDir && !recursive) {
+      const entries = await readdirAsync(absPath)
+      if (entries.length > 0) {
+        results.push(`[SKIP] directory not empty (${entries.length} items), use recursive: ${relLabel}`)
+        continue
+      }
+      await rmdirAsync(absPath)
+    } else if (isDir) {
+      await rmAsync(absPath, { recursive: true, force: false })
+    } else {
+      if (process.platform === 'win32') {
+        try {
+          await chmodAsync(absPath, 0o666)
+        } catch {
+          /* chmod 失败继续尝试删除 */
+        }
+      }
+      await unlinkAsync(absPath)
+    }
+    results.push(`[OK] deleted: ${relLabel}`)
+  }
+  return results.join('\n')
+}
+
+async function runCpAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+  if (!args.src || !args.dst) throw new Error('cp requires src + dst')
+  const srcAbs = validateWritePath(root, args.src)
+  const dstAbs = validateWritePath(root, args.dst)
+  assertNotProtected(root, srcAbs, `cp src ${args.src}`)
+  assertNotProtected(root, dstAbs, `cp dst ${args.dst}`)
+  if (!existsSync(srcAbs)) throw new Error(`cp: source not found: ${args.src}`)
+  if (existsSync(dstAbs)) throw new Error(`cp: destination already exists: ${args.dst}`)
+  const st = await statAsync(srcAbs)
+  if (st.isDirectory() && !(args.recursive ?? false)) {
+    throw new Error(`cp: source is a directory, use recursive to copy: ${args.src}`)
+  }
+  const parentDir = dirname(dstAbs)
+  if (!existsSync(parentDir)) await mkdirAsync(parentDir, { recursive: true })
+  await cpAsync(srcAbs, dstAbs, { recursive: args.recursive ?? false })
+  return `copied: ${args.src} → ${args.dst}`
+}
+
+async function runRevealAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+  if (!args.path) throw new Error('reveal requires path')
+  const absPath = resolveInside(root, args.path)
+  if (!existsSync(absPath)) throw new Error(`no such path: ${absPath}`)
+  const os = platform()
+  try {
+    if (os === 'darwin') {
+      await new Promise<void>((resolvePromise, rejectPromise) => {
+        execFile('open', ['-R', absPath], { timeout: 10000 }, (err) => {
+          if (err) rejectPromise(err)
+          else resolvePromise()
+        })
+      })
+    } else if (os === 'linux') {
+      const revealPath = (await statAsync(absPath)).isDirectory() ? absPath : dirname(absPath)
+      await new Promise<void>((resolvePromise, rejectPromise) => {
+        execFile('xdg-open', [revealPath], { timeout: 10000 }, (err) => {
+          if (err) rejectPromise(err)
+          else resolvePromise()
+        })
+      })
+    } else if (os === 'win32') {
+      const st = await statAsync(absPath)
+      const winPath = st.isDirectory()
+        ? absPath
+        : /[\s,]/.test(absPath)
+          ? dirname(absPath)
+          : `/select,${absPath}`
+      const child = spawn('explorer', [winPath], { detached: true, stdio: 'ignore', windowsHide: false })
+      child.on('error', () => {
+        /* explorer 缺失/启动失败：GUI 打开尽力而为，不抛错 */
+      })
+      child.unref()
+    } else {
+      throw new Error(`unsupported platform: ${os}`)
+    }
+    return `revealed in file manager: ${args.path}`
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    throw new Error(`reveal failed to open "${args.path}": ${msg}`)
+  }
+}
+
+/**
+ * 异步版 runCcFs（serenity_bash 工具路径用）：tree/find/rm/cp/reveal 走 fs/promises + 异步子进程，
+ * 不阻塞宿主事件循环；其余轻量动作直接复用同步实现（单次 syscall，语义完全同源）。
+ */
+export async function runCcFsAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+  switch (args.action) {
+    case 'tree': return runTreeAsync(root, args)
+    case 'find': return runFindAsync(root, args)
+    case 'rm': return runRmAsync(root, args)
+    case 'cp': return runCpAsync(root, args)
+    case 'reveal': return runRevealAsync(root, args)
+    default: return runCcFs(root, args)
   }
 }
 

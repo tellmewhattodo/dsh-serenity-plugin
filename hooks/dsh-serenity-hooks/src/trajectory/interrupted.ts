@@ -53,10 +53,10 @@
  *   「此刻哪些会话以 interrupted 结尾」。
  */
 
-import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
+import { open, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import * as nodeZlib from 'node:zlib'
-import { findSessionLog } from './cleanup.js'
+import { findSessionLogAsync } from './cleanup.js'
 
 /**
  * zstd 解压（**运行时有、类型声明没有**）。
@@ -284,16 +284,16 @@ interface TailRead {
  *   ⇒ 那种情况扩到**全文**（`winBytes >= st.size`）仍见不到 ⇒ 判 `exhausted: false`
  *   （**"没有轮"是确定的，不是不知道**），由判据函数返回 null ⇒ 进 `skipped`。
  */
-function readTailEvents(logPath: string): TailRead {
+async function readTailEvents(logPath: string): Promise<TailRead> {
   if (zstdDecompressSync === undefined) return { events: [], exhausted: false } // 无 zstd ⇒ 见 ZSTD_AVAILABLE
-  const st = statSync(logPath)
+  const st = await stat(logPath)
   if (st.size < 8) return { events: [], exhausted: false }
-  const fd = openSync(logPath, 'r')
+  const fd = await open(logPath, 'r')
   try {
     for (const chunk of TAIL_CHUNKS) {
       const winBytes = Math.min(chunk, st.size)
       const buf = Buffer.alloc(winBytes)
-      readSync(fd, buf, 0, winBytes, st.size - winBytes)
+      await fd.read(buf, 0, winBytes, st.size - winBytes)
 
       const offsets: number[] = []
       for (let i = 0; i <= winBytes - ZSTD_MAGIC.length; i++) {
@@ -343,7 +343,7 @@ function readTailEvents(logPath: string): TailRead {
     // 理论上不可达（TAIL_CHUNKS 最后一档 == TAIL_WINDOW_BYTES）
     return { events: [], exhausted: true }
   } finally {
-    closeSync(fd)
+    await fd.close()
   }
 }
 
@@ -364,22 +364,22 @@ export interface SessionLogTailInfo {
 }
 
 /** 读会话日志尾部信息（只读；文件不存在/不可读/无 zstd 返回两个 null，不抛） */
-export function readSessionLogTailInfo(logPath: string): SessionLogTailInfo {
+export async function readSessionLogTailInfo(logPath: string): Promise<SessionLogTailInfo> {
   const empty: SessionLogTailInfo = { lastEventAt: null, promptTokens: null }
   if (zstdDecompressSync === undefined) return empty
   let st
   try {
-    st = statSync(logPath)
+    st = await stat(logPath)
   } catch {
     return empty
   }
   if (st.size < 8) return empty
-  const fd = openSync(logPath, 'r')
+  const fd = await open(logPath, 'r')
   try {
     for (const chunk of TAIL_CHUNKS) {
       const winBytes = Math.min(chunk, st.size)
       const buf = Buffer.alloc(winBytes)
-      readSync(fd, buf, 0, winBytes, st.size - winBytes)
+      await fd.read(buf, 0, winBytes, st.size - winBytes)
       const offsets: number[] = []
       for (let i = 0; i <= winBytes - ZSTD_MAGIC.length; i++) {
         if (
@@ -431,7 +431,7 @@ export function readSessionLogTailInfo(logPath: string): SessionLogTailInfo {
     }
     return empty
   } finally {
-    closeSync(fd)
+    await fd.close()
   }
 }
 
@@ -789,10 +789,10 @@ export function formatPendingTools(tools: string[]): string {
  * @param options.now 注入"当前时刻"（测试用）
  * @param options.liveIds 需要跳过的会话 id（正在跑的会话不该被判为待续）
  */
-export function scanInterruptedSessions(
+export async function scanInterruptedSessions(
   projectDir: string,
   options: { lookbackMs?: number; now?: number; liveIds?: ReadonlySet<string> } = {},
-): ScanResult {
+): Promise<ScanResult> {
   const t0 = Date.now()
   const lookbackMs = options.lookbackMs ?? DEFAULT_LOOKBACK_MS
   const now = options.now ?? Date.now()
@@ -801,14 +801,16 @@ export function scanInterruptedSessions(
 
   const result: ScanResult = { sessions: [], scanned: 0, skipped: 0, errors: [], elapsedMs: 0, excluded: [], undecidable: [] }
 
-  if (!existsSync(projectDir)) {
+  try {
+    await stat(projectDir)
+  } catch {
     result.elapsedMs = Date.now() - t0
     return result
   }
 
   let entries: string[]
   try {
-    entries = readdirSync(projectDir)
+    entries = await readdir(projectDir)
   } catch (err) {
     result.errors.push({ sessionId: '*', message: err instanceof Error ? err.message : String(err) })
     result.elapsedMs = Date.now() - t0
@@ -820,10 +822,10 @@ export function scanInterruptedSessions(
     //    ⚠️ 只登记**落在回看窗口内**的那些 —— 窗口外的会话本来就不在该关心，
     //    把它们也算进 excluded 会让「窗口内总数」这个读数失真。
     if (liveIds.has(sessionId)) {
-      const lp = findSessionLog(join(projectDir, sessionId))
+      const lp = await findSessionLogAsync(join(projectDir, sessionId))
       if (lp !== null) {
         try {
-          if (statSync(lp).mtimeMs >= cutoff) result.excluded.push(sessionId)
+          if ((await stat(lp)).mtimeMs >= cutoff) result.excluded.push(sessionId)
         } catch {
           /* 读不到 mtime ⇒ 不登记（它连"是不是窗口内"都判不了） */
         }
@@ -833,12 +835,12 @@ export function scanInterruptedSessions(
 
     const dirPath = join(projectDir, sessionId)
     // 世代识别复用 cleanup 的判据（不硬编码文件名）
-    const logPath = findSessionLog(dirPath)
+    const logPath = await findSessionLogAsync(dirPath)
     if (logPath === null) continue
 
     let mtimeMs: number
     try {
-      mtimeMs = statSync(logPath).mtimeMs
+      mtimeMs = (await stat(logPath)).mtimeMs
     } catch (err) {
       result.errors.push({ sessionId, message: err instanceof Error ? err.message : String(err) })
       continue
@@ -847,7 +849,7 @@ export function scanInterruptedSessions(
 
     result.scanned++
     try {
-      const tail = readTailEvents(logPath)
+      const tail = await readTailEvents(logPath)
       const events = tail.events
       /**
        * 🔴🔴 **A108：拿不到判定所需证据时，报「不可判定」，⛔ 不许塌成「没中断」。**

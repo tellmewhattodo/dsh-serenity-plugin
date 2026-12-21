@@ -24,9 +24,8 @@ import {
   writeFileSync,
   renameSync,
   rmSync,
-  readdirSync,
-  readlinkSync,
 } from 'node:fs'
+import { readdir, readFile, readlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { SLOT_RESOLUTION, slotPort, type SlotId, slotNumber, slotLabel } from './state.js'
 import { slotsHomeDir } from './home.js'
@@ -497,10 +496,10 @@ export interface LaunchResult {
  *    这是 owner「自动识别并使用，不要影响兼容性」在**签名**上的落法：
  *    能力是 opt-in 的，而识别是机械的（见 `resolveSlotDisplay`）。
  */
-export function launchSlot(
+export async function launchSlot(
   n: number,
   opts: { display?: 'xvfb'; xvfbDisplay?: string } = {},
-): LaunchResult {
+): Promise<LaunchResult> {
   const chrome = findChrome()
   if (!chrome) {
     return {
@@ -519,18 +518,18 @@ export function launchSlot(
 
   // 🔴 启动前先按 profile 目录扫一遍残留：同一 profile 被两个 Chrome 同时用会**互相破坏**，
   //    而 Chrome 自己只会打印一行警告然后继续 —— 那种损坏是静默的。
-  const leftovers = findPidsByProfile(paths.profile)
-  for (const pid of leftovers) killPid(pid)
+  const leftovers = await findPidsByProfile(paths.profile)
+  for (const pid of leftovers) await killPid(pid)
 
   // 🔴🔴 **"不可达 ≠ 空闲"**（这条判据抄自 pg 的 `scripts/cdp.ts`，是它最值钱的一处）：
   //    端口可能被一个**残留但 CDP 不通**的实例占着。此时直接 spawn 会得到
   //    **两个 Chrome 抢同一个端口** —— 后起的那个要么静默失败，要么绑到 `[::1]`，
   //    而调用方以为自己在跟"自己起的那个"说话。
   //    判据：解析不出 pid 时**拒绝启动**，⛔ 不盲目再起一个。
-  const holders = portHolders(slotPort(n))
+  const holders = await portHolders(slotPort(n))
   if (holders.length > 0) {
-    for (const pid of holders) killPid(pid)
-    const still = portHolders(slotPort(n))
+    for (const pid of holders) await killPid(pid)
+    const still = await portHolders(slotPort(n))
     if (still.length > 0) {
       return {
         ok: false,
@@ -580,18 +579,18 @@ export function launchSlot(
  *    端口被**多个**进程持有是可能的（父子/多个 fd），只杀一个会留下残骸。
  *    本实现返回**全部**。
  */
-export function portHolders(port: number): number[] {
+export async function portHolders(port: number): Promise<number[]> {
   // 🔴 2026-11-18：macOS 走 `lsof`（Darwin 无 `/proc`）。⚠️ 能力降级已在 platform.ts 头注登记。
-  if (isMac()) return macPortHolders(port)
+  if (isMac()) return await macPortHolders(port)
   // 🔴 2026-11-19：Windows 走 `netstat -ano`（无 `/proc`；且 win32 无 POSIX socket inode）。
   //    ⚠️ 权限面比 Linux 弱（别人的进程可能查不到 ⇒ 回空），已在 platform-win.ts 头注登记。
-  if (isWin()) return winPortHolders(port)
+  if (isWin()) return await winPortHolders(port)
   // ① 从 /proc/net/tcp{,6} 找 inode：LISTEN 状态 = 0A
   const inodes = new Set<string>()
   for (const f of ['/proc/net/tcp', '/proc/net/tcp6']) {
     let text: string
     try {
-      text = readFileSync(f, 'utf8')
+      text = await readFile(f, 'utf8')
     } catch {
       continue
     }
@@ -612,7 +611,7 @@ export function portHolders(port: number): number[] {
   const pids: number[] = []
   let entries: string[]
   try {
-    entries = readdirSync('/proc') as string[]
+    entries = await readdir('/proc')
   } catch {
     return []
   }
@@ -620,14 +619,14 @@ export function portHolders(port: number): number[] {
     if (!/^\d+$/.test(name)) continue
     let fds: string[]
     try {
-      fds = readdirSync(`/proc/${name}/fd`) as string[]
+      fds = await readdir(`/proc/${name}/fd`)
     } catch {
       continue
     }
     for (const fd of fds) {
       let target: string
       try {
-        target = require_readlink(`/proc/${name}/fd/${fd}`)
+        target = await require_readlink(`/proc/${name}/fd/${fd}`)
       } catch {
         continue
       }
@@ -643,9 +642,8 @@ export function portHolders(port: number): number[] {
 }
 
 /** readlink 的薄包装（保持 zero-dep，且便于测试替换） */
-function require_readlink(p: string): string {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  return readlinkSync(p)
+async function require_readlink(p: string): Promise<string> {
+  return await readlink(p)
 }
 
 /**
@@ -657,21 +655,21 @@ function require_readlink(p: string): string {
  *
  * 实现走 `/proc`（零依赖，不调 ps）：读 cmdline 匹配。
  */
-export function findPidsByProfile(profileDir: string): number[] {
+export async function findPidsByProfile(profileDir: string): Promise<number[]> {
   if (!profileDir) return []
   // 🔴 2026-11-18：macOS 走 `ps -ww`（Darwin 无 `/proc`）。
   //    ⚠️ `-ww` 不可省 —— 不加它命令行被终端宽度截断，而 `--user-data-dir=<长路径>`
   //       往往正好在被截掉的尾部 ⇒ 认领静默失败，且与"进程真的没了"同形。
-  if (isMac()) return macFindPidsByProfile(profileDir)
+  if (isMac()) return await macFindPidsByProfile(profileDir)
   // 🔴 2026-11-19：Windows 走一次 PowerShell 进程快照（含 1s 缓存，见 platform-win.ts）。
   //    ⚠️ 路径比对必须**大小写不敏感**（Chrome 会把盘符/首字母规范化），该判据在 platform-win 里。
   //    ⚠️ 子进程（renderer/GPU）**不保证**命令行带 `--user-data-dir` ⇒ 认领可能只认到主进程，
   //       所以回收必须走 `taskkill /T`（见 destroySlot 与 platform-win 的 winKillTree）。
-  if (isWin()) return winFindPidsByProfile(profileDir)
+  if (isWin()) return await winFindPidsByProfile(profileDir)
   const pids: number[] = []
   let names: string[]
   try {
-    names = readdirSync('/proc') as string[]
+    names = await readdir('/proc')
   } catch {
     return pids
   }
@@ -682,7 +680,7 @@ export function findPidsByProfile(profileDir: string): number[] {
     //    ⇒ 不排除就会把**自己**当成浏览器杀掉。这是"认领"这件事上最贵的一次误判。
     if (pid === process.pid) continue
     try {
-      const cmd = readFileSync(`/proc/${name}/cmdline`, 'utf8')
+      const cmd = await readFile(`/proc/${name}/cmdline`, 'utf8')
       if (cmd.includes(profileDir)) pids.push(pid)
     } catch {
       /* 进程已退出或无权读 ⇒ 跳过 */
@@ -721,10 +719,10 @@ export interface ProcSample {
  *    ⇒ 正确口径 = **两次采样之间的增量**（Δutime+Δstime ÷ Δt）。这需要保存上一次采样，
  *    故 {@link sampleProcTree} 接受 `prev` 并返回本次样本供下次用。
  */
-export function sampleProcTree(pids: number[], prev: ProcSample | null, now = Date.now()): ProcSample {
+export async function sampleProcTree(pids: number[], prev: ProcSample | null, now = Date.now()): Promise<ProcSample> {
   // 🔴 2026-11-18：macOS 走 `ps -o time=,rss=`（Darwin 无 `/proc`）。
   //    口径与下面 Linux 分支**相同**：累计 CPU 时间的增量，⛔ 不是 `%cpu`（累计÷存活时长）。
-  if (isMac()) return macSample(pids, (prev as MacProcSample | null) ?? null, now) as ProcSample
+  if (isMac()) return (await macSample(pids, (prev as MacProcSample | null) ?? null, now)) as ProcSample
   // 🔴 2026-11-19：Windows **刻意不采样**（owner 令「在 win 上能用就行」＋ 成本实测）。
   //    为什么不做：Windows 上拿累计 CPU 时间只能起子进程
   //    （`Get-CimInstance Win32_PerfRawData_PerfProc_Process` ／ `Get-Process`，每次几百毫秒），
@@ -741,7 +739,7 @@ export function sampleProcTree(pids: number[], prev: ProcSample | null, now = Da
   let anyAlive = false
   for (const pid of pids) {
     try {
-      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+      const stat = await readFile(`/proc/${pid}/stat`, 'utf8')
       // comm 里可能有空格/括号 ⇒ 从最后一个 ')' 之后再切
       const after = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
       // after[0]=state, [11]=utime, [12]=stime（相对 after 的下标；原字段 14/15）
@@ -749,7 +747,7 @@ export function sampleProcTree(pids: number[], prev: ProcSample | null, now = Da
       const stime = Number(after[12]) || 0
       ticks += utime + stime
       anyAlive = true
-      const status = readFileSync(`/proc/${pid}/status`, 'utf8')
+      const status = await readFile(`/proc/${pid}/status`, 'utf8')
       const m = /VmRSS:\s+(\d+)\s+kB/.exec(status)
       if (m) rssKb += Number(m[1])
     } catch {
@@ -799,7 +797,7 @@ export type KillOutcome =
   /** 它存在但我们没权限/不能动（EPERM 等）⇒ 要如实说出来 */
   | 'denied'
 
-export function killPidOutcome(pid: number, waitMs = 1500): KillOutcome {
+export async function killPidOutcome(pid: number, waitMs = 1500): Promise<KillOutcome> {
   if (!Number.isInteger(pid) || pid <= 1) return 'absent'
   // 🔴 2026-11-19：Windows 走 `taskkill /T /F`（**按进程树**）。
   //    两个成因都在 platform-win.ts 头注里：① Windows 上 Node 的 SIGTERM 本来就是
@@ -807,9 +805,9 @@ export function killPidOutcome(pid: number, waitMs = 1500): KillOutcome {
   //    命令行带 `--user-data-dir` ⇒ 只杀主进程会留下孤儿 renderer（= 耗电事故的形态，
   //    且「进程少了但 CPU 还在」在读数上极难归因）。
   //    ⚠️ 返回的三档语义与下面**完全一致**（`killed`/`absent`/`denied`），只是实现换成外部命令。
-  if (isWin()) return winKillTree(pid)
+  if (isWin()) return await winKillTree(pid)
   // 动手之前先定格"它本来在不在" —— 这是区分 killed 与 absent 的唯一依据
-  const existedBefore = pidIsAlive(pid)
+  const existedBefore = await pidIsAlive(pid)
   try {
     process.kill(pid, 'SIGTERM')
   } catch (err) {
@@ -818,24 +816,23 @@ export function killPidOutcome(pid: number, waitMs = 1500): KillOutcome {
     // ⚠️ 不是"已经不在"，而是"动不了" —— 必须与上面分开
     return existedBefore ? 'denied' : 'absent'
   }
-  const waitGone = (ms: number): boolean => {
+  const waitGone = async (ms: number): Promise<boolean> => {
     const deadline = Date.now() + ms
     while (Date.now() < deadline) {
-      if (!pidIsAlive(pid)) return true
-      const until = Date.now() + 50
-      while (Date.now() < until) {
-        /* spin */
-      }
+      if (!(await pidIsAlive(pid))) return true
+      // 🔴 原实现是忙等自旋（`while (Date.now() < until)`）⇒ 等的那几秒同样冻住事件循环；
+      //    改成定时让出事件循环，轮询间隔仍是 50ms、总时限仍是调用方给的 ms。
+      await new Promise((r) => setTimeout(r, 50))
     }
-    return !pidIsAlive(pid)
+    return !(await pidIsAlive(pid))
   }
-  if (waitGone(waitMs)) return 'killed'
+  if (await waitGone(waitMs)) return 'killed'
   try {
     process.kill(pid, 'SIGKILL')
   } catch {
     /* SIGKILL 也可能因 ESRCH 失败（刚死）⇒ 下面统一复核 */
   }
-  if (waitGone(500)) return 'killed'
+  if (await waitGone(500)) return 'killed'
   return 'denied'
 }
 
@@ -851,7 +848,7 @@ export function killPidOutcome(pid: number, waitMs = 1500): KillOutcome {
  *    ⇒ 判据：**"存在"与"活着"必须分开读** —— 存在性读目录，存活性读 `stat` 的 state。
  *    与 D253 同族：一个恒真的读数（`existsSync` 对僵尸为 true）会让相邻的两档同形。
  */
-export function pidIsAlive(pid: number): boolean {
+export async function pidIsAlive(pid: number): Promise<boolean> {
   // 🔴 2026-11-18：macOS 无 `/proc` ⇒ 用 `kill(pid, 0)`。
   //    ⚠️ 两者语义**不完全等同**：Linux 版能识别僵尸（state=Z ⇒ 判死），
   //       macOS 版对僵尸会返回 true（`kill 0` 对僵尸仍成功）。
@@ -866,7 +863,7 @@ export function pidIsAlive(pid: number): boolean {
   //      打不开句柄即 ESRCH ⇒ 与 POSIX 同语义，无需额外判据。
   if (isWin()) return winIsAlive(pid)
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8')
     // 格式：`pid (comm) state ...`；comm 可能含空格/括号 ⇒ 以**最后一个 `)`** 为界
     const after = stat.slice(stat.lastIndexOf(')') + 2)
     const state = after.charAt(0)
@@ -877,8 +874,8 @@ export function pidIsAlive(pid: number): boolean {
 }
 
 /** 兼容包装：只要"最终它不在了"就 true。⚠️ 新的调用方请用 {@link killPidOutcome} */
-export function killPid(pid: number, waitMs = 1500): boolean {
-  return killPidOutcome(pid, waitMs) !== 'denied' && !pidIsAlive(pid)
+export async function killPid(pid: number, waitMs = 1500): Promise<boolean> {
+  return (await killPidOutcome(pid, waitMs)) !== 'denied' && !(await pidIsAlive(pid))
 }
 
 /**
@@ -903,14 +900,14 @@ export function killPid(pid: number, waitMs = 1500): boolean {
  *    验证 = 该 pid 的 cmdline 里必须含**本槽位专属的 profile 路径**（与 `findPidsByProfile`
  *    同一条认领规则）。验不过 ⇒ 只记日志、不杀，并在回执里说出来。
  */
-export function destroySlot(n: number, pidHint = 0): { killed: number[]; detail: string } {
+export async function destroySlot(n: number, pidHint = 0): Promise<{ killed: number[]; detail: string }> {
   const paths = slotPaths(n)
   // ① 权威认领：命令行里带本槽位 profile 的那些（这是唯一可信的来源）
-  const pids = new Set<number>(findPidsByProfile(paths.profile))
+  const pids = new Set<number>(await findPidsByProfile(paths.profile))
   // ② 台账里的 pid 只是线索 —— 必须先过同一条认领规则
   let rejectedHint = 0
   if (pidHint > 0 && !pids.has(pidHint)) {
-    if (pidClaimsProfile(pidHint, paths.profile)) {
+    if (await pidClaimsProfile(pidHint, paths.profile)) {
       pids.add(pidHint)
     } else {
       rejectedHint = pidHint
@@ -920,7 +917,7 @@ export function destroySlot(n: number, pidHint = 0): { killed: number[]; detail:
   const absent: number[] = []
   const denied: number[] = []
   for (const pid of pids) {
-    const out = killPidOutcome(pid)
+    const out = await killPidOutcome(pid)
     if (out === 'killed') killed.push(pid)
     else if (out === 'absent') absent.push(pid)
     else denied.push(pid)
@@ -983,18 +980,18 @@ export function destroySlot(n: number, pidHint = 0): { killed: number[]; detail:
  *    「台账那条记录是陈旧的或被污染」—— 一句在 win 上恒假的话）。
  * ⚠️ `winClaim` 同样是可注入参数，理由同上：⛔ 不能只靠"本机是 Linux"来验它。
  */
-export function pidClaimsProfile(
+export async function pidClaimsProfile(
   pid: number,
   profileDir: string,
   platform: string = process.platform,
-  macClaim: (pid: number, profileDir: string) => boolean = macPidClaimsProfile,
-  winClaim: (pid: number, profileDir: string) => boolean = winPidClaimsProfile,
-): boolean {
+  macClaim: (pid: number, profileDir: string) => boolean | Promise<boolean> = macPidClaimsProfile,
+  winClaim: (pid: number, profileDir: string) => boolean | Promise<boolean> = winPidClaimsProfile,
+): Promise<boolean> {
   if (!Number.isInteger(pid) || pid <= 1) return false
-  if (platform === 'darwin') return macClaim(pid, profileDir)
-  if (platform === 'win32') return winClaim(pid, profileDir)
+  if (platform === 'darwin') return await macClaim(pid, profileDir)
+  if (platform === 'win32') return await winClaim(pid, profileDir)
   try {
-    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(profileDir)
+    return (await readFile(`/proc/${pid}/cmdline`, 'utf8')).includes(profileDir)
   } catch {
     return false
   }
@@ -1007,9 +1004,9 @@ export function pidClaimsProfile(
  * 而 Chrome 的死因通常**一行就说完了**（`Missing X server or $DISPLAY`）。
  * ⇒ 挑 ERROR/FATAL/关键短语，最多 6 行；拿不到就退回只说路径。
  */
-function tailLogHint(logPath: string, maxLines = 6): string {
+async function tailLogHint(logPath: string, maxLines = 6): Promise<string> {
   try {
-    const text = readFileSync(logPath, 'utf8')
+    const text = await readFile(logPath, 'utf8')
     const lines = text.split('\n').filter((l) => /ERROR|FATAL|Missing|Authorization|failed|Exiting/.test(l))
     if (lines.length > 0) {
       const shown = lines.slice(-maxLines)
@@ -1088,7 +1085,7 @@ export async function waitCdp(
       detail:
         `CDP 在 ${timeoutMs}ms 内从未答话（端口 ${slotPort(n)}）。\n` +
         `  ⇒ 查方向：显示后端 / 端口被占 / 启动参数 / 可执行文件路径。\n` +
-        tailLogHint(paths.log),
+        await tailLogHint(paths.log),
     }
   }
 

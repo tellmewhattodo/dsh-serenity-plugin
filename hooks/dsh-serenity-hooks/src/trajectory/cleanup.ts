@@ -18,6 +18,7 @@
  */
 
 import { existsSync, readdirSync, statSync, rmSync } from 'node:fs'
+import { access, readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** DSH 会话 root：env DSH_HOME → ~/.dsh（config-ops globalConfigPath 同款推导） */
@@ -85,12 +86,71 @@ export function collectEligibleSessions(
   return out
 }
 
+/** {@link collectEligibleSessions} 的异步版：同一遍历顺序、筛选与 lastActive 判据。 */
+export async function collectEligibleSessionsAsync(
+  root: string,
+  cutoffMs: number,
+  liveIds: ReadonlySet<string> = new Set(),
+): Promise<CandidateSession[]> {
+  try {
+    await access(root)
+  } catch {
+    return []
+  }
+  const out: CandidateSession[] = []
+  for (const project of await readdir(root, { withFileTypes: true })) {
+    if (!project.isDirectory()) continue
+    const projectPath = join(root, project.name)
+    for (const entry of await readdir(projectPath, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const dirPath = join(projectPath, entry.name)
+      let names: string[]
+      try {
+        names = await readdir(dirPath)
+      } catch {
+        continue
+      }
+      const artifacts = sessionLogArtifactsFrom(dirPath, names)
+      if (artifacts.length === 0) continue
+      const log = artifacts[artifacts.length - 1]!.path
+      if (liveIds.has(entry.name)) continue // live 保护
+      let mtime = Number.NEGATIVE_INFINITY
+      for (const artifact of artifacts) {
+        try {
+          mtime = Math.max(mtime, (await stat(artifact.path)).mtimeMs)
+        } catch {
+          /* 文件消失/不可读 → 跳过该世代（竞态） */
+        }
+      }
+      if (!Number.isFinite(mtime)) continue
+      if (mtime >= cutoffMs) continue // 最后活动未达阈值
+      out.push({ id: entry.name, project: project.name, logPath: log, lastActiveMs: mtime })
+    }
+  }
+  return out
+}
+
 /**
  * 会话日志文件名识别：`session.jsonl` / `session.jsonl.zstd`（= **v0 世代**）/
  * `session.v<N>.jsonl[.zstd]`（= 第 N 世代，DSH 0.1.5 起按世代写文件）。
  * 出处：`@deepseek-ai/dsh-session-persistence-jsonl` 的 `parseSessionFormatLogFilename` 同款形态。
  */
 const SESSION_LOG_RE = /^session(?:\.v(\d+))?\.jsonl(\.zstd)?$/
+
+/** 从目录项名字选出全部日志世代（排序规则见 {@link sessionLogArtifacts}）；同步与异步入口共用，判据只有这一份 */
+function sessionLogArtifactsFrom(
+  sessionDirPath: string,
+  names: string[],
+): Array<{ name: string; generation: number; path: string }> {
+  const out: Array<{ name: string; generation: number; path: string }> = []
+  for (const name of names) {
+    const m = SESSION_LOG_RE.exec(name)
+    if (m === null) continue
+    out.push({ name, generation: m[1] === undefined ? 0 : Number(m[1]), path: join(sessionDirPath, name) })
+  }
+  return out.sort((a, b) => a.generation - b.generation
+    || (a.name.endsWith('.zstd') ? 1 : 0) - (b.name.endsWith('.zstd') ? 1 : 0))
+}
 
 /**
  * 列出会话目录下的**全部日志世代**，按代递增排序（同代内 `.jsonl` 在前、`.zstd` 在后 = 后者更代表"当前书写格式"）。
@@ -106,14 +166,7 @@ export function sessionLogArtifacts(sessionDirPath: string): Array<{ name: strin
   } catch {
     return [] // 目录不可读/消失 → 视为无日志（竞态）
   }
-  const out: Array<{ name: string; generation: number; path: string }> = []
-  for (const name of names) {
-    const m = SESSION_LOG_RE.exec(name)
-    if (m === null) continue
-    out.push({ name, generation: m[1] === undefined ? 0 : Number(m[1]), path: join(sessionDirPath, name) })
-  }
-  return out.sort((a, b) => a.generation - b.generation
-    || (a.name.endsWith('.zstd') ? 1 : 0) - (b.name.endsWith('.zstd') ? 1 : 0))
+  return sessionLogArtifactsFrom(sessionDirPath, names)
 }
 
 /**
@@ -122,6 +175,22 @@ export function sessionLogArtifacts(sessionDirPath: string): Array<{ name: strin
  */
 export function findSessionLog(sessionDirPath: string): string | null {
   const artifacts = sessionLogArtifacts(sessionDirPath)
+  const latest = artifacts[artifacts.length - 1]
+  return latest === undefined ? null : latest.path
+}
+
+/**
+ * {@link findSessionLog} 的异步版：同一判据（共用 {@link sessionLogArtifactsFrom}），只把 readdir 换成 fs/promises。
+ * 60s tick 路径用它，同步 readdir 会卡住事件循环。
+ */
+export async function findSessionLogAsync(sessionDirPath: string): Promise<string | null> {
+  let names: string[]
+  try {
+    names = await readdir(sessionDirPath)
+  } catch {
+    return null // 目录不可读/消失 → 无日志（与同步版同向）
+  }
+  const artifacts = sessionLogArtifactsFrom(sessionDirPath, names)
   const latest = artifacts[artifacts.length - 1]
   return latest === undefined ? null : latest.path
 }
@@ -150,6 +219,28 @@ export function performCleanup(
     const dir = dirOf(c.logPath)
     try {
       rmSync(dir, { recursive: true, force: true })
+      result.deleted.push(c.id)
+    } catch (e) {
+      result.errors.push({ id: c.id, reason: (e as Error).message })
+    }
+  }
+  return { candidates, result }
+}
+
+/** {@link performCleanup} 的异步版：扫描与删除都走 fs/promises，返回字段与错误文案不变。 */
+export async function performCleanupAsync(
+  root: string,
+  cutoffMs: number,
+  liveIds: ReadonlySet<string> = new Set(),
+  opts: { dryRun?: boolean } = {},
+): Promise<{ candidates: CandidateSession[]; result: CleanupResult | null }> {
+  const candidates = await collectEligibleSessionsAsync(root, cutoffMs, liveIds)
+  if (opts.dryRun) return { candidates, result: null }
+  const result: CleanupResult = { deleted: [], errors: [] }
+  for (const c of candidates) {
+    const dir = dirOf(c.logPath)
+    try {
+      await rm(dir, { recursive: true, force: true })
       result.deleted.push(c.id)
     } catch (e) {
       result.errors.push({ id: c.id, reason: (e as Error).message })
@@ -222,6 +313,35 @@ export function sessionLogBytesById(
   return null
 }
 
+export async function sessionLogBytesByIdAsync(
+  root: string,
+  sessionId: string,
+): Promise<{ bytes: number; path: string } | null> {
+  if (sessionId === '') return null
+  try {
+    await access(root)
+  } catch {
+    return null
+  }
+  const candidates = sessionId.startsWith('session-')
+    ? [sessionId]
+    : [sessionId, `session-${sessionId}`]
+  const projects = await readdir(root, { withFileTypes: true })
+  for (const dirName of candidates) {
+    for (const project of projects) {
+      if (!project.isDirectory()) continue
+      const log = await findSessionLogAsync(join(root, project.name, dirName))
+      if (log === null) continue
+      try {
+        return { bytes: (await stat(log)).size, path: log }
+      } catch {
+        return null
+      }
+    }
+  }
+  return null
+}
+
 /**
  * **(c) 绑定一致性兜底**的判据：某会话的日志**是否仍在磁盘上**。
  *
@@ -234,6 +354,15 @@ export function sessionLogBytesById(
 export function hasSessionLogById(sessionRoot: string, sessionId: string): boolean {
   if (!existsSync(sessionRoot)) return true
   return sessionLogBytesById(sessionRoot, sessionId) !== null
+}
+
+export async function hasSessionLogByIdAsync(sessionRoot: string, sessionId: string): Promise<boolean> {
+  try {
+    await access(sessionRoot)
+  } catch {
+    return true
+  }
+  return (await sessionLogBytesByIdAsync(sessionRoot, sessionId)) !== null
 }
 
 /**
@@ -260,6 +389,30 @@ export function hasSessionLogInProject(sessionRoot: string, projectDir: string, 
       if (findSessionLog(join(sessionRoot, projectDir, dirName)) !== null) return true
     } catch {
       return true // 读盘失败 ⇒ 保守判活（同 hasSessionLogById 的方向）
+    }
+  }
+  return false
+}
+
+export async function hasSessionLogInProjectAsync(
+  sessionRoot: string,
+  projectDir: string,
+  sessionId: string,
+): Promise<boolean> {
+  try {
+    await access(sessionRoot)
+  } catch {
+    return true
+  }
+  if (sessionId === '' || projectDir === '') return false
+  const candidates = sessionId.startsWith('session-')
+    ? [sessionId]
+    : [sessionId, `session-${sessionId}`]
+  for (const dirName of candidates) {
+    try {
+      if ((await findSessionLogAsync(join(sessionRoot, projectDir, dirName))) !== null) return true
+    } catch {
+      return true
     }
   }
   return false

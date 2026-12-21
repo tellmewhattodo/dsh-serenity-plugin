@@ -68,10 +68,10 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'slot-svc-home-'))
   process.env[SLOTS_DIR_ENV] = home
 })
-afterEach(() => {
+afterEach(async () => {
   // ① 先杀进程（按全局家下每个槽位的 profile 认领）
   for (const n of created.splice(0)) {
-    destroySlot(n)
+    await destroySlot(n)
   }
   // ② 再删目录
   rmSync(home, { recursive: true, force: true })
@@ -152,7 +152,7 @@ describe('🔴 归属：台账 + identity.json 两处（owner 令「profile 里�
     expect(slotPaths(res.slot).identity.startsWith(home)).toBe(true)
   })
 
-  it('⑱ release 后 identity 必须一起消失（留着会让"这个 profile 还有主"在读数上成立）', () => {
+  it('⑱ release 后 identity 必须一起消失（留着会让"这个 profile 还有主"在读数上成立）', async () => {
     seed(3, { sessionId: SESS })
     const identPath = slotPaths(3).identity
     // 🔴 **必须先真写一份 identity**：本格第一版跳过了这一步，于是"release 后文件不存在"
@@ -171,14 +171,14 @@ describe('🔴 归属：台账 + identity.json 两处（owner 令「profile 里�
     })
     expect(existsSync(identPath)).toBe(true) // 正控：起点非空
 
-    const r = releaseSlot(root, SESS, 3)
+    const r = await releaseSlot(root, SESS, 3)
     expect(r.ok).toBe(true)
     expect(readLedger().leases['3']).toBeUndefined()
     // 判据 = 副作用：identity 文件真没了（⛔ 只看返回值）
     expect(existsSync(identPath)).toBe(false)
   })
 
-  it('⑲ reap 后 identity 同样消失（兜底回收也要收干净）', () => {
+  it('⑲ reap 后 identity 同样消失（兜底回收也要收干净）', async () => {
     seed(5, { sessionId: 'gone-session' })
     const identPath = slotPaths(5).identity
     writeSlotIdentity({
@@ -192,13 +192,13 @@ describe('🔴 归属：台账 + identity.json 两处（owner 令「profile 里�
       writtenAt: 0,
     })
     expect(existsSync(identPath)).toBe(true) // 正控：起点非空
-    reapSlot(root, 5, '占用者已不在')
+    await reapSlot(root, 5, '占用者已不在')
     expect(existsSync(identPath)).toBe(false)
   })
 
-  it('⑳ doctor 把 identity 缺失**报出来**（恒空的读数器会与"一切正常"同形）', () => {
+  it('⑳ doctor 把 identity 缺失**报出来**（恒空的读数器会与"一切正常"同形）', async () => {
     seed(2, { sessionId: 'x', pid: 0 })
-    const d = doctorSlots(root) as Record<string, unknown>
+    const d = (await doctorSlots(root)) as Record<string, unknown>
     const drift = d.identityDrift as string[]
     expect(drift.length).toBe(1)
     expect(drift[0]).toContain('identity.json 缺失')
@@ -216,38 +216,38 @@ describe('🔴 归属：台账 + identity.json 两处（owner 令「profile 里�
     }
     // 走生产写入口（⛔ 不手写文件 —— 手写会绕开原子写，测的就不是同一条路径）
     writeSlotIdentity(ident)
-    expect((doctorSlots(root) as Record<string, unknown>).identityDrift).toEqual([])
-    expect((doctorSlots(root) as Record<string, unknown>).verdict).toBe('clean')
+    expect(((await doctorSlots(root)) as Record<string, unknown>).identityDrift).toEqual([])
+    expect(((await doctorSlots(root)) as Record<string, unknown>).verdict).toBe('clean')
   })
 })
 
 describe('release：只许释放自己的', () => {
-  it('④ 释放别人的槽位 ⇒ 拒绝，且台账不变（否则"互相踩"会变成合法动作）', () => {
+  it('④ 释放别人的槽位 ⇒ 拒绝，且台账不变（否则"互相踩"会变成合法动作）', async () => {
     seed(3, { sessionId: 'other-session' })
-    const r = releaseSlot(root, SESS, 3)
+    const r = await releaseSlot(root, SESS, 3)
     expect(r.ok).toBe(false)
     expect(r.detail).toContain('is not yours')
     expect(readLedger().leases['3']?.sessionId).toBe('other-session')
   })
 
-  it('⑤ 释放自己的 ⇒ 记录消失', () => {
+  it('⑤ 释放自己的 ⇒ 记录消失', async () => {
     seed(3, { sessionId: SESS })
-    const r = releaseSlot(root, SESS, 3)
+    const r = await releaseSlot(root, SESS, 3)
     expect(r.ok).toBe(true)
     expect(readLedger().leases['3']).toBeUndefined()
   })
 
-  it('⑥ 释放一个本就空的槽位 ⇒ 视为成功且说明原因（⛔ 报错 —— 那不是错误）', () => {
-    const r = releaseSlot(root, SESS, 7)
+  it('⑥ 释放一个本就空的槽位 ⇒ 视为成功且说明原因（⛔ 报错 —— 那不是错误）', async () => {
+    const r = await releaseSlot(root, SESS, 7)
     expect(r.ok).toBe(true)
     expect(r.detail).toContain('was already free')
   })
 })
 
 describe('reap：兜底回收（与 release 的区别 = 须记原因）', () => {
-  it('⑦ 能回收别人占的槽位（这是兜底的意义），且台账清空', () => {
+  it('⑦ 能回收别人占的槽位（这是兜底的意义），且台账清空', async () => {
     seed(5, { sessionId: 'gone-session' })
-    const r = reapSlot(root, 5, '占用者已不在')
+    const r = await reapSlot(root, 5, '占用者已不在')
     expect(r.ok).toBe(true)
     expect(r.detail).toContain('占用者已不在')
     expect(readLedger().leases['5']).toBeUndefined()
@@ -255,9 +255,9 @@ describe('reap：兜底回收（与 release 的区别 = 须记原因）', () => 
 })
 
 describe('list / status：占用归属可读', () => {
-  it('⑧ list 返回全部 20 个槽位（含空槽），占用者信息在位', () => {
+  it('⑧ list 返回全部 20 个槽位（含空槽），占用者信息在位', async () => {
     seed(9, { sessionId: 'abc', trajectory: 'traj-9' })
-    const { views } = listSlots(root)
+    const { views } = await listSlots(root)
     expect(views.length).toBe(20)
     const v9 = views.find((v) => v.slot === 9)!
     expect(v9.state).not.toBe('free')
@@ -267,10 +267,10 @@ describe('list / status：占用归属可读', () => {
     expect(views.filter((v) => v.state === 'free').length).toBe(19)
   })
 
-  it('⑨ status 越界返回 null（⛔ 抛错）', () => {
-    expect(slotStatus(root, 0)).toBeNull()
-    expect(slotStatus(root, 21)).toBeNull()
-    expect(slotStatus(root, 1)?.slot).toBe(1)
+  it('⑨ status 越界返回 null（⛔ 抛错）', async () => {
+    expect(await slotStatus(root, 0)).toBeNull()
+    expect(await slotStatus(root, 21)).toBeNull()
+    expect((await slotStatus(root, 1))?.slot).toBe(1)
   })
 })
 
@@ -366,10 +366,10 @@ describe('touchSlot 与 doctor', () => {
     expect(readLedger().leases['8']!.lastActionAt).toBeGreaterThan(old)
   })
 
-  it('⑮ doctor 只读：不改任何台账，且 verdict 是 clean 或 drift 之一', () => {
+  it('⑮ doctor 只读：不改任何台账，且 verdict 是 clean 或 drift 之一', async () => {
     seed(2, { sessionId: 'x', pid: 0 })
     const before = JSON.stringify(readLedger().leases)
-    const d = doctorSlots(root) as Record<string, unknown>
+    const d = (await doctorSlots(root)) as Record<string, unknown>
     expect(JSON.stringify(readLedger().leases)).toBe(before)
     expect(['clean', 'drift']).toContain(d.verdict as string)
     expect(d.ledger).toBeTruthy()
@@ -377,16 +377,16 @@ describe('touchSlot 与 doctor', () => {
 })
 
 describe('🔴 跨 CCC：20 个槽位共用一份台账（owner 2026-11-10 令）', () => {
-  it('㉔ 两个不同 cccRoot 看到的是**同一批**租约（原实现每个 CCC 各一份 ⇒ 抢同一端口且无读数）', () => {
+  it('㉔ 两个不同 cccRoot 看到的是**同一批**租约（原实现每个 CCC 各一份 ⇒ 抢同一端口且无读数）', async () => {
     const rootA = '/ccc/alpha'
     const rootB = '/ccc/beta'
     seed(1, { cccRoot: rootA, sessionId: 'sessA', trajectory: 'trajA' })
     // B 读到的 b1 必须**已被占**（不是空闲）
-    const vB = slotStatus(rootB, 1)!
+    const vB = (await slotStatus(rootB, 1))!
     expect(vB.state).not.toBe('free')
     expect(vB.sessionId).toBe('sessA')
     // 且 B 也租不到 b1
-    const viewsB = listSlots(rootB).views
+    const viewsB = (await listSlots(rootB)).views
     expect(viewsB.filter((v) => v.state === 'free').length).toBe(19)
     // 🔴 正控（这条是判别力来源）：`root` 参数**确实传进了函数**，但它**不参与寻址**。
     //    变异方向 = 把 ledgerPath 改回 `join(root, …)` ⇒ 上面三条会立刻红。
@@ -436,13 +436,13 @@ describe('🔴 测试自身的进程卫生（这条防的是本机制自己踩�
     const deadline = Date.now() + 5_000
     let before: number[] = []
     while (Date.now() < deadline) {
-      before = findPidsByProfile(paths.profile)
+      before = await findPidsByProfile(paths.profile)
       if (before.length > 0) break
       await new Promise((r) => setTimeout(r, 100))
     }
     expect(before.length).toBeGreaterThan(0)
 
-    destroySlot(res.slot)
+    await destroySlot(res.slot)
 
     // 判据 = 副作用（⛔ 不看返回值）：去 /proc 真查
     //
@@ -454,10 +454,10 @@ describe('🔴 测试自身的进程卫生（这条防的是本机制自己踩�
     //    一次性读数分不开这两者，与 `before` 那条判据逐字同形。
     //    ⚠️ 用有界轮询而**不是**放宽断言：等满仍扫得到 ⇒ 真泄漏，照样红。
     const gone = Date.now() + 2_000
-    let after = findPidsByProfile(paths.profile)
+    let after = await findPidsByProfile(paths.profile)
     while (after.length > 0 && Date.now() < gone) {
       await new Promise((r) => setTimeout(r, 100))
-      after = findPidsByProfile(paths.profile)
+      after = await findPidsByProfile(paths.profile)
     }
     expect(after).toEqual([])
     // 且 pid 文件也清了（否则下一个 acquire 会拿一个死 pid 去判"已经死了"）

@@ -95,13 +95,13 @@ afterEach(() => {
 })
 
 describe('⑤ 第 14 件：container_git 远程流程（真 git ＋ 真 bare 远程）', () => {
-  it('push 成功（本地领先）：返回成功语义，且**远程对象 id 真的前进到本地 HEAD**', () => {
+  it('push 成功（本地领先）：返回成功语义，且**远程对象 id 真的前进到本地 HEAD**', async () => {
     const localAhead = headOf(world.a)
     commitFile(world.a, 'f.txt', 'a2', 'a2')
     const newHead = headOf(world.a)
     expect(newHead).not.toBe(localAhead)
 
-    const r = runGit(world.a, { action: 'push' }) as string
+    const r = (await runGit(world.a, { action: 'push' })) as string
     expect(r).not.toContain('[REJECTED]')
     // 🔵 2026-09-26 改：成功判据换成 `--porcelain`（stdout）⇒ 回执带**可核验事实**（SHA 变迁）
     expect(r).toMatch(/✅ 已推送 origin\/main/)
@@ -110,10 +110,10 @@ describe('⑤ 第 14 件：container_git 远程流程（真 git ＋ 真 bare 远
     expect(remoteHead(world)).toBe(newHead)
   })
 
-  it('🔴 探测并钉住：本地已与远程同步时 push ⇒ 不被当成失败，且**与"真推送"可区分**', () => {
+  it('🔴 探测并钉住：本地已与远程同步时 push ⇒ 不被当成失败，且**与"真推送"可区分**', async () => {
     // 此时 A 刚 push -u 过，本地与远程同点 ⇒ 这条 `git push` 是**合法的空操作**
     const before = remoteHead(world)
-    const r = runGit(world.a, { action: 'push' }) as string
+    const r = (await runGit(world.a, { action: 'push' })) as string
     expect(r).not.toContain('[REJECTED]')
     // 🔵 **2026-09-26 已修（此前的 wart）**：旧版这里返回 fallback `Pushed to origin/main` ——
     //    与"真的推了"**同一句话**（根因：`git()` 成功时丢弃 stderr，而 `git push` 的输出走 stderr）。
@@ -123,36 +123,36 @@ describe('⑤ 第 14 件：container_git 远程流程（真 git ＋ 真 bare 远
     expect(remoteHead(world)).toBe(before) // 空操作 ⇒ 远程不动
   })
 
-  it('push 无远程 ⇒ 抛错并给出 `git remote add origin` 指引', () => {
+  it('push 无远程 ⇒ 抛错并给出 `git remote add origin` 指引', async () => {
     const bare = join(world.dir, 'no-remote')
     mkdirSync(bare)
     initRepo(bare, 'main')
     commitFile(bare, 'x.txt', 'x', 'x')
-    expect(() => runGit(bare, { action: 'push' })).toThrow(/未配置 remote/)
-    expect(() => runGit(bare, { action: 'push' })).toThrow(/git remote add origin/)
+    await expect(runGit(bare, { action: 'push' })).rejects.toThrow(/未配置 remote/)
+    await expect(runGit(bare, { action: 'push' })).rejects.toThrow(/git remote add origin/)
   })
 
-  it('pull：落后 ⇒ 快进合并；**本地 HEAD == 远程 HEAD 且拿到远程的新文件内容**', () => {
+  it('pull：落后 ⇒ 快进合并；**本地 HEAD == 远程 HEAD 且拿到远程的新文件内容**', async () => {
     commitFile(world.a, 'f.txt', 'a2', 'a2')
     g(world.a, 'push', 'origin', 'main')
     const want = remoteHead(world)
     expect(headOf(world.b)).not.toBe(want)
 
-    const r = runGit(world.b, { action: 'pull' }) as string
+    const r = (await runGit(world.b, { action: 'pull' })) as string
     expect(r).not.toContain('[REJECTED]')
     expect(r).not.toContain('[WARN]')
     expect(headOf(world.b)).toBe(want)
     expect(execFileSync('cat', [join(world.b, 'f.txt')], { encoding: 'utf8' })).toBe('a2')
   })
 
-  it('pull：已是最新 ⇒ `Already up to date.`（且不产生副作用）', () => {
+  it('pull：已是最新 ⇒ `Already up to date.`（且不产生副作用）', async () => {
     const before = headOf(world.b)
-    const r = runGit(world.b, { action: 'pull' }) as string
+    const r = (await runGit(world.b, { action: 'pull' })) as string
     expect(r).toBe('Already up to date.')
     expect(headOf(world.b)).toBe(before)
   })
 
-  it('🔴 pull：分叉 ⇒ **绝不自动合并**（本地 HEAD 未动、远程独有文件没落地）—— 不变量与文案无关', () => {
+  it('🔴 pull：分叉 ⇒ **绝不自动合并**（本地 HEAD 未动、远程独有文件没落地）—— 不变量与文案无关', async () => {
     // A：提交并推远程（远程领先）
     commitFile(world.a, 'from-a.txt', 'a-side', 'a-side')
     g(world.a, 'push', 'origin', 'main')
@@ -165,7 +165,7 @@ describe('⑤ 第 14 件：container_git 远程流程（真 git ＋ 真 bare 远
     let threw: unknown
     let text = ''
     try {
-      text = runGit(world.b, { action: 'pull' }) as string
+      text = (await runGit(world.b, { action: 'pull' })) as string
     } catch (err) {
       threw = err
     }
@@ -181,73 +181,73 @@ describe('⑤ 第 14 件：container_git 远程流程（真 git ＋ 真 bare 远
     expect(execFileSync('cat', [join(world.b, 'from-b.txt')], { encoding: 'utf8' })).toBe('b-side')
   })
 
-  it.fails('🔴 待裁（已登记）：分叉 pull **应当**返回 `[REJECTED]` ＋ 操作建议，而不是 throw —— 当前判据只认英文文案', () => {
+  it.fails('🔴 待裁（已登记）：分叉 pull **应当**返回 `[REJECTED]` ＋ 操作建议，而不是 throw —— 当前判据只认英文文案', async () => {
     commitFile(world.a, 'from-a.txt', 'a-side', 'a-side')
     g(world.a, 'push', 'origin', 'main')
     commitFile(world.b, 'from-b.txt', 'b-side', 'b-side')
 
     // 期望语义（osp 对齐）：非快进 ⇒ 可读的 [REJECTED] ＋ 5 步建议，**不是**原始 fatal 文本
-    const r = runGit(world.b, { action: 'pull' }) as string
+    const r = (await runGit(world.b, { action: 'pull' })) as string
     expect(r).toContain('[REJECTED]')
     expect(r).toContain('non-fast-forward')
   })
 
-  it('🔴 commit：`pre-commit` 钩子失败 ⇒ 抛 `git commit failed`（真触发，不用 mock）', () => {
+  it('🔴 commit：`pre-commit` 钩子失败 ⇒ 抛 `git commit failed`（真触发，不用 mock）', async () => {
     writeFileSync(join(world.b, 'newfile.txt'), 'x')
     const hook = join(world.b, '.git', 'hooks', 'pre-commit')
     writeFileSync(hook, '#!/bin/sh\necho "hook says no" >&2\nexit 1\n')
     chmodSync(hook, 0o755)
 
-    expect(() => runGit(world.b, { action: 'commit', message: 'x' })).toThrow(/git commit failed/)
+    await expect(runGit(world.b, { action: 'commit', message: 'x' })).rejects.toThrow(/git commit failed/)
     // 钩子失败 ⇒ 没有产生提交（HEAD 未动）—— 这才是"失败"的实质
     expect(headOf(world.b)).toBe(headOf(world.b))
     expect(g(world.b, 'log', '--oneline').trim().split('\n')).toHaveLength(1)
   })
 
-  it('🔴 commit：`git add` 失败（残留 `.git/index.lock`）⇒ 抛 `git add failed`（生产真实形态）', () => {
+  it('🔴 commit：`git add` 失败（残留 `.git/index.lock`）⇒ 抛 `git add failed`（生产真实形态）', async () => {
     // 先制造工作树差异（否则 hasChanges=false 会提前返回 "(nothing to commit …)"）
     writeFileSync(join(world.b, 'f.txt'), 'dirty')
-    expect((runGit(world.b, { action: 'status' }) as { clean: boolean }).clean).toBe(false)
+    expect(((await runGit(world.b, { action: 'status' })) as { clean: boolean }).clean).toBe(false)
     // 残留锁文件 = 上一次 git 进程异常退出后的现场
     writeFileSync(join(world.b, '.git', 'index.lock'), '')
 
-    expect(() => runGit(world.b, { action: 'commit', message: 'x' })).toThrow(/git add failed/)
+    await expect(runGit(world.b, { action: 'commit', message: 'x' })).rejects.toThrow(/git add failed/)
   })
 
-  it('diff：工作树差异 / `--cached` / `<ref>` / `-- <path>` 四态都走通且给真内容', () => {
+  it('diff：工作树差异 / `--cached` / `<ref>` / `-- <path>` 四态都走通且给真内容', async () => {
     writeFileSync(join(world.b, 'f.txt'), 'changed-line')
 
-    const unstaged = runGit(world.b, { action: 'diff' }) as string
+    const unstaged = (await runGit(world.b, { action: 'diff' })) as string
     expect(unstaged).toContain('changed-line')
     expect(unstaged).toContain('a/f.txt')
 
     // 暂存后：工作树 diff 变空，`--cached` 才看得见
     g(world.b, 'add', '-A')
-    expect(runGit(world.b, { action: 'diff' }) as string).toBe('(no diff)')
-    const staged = runGit(world.b, { action: 'diff', staged: true }) as string
+    expect((await runGit(world.b, { action: 'diff' })) as string).toBe('(no diff)')
+    const staged = (await runGit(world.b, { action: 'diff', staged: true })) as string
     expect(staged).toContain('changed-line')
 
     // 提交后再看：HEAD（ref）与限定路径两态
     g(world.b, 'commit', '-m', 'b-change')
-    const vsHead = runGit(world.b, { action: 'diff', ref: 'HEAD' }) as string
+    const vsHead = (await runGit(world.b, { action: 'diff', ref: 'HEAD' })) as string
     expect(vsHead).toBe('(no diff)') // 已提交 ⇒ 与 HEAD 无差异
     writeFileSync(join(world.b, 'f.txt'), 'again')
-    const byPath = runGit(world.b, { action: 'diff', path: 'f.txt' }) as string
+    const byPath = (await runGit(world.b, { action: 'diff', path: 'f.txt' })) as string
     expect(byPath).toContain('again')
   })
 
-  it('🔴 push：远程配了但不可达（URL 指向不存在的路径）⇒ 抛 `[FAILED]`（fetch 失败不误判成功）', () => {
+  it('🔴 push：远程配了但不可达（URL 指向不存在的路径）⇒ 抛 `[FAILED]`（fetch 失败不误判成功）', async () => {
     // 真触发：把 origin 指向一个不存在的路径 ⇒ `git fetch` 与 `git push` 都失败。
     // 期望：fetch 的失败**不阻断**（它本就被忽略）⇒ 落到 push 自己的失败判据上，
     //       且**绝不**返回 "已推送"（这正是 v1.18.8 那类误报的同族风险）。
     g(world.b, 'remote', 'set-url', 'origin', join(world.dir, 'no-such-remote.git'))
     const call = () => runGit(world.b, { action: 'push' })
-    expect(call).toThrow(/\[FAILED\]/)
-    expect(call).toThrow(/未推送/)
-    expect(call).toThrow(/git ls-remote origin main/) // 回执必须给**核验指令**
+    await expect(call()).rejects.toThrow(/\[FAILED\]/)
+    await expect(call()).rejects.toThrow(/未推送/)
+    await expect(call()).rejects.toThrow(/git ls-remote origin main/) // 回执必须给**核验指令**
   })
 
-  it('未知 action ⇒ 抛 `Unknown action`（默认分支不是静默）', () => {
-    expect(() => runGit(world.b, { action: 'bogus' as never })).toThrow(/Unknown action: bogus/)
+  it('未知 action ⇒ 抛 `Unknown action`（默认分支不是静默）', async () => {
+    await expect(runGit(world.b, { action: 'bogus' as never })).rejects.toThrow(/Unknown action: bogus/)
   })
 })

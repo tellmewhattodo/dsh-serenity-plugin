@@ -70,16 +70,16 @@ describe('read 原生命令（收编宿主 read）', () => {
   it('空文件 / 缺文件 / 目录 / 二进制 / 越界 / 非法参数 都响亮拒绝或如实说明', async () => {
     tc.write('docs/empty.txt', '')
     expect(await READ_CAPABILITY.run({ path: 'docs/empty.txt' }, env())).toBe('docs/empty.txt (empty file)')
-    expect(() => READ_CAPABILITY.run({ path: 'docs/nope.md' }, env())).toThrow(/file not found/)
+    await expect(READ_CAPABILITY.run({ path: 'docs/nope.md' }, env())).rejects.toThrow(/file not found/)
     tc.mkdir('docs/dir')
-    expect(() => READ_CAPABILITY.run({ path: 'docs/dir' }, env())).toThrow(/is a directory/)
+    await expect(READ_CAPABILITY.run({ path: 'docs/dir' }, env())).rejects.toThrow(/is a directory/)
     tc.write('docs/bin.dat', 'abc')
     writeFileSync(join(root, 'docs', 'bin.dat'), Buffer.from([0, 1, 2, 3]))
-    expect(() => READ_CAPABILITY.run({ path: 'docs/bin.dat' }, env())).toThrow(/binary/)
-    expect(() => READ_CAPABILITY.run({ path: '../outside.md' }, env())).toThrow(/Path escape blocked/)
+    await expect(READ_CAPABILITY.run({ path: 'docs/bin.dat' }, env())).rejects.toThrow(/binary/)
+    await expect(READ_CAPABILITY.run({ path: '../outside.md' }, env())).rejects.toThrow(/Path escape blocked/)
     tc.write('docs/a.md', 'x\n')
-    expect(() => READ_CAPABILITY.run({ path: 'docs/a.md', offset: 0 }, env())).toThrow(/offset/)
-    expect(() => READ_CAPABILITY.run({ path: 'docs/a.md', limit: 99999 }, env())).toThrow(/limit/)
+    await expect(READ_CAPABILITY.run({ path: 'docs/a.md', offset: 0 }, env())).rejects.toThrow(/offset/)
+    await expect(READ_CAPABILITY.run({ path: 'docs/a.md', limit: 99999 }, env())).rejects.toThrow(/limit/)
   })
 })
 
@@ -91,31 +91,104 @@ describe('grep 原生命令（收编宿主 grep）', () => {
     writeFileSync(join(root, 'docs', 'bin.dat'), Buffer.from('alpha\u0000binary', 'utf-8'))
   })
 
-  it('正则 + 路径：`path:line: text`；默认跳过 node_modules 与二进制；无命中给出 (no matches)', async () => {
-    const out = await GREP_CAPABILITY.run({ pattern: 'alpha', path: 'docs' }, env()) as string
+  it('正则 + 路径：`path:line: text`；默认跳过 node_modules 与二进制；无命中给出 (no matches) + 退出码 1', async () => {
+    const out = (await GREP_CAPABILITY.run({ pattern: 'alpha', path: 'docs' }, env()) as { __exit: number; text: string }).text
     expect(out).toContain('docs/a.ts:1: const alpha = 1')
     expect(out).toContain('docs/b.md:1: alpha in md')
     expect(out).not.toContain('bin.dat')
-    const rootOut = await GREP_CAPABILITY.run({ pattern: 'alpha' }, env()) as string
+    const rootOut = (await GREP_CAPABILITY.run({ pattern: 'alpha' }, env()) as { __exit: number; text: string }).text
     expect(rootOut).not.toContain('node_modules')
-    expect(await GREP_CAPABILITY.run({ pattern: 'zzz-no-match' }, env())).toBe('(no matches)')
+    expect(await GREP_CAPABILITY.run({ pattern: 'zzz-no-match' }, env())).toEqual({ __exit: 1, text: '(no matches)' })
   })
 
   it('--all / --include / --ignore-case / --max 都生效', async () => {
-    const all = await GREP_CAPABILITY.run({ pattern: 'alpha', all: true }, env()) as string
+    const all = (await GREP_CAPABILITY.run({ pattern: 'alpha', all: true }, env()) as { __exit: number; text: string }).text
     expect(all).toContain('node_modules/x.ts:1: alpha dep')
-    const tsOnly = await GREP_CAPABILITY.run({ pattern: 'alpha', include: '*.ts' }, env()) as string
+    const tsOnly = (await GREP_CAPABILITY.run({ pattern: 'alpha', include: '*.ts' }, env()) as { __exit: number; text: string }).text
     expect(tsOnly).toContain('docs/a.ts')
     expect(tsOnly).not.toContain('docs/b.md')
-    const ci = await GREP_CAPABILITY.run({ pattern: 'beta', ignoreCase: true }, env()) as string
+    const ci = (await GREP_CAPABILITY.run({ pattern: 'beta', ignoreCase: true }, env()) as { __exit: number; text: string }).text
     expect(ci).toContain('docs/a.ts:2: const Beta = 2')
-    const capped = await GREP_CAPABILITY.run({ pattern: 'alpha', max: 1 }, env()) as string
+    const capped = (await GREP_CAPABILITY.run({ pattern: 'alpha', max: 1 }, env()) as { __exit: number; text: string }).text
     expect(capped).toContain('stopped at --max 1')
   })
 
   it('非法正则 / 路径缺失 响亮报错', async () => {
-    expect(() => GREP_CAPABILITY.run({ pattern: '[' }, env())).toThrow(/invalid regex/)
-    expect(() => GREP_CAPABILITY.run({ pattern: 'x', path: 'docs/nope' }, env())).toThrow(/path not found/)
+    await expect(GREP_CAPABILITY.run({ pattern: '[' }, env())).rejects.toThrow(/invalid regex/)
+    await expect(GREP_CAPABILITY.run({ pattern: 'x', path: 'docs/nope' }, env())).rejects.toThrow(/path not found/)
+  })
+
+  it('原生 grep 选项：反转/计数/文件名列表/only-matching/word/line/fixed/-e 多模式/-m/上下文/-h/-q', async () => {
+    tc.write('docs/lines.txt', 'one\nalpha two\nthree alpha four\nfive alpha six\nend\n')
+    const run = async (args: Record<string, unknown>) => await GREP_CAPABILITY.run(args, env()) as { __exit: number; text: string }
+
+    const inv = await run({ pattern: 'alpha', path: 'docs/lines.txt', invertMatch: true })
+    expect(inv.__exit).toBe(0)
+    expect(inv.text).toContain('docs/lines.txt:1: one')
+    expect(inv.text).not.toContain('alpha two')
+
+    const counted = await run({ pattern: 'alpha', path: 'docs/lines.txt', count: true })
+    expect(counted.text).toBe('docs/lines.txt:3')
+
+    const files = await run({ pattern: 'Beta', path: 'docs', filesWithMatches: true })
+    expect(files.text).toBe('docs/a.ts')
+
+    const without = await run({ pattern: 'Beta', path: 'docs', filesWithoutMatch: true })
+    expect(without.text).toContain('docs/b.md')
+    expect(without.text).toContain('docs/lines.txt')
+    expect(without.text).not.toContain('docs/a.ts')
+
+    const only = await run({ pattern: 'al\\w+', path: 'docs/lines.txt', onlyMatching: true })
+    expect(only.text.split('\n')).toEqual([
+      'docs/lines.txt:2: alpha',
+      'docs/lines.txt:3: alpha',
+      'docs/lines.txt:4: alpha',
+    ])
+
+    const word = await run({ pattern: 'alph', path: 'docs/lines.txt', word: true })
+    expect(word.__exit).toBe(1)
+
+    const lineRe = await run({ pattern: 'one', path: 'docs/lines.txt', lineRegexp: true })
+    expect(lineRe.text).toBe('docs/lines.txt:1: one')
+
+    tc.write('docs/fixed.txt', 'a.b here\naxb here\n')
+    const fixed = await run({ pattern: 'a.b', path: 'docs/fixed.txt', fixed: true })
+    expect(fixed.text).toContain('a.b here')
+    expect(fixed.text).not.toContain('axb')
+
+    const multi = await run({ patterns: ['one', 'five'], path: 'docs/lines.txt' })
+    expect(multi.text).toContain('docs/lines.txt:1: one')
+    expect(multi.text).toContain('docs/lines.txt:4: five alpha six')
+
+    const capped = await run({ pattern: 'alpha', path: 'docs/lines.txt', maxCount: 1 })
+    expect(capped.text).toBe('docs/lines.txt:2: alpha two')
+
+    const ctxOut = await run({ pattern: 'five', path: 'docs/lines.txt', beforeContext: 1, afterContext: 1 })
+    expect(ctxOut.text.split('\n')).toEqual([
+      'docs/lines.txt-3- three alpha four',
+      'docs/lines.txt:4: five alpha six',
+      'docs/lines.txt-5- end',
+    ])
+
+    const noFn = await run({ pattern: 'one', path: 'docs/lines.txt', noFilename: true })
+    expect(noFn.text).toBe('1: one')
+
+    const quiet = await run({ pattern: 'alpha', path: 'docs/lines.txt', quiet: true })
+    expect(quiet).toEqual({ __exit: 0, text: '' })
+    const quietNone = await run({ pattern: 'zzz', path: 'docs/lines.txt', quiet: true })
+    expect(quietNone).toEqual({ __exit: 1, text: '' })
+  })
+
+  it('--exclude / --exclude-dir 生效；多路径可搜', async () => {
+    tc.write('docs/skip/x.ts', 'alpha skip dir\n')
+    const run = async (args: Record<string, unknown>) => await GREP_CAPABILITY.run(args, env()) as { __exit: number; text: string }
+    const ex = await run({ pattern: 'alpha', path: 'docs', excludeDir: ['skip'] })
+    expect(ex.text).not.toContain('skip/x.ts')
+    const exFile = await run({ pattern: 'alpha', path: 'docs', exclude: ['b.md'] })
+    expect(exFile.text).not.toContain('docs/b.md')
+    const multi = await run({ pattern: 'alpha', paths: ['docs/a.ts', 'docs/b.md'] })
+    expect(multi.text).toContain('docs/a.ts:1: const alpha = 1')
+    expect(multi.text).toContain('docs/b.md:1: alpha in md')
   })
 })
 
@@ -213,11 +286,11 @@ describe('glob 原生命令（收编宿主 glob）', () => {
   })
 
   it('缺 pattern / 路径不存在 / 非目录 / 越界 都响亮报错', async () => {
-    expect(() => GLOB_CAPABILITY.run({}, env())).toThrow(/pattern/)
-    expect(() => GLOB_CAPABILITY.run({ pattern: '*', path: 'nope' }, env())).toThrow(/path not found/)
+    await expect(GLOB_CAPABILITY.run({}, env())).rejects.toThrow(/pattern/)
+    await expect(GLOB_CAPABILITY.run({ pattern: '*', path: 'nope' }, env())).rejects.toThrow(/path not found/)
     tc.write('docs/file.txt', 'x')
-    expect(() => GLOB_CAPABILITY.run({ pattern: '*', path: 'docs/file.txt' }, env())).toThrow(/not a directory/)
-    expect(() => GLOB_CAPABILITY.run({ pattern: '*', path: '../outside' }, env())).toThrow(/Path escape blocked/)
+    await expect(GLOB_CAPABILITY.run({ pattern: '*', path: 'docs/file.txt' }, env())).rejects.toThrow(/not a directory/)
+    await expect(GLOB_CAPABILITY.run({ pattern: '*', path: '../outside' }, env())).rejects.toThrow(/Path escape blocked/)
   })
 })
 

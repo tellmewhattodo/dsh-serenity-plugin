@@ -7,10 +7,16 @@
  */
 
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
+import { open, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { activeTrajectoryDirPath } from './core.js'
+import { activeTrajectoryDirPath, activeTrajectoryDirPathAsync } from './core.js'
 import { readBindDeclaration, type BindDeclaration } from './bind-file.js'
-import { readTrajectoryConstraintAt } from './policy/profile.js'
+import { readBindDeclarationAsync } from './read-async.js'
+import {
+  readTrajectoryConstraintAt,
+  readTrajectoryConstraintAtAsync,
+  type TrajectoryConstraint,
+} from './policy/profile.js'
 import { trajectoryPromptPath } from './prompt.js'
 import { listWakes } from '../wake/registry.js'
 import { resolveWakeTarget } from '../wake/scheduler.js'
@@ -101,8 +107,7 @@ function readPromptMd(absPath: string): TrajectoryPromptFileDetail {
   }
 }
 
-function constraintDetail(root: string, dir: string): TrajectoryConstraintDetail | null {
-  const prof = readTrajectoryConstraintAt(dir, root)
+function constraintDetailOf(prof: TrajectoryConstraint | null): TrajectoryConstraintDetail | null {
   if (prof === null) return null
   return {
     file: basename(prof.path),
@@ -116,6 +121,54 @@ function constraintDetail(root: string, dir: string): TrajectoryConstraintDetail
     ...(prof.prompt === undefined ? {} : { promptInjection: { ...prof.prompt } }),
     ...(prof.systemPromptFile === undefined ? {} : { systemPromptFile: prof.systemPromptFile }),
     systemPromptChars: typeof prof.systemPrompt === 'string' ? prof.systemPrompt.length : 0,
+  }
+}
+
+function constraintDetail(root: string, dir: string): TrajectoryConstraintDetail | null {
+  return constraintDetailOf(readTrajectoryConstraintAt(dir, root))
+}
+
+async function fileMetaAsync(absPath: string): Promise<TrajectoryFileMeta> {
+  try {
+    const st = await stat(absPath)
+    if (!st.isFile()) return { exists: false, bytes: null, mtimeMs: null }
+    return { exists: true, bytes: st.size, mtimeMs: st.mtimeMs }
+  } catch {
+    return { exists: false, bytes: null, mtimeMs: null }
+  }
+}
+
+async function readPromptMdAsync(absPath: string): Promise<TrajectoryPromptFileDetail> {
+  let st: Awaited<ReturnType<typeof stat>>
+  try {
+    st = await stat(absPath)
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') {
+      return { exists: false, bytes: null, mtimeMs: null, text: null, truncated: false }
+    }
+    return { exists: true, bytes: null, mtimeMs: null, text: null, truncated: false, error: errorText(err) }
+  }
+  if (!st.isFile()) {
+    return { exists: false, bytes: null, mtimeMs: null, text: null, truncated: false }
+  }
+  const truncated = st.size > MAX_TRAJECTORY_PROMPT_BYTES
+  try {
+    let text: string
+    if (!truncated) {
+      text = await readFile(absPath, 'utf-8')
+    } else {
+      const fh = await open(absPath, 'r')
+      try {
+        const buf = Buffer.alloc(MAX_TRAJECTORY_PROMPT_BYTES)
+        const { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+        text = buf.subarray(0, bytesRead).toString('utf-8')
+      } finally {
+        await fh.close()
+      }
+    }
+    return { exists: true, bytes: st.size, mtimeMs: st.mtimeMs, text, truncated }
+  } catch (err) {
+    return { exists: true, bytes: st.size, mtimeMs: st.mtimeMs, text: null, truncated, error: errorText(err) }
   }
 }
 
@@ -142,12 +195,43 @@ function wakeDetail(root: string, dirName: string): TrajectoryDetail['wakes'] {
 export function buildTrajectoryDetail(root: string, dirName: string): TrajectoryDetail | null {
   const dir = activeTrajectoryDirPath(root, dirName)
   if (dir === null) return null
+  return composeTrajectoryDetail(
+    dirName,
+    readPromptMd(trajectoryPromptPath(root, dirName)),
+    fileMeta(join(dir, 'SESSION.md')),
+    readBindDeclaration(dir),
+    constraintDetail(root, dir),
+    wakeDetail(root, dirName),
+  )
+}
+
+export async function buildTrajectoryDetailAsync(root: string, dirName: string): Promise<TrajectoryDetail | null> {
+  const dir = await activeTrajectoryDirPathAsync(root, dirName)
+  if (dir === null) return null
+  return composeTrajectoryDetail(
+    dirName,
+    await readPromptMdAsync(trajectoryPromptPath(root, dirName)),
+    await fileMetaAsync(join(dir, 'SESSION.md')),
+    await readBindDeclarationAsync(dir),
+    constraintDetailOf(await readTrajectoryConstraintAtAsync(dir, root)),
+    wakeDetail(root, dirName),
+  )
+}
+
+function composeTrajectoryDetail(
+  dirName: string,
+  promptMd: TrajectoryPromptFileDetail,
+  sessionMd: TrajectoryFileMeta,
+  bind: BindDeclaration | null,
+  constraint: TrajectoryConstraintDetail | null,
+  wakes: TrajectoryDetail['wakes'],
+): TrajectoryDetail {
   return {
     dirName,
-    promptMd: readPromptMd(trajectoryPromptPath(root, dirName)),
-    sessionMd: fileMeta(join(dir, 'SESSION.md')),
-    bind: readBindDeclaration(dir),
-    constraint: constraintDetail(root, dir),
-    wakes: wakeDetail(root, dirName),
+    promptMd,
+    sessionMd,
+    bind,
+    constraint,
+    wakes,
   }
 }

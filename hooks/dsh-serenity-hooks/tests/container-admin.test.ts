@@ -25,12 +25,12 @@ vi.mock('@deepseek-ai/dsh-tools', () => ({ defineTool: (o: unknown) => o }))
 vi.mock('@deepseek-ai/dsh-llm', () => ({ createUserMessage: (o: unknown) => o }))
 
 /**
- * 部分 mock：只替换 `runMsm`，其余导出走真模块。
+ * 部分 mock：只替换 `runMsmAsync`（admin 的 msm 域走异步），其余导出走真模块。
  *
  * 🔴 **必须是 async 工厂 + `await importActual`**（2026-10-19 实测）：原先写
  * `const actual = vi.importActual(...)` 然后 `...actual` —— `importActual` 返回的是
  * **Promise**，展开 Promise 得到的是**空对象**（不报错）。此前只是因为测试只用到
- * `runMsm`（被显式覆盖）所以看不出来；一旦依赖别的导出（如 `CCC_CONFIG_REFERENCE`
+ * `runMsmAsync`（被显式覆盖）所以看不出来；一旦依赖别的导出（如 `CCC_CONFIG_REFERENCE`
  * 作菜单章节正文）就当场炸成 "No ... export is defined on the mock"。
  * ⇒ 判据：**部分 mock 里凡是 `...actual`，工厂就必须 async 且 `await` 过它**。
  */
@@ -38,16 +38,16 @@ vi.mock('../src/tools/msm/service.js', async () => {
   const actual = await vi.importActual<typeof import('../src/tools/msm/service.js')>('../src/tools/msm/service.js')
   return {
     ...actual,
-    runMsm: vi.fn((root: string, args: { action: string }) => ({ action: args.action, root })),
+    runMsmAsync: vi.fn(async (root: string, args: { action: string }) => ({ action: args.action, root })),
   }
 })
 
 import { ADMIN_CAPABILITY } from '../src/tools/container-admin.js'
 import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
-import { runMsm } from '../src/tools/msm/service.js'
+import { runMsmAsync } from '../src/tools/msm/service.js'
 import { MANUALS } from '../src/tools/manuals.js'
 
-const mockRunMsm = vi.mocked(runMsm)
+const mockRunMsm = vi.mocked(runMsmAsync)
 
 /**
  * v1.158.0：`admin` 是 serenity_bash 的原生命令（`container_admin` 工具已不注册）。
@@ -126,8 +126,8 @@ describe('container_admin：domain 路由（v1.30 机务舱）', () => {
     expect(res).toMatchObject({ guide: expect.any(String) })
   })
 
-  it('msm register → 转发 runMsm 且带业务参数', async () => {
-    mockRunMsm.mockImplementation(((root: string, args: { action: string }) => ({ action: args.action, root, ok: true })) as never)
+  it('msm register → 转发 runMsmAsync 且带业务参数', async () => {
+    mockRunMsm.mockImplementation((async (root: string, args: { action: string }) => ({ action: args.action, root, ok: true })) as never)
     const res = await containerAdminTool.execute(
       { domain: 'msm', action: 'register', name: 'my-tool', path: 'scripts/my-tool.ts', category: 'mech', description: 'test tool' },
       execWith(),
@@ -136,7 +136,7 @@ describe('container_admin：domain 路由（v1.30 机务舱）', () => {
     expect(res).toBeTruthy()
   })
 
-  it('msm catalog → 转发 runMsm action=catalog', async () => {
+  it('msm catalog → 转发 runMsmAsync action=catalog', async () => {
     await containerAdminTool.execute({ domain: 'msm', action: 'catalog' }, execWith())
     expect(mockRunMsm).toHaveBeenCalledWith(tmp, expect.objectContaining({ action: 'catalog' }))
   })

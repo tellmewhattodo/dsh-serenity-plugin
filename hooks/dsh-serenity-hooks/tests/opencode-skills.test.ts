@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseFrontmatter, listOpencodeSkillDirs, loadOpencodeSkill } from '../src/skills/opencode-scan.js'
+import {
+  parseFrontmatter,
+  listOpencodeSkillDirs,
+  listOpencodeSkillDirsAsync,
+  loadOpencodeSkill,
+  loadOpencodeSkillAsync,
+} from '../src/skills/opencode-scan.js'
 import { registerOpencodeSkills, OPENCODE_PROVIDER, OPENCODE_RANK } from '../src/seams/opencode-skills.js'
 import { makeTempCcc, withTempDir, type TempDir } from './helpers/temp-dir.js'
 
@@ -64,6 +70,27 @@ describe('opencode-scan: 扫描与加载', () => {
   it('读失败（SKILL.md 不存在/EPERM）返回 null 容错', () => {
     const skill = loadOpencodeSkill(join(dir, '.opencode', 'skills', 'no-such-dir'))
     expect(skill).toBeNull()
+  })
+})
+
+describe('opencode-scan: async 变体（每请求路径用；与同步版同结果）', () => {
+  it('listOpencodeSkillDirsAsync 与 sync 返回同一目录集（含顺序）', async () => {
+    mkdirSync(join(dir, '.opencode', 'skills', 'home-git'), { recursive: true })
+    writeFileSync(join(dir, '.opencode', 'skills', 'home-git', 'SKILL.md'), '---\nname: home-git\n---\nbody')
+    mkdirSync(join(dir, '.opencode', 'skills', 'no-skill'), { recursive: true })
+    expect(await listOpencodeSkillDirsAsync(dir)).toEqual(listOpencodeSkillDirs(dir))
+  })
+
+  it('listOpencodeSkillDirsAsync 在无 .opencode/skills 时返回空数组', async () => {
+    expect(await listOpencodeSkillDirsAsync(dir)).toEqual([])
+  })
+
+  it('loadOpencodeSkillAsync 与 sync 结果一致；缺失目录 ⇒ null', async () => {
+    mkdirSync(join(dir, '.opencode', 'skills', 'home-git'), { recursive: true })
+    writeFileSync(join(dir, '.opencode', 'skills', 'home-git', 'SKILL.md'), '---\nname: home-git\ndescription: git\n---\nbody')
+    const skillDir = join(dir, '.opencode', 'skills', 'home-git')
+    expect(await loadOpencodeSkillAsync(skillDir)).toEqual(loadOpencodeSkill(skillDir))
+    expect(await loadOpencodeSkillAsync(join(dir, '.opencode', 'skills', 'no-such-dir'))).toBeNull()
   })
 })
 

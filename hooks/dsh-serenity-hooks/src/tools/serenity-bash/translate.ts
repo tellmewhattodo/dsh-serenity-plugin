@@ -9,7 +9,7 @@ import type { SerenityBashCall, SerenityBashFailure } from './parse.js'
 export type SerenityBashIr =
   | { op: 'root' }
   | { op: 'resolve'; target: string }
-  | { op: 'exists'; target: string }
+  | { op: 'exists'; target: string; kind?: 'f' | 'd' }
   | { op: 'list'; targets: string[]; long?: boolean }
   | { op: 'tree'; target?: string; depth?: number; only?: 'files' | 'dirs' }
   | { op: 'relative'; target: string }
@@ -20,7 +20,7 @@ export type SerenityBashIr =
   | { op: 'touch'; target: string }
   | { op: 'reveal'; target: string }
   | { op: 'info'; target: string }
-  | { op: 'find'; target?: string; pattern: string; maxDepth?: number; absolute: boolean }
+  | { op: 'find'; target?: string; pattern: string; maxDepth?: number; type?: 'file' | 'dir'; caseInsensitive?: boolean; absolute: boolean }
   | { op: 'command'; command: string; args: string[] }
   | { op: 'help'; target?: string }
 
@@ -114,13 +114,40 @@ export function parseArgs(args: string[], spec: FlagSpec = {}): ParsedArgs | str
         flags.set(name, value)
         continue
       }
-      // 合并短 bool：-rf ⇒ -r -f（每个字符都得是已声明短选项）
+      // 短选项簇：-rf ⇒ -r -f；遇取值选项时簇尾即值（-A2 / -m40 / -ePAT / -rnA2）
       if (!a.startsWith('--') && a.length > 2) {
         const chars = [...a.slice(1)]
-        if (chars.every((c) => boolFlags.includes(`-${c}`))) {
-          for (const c of chars) flags.set(`-${c}`, true)
-          continue
+        let unknown: string | null = null
+        for (let j = 0; j < chars.length; j += 1) {
+          const flag = `-${chars[j]!}`
+          if (boolFlags.includes(flag)) {
+            flags.set(flag, true)
+            continue
+          }
+          if (valueFlags.includes(flag) || repeatFlags.includes(flag)) {
+            const rest = chars.slice(j + 1).join('')
+            let value: string
+            if (rest !== '') {
+              value = rest
+            } else {
+              const next = args[i + 1]
+              if (next === undefined) return `option ${flag} requires a value`
+              value = next
+              i += 1
+            }
+            if (repeatFlags.includes(flag)) {
+              const list = repeated.get(flag) ?? []
+              list.push(value)
+              repeated.set(flag, list)
+            }
+            flags.set(flag, value)
+            break
+          }
+          unknown = flag
+          break
         }
+        if (unknown !== null) return `unsupported option: ${a}`
+        continue
       }
       return `unsupported option: ${a}`
     }
@@ -172,11 +199,14 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
       return { ok: true, ir: { op: 'resolve', target: p } }
     }
     case 'test': {
-      if (args.length !== 2 || args[0] !== '-e') return badArgs('test: usage: test -e <path>')
-      return { ok: true, ir: { op: 'exists', target: args[1]! } }
+      const kind = args[0]
+      if (args.length !== 2 || (kind !== '-e' && kind !== '-f' && kind !== '-d')) {
+        return badArgs('test: usage: test -e|-f|-d <path>')
+      }
+      return { ok: true, ir: { op: 'exists', target: args[1]!, ...(kind === '-e' ? {} : { kind: kind === '-f' ? 'f' : 'd' }) } }
     }
     case 'ls': {
-      const parsed = parseArgs(args, { bool: ['-l'] })
+      const parsed = parseArgs(args, { bool: ['-l', '-a', '-A', '--all', '-1', '-h', '--human-readable'] })
       if (typeof parsed === 'string') return badArgs(`ls: ${parsed}`)
       const long = parsed.flags.has('-l')
       return {
@@ -260,13 +290,23 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
       return { ok: true, ir: { op: 'info', target: p } }
     }
     case 'find': {
-      const parsed = parseArgs(args, { bool: ['--absolute'], value: ['-name', '--maxdepth'] })
+      const parsed = parseArgs(args, {
+        bool: ['--absolute'],
+        value: ['-name', '-iname', '-type', '-maxdepth', '--maxdepth'],
+      })
       if (typeof parsed === 'string') return badArgs(`find: ${parsed}`)
       if (parsed.positional.length > 1) return badArgs('find: usage: find [path] -name <pattern> [--maxdepth <n>] [--absolute]')
-      const pattern = parsed.flags.get('-name')
+      const pattern = parsed.flags.get('-name') ?? parsed.flags.get('-iname')
       if (typeof pattern !== 'string' || pattern === '') return badArgs('find: -name <pattern> is required')
+      const rawType = parsed.flags.get('-type')
+      let type: 'file' | 'dir' | undefined
+      if (rawType !== undefined) {
+        if (rawType === 'f') type = 'file'
+        else if (rawType === 'd') type = 'dir'
+        else return badArgs(`find: -type must be f or d (got: ${String(rawType)})`)
+      }
       let maxDepth: number | undefined
-      const rawDepth = parsed.flags.get('--maxdepth')
+      const rawDepth = parsed.flags.get('-maxdepth') ?? parsed.flags.get('--maxdepth')
       if (rawDepth !== undefined) {
         const n = integerFlag(rawDepth)
         if (n === null || n > 50) return badArgs(`find: --maxdepth must be an integer between 0 and 50, got ${String(rawDepth)}`)
@@ -280,6 +320,8 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
           ...(target === undefined ? {} : { target }),
           pattern,
           ...(maxDepth === undefined ? {} : { maxDepth }),
+          ...(type === undefined ? {} : { type }),
+          ...(parsed.flags.has('-iname') ? { caseInsensitive: true } : {}),
           absolute: parsed.flags.has('--absolute'),
         },
       }

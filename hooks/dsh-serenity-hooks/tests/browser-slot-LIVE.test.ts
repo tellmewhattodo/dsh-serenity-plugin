@@ -85,7 +85,7 @@ describe.skipIf(!LIVE)('浏览器槽位 · 真机探针（SERENITY_SLOT_LIVE=1 �
 
         // ② 认领
         const paths = slotPaths(slot)
-        const pids = findPidsByProfile(paths.profile)
+        const pids = await findPidsByProfile(paths.profile)
         say(`\n=== 认领 ===\npids=${pids.join(',')} profile=${paths.profile}`)
         expect(pids.length).toBeGreaterThan(0)
 
@@ -111,7 +111,7 @@ describe.skipIf(!LIVE)('浏览器槽位 · 真机探针（SERENITY_SLOT_LIVE=1 �
         const ident = readSlotIdentity(slot)
         expect(ident?.sessionId).toBe(SESSION)
         expect(ident?.cccRoot).toBe(ROOT)
-        const v = listSlots(ROOT).views.find((x) => x.slot === slot)!
+        const v = (await listSlots(ROOT)).views.find((x) => x.slot === slot)!
         say(`\n=== list ===\n${v.label} state=${v.state} cpu=${v.cpuPct}% rss=${v.rssMb}M res=${v.resolution}`)
         expect(v.state).toBe('leased')
 
@@ -124,11 +124,11 @@ describe.skipIf(!LIVE)('浏览器槽位 · 真机探针（SERENITY_SLOT_LIVE=1 �
         // ⑥ **无论上面成败都必须 release** —— 这正是本次事故的教训
         if (slot > 0) {
           const paths = slotPaths(slot)
-          const before = findPidsByProfile(paths.profile).length
-          const rel = releaseSlot(ROOT, SESSION, slot)
+          const before = (await findPidsByProfile(paths.profile)).length
+          const rel = await releaseSlot(ROOT, SESSION, slot)
           say('\n=== release ===\n' + rel.detail)
           await new Promise((x) => setTimeout(x, 1500))
-          const after = findPidsByProfile(paths.profile).length
+          const after = (await findPidsByProfile(paths.profile)).length
           say(`进程数 before=${before} after=${after}`)
           expect(after).toBe(0)
           expect(readLedger().leases[String(slot)]).toBeUndefined()

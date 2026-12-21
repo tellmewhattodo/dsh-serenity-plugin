@@ -10,6 +10,7 @@
  * 写盘一律 tmp+rename 原子替换；读失败/坏形状 ⇒ 空集（置顶只是排序偏好，不值得让端点 500）。
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sessionsRoot } from './core.js'
 
@@ -22,13 +23,25 @@ function pinsPath(root: string): string {
 /** 读置顶目录名清单（保序，去重）。读不到或形状不对 ⇒ `[]`。 */
 export function readTrajectoryPins(root: string): string[] {
   try {
-    const raw = JSON.parse(readFileSync(pinsPath(root), 'utf-8')) as { pins?: unknown }
-    if (!Array.isArray(raw?.pins)) return []
-    const out: string[] = []
-    for (const item of raw.pins) {
-      if (typeof item === 'string' && item !== '' && !out.includes(item)) out.push(item)
-    }
-    return out
+    return parseTrajectoryPins(readFileSync(pinsPath(root), 'utf-8'))
+  } catch {
+    return []
+  }
+}
+
+function parseTrajectoryPins(rawText: string): string[] {
+  const raw = JSON.parse(rawText) as { pins?: unknown }
+  if (!Array.isArray(raw?.pins)) return []
+  const out: string[] = []
+  for (const item of raw.pins) {
+    if (typeof item === 'string' && item !== '' && !out.includes(item)) out.push(item)
+  }
+  return out
+}
+
+export async function readTrajectoryPinsAsync(root: string): Promise<string[]> {
+  try {
+    return parseTrajectoryPins(await readFile(pinsPath(root), 'utf-8'))
   } catch {
     return []
   }

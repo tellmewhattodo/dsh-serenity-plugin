@@ -58,6 +58,18 @@ export type CapabilityMedia = {
   readonly image: AttachmentImage | null
 }
 
+/** 带退出码的能力结果（如 grep 无命中 ⇒ 1）；其余能力仍可只返回文本 */
+export type CapabilityExit = {
+  readonly __exit: number
+  readonly text: string
+}
+
+export function isCapabilityExit(value: unknown): value is CapabilityExit {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  return typeof v.__exit === 'number' && typeof v.text === 'string'
+}
+
 export function isCapabilityMedia(value: unknown): value is CapabilityMedia {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>

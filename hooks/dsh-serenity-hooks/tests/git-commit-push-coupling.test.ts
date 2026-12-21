@@ -82,13 +82,13 @@ const remoteHead = (remote: string): string => g(remote, 'rev-parse', 'main').tr
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('P1 — commit 支持显式 paths（修"绕过链"：工具可信才有人用）', () => {
-  it('传 paths ⇒ 只提交这些路径；**他轨迹的在途文件仍留在工作树**', () => {
+  it('传 paths ⇒ 只提交这些路径；**他轨迹的在途文件仍留在工作树**', async () => {
     const d = tmp('hooks-git-p1-')
     initRepo(d, 'main')
     writeFileSync(join(d, 'mine.md'), 'm')
     writeFileSync(join(d, 'other-cognitive-trajectory.md'), 'o') // 模拟"别的认知轨迹的在途文件"
 
-    const r = runGit(d, { action: 'commit', message: 'only mine', paths: ['mine.md'], noPush: true }) as string
+    const r = (await runGit(d, { action: 'commit', message: 'only mine', paths: ['mine.md'], noPush: true })) as string
 
     expect(r).not.toContain('整仓')
     expect(committedPaths(d)).toEqual(['mine.md'])
@@ -96,13 +96,13 @@ describe('P1 — commit 支持显式 paths（修"绕过链"：工具可信才有
     expect(g(d, 'status', '--porcelain')).toContain('other-cognitive-trajectory.md')
   })
 
-  it('🔴 正控：不传 paths ⇒ 整仓 `add -A`（他轨迹文件**确实会被吸走**）＋ 回执显式告知', () => {
+  it('🔴 正控：不传 paths ⇒ 整仓 `add -A`（他轨迹文件**确实会被吸走**）＋ 回执显式告知', async () => {
     const d = tmp('hooks-git-p1ctl-')
     initRepo(d, 'main')
     writeFileSync(join(d, 'mine.md'), 'm')
     writeFileSync(join(d, 'other-cognitive-trajectory.md'), 'o')
 
-    const r = runGit(d, { action: 'commit', message: 'all', noPush: true }) as string
+    const r = (await runGit(d, { action: 'commit', message: 'all', noPush: true })) as string
 
     expect(r).toContain('整仓') // 回执必须**显式告知**，不再让 agent 靠记忆判断
     // 正控成立 = 不给 paths 时确实两个都被吸走（证明上一条断言真在判 paths）
@@ -113,11 +113,11 @@ describe('P1 — commit 支持显式 paths（修"绕过链"：工具可信才有
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('P2 — commit 默认随后 push（提交与持久化不再分家）', () => {
-  it('默认：commit 后**远程 ref 真的前进**，且回执带可核验事实（SHA 变迁）', () => {
+  it('默认：commit 后**远程 ref 真的前进**，且回执带可核验事实（SHA 变迁）', async () => {
     const w = makeRemoteWorld()
     writeFileSync(join(w.a, 'a.txt'), 'a2')
 
-    const r = runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'] }) as string
+    const r = (await runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'] })) as string
 
     expect(r).toMatch(/✅ 已推送 origin\/main/)
     expect(r).toMatch(/[0-9a-f]{7}\.\.[0-9a-f]{7}/) // before..after 的 SHA 变迁
@@ -125,12 +125,12 @@ describe('P2 — commit 默认随后 push（提交与持久化不再分家）', 
     expect(remoteHead(w.remote)).toBe(headOf(w.a))
   })
 
-  it('noPush ⇒ 只本地提交；回执**明说未推送**，且远程**不动**', () => {
+  it('noPush ⇒ 只本地提交；回执**明说未推送**，且远程**不动**', async () => {
     const w = makeRemoteWorld()
     const before = remoteHead(w.remote)
     writeFileSync(join(w.a, 'a.txt'), 'a3')
 
-    const r = runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'], noPush: true }) as string
+    const r = (await runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'], noPush: true })) as string
 
     expect(r).toContain('尚未推送')
     expect(r).not.toMatch(/✅ 已推送/)
@@ -141,24 +141,24 @@ describe('P2 — commit 默认随后 push（提交与持久化不再分家）', 
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('P3 — status 报「本地领先未推送」笔数（残余可见面）', () => {
-  it('本地领先 1 笔 ⇒ status.ahead = 1，且 summary 里明写"未推送"', () => {
+  it('本地领先 1 笔 ⇒ status.ahead = 1，且 summary 里明写"未推送"', async () => {
     const w = makeRemoteWorld()
     writeFileSync(join(w.a, 'a.txt'), 'a4')
-    runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'], noPush: true })
+    await runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'], noPush: true })
 
-    const st = runGit(w.a, { action: 'status' }) as Record<string, unknown>
+    const st = (await runGit(w.a, { action: 'status' })) as Record<string, unknown>
 
     expect(st.ahead).toBe(1)
     expect(st.behind).toBe(0)
     expect(String(st.summary)).toContain('未推送')
   })
 
-  it('推送后 ahead 归零（正控：ahead 不是恒 1 的摆设）', () => {
+  it('推送后 ahead 归零（正控：ahead 不是恒 1 的摆设）', async () => {
     const w = makeRemoteWorld()
     writeFileSync(join(w.a, 'a.txt'), 'a5')
-    runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'] }) // 默认会推
+    await runGit(w.a, { action: 'commit', message: 'x', paths: ['a.txt'] }) // 默认会推
 
-    const st = runGit(w.a, { action: 'status' }) as Record<string, unknown>
+    const st = (await runGit(w.a, { action: 'status' })) as Record<string, unknown>
 
     expect(st.ahead).toBe(0)
     expect(String(st.summary)).not.toContain('未推送')
@@ -167,7 +167,7 @@ describe('P3 — status 报「本地领先未推送」笔数（残余可见面�
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('🔴 B 回归（other-serenity 报障）— push 超时被杀 ⇒ **绝不报成功**', () => {
-  it('真超时（PATH 假 git 让 push 挂住）⇒ [TIMEOUT] ＋ 未确认 ＋ 核验指令，**且不含成功字样**', () => {
+  it('真超时（PATH 假 git 让 push 挂住）⇒ [TIMEOUT] ＋ 未确认 ＋ 核验指令，**且不含成功字样**', async () => {
     const shimDir = tmp('fake-git-')
     const shim = join(shimDir, 'git')
     // 只让 push 挂住；remote/rev-parse 回最小可用输出，其余直接成功
@@ -186,7 +186,7 @@ describe('🔴 B 回归（other-serenity 报障）— push 超时被杀 ⇒ **�
 
       let msg = ''
       try {
-        msg = runGit(cwd, { action: 'push' }) as string
+        msg = (await runGit(cwd, { action: 'push' })) as string
       } catch (e: unknown) {
         msg = String((e as Error).message) // push 是硬失败 ⇒ 抛错，取 message
       }
@@ -204,7 +204,7 @@ describe('🔴 B 回归（other-serenity 报障）— push 超时被杀 ⇒ **�
     }
   })
 
-  it('回归对照：**退出码 0 但没有 porcelain ref 行** ⇒ [UNVERIFIED]，不视为成功', () => {
+  it('回归对照：**退出码 0 但没有 porcelain ref 行** ⇒ [UNVERIFIED]，不视为成功', async () => {
     // 与上一条同族：**没有正面证据就不得声称成功**。
     // 这里让假 git 对 push **成功退出但不输出任何 ref 行** —— 旧实现在这种情况下会回
     // `Pushed to origin/<branch>`（fallback），新实现必须拒绝声称成功。
@@ -223,7 +223,7 @@ describe('🔴 B 回归（other-serenity 报障）— push 超时被杀 ⇒ **�
 
       let msg = ''
       try {
-        msg = runGit(cwd, { action: 'push' }) as string
+        msg = (await runGit(cwd, { action: 'push' })) as string
       } catch (e: unknown) {
         msg = String((e as Error).message)
       }
@@ -237,7 +237,7 @@ describe('🔴 B 回归（other-serenity 报障）— push 超时被杀 ⇒ **�
     }
   })
 
-  it('同族守卫：**本地动作**超时（status）⇒ 抛错，不静默当成"干净工作树"', () => {
+  it('同族守卫：**本地动作**超时（status）⇒ 抛错，不静默当成"干净工作树"', async () => {
     // 与 push 的假成功同族：任何"被杀"都不得被当成正常结果。
     // 旧实现里 `if (r.stderr) throw` 对超时同样失明（stderr 为空）⇒ status 会返回 clean:true。
     const shimDir = tmp('fake-git3-')
@@ -251,7 +251,7 @@ describe('🔴 B 回归（other-serenity 报障）— push 超时被杀 ⇒ **�
     try {
       process.env.PATH = `${shimDir}:${oldPath ?? ''}`
       process.env.DSH_GIT_TIMEOUT_MS = '300'
-      expect(() => runGit(cwd, { action: 'status' })).toThrow(/status timed out/)
+      await expect(runGit(cwd, { action: 'status' })).rejects.toThrow(/status timed out/)
     } finally {
       process.env.PATH = oldPath
       if (oldLocal === undefined) delete process.env.DSH_GIT_TIMEOUT_MS

@@ -23,7 +23,7 @@ import {
 } from './service.js'
 import { serenityBashToolDescription } from './registry.js'
 import { runCapability, renderCapabilityValue } from './native.js'
-import { capabilityMediaImageOf } from './capability.js'
+import { capabilityMediaImageOf, isCapabilityExit } from './capability.js'
 import { renderImageBlocks } from '../attachment-image.js'
 import { isSubagentSession } from '../../trajectory/user-quotes.js'
 
@@ -68,7 +68,11 @@ export function createSerenityBashTool(ctx: Context) {
         { root, ...(sessionId === undefined ? {} : { sessionId }), subagent },
         async (plan) => {
           const value = await runCapability(plan.command, plan.args, { root, exec, ctx })
-          return { text: renderCapabilityValue(value), image: capabilityMediaImageOf(value) }
+          return {
+            text: renderCapabilityValue(value),
+            image: capabilityMediaImageOf(value),
+            ...(isCapabilityExit(value) ? { exitCode: value.__exit } : {}),
+          }
         },
       )
       return outcome as unknown as JsonValue

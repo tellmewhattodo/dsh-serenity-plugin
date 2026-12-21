@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os'
 import {
   isSessionMdRead,
   extendToWholeFile,
+  extendToWholeFileAsync,
   singleTextOf,
 } from '../src/seams/session-md-full-read.js'
 
@@ -158,5 +159,50 @@ describe('singleTextOf：只认单块 text', () => {
     expect(singleTextOf([{ type: 'image', text: 'a' }])).toBeNull()
     expect(singleTextOf('hi')).toBeNull()
     expect(singleTextOf(undefined)).toBeNull()
+  })
+})
+
+describe('extendToWholeFileAsync：fs/promises 版与同步版逐字同结果（钩子走这条）', () => {
+  it('🔴 字节上限截断 ⇒ 接续到末行（与同步版相同）', async () => {
+    const p = mkFile('SESSION.md', ['L1', 'L2', 'L3', 'L4', 'L5'])
+    const partial = hostReadEnvelope(p, ['L1', 'L2'], '(Output capped. Showing lines 1-2. Use offset=3 to continue.)')
+    const a = await extendToWholeFileAsync(partial, p)
+    const s = extendToWholeFile(partial, p)
+    expect(a).toEqual(s)
+    expect(a.text).toContain('5: L5')
+    expect(a.text).toContain('(End of file - total 5 lines)')
+  })
+
+  it('行数限制截断 ⇒ 同样接续（与同步版相同）', async () => {
+    const p = mkFile('SESSION.md', ['a', 'b', 'c'])
+    const partial = hostReadEnvelope(p, ['a'], '(Showing lines 1-1 of 3. Use offset=2 to continue.)')
+    expect(await extendToWholeFileAsync(partial, p)).toEqual(extendToWholeFile(partial, p))
+  })
+
+  it('已读到末尾 / 接缝不符 / 读不到 / 无绝对路径 / 形态不认识 ⇒ 放行结果与同步版一致', async () => {
+    const p = mkFile('SESSION.md', ['CHANGED', 'b', 'c'])
+    const full = hostReadEnvelope(p, ['CHANGED', 'b', 'c'], '(End of file - total 3 lines)')
+    const mismatch = hostReadEnvelope(p, ['CHANGED', 'OLD-B'], '(Output capped. Showing lines 1-2. Use offset=3 to continue.)')
+    const ghost = join(tmpdir(), 'definitely-not-here-SESSION.md')
+    const unreadable = hostReadEnvelope(ghost, ['x'], '(Output capped. Showing lines 1-1. Use offset=2 to continue.)')
+    const relOnly = '<path>AGENT_SESSIONS/x/SESSION.md</path>\n<type>file</type>\n<content>\n1: a\n\n(Output capped. Showing lines 1-1. Use offset=2 to continue.)\n</content>'
+    const weird = `<path>${p}</path>\n<type>file</type>\n<content>\n1: a\n\n(某种新结尾)\n</content>`
+    for (const content of [full, mismatch, unreadable, relOnly, weird]) {
+      expect(await extendToWholeFileAsync(content, 'AGENT_SESSIONS/x/SESSION.md')).toEqual(
+        extendToWholeFile(content, 'AGENT_SESSIONS/x/SESSION.md'),
+      )
+    }
+    expect((await extendToWholeFileAsync(mismatch, p)).reason).toBe('seam-mismatch')
+    expect((await extendToWholeFileAsync(unreadable, ghost)).reason).toBe('file-unreadable')
+    expect((await extendToWholeFileAsync(relOnly, 'AGENT_SESSIONS/x/SESSION.md')).reason).toBe('no-absolute-path')
+    expect((await extendToWholeFileAsync('随便一段文本', '/x/SESSION.md')).reason).toBe('envelope-unrecognized')
+  })
+
+  it('参数是相对路径、信封里是绝对路径 ⇒ 仍用信封那条（同真机形态）', async () => {
+    const p = mkFile('SESSION.md', ['A', 'B', 'C'])
+    const partial = hostReadEnvelope(p, ['A'], '(Output capped. Showing lines 1-1. Use offset=2 to continue.)')
+    const out = await extendToWholeFileAsync(partial, 'AGENT_SESSIONS/x/SESSION.md')
+    expect(out.reason).toBeNull()
+    expect(out.text).toContain('3: C')
   })
 })

@@ -102,26 +102,26 @@ describe('git-ops', () => {
     writeFileSync(join(dir, 'a.txt'), 'hi')
   })
 
-  it('commit + status + log（对齐 osp 文本/JSON 输出）', () => {
-    const c = runGit(dir, { action: 'commit', message: 'init' }) as string
+  it('commit + status + log（对齐 osp 文本/JSON 输出）', async () => {
+    const c = (await runGit(dir, { action: 'commit', message: 'init' })) as string
     expect(c).toContain('master')
-    const s = runGit(dir, { action: 'status' }) as { clean: boolean; files: { status: string; file: string }[]; summary: string }
+    const s = (await runGit(dir, { action: 'status' })) as { clean: boolean; files: { status: string; file: string }[]; summary: string }
     expect(s.clean).toBe(true)
     expect(Array.isArray(s.files)).toBe(true)
-    const l = runGit(dir, { action: 'log' }) as string
+    const l = (await runGit(dir, { action: 'log' })) as string
     expect(l).toContain('init')
   })
 
-  it('commit 缺消息抛错', () => {
-    expect(() => runGit(dir, { action: 'commit' })).toThrow(/message/)
+  it('commit 缺消息抛错', async () => {
+    await expect(runGit(dir, { action: 'commit' })).rejects.toThrow(/message/)
   })
 
-  it('pull：无远程配置报错；diff：无差异返回 (no diff)', () => {
-    expect(() => runGit(dir, { action: 'pull' })).toThrow(/no remote configured/)
-    expect(runGit(dir, { action: 'diff' })).toBe('(no diff)')
+  it('pull：无远程配置报错；diff：无差异返回 (no diff)', async () => {
+    await expect(runGit(dir, { action: 'pull' })).rejects.toThrow(/no remote configured/)
+    expect(await runGit(dir, { action: 'diff' })).toBe('(no diff)')
   })
 
-  it('push 拒绝（non-fast-forward）→ [REJECTED] 不误报成功（v1.18.8 回归）', () => {
+  it('push 拒绝（non-fast-forward）→ [REJECTED] 不误报成功（v1.18.8 回归）', async () => {
     // 远程 bare repo
     const remote = join(dir, 'remote.git')
     execFileSync('git', ['init', '-q', '--bare', remote], { cwd: dir })
@@ -154,34 +154,34 @@ describe('git-ops', () => {
     writeFileSync(join(workB, 'g.txt'), 'b')
     execFileSync('git', ['add', '-A'], { cwd: workB })
     execFileSync('git', ['commit', '-m', 'b'], { cwd: workB })
-    const r = runGit(workB, { action: 'push' }) as string
+    const r = (await runGit(workB, { action: 'push' })) as string
     expect(r).toContain('[REJECTED]')
     expect(r).not.toContain('Pushed to')
   })
 
-  it('localstore git 联动：deny 且未 gitignore → commit 拒绝 + status warning', () => {
+  it('localstore git 联动：deny 且未 gitignore → commit 拒绝 + status warning', async () => {
     // 模拟：localstore.json 已存在，但 .gitignore 未覆盖（用户手删了行）
     writeFileSync(join(dir, 'localstore.json'), '{"credentials":{"K":"v"}}\n')
     writeFileSync(join(dir, '.gitignore'), 'node_modules/\n')
 
-    const s = runGit(dir, { action: 'status' }) as { warning?: string }
+    const s = (await runGit(dir, { action: 'status' })) as { warning?: string }
     expect(s.warning).toContain('localstore.json')
 
-    expect(() => runGit(dir, { action: 'commit', message: 'x' })).toThrow(/localstore\.json/)
+    await expect(runGit(dir, { action: 'commit', message: 'x' })).rejects.toThrow(/localstore\.json/)
   })
 
-  it('localstore git 联动：deny + gitignore 覆盖 → 放行 commit', () => {
+  it('localstore git 联动：deny + gitignore 覆盖 → 放行 commit', async () => {
     writeFileSync(join(dir, 'localstore.json'), '{"credentials":{"K":"v"}}\n')
     writeFileSync(join(dir, '.gitignore'), 'localstore.json\n')
-    const c = runGit(dir, { action: 'commit', message: 'init' }) as string
+    const c = (await runGit(dir, { action: 'commit', message: 'init' })) as string
     expect(c).toContain('master')
   })
 
-  it('localstore git 联动：allow 配置 → 放行（即使未 gitignore）', () => {
+  it('localstore git 联动：allow 配置 → 放行（即使未 gitignore）', async () => {
     mkdirSync(join(dir, '.opencode'), { recursive: true })
     writeFileSync(join(dir, '.opencode', 'serenity.json'), JSON.stringify({ localstore: { gitTrack: 'allow' } }))
     writeFileSync(join(dir, 'localstore.json'), '{"credentials":{"K":"v"}}\n')
-    const c = runGit(dir, { action: 'commit', message: 'init' }) as string
+    const c = (await runGit(dir, { action: 'commit', message: 'init' })) as string
     expect(c).toContain('master')
   })
 })

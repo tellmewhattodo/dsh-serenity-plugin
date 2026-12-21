@@ -37,9 +37,15 @@
  *      🔴 为什么目录面在这里：`SkillSummary` 契约里**没有列资源的位**（只有 name/description/whenToUse）
  *      ⇒ `description` 是唯一位置，且必须**自动生成**。
  *    ⇒ 两个面**共用** `collectEntries()`（范围 = 规则⑥只写一遍）。
+ *
+ * 🔴 **异步面（2026-12-21，每请求路径去同步读盘）**：`seams/opencode-skills.ts` 的 `list()`/`get()`
+ *    走 `*Async` 变体（`fs/promises`）；同步导出保留给宿主契约必须同步的调用点
+ *    （`system-prompt.ts` 的 `PromptSection.text` 只收 string）。两套**只在读盘那一处不同**：
+ *    排序键/上限/千分位/表格文本/首标题解析共用同一份纯逻辑。
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, basename } from 'node:path'
 
 /** 第二层占位口：本 skill 的本体约束文件（固定名，设计 §5.1） */
@@ -81,6 +87,16 @@ interface ResourceItem {
 
 /** 目录计数上限：防病态大树把一次注入拖慢（超出 ⇒ 报 `≥N`，仍然响亮） */
 const DIR_SCAN_MAX_FILES = 1000
+
+/** `existsSync` 的 async 等价：任何 stat 失败 ⇒ false（与 existsSync 的吞错语义一致） */
+async function existsAsync(path: string): Promise<boolean> {
+  try {
+    await stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
 
 /**
  * 递归统计目录下的文件数与总字节（**只统计，不读内容**）。
@@ -130,6 +146,48 @@ function scanDirStats(dir: string): { files: number; bytes: number; capped: bool
   return { files, bytes, capped }
 }
 
+/** `scanDirStats` 的 async 版本（同一套上限/计数规则，只把 syscall 换成 fs/promises） */
+async function scanDirStatsAsync(dir: string): Promise<{ files: number; bytes: number; capped: boolean }> {
+  let files = 0
+  let bytes = 0
+  let capped = false
+  const walk = async (d: string): Promise<void> => {
+    if (capped || files >= DIR_SCAN_MAX_FILES) {
+      capped = true
+      return
+    }
+    let names: string[] = []
+    try {
+      names = await readdir(d)
+    } catch {
+      return
+    }
+    for (const name of names) {
+      if (files >= DIR_SCAN_MAX_FILES) {
+        capped = true
+        return
+      }
+      const abs = join(d, name)
+      let isDir = false
+      let size = 0
+      try {
+        const st = await stat(abs)
+        isDir = st.isDirectory()
+        size = st.size
+      } catch {
+        continue
+      }
+      if (isDir) await walk(abs)
+      else {
+        files++
+        bytes += size
+      }
+    }
+  }
+  await walk(dir)
+  return { files, bytes, capped }
+}
+
 /** 按 UTF-8 **字节序**比较两个相对路径（规则②；不是 locale 比较、不是 mtime）。
  *  参数放宽到 `{ key }`：**未加水**的条目与**已加水**的条目共用同一个比较器 ⇒ 排序规则只写一遍。 */
 function byByteOrder(a: { key: Buffer }, b: { key: Buffer }): number {
@@ -154,14 +212,10 @@ function groupThousands(n: number): string {
  *   · 剥掉行内记号（`*` `` ` `` `_` `#`）与首尾空白，压平内部连续空白；
  *   · 取不到 ⇒ `''`（**留空，不编** —— 编一个摘要等于让索引说假话）；
  *   · 超长截断时**留省略号**（与规则③同一精神：截断要看得见）。
+ *
+ * 解析部分只有这一份：`firstHeading` / `firstHeadingAsync` 各自只负责读头部，再交给本函数。
  */
-export function firstHeading(file: string): string {
-  let head: string
-  try {
-    head = readFileSync(file, 'utf-8').slice(0, HEAD_BYTES)
-  } catch {
-    return ''
-  }
+function firstHeadingFromHead(head: string): string {
   const lines = head.split(/\r?\n/)
   let start = 0
   if (lines[0]?.trim() === '---') {
@@ -183,6 +237,26 @@ export function firstHeading(file: string): string {
     return clean.length > EXCERPT_MAX_CHARS ? `${clean.slice(0, EXCERPT_MAX_CHARS - 1)}…` : clean
   }
   return ''
+}
+
+export function firstHeading(file: string): string {
+  let head: string
+  try {
+    head = readFileSync(file, 'utf-8').slice(0, HEAD_BYTES)
+  } catch {
+    return ''
+  }
+  return firstHeadingFromHead(head)
+}
+
+export async function firstHeadingAsync(file: string): Promise<string> {
+  let head: string
+  try {
+    head = (await readFile(file, 'utf-8')).slice(0, HEAD_BYTES)
+  } catch {
+    return ''
+  }
+  return firstHeadingFromHead(head)
 }
 
 /** 第二层的一个**条目**（未"加水"：字节与摘要都要读盘，故分开 —— 见 `collectEntries`） */
@@ -244,22 +318,72 @@ function collectEntries(skillDir: string): ResourceEntry[] {
   return entries
 }
 
+/** `collectEntries` 的 async 版本（同一范围定义与字节序排序） */
+async function collectEntriesAsync(skillDir: string): Promise<ResourceEntry[]> {
+  const entries: ResourceEntry[] = []
+
+  const refDir = join(skillDir, REFERENCE_DIR)
+  if (await existsAsync(refDir)) {
+    let names: string[] = []
+    try {
+      names = (await readdir(refDir)).sort()
+    } catch {
+      names = []
+    }
+    for (const name of names) {
+      const abs = join(refDir, name)
+      let isDir = false
+      try {
+        isDir = (await stat(abs)).isDirectory()
+      } catch {
+        continue
+      }
+      const rel = `${REFERENCE_DIR}/${name}`
+      entries.push({ rel, kind: isDir ? 'dir' : 'file', abs, ontology: false, key: Buffer.from(rel, 'utf-8') })
+    }
+  }
+
+  const ontoAbs = join(skillDir, SKILL_ONTOLOGY_FILE)
+  if (await existsAsync(ontoAbs)) {
+    entries.push({
+      rel: SKILL_ONTOLOGY_FILE,
+      kind: 'file',
+      abs: ontoAbs,
+      ontology: true,
+      key: Buffer.from(SKILL_ONTOLOGY_FILE, 'utf-8'),
+    })
+  }
+
+  entries.sort(byByteOrder)
+  return entries
+}
+
 /**
  * 给条目**加水**（字节 ＋ 摘要）—— 这两项都要读盘，因此与"有哪些条目"分开。
  * 读不到 ⇒ `null`（宁可少列，也不列出读不到的项）。
+ * 条目形态的构造共用本函数；同步/异步 hydrate 只在读盘那一步不同。
  */
+function buildItem(entry: ResourceEntry, bytes: number, excerpt: string): ResourceItem {
+  return {
+    rel: entry.rel,
+    kind: entry.kind,
+    bytes,
+    excerpt,
+    ontology: entry.ontology,
+    key: entry.key,
+  }
+}
+
+/** 子目录摘要（`≥N` 只在 capped 时出现） */
+function dirExcerpt(files: number, capped: boolean): string {
+  return `subdirectory · ${capped ? `≥${groupThousands(files)}` : groupThousands(files)} file(s)`
+}
+
 function hydrate(entry: ResourceEntry): ResourceItem | null {
   if (entry.kind === 'dir') {
     // 子目录：**给名字 ＋ 计数，不展开内容**（见 scanDirStats 的理由）
     const { files, bytes, capped } = scanDirStats(entry.abs)
-    return {
-      rel: entry.rel,
-      kind: 'dir',
-      bytes,
-      excerpt: `subdirectory · ${capped ? `≥${groupThousands(files)}` : groupThousands(files)} file(s)`,
-      ontology: false,
-      key: entry.key,
-    }
+    return buildItem(entry, bytes, dirExcerpt(files, capped))
   }
   let bytes: number
   try {
@@ -267,14 +391,21 @@ function hydrate(entry: ResourceEntry): ResourceItem | null {
   } catch {
     return null
   }
-  return {
-    rel: entry.rel,
-    kind: 'file',
-    bytes,
-    excerpt: entry.rel.endsWith('.md') ? firstHeading(entry.abs) : '',
-    ontology: entry.ontology,
-    key: entry.key,
+  return buildItem(entry, bytes, entry.rel.endsWith('.md') ? firstHeading(entry.abs) : '')
+}
+
+async function hydrateAsync(entry: ResourceEntry): Promise<ResourceItem | null> {
+  if (entry.kind === 'dir') {
+    const { files, bytes, capped } = await scanDirStatsAsync(entry.abs)
+    return buildItem(entry, bytes, dirExcerpt(files, capped))
   }
+  let bytes: number
+  try {
+    bytes = (await stat(entry.abs)).size
+  } catch {
+    return null
+  }
+  return buildItem(entry, bytes, entry.rel.endsWith('.md') ? await firstHeadingAsync(entry.abs) : '')
 }
 
 /** 收集候选（`references/` 一级条目 ＋ 固定名本体），加好水并按字节序排好 */
@@ -287,9 +418,22 @@ function collectItems(skillDir: string): ResourceItem[] {
   return items
 }
 
+async function collectItemsAsync(skillDir: string): Promise<ResourceItem[]> {
+  const items: ResourceItem[] = []
+  for (const entry of await collectEntriesAsync(skillDir)) {
+    const item = await hydrateAsync(entry)
+    if (item !== null) items.push(item)
+  }
+  return items
+}
+
 /** 该 skill 是否已建模（只有固定名算 —— 裁决 Q6） */
 export function hasSkillOntology(skillDir: string): boolean {
   return existsSync(join(skillDir, SKILL_ONTOLOGY_FILE))
+}
+
+export async function hasSkillOntologyAsync(skillDir: string): Promise<boolean> {
+  return existsAsync(join(skillDir, SKILL_ONTOLOGY_FILE))
 }
 
 /**
@@ -300,11 +444,7 @@ export function hasSkillOntology(skillDir: string): boolean {
  * @returns 索引正文；**无可列项 ⇒ `''`**（规则⑥的一般化：`references/` 与 `skill.ttl` 都没有
  *          ⇒ 整块不产出 —— 空标题是噪声）。调用方按"空串不产出该块"处理。
  */
-export function buildResourceIndex(skillDir: string, options: ResourceIndexOptions = {}): string {
-  const maxItems = options.maxItems ?? RESOURCE_INDEX_MAX_ITEMS
-  const maxChars = options.maxChars ?? RESOURCE_INDEX_MAX_CHARS
-
-  const items = collectItems(skillDir)
+function renderIndex(items: ResourceItem[], maxItems: number, maxChars: number): string {
   if (items.length === 0) return ''
 
   const modeled = items.some((i) => i.ontology)
@@ -333,6 +473,21 @@ export function buildResourceIndex(skillDir: string, options: ResourceIndexOptio
   return `${body.slice(0, maxChars)}\n…(second-layer index truncated at the ${groupThousands(maxChars)}-character cap; full text is ${groupThousands(body.length)} characters)`
 }
 
+export function buildResourceIndex(skillDir: string, options: ResourceIndexOptions = {}): string {
+  const maxItems = options.maxItems ?? RESOURCE_INDEX_MAX_ITEMS
+  const maxChars = options.maxChars ?? RESOURCE_INDEX_MAX_CHARS
+  return renderIndex(collectItems(skillDir), maxItems, maxChars)
+}
+
+export async function buildResourceIndexAsync(
+  skillDir: string,
+  options: ResourceIndexOptions = {},
+): Promise<string> {
+  const maxItems = options.maxItems ?? RESOURCE_INDEX_MAX_ITEMS
+  const maxChars = options.maxChars ?? RESOURCE_INDEX_MAX_CHARS
+  return renderIndex(await collectItemsAsync(skillDir), maxItems, maxChars)
+}
+
 /** 目录面（`SkillSummary.description`）用的名字清单 —— **只有名字**，无摘要、无字节 */
 export interface ResourceNameList {
   /** 条目的**基名**（目录带尾 `/`；本体文件就是 `skill.ttl`），按字节序 */
@@ -349,14 +504,23 @@ export interface ResourceNameList {
  * ⇒ 这条路径**一个字节正文都不读**（只 `readdir`/`stat`）。
  * 范围仍与索引**同源**（共用 `collectEntries` ⇒ 规则⑥只有一个家）。
  */
-export function buildResourceNames(skillDir: string, options: ResourceIndexOptions = {}): ResourceNameList {
-  const maxItems = options.maxItems ?? RESOURCE_INDEX_MAX_ITEMS
-  const entries = collectEntries(skillDir)
+function namesOf(entries: ResourceEntry[], maxItems: number): ResourceNameList {
   const shown = entries.slice(0, maxItems)
   return {
     names: shown.map((e) => (e.kind === 'dir' ? `${basename(e.rel)}/` : basename(e.rel))),
     hidden: entries.length - shown.length,
   }
+}
+
+export function buildResourceNames(skillDir: string, options: ResourceIndexOptions = {}): ResourceNameList {
+  return namesOf(collectEntries(skillDir), options.maxItems ?? RESOURCE_INDEX_MAX_ITEMS)
+}
+
+export async function buildResourceNamesAsync(
+  skillDir: string,
+  options: ResourceIndexOptions = {},
+): Promise<ResourceNameList> {
+  return namesOf(await collectEntriesAsync(skillDir), options.maxItems ?? RESOURCE_INDEX_MAX_ITEMS)
 }
 
 /**
@@ -365,9 +529,19 @@ export function buildResourceNames(skillDir: string, options: ResourceIndexOptio
  * 🔴 **自动生成，绝不手写**（手写必与文件树漂）；无可列项 ⇒ `''`（**普通 skill 零噪声** —— 判据 J9）。
  * 🔴 **有界 ＋ 响亮**（规则③）：超上限时写出"另有 N 项"，**绝不静默截断**。
  */
-export function buildResourceNameSuffix(skillDir: string, options: ResourceIndexOptions = {}): string {
-  const { names, hidden } = buildResourceNames(skillDir, options)
+function suffixOf({ names, hidden }: ResourceNameList): string {
   if (names.length === 0) return ''
   const tail = hidden > 0 ? ` …另有 ${hidden} 项` : ''
   return `（参考件：${names.join(',')}${tail}）`
+}
+
+export function buildResourceNameSuffix(skillDir: string, options: ResourceIndexOptions = {}): string {
+  return suffixOf(buildResourceNames(skillDir, options))
+}
+
+export async function buildResourceNameSuffixAsync(
+  skillDir: string,
+  options: ResourceIndexOptions = {},
+): Promise<string> {
+  return suffixOf(await buildResourceNamesAsync(skillDir, options))
 }

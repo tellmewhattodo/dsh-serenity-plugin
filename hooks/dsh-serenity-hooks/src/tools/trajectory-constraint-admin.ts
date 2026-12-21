@@ -123,7 +123,7 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   - \`"writes": []\` ⇒ **一个写都落不下**（显式意图；只影响写，不影响读）
   - \`"writes": ["AGENT_SESSIONS/<我的目录>/", "_tmp/"]\` ⇒ 写类工具的**目标路径**必须落在这些前缀内
   - 条目可以是**相对 CCC 根**的路径，也可以是绝对路径；判定按"目标在这个目录之内（含自身）"
-  - 只管**写类**工具（\`write\` / \`edit\` / \`serenity_bash\` 的写命令，如 \`touch\`/\`mkdir\`/\`rm\`/\`mv\`/\`cp\` 与 \`git commit\`/\`git push\`/\`trajectory create\`…），**读不受影响**
+  - 只管**写类**工具（\`write\` / \`edit\` / \`serenity_bash\` 的写命令，如 \`touch\`/\`mkdir\`/\`rm\`/\`mv\`/\`cp\` 与 \`container_git commit\`/\`container_git push\`/\`trajectory create\`…），**读不受影响**
   - 越界拒绝时**会指名允许的前缀与当前目标**（D186：不许不出声；出声必须指对路）
 
   ⇒ 典型用法（两条 IM 轨迹）：给 \`write\`/\`edit\` 写自己的身体，同时把写面收窄到自己那一格：

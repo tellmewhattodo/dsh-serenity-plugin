@@ -86,35 +86,58 @@ describe('planSerenityCommand：9 个命令的映射', () => {
     expect(plan('ontology nope a.ttl')).toEqual({ ok: false, message: expect.stringContaining('unknown subcommand') })
   })
 
-  it('git：读动作无写守卫；commit/push/pull 带 writeAction；commit paths 进 guardPaths', () => {
-    expect(plan('git status')).toEqual({ ok: true, plan: { command: 'git', args: { action: 'status' }, guardPaths: [], subcommand: 'status' } })
-    expect(plan('git status --short')).toEqual({ ok: true, plan: { command: 'git', args: { action: 'status', short: true }, guardPaths: [], subcommand: 'status' } })
-    expect(plan('git log 5')).toEqual({ ok: true, plan: { command: 'git', args: { action: 'log', count: 5 }, guardPaths: [], subcommand: 'log' } })
-    expect(plan('git diff docs/a.md --staged --ref HEAD~1')).toEqual({
+  it('container_git：读动作无写守卫；commit/push/pull 带 writeAction；commit paths 进 guardPaths', () => {
+    expect(plan('container_git status')).toEqual({ ok: true, plan: { command: 'container_git', args: { action: 'status' }, guardPaths: [], subcommand: 'status' } })
+    expect(plan('container_git status --short')).toEqual({ ok: true, plan: { command: 'container_git', args: { action: 'status', short: true }, guardPaths: [], subcommand: 'status' } })
+    expect(plan('container_git log 5')).toEqual({ ok: true, plan: { command: 'container_git', args: { action: 'log', count: 5 }, guardPaths: [], subcommand: 'log' } })
+    expect(plan('container_git diff docs/a.md --staged --ref HEAD~1')).toEqual({
       ok: true,
       plan: {
-        command: 'git',
+        command: 'container_git',
         args: { action: 'diff', path: 'docs/a.md', staged: true, ref: 'HEAD~1' },
         guardPaths: [],
         subcommand: 'diff',
       },
     })
-    expect(plan('git commit -m msg docs/a.md --no-push')).toEqual({
+    expect(plan('container_git commit -m msg docs/a.md --no-push')).toEqual({
       ok: true,
       plan: {
-        command: 'git',
+        command: 'container_git',
         args: { action: 'commit', message: 'msg', noPush: true, paths: ['docs/a.md'] },
-        writeAction: 'git commit',
+        writeAction: 'container_git commit',
         guardPaths: ['docs/a.md'],
         subcommand: 'commit',
       },
     })
-    expect(plan('git push')).toEqual({
+    expect(plan('container_git push')).toEqual({
       ok: true,
-      plan: { command: 'git', args: { action: 'push' }, writeAction: 'git push', guardPaths: [], subcommand: 'push' },
+      plan: { command: 'container_git', args: { action: 'push' }, writeAction: 'container_git push', guardPaths: [], subcommand: 'push' },
     })
-    expect(plan('git commit docs/a.md')).toEqual({ ok: false, message: expect.stringContaining('-m <message> is required') })
-    expect(plan('git nope')).toEqual({ ok: false, message: expect.stringContaining('unknown subcommand') })
+    expect(plan('container_git commit docs/a.md')).toEqual({ ok: false, message: expect.stringContaining('-m <message> is required') })
+    expect(plan('container_git nope')).toEqual({ ok: false, message: expect.stringContaining('unknown subcommand') })
+  })
+
+  it('git（通用只读原生 git）：-C 进 guardPaths；只允许只读子命令；写操作指向 container_git', () => {
+    expect(plan("git -C sub log --oneline -5 origin/main")).toEqual({
+      ok: true,
+      plan: {
+        command: 'git',
+        args: { argv: ['-C', 'sub', 'log', '--oneline', '-5', 'origin/main'] },
+        guardPaths: ['sub'],
+        subcommand: 'log',
+      },
+    })
+    expect(plan('git branch -a --list *27109*')).toEqual({
+      ok: true,
+      plan: {
+        command: 'git',
+        args: { argv: ['branch', '-a', '--list', '*27109*'] },
+        guardPaths: [],
+        subcommand: 'branch',
+      },
+    })
+    expect(plan('git commit -m x')).toEqual({ ok: false, message: expect.stringContaining('container_git') })
+    expect(plan('git')).toEqual({ ok: false, message: expect.stringContaining('usage: git') })
   })
 
   it('msm：无参=目录 / --help=inspect / 其余 name + args[]', () => {
@@ -360,13 +383,13 @@ describe('runSerenityBashAsync', () => {
     expect(o.stderr).toContain('COMMAND_DENIED')
   })
 
-  it('写动作逐路径守卫：git commit 的 paths 过轨迹写白名单（越界拒、在内放行）；只读命令无路径不触发', async () => {
+  it('写动作逐路径守卫：container_git commit 的 paths 过轨迹写白名单（越界拒、在内放行）；只读命令无路径不触发', async () => {
     const tcProfile = { tools: ['serenity_bash'], writes: ['docs'] } as unknown as SerenityBashRunOptions['trajectoryConstraint']
     let called = 0
-    const denied = await runAsync('git commit -m msg notes.txt', { trajectoryConstraint: tcProfile }, async () => { called += 1; return 'ok' })
+    const denied = await runAsync('container_git commit -m msg notes.txt', { trajectoryConstraint: tcProfile }, async () => { called += 1; return 'ok' })
     expect(denied.exitCode).toBe(126)
     expect(denied.stderr).toMatch(/write outside this trajectory's declared write scope/i)
-    const ok = await runAsync('git commit -m msg docs/a.md', { trajectoryConstraint: tcProfile }, async () => { called += 1; return 'ok' })
+    const ok = await runAsync('container_git commit -m msg docs/a.md', { trajectoryConstraint: tcProfile }, async () => { called += 1; return 'ok' })
     expect(ok.exitCode).toBe(0)
     expect(called).toBe(1)
     // 只读原生命令（dashboard time）没有 guardPaths ⇒ writes 为 [] 也不拒
@@ -375,7 +398,7 @@ describe('runSerenityBashAsync', () => {
   })
 
   it('写动作逐路径守卫：黑名单同样拦原生命令的写路径', async () => {
-    const o = await runAsync('git commit -m msg locked/a.md', { blacklist: [{ pattern: 'locked/' }] })
+    const o = await runAsync('container_git commit -m msg locked/a.md', { blacklist: [{ pattern: 'locked/' }] })
     expect(o.exitCode).toBe(126)
     expect(o.stderr).toMatch(/blacklist blocked/i)
   })
@@ -406,16 +429,16 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     expect(res.stdout).toContain('"now_iso"')
   })
 
-  it('`git status` ⇒ 真实 git 能力在真仓库上执行', async () => {
+  it('`container_git status` ⇒ 真实 git 能力在真仓库上执行', async () => {
     execFileSync('git', ['init', '-q'], { cwd: root })
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ commands: ['git status'] }, execIn(root))
+    const res = await tool.execute({ commands: ['container_git status'] }, execIn(root))
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toMatch(/"clean":/)
     expect(res.stdout).toContain('docs/')
-    const short = await tool.execute({ commands: ['git status --short'] }, execIn(root))
+    const short = await tool.execute({ commands: ['container_git status --short'] }, execIn(root))
     expect(short.exitCode).toBe(0)
     expect(short.stdout).toContain('?? docs/')
     expect(short.stdout).not.toContain('"clean"')
@@ -508,10 +531,10 @@ describe('browser：轨迹 commands 白名单细粒度（`browser <action>`）',
     expect((await runAsync('browser doctor', { trajectoryConstraint: tcProfile })).exitCode).toBe(0)
   })
 
-  it('同一机制对其它原生命令同样生效（`git status` 条目 ⇒ git log 被拒）', async () => {
-    const tcProfile = profile(['git status'])
-    expect((await runAsync('git status --short', { trajectoryConstraint: tcProfile })).exitCode).toBe(0)
-    const denied = await runAsync('git log', { trajectoryConstraint: tcProfile })
+  it('同一机制对其它原生命令同样生效（`container_git status` 条目 ⇒ container_git log 被拒）', async () => {
+    const tcProfile = profile(['container_git status'])
+    expect((await runAsync('container_git status --short', { trajectoryConstraint: tcProfile })).exitCode).toBe(0)
+    const denied = await runAsync('container_git log', { trajectoryConstraint: tcProfile })
     expect(denied.exitCode).toBe(126)
     expect(denied.stderr).toContain('COMMAND_DENIED')
   })

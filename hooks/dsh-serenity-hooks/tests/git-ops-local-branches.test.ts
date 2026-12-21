@@ -68,9 +68,9 @@ afterEach(() => {
 // ── A 组：status 解析面 ───────────────────────────────────────────────────────────
 
 describe('git-ops 分支：A 组 —— status 解析与输出', () => {
-  it('A1 干净工作树 ⇒ clean=true / files=[] / summary=(clean)（正控，纪律 10）', () => {
+  it('A1 干净工作树 ⇒ clean=true / files=[] / summary=(clean)（正控，纪律 10）', async () => {
     initRepo(dir)
-    const r = runGit(dir, { action: 'status' }) as { clean: boolean; files: unknown[]; summary: string }
+    const r = (await runGit(dir, { action: 'status' })) as { clean: boolean; files: unknown[]; summary: string }
 
     // 🔴 正控：先证明夹具能走通正常路径，再谈异常分支
     expect(r.clean).toBe(true)
@@ -78,12 +78,12 @@ describe('git-ops 分支：A 组 —— status 解析与输出', () => {
     expect(r.summary).toBe('(clean)')
   })
 
-  it('A2 有改动 ⇒ 逐行解析出 status 与 file，summary 带条数', () => {
+  it('A2 有改动 ⇒ 逐行解析出 status 与 file，summary 带条数', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     writeFileSync(join(dir, 'b.txt'), 'b')
 
-    const r = runGit(dir, { action: 'status' }) as {
+    const r = (await runGit(dir, { action: 'status' })) as {
       clean: boolean
       files: Array<{ status: string; file: string }>
       summary: string
@@ -95,35 +95,35 @@ describe('git-ops 分支：A 组 —— status 解析与输出', () => {
     expect(r.summary).toContain('2 file')
   })
 
-  it('🔴 A3 已 add（未 commit）⇒ status 列解析出 "A"（`:84` 的**非空**侧）', () => {
+  it('🔴 A3 已 add（未 commit）⇒ status 列解析出 "A"（`:84` 的**非空**侧）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     g(dir, 'add', 'a.txt')
 
-    const r = runGit(dir, { action: 'status' }) as { files: Array<{ status: string; file: string }> }
+    const r = (await runGit(dir, { action: 'status' })) as { files: Array<{ status: string; file: string }> }
 
     // `A ` ⇒ slice(0,2).trim() = 'A'（走 `|| '??'` 的**左**侧）
     expect(r.files[0]!.status).toBe('A')
     expect(r.files[0]!.file).toBe('a.txt')
   })
 
-  it('🔴 A4 未跟踪文件 ⇒ status 解析为 "??"（`:84` 的两侧都可取，此为显式对照）', () => {
+  it('🔴 A4 未跟踪文件 ⇒ status 解析为 "??"（`:84` 的两侧都可取，此为显式对照）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'untracked.txt'), 'x')
 
-    const r = runGit(dir, { action: 'status' }) as { files: Array<{ status: string; file: string }> }
+    const r = (await runGit(dir, { action: 'status' })) as { files: Array<{ status: string; file: string }> }
 
     // `?? untracked.txt` ⇒ slice(0,2).trim() = '??'（非空，直接取）
     expect(r.files[0]!.status).toBe('??')
     expect(r.files[0]!.file).toBe('untracked.txt')
   })
 
-  it('🔴 A5 非 git 仓库 ⇒ status 抛错（`:81` 的 stderr 抛错侧）', () => {
+  it('🔴 A5 非 git 仓库 ⇒ status 抛错（`:81` 的 stderr 抛错侧）', async () => {
     // 真故障形态：目录存在但从未 git init ⇒ git 自己写 stderr，走 :81 的抛错侧
-    expect(() => runGit(dir, { action: 'status' })).toThrow(/status failed/)
+    await expect(runGit(dir, { action: 'status' })).rejects.toThrow(/status failed/)
   })
 
-  it('🔴 A5b git 的 stderr 文案**随 locale 变** ⇒ 断言只能钉稳定前缀（本件实测教训）', () => {
+  it('🔴 A5b git 的 stderr 文案**随 locale 变** ⇒ 断言只能钉稳定前缀（本件实测教训）', async () => {
     // 🔴 本件首跑唯一一条红就在这条相邻断言上：我原写 `toThrow(/not a git repository/i)`，
     //    而本机 git 输出的是**中文**「不是 Git 仓库（或者直至挂载点 …）」⇒ 断言红、
     //    生产代码无错（错的是"假设了英文 locale"）。
@@ -132,7 +132,7 @@ describe('git-ops 分支：A 组 —— status 解析与输出', () => {
     //    [REJECTED]）**同族**：本仓的 git 交互面**已知对 locale 敏感**。
     let message = ''
     try {
-      runGit(dir, { action: 'status' })
+      await runGit(dir, { action: 'status' })
     } catch (err) {
       message = String((err as Error).message)
     }
@@ -145,18 +145,18 @@ describe('git-ops 分支：A 组 —— status 解析与输出', () => {
 // ── B 组：commit 本地面与三级回退 ─────────────────────────────────────────────────
 
 describe('git-ops 分支：B 组 —— commit 本地面与输出三级回退', () => {
-  it('🔴 B1 工作树干净 ⇒ **不调用 git commit**，直接返回 clean 文案（`:105` 早退）', () => {
+  it('🔴 B1 工作树干净 ⇒ **不调用 git commit**，直接返回 clean 文案（`:105` 早退）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     g(dir, 'add', '-A')
     g(dir, 'commit', '-m', 'first')
 
-    const r = runGit(dir, { action: 'commit', message: 'nothing here' }) as string
+    const r = (await runGit(dir, { action: 'commit', message: 'nothing here' })) as string
 
     expect(r).toBe('(nothing to commit — working tree clean)')
   })
 
-  it('B2 有改动 ⇒ 真提交，且 **HEAD 真前进**（提交语义的机械判据）', () => {
+  it('B2 有改动 ⇒ 真提交，且 **HEAD 真前进**（提交语义的机械判据）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     g(dir, 'add', '-A')
@@ -164,7 +164,7 @@ describe('git-ops 分支：B 组 —— commit 本地面与输出三级回退', 
     const before = g(dir, 'rev-parse', 'HEAD').trim()
 
     writeFileSync(join(dir, 'b.txt'), 'b')
-    const r = runGit(dir, { action: 'commit', message: 'second' }) as string
+    const r = (await runGit(dir, { action: 'commit', message: 'second' })) as string
     const after = g(dir, 'rev-parse', 'HEAD').trim()
 
     // 🔴 判据不是"返回了文本"：而是 HEAD 真的动了 ＋ 提交信息真的落地
@@ -173,16 +173,16 @@ describe('git-ops 分支：B 组 —— commit 本地面与输出三级回退', 
     expect(r).toContain('second')
   })
 
-  it('🔴 B3 缺 message ⇒ 抛错（`:102` 的校验，两种形态都钉）', () => {
+  it('🔴 B3 缺 message ⇒ 抛错（`:102` 的校验，两种形态都钉）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
 
-    expect(() => runGit(dir, { action: 'commit' })).toThrow(/missing required arg "message"/)
+    await expect(runGit(dir, { action: 'commit' })).rejects.toThrow(/missing required arg "message"/)
     // 全空白也算缺（不是只判 undefined）
-    expect(() => runGit(dir, { action: 'commit', message: '   ' })).toThrow(/missing required arg "message"/)
+    await expect(runGit(dir, { action: 'commit', message: '   ' })).rejects.toThrow(/missing required arg "message"/)
   })
 
-  it('🔴 B4 commit 输出三级回退：`stdout` 为空时**不得**谎报成功（`:117` 兜底侧）', () => {
+  it('🔴 B4 commit 输出三级回退：`stdout` 为空时**不得**谎报成功（`:117` 兜底侧）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     g(dir, 'add', '-A')
@@ -190,7 +190,7 @@ describe('git-ops 分支：B 组 —— commit 本地面与输出三级回退', 
 
     // 用 `--quiet` 之外的路径让 stdout 有内容（正常 commit 会给 summary 行）
     writeFileSync(join(dir, 'c.txt'), 'c')
-    const r = runGit(dir, { action: 'commit', message: 'third' }) as string
+    const r = (await runGit(dir, { action: 'commit', message: 'third' })) as string
 
     expect(typeof r).toBe('string')
     expect(r.length).toBeGreaterThan(0)
@@ -207,11 +207,11 @@ describe('git-ops 分支：C 组 —— localstore 合规联动（status 告警�
     // 无 .gitignore 或未覆盖 ⇒ 命中 deny 且未 ignore
   }
 
-  it('🔴 C1 status：违规时**只附 warning，不阻断**（`:95` —— 方向是"放开"）', () => {
+  it('🔴 C1 status：违规时**只附 warning，不阻断**（`:95` —— 方向是"放开"）', async () => {
     initRepo(dir)
     makeViolation()
 
-    const r = runGit(dir, { action: 'status' }) as { clean: boolean; warning?: string }
+    const r = (await runGit(dir, { action: 'status' })) as { clean: boolean; warning?: string }
 
     // 纪律 20：断言**方向** —— status 是只读视图，**必须仍给出结果**，只是多一条提示
     expect(r.warning).toBeDefined()
@@ -219,28 +219,28 @@ describe('git-ops 分支：C 组 —— localstore 合规联动（status 告警�
     expect(r.warning).toContain('localstore.json')
   })
 
-  it('🔴 C2 commit：违规时**必须拒绝**（`:101` —— 方向是"收紧"，与 C1 相反）', () => {
+  it('🔴 C2 commit：违规时**必须拒绝**（`:101` —— 方向是"收紧"，与 C1 相反）', async () => {
     initRepo(dir)
     makeViolation()
     writeFileSync(join(dir, 'a.txt'), 'a')
 
     // 🔴 这是 S134 的第二道防线：**机械拒绝**，不靠 agent 自觉
-    expect(() => runGit(dir, { action: 'commit', message: 'x' })).toThrow(/localstore\.json must not be committed/)
+    await expect(runGit(dir, { action: 'commit', message: 'x' })).rejects.toThrow(/localstore\.json must not be committed/)
   })
 
-  it('🔴 C3 commit：违规被拒 ⇒ **没有任何东西被提交**（拒绝必须真的没发生）', () => {
+  it('🔴 C3 commit：违规被拒 ⇒ **没有任何东西被提交**（拒绝必须真的没发生）', async () => {
     initRepo(dir)
     makeViolation()
     writeFileSync(join(dir, 'a.txt'), 'a')
 
-    expect(() => runGit(dir, { action: 'commit', message: 'x' })).toThrow()
+    await expect(runGit(dir, { action: 'commit', message: 'x' })).rejects.toThrow()
 
     // 🔴 判据：拒绝类要验"什么都没发生"（与第 14 件 pull 分叉同款）
     //    新仓库无 HEAD ⇒ rev-parse 会失败，这正是"没有提交"的机械证据
     expect(() => g(dir, 'rev-parse', 'HEAD')).toThrow()
   })
 
-  it('🔴 C4 补上 .gitignore 覆盖 ⇒ 违规解除，commit 放行（负控：证明 C2 拦的是真条件）', () => {
+  it('🔴 C4 补上 .gitignore 覆盖 ⇒ 违规解除，commit 放行（负控：证明 C2 拦的是真条件）', async () => {
     initRepo(dir)
     makeViolation()
     writeFileSync(join(dir, '.gitignore'), 'localstore.json\n')
@@ -248,16 +248,16 @@ describe('git-ops 分支：C 组 —— localstore 合规联动（status 告警�
 
     // 🔴 负控（纪律 10）：同一夹具下把"违反的那一条"修好 ⇒ **必须放行**
     //    ⇒ 证明 C1/C2 的读数是活的（不是"任何情况下都拒绝"）
-    const r = runGit(dir, { action: 'commit', message: 'ok now' }) as string
+    const r = (await runGit(dir, { action: 'commit', message: 'ok now' })) as string
     expect(r).not.toContain('must not be committed')
     expect(g(dir, 'log', '-1', '--pretty=%s').trim()).toBe('ok now')
   })
 
-  it('🔴 C5 无 localstore.json ⇒ 合规检查直接放行（`:93` 第一道早退）', () => {
+  it('🔴 C5 无 localstore.json ⇒ 合规检查直接放行（`:93` 第一道早退）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
 
-    const r = runGit(dir, { action: 'status' }) as { warning?: string }
+    const r = (await runGit(dir, { action: 'status' })) as { warning?: string }
     expect(r.warning).toBeUndefined()
   })
 })
@@ -265,7 +265,7 @@ describe('git-ops 分支：C 组 —— localstore 合规联动（status 告警�
 // ── D 组：log ────────────────────────────────────────────────────────────────────
 
 describe('git-ops 分支：D 组 —— log 正路与降级', () => {
-  it('D1 log 返回 oneline，且 `count` 真生效（正控）', () => {
+  it('D1 log 返回 oneline，且 `count` 真生效（正控）', async () => {
     initRepo(dir)
     for (const n of ['a', 'b', 'c']) {
       writeFileSync(join(dir, `${n}.txt`), n)
@@ -273,35 +273,35 @@ describe('git-ops 分支：D 组 —— log 正路与降级', () => {
       g(dir, 'commit', '-m', `msg-${n}`)
     }
 
-    const one = runGit(dir, { action: 'log', count: 1 }) as string
-    const all = runGit(dir, { action: 'log' }) as string
+    const one = (await runGit(dir, { action: 'log', count: 1 })) as string
+    const all = (await runGit(dir, { action: 'log' })) as string
 
     expect(one.split('\n').filter(Boolean)).toHaveLength(1)
     expect(one).toContain('msg-c') // 最新在前
     expect(all.split('\n').filter(Boolean).length).toBeGreaterThanOrEqual(3)
   })
 
-  it('🔴 D2 count 越界 ⇒ **钳到 [1,100]**（不抛、也不把 0 条当"没提交"）', () => {
+  it('🔴 D2 count 越界 ⇒ **钳到 [1,100]**（不抛、也不把 0 条当"没提交"）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     g(dir, 'add', '-A')
     g(dir, 'commit', '-m', 'only')
 
     // count=0 ⇒ 下钳到 1（否则 git 会回空 ⇒ 被误判成 '(no commits)'）
-    expect((runGit(dir, { action: 'log', count: 0 }) as string)).toContain('only')
+    expect((await runGit(dir, { action: 'log', count: 0 })) as string).toContain('only')
     // count=9999 ⇒ 上钳到 100（不抛）
-    expect((runGit(dir, { action: 'log', count: 9999 }) as string)).toContain('only')
+    expect((await runGit(dir, { action: 'log', count: 9999 })) as string).toContain('only')
   })
 
-  it('🔴 D3 非 git 仓库 ⇒ log 抛错（`:175` stderr 侧，与 status 同款真故障）', () => {
-    expect(() => runGit(dir, { action: 'log' })).toThrow(/git log failed/)
+  it('🔴 D3 非 git 仓库 ⇒ log 抛错（`:175` stderr 侧，与 status 同款真故障）', async () => {
+    await expect(runGit(dir, { action: 'log' })).rejects.toThrow(/git log failed/)
   })
 })
 
 // ── E 组：pull 的降级告警面（第 14 件只覆盖了成功/拒绝/无远程） ─────────────────────
 
 describe('git-ops 分支：E 组 —— pull 降级告警', () => {
-  it('🔴 E1 fetch 失败（远程不可达）⇒ 返回 `[WARN] fetch failed`（响亮告警，不得静默）', () => {
+  it('🔴 E1 fetch 失败（远程不可达）⇒ 返回 `[WARN] fetch failed`（响亮告警，不得静默）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     g(dir, 'add', '-A')
@@ -309,7 +309,7 @@ describe('git-ops 分支：E 组 —— pull 降级告警', () => {
     // 远程指向不存在的路径 ⇒ fetch 必失败，但**不得**被当成"已最新"
     g(dir, 'remote', 'add', 'origin', join(dir, 'nonexistent-remote.git'))
 
-    const r = runGit(dir, { action: 'pull' }) as string
+    const r = (await runGit(dir, { action: 'pull' })) as string
 
     // 🔴 方向断言：必须**响亮告警**，绝不能静默返回 'Already up to date.'
     //    （2026-09-26 措辞改：`had stderr` → `failed` —— 因为 stderr 现在**只在失败时**才有值）
@@ -317,12 +317,12 @@ describe('git-ops 分支：E 组 —— pull 降级告警', () => {
     expect(r).not.toContain('Already up to date')
   })
 
-  it('🔴 E2 pull 无远程 ⇒ 抛错并给指引（与 push 同款）', () => {
+  it('🔴 E2 pull 无远程 ⇒ 抛错并给指引（与 push 同款）', async () => {
     initRepo(dir)
     writeFileSync(join(dir, 'a.txt'), 'a')
     g(dir, 'add', '-A')
     g(dir, 'commit', '-m', 'first')
 
-    expect(() => runGit(dir, { action: 'pull' })).toThrow(/no remote configured/)
+    await expect(runGit(dir, { action: 'pull' })).rejects.toThrow(/no remote configured/)
   })
 })

@@ -392,22 +392,22 @@ describe('detectInterruptedEnd（纯判定）', () => {
 })
 
 describe('scanInterruptedSessions（真日志 + 多帧）', () => {
-  it('🔴 多帧 zstd 里能读到末事件（只解第一帧的实现会在这里红）', () => {
+  it('🔴 多帧 zstd 里能读到末事件（只解第一帧的实现会在这里红）', async () => {
     writeSession('session-ok', [
       ...turnEvents(1, 'interrupted'),
       { type: 'session/end-seed', data: {} },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.sessions.map((s) => s.sessionId)).toEqual(['session-ok'])
     expect(r.sessions[0]?.turn).toBe(1)
   })
 
-  it('完成的不命中，进 skipped 而不是 sessions', () => {
+  it('完成的不命中，进 skipped 而不是 sessions', async () => {
     writeSession('session-done', [
       ...turnEvents(2, 'completed'),
       { type: 'session/end-seed', data: {} },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.sessions).toEqual([])
     expect(r.scanned).toBe(1)
     expect(r.skipped).toBe(1)
@@ -418,7 +418,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
    * `aborted` 形态必须被扫出来。这条与纯判定层的正控**分工不同** ——
    * 纯判定层证明"算对了"，这条证明"真的从盘上读到了"。
    */
-  it('🔴 aborted 结尾的会话（重启打断）能被扫出，且带出轮次号', () => {
+  it('🔴 aborted 结尾的会话（重启打断）能被扫出，且带出轮次号', async () => {
     writeSession('session-aborted', [
       { type: 'turn/start', seq: 1, time: 1000, data: { turn: 54 } },
       {
@@ -427,14 +427,14 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
       },
       { type: 'session/end-seed', seq: 3, time: 1003, data: {} },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.sessions.map((s) => s.sessionId)).toEqual(['session-aborted'])
     expect(r.sessions[0]?.turn).toBe(54)
   })
 
-  it('无日志文件的目录被忽略（不算 scanned）', () => {
+  it('无日志文件的目录被忽略（不算 scanned）', async () => {
     mkdirSync(join(dir, 'empty-dir'), { recursive: true })
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.scanned).toBe(0)
     expect(r.sessions).toEqual([])
   })
@@ -447,25 +447,25 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
    * ⚠️ 与纯判定层用例分工：那条证明 `detectUnclosedTurn` 算对了；
    *    这条证明**扫描层真的把它接进去了**（接线，不是算法）。
    */
-  it('🔴 形态 B：日志停在 tool/call（轮内被打断，无 turn/end）⇒ 必须被扫出', () => {
+  it('🔴 形态 B：日志停在 tool/call（轮内被打断，无 turn/end）⇒ 必须被扫出', async () => {
     writeSession('session-unclosed', [
       { type: 'turn/start', seq: 1, time: 1000, data: { turn: 192 } },
       { type: 'step/start', seq: 2, time: 1001, data: { turn: 192, step: 1 } },
       { type: 'assistant/message', seq: 3, time: 1002, data: { turn: 192, step: 1 } },
       { type: 'tool/call', seq: 4, time: 1003, data: { turn: 192, callId: 'c1', name: 'edit' } },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.sessions.map((s) => s.sessionId)).toEqual(['session-unclosed'])
     expect(r.sessions[0]?.turn).toBe(192)
     expect(r.sessions[0]?.pendingTools).toEqual(['edit'])
   })
 
-  it('🔴 形态 B 接线反向钉：已收尾（有 turn/end）的会话不得因接线而误报', () => {
+  it('🔴 形态 B 接线反向钉：已收尾（有 turn/end）的会话不得因接线而误报', async () => {
     writeSession('session-closed', [
       { type: 'turn/start', seq: 1, time: 1000, data: { turn: 5 } },
       { type: 'turn/end', seq: 2, time: 1002, data: { turn: 5, reason: { kind: 'completed' } } },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.sessions).toEqual([])
     expect(r.skipped).toBe(1)
   })
@@ -484,7 +484,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
    * ⚠️ 这条钉的是**"不许沉默"**：只要 `undecidable` 里有它，就算合格；
    *   `sessions`（命中）**必须为空** —— 因为真正的答案确实是"不知道"。
    */
-  it('🔴🔴 A108：turn/start 被推出 8 MiB 硬上限 ⇒ 落 `undecidable`，不得静默算"没事"', () => {
+  it('🔴🔴 A108：turn/start 被推出 8 MiB 硬上限 ⇒ 落 `undecidable`，不得静默算"没事"', async () => {
     // 🔴 必须用**真正不可压缩**的数据：全 'x' 被压到近零；**我自造的"伪随机"也被压到 16 KB**
     //    （它的周期太短）—— 两次都栽在这 ⇒ 改用 `randomBytes`，它压不动。
     const events: Array<Record<string, unknown>> = [
@@ -509,7 +509,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
     const logBytes = statSync(join(sessionDir, 'session.v4.jsonl.zstd')).size
     expect(logBytes, '构造的日志必须真的超过 8 MiB 硬上限，否则走不到 exhausted 那一格').toBeGreaterThan(8 << 20)
 
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     // 🔴 核心断言：它必须出现在 `undecidable`，而不是被静默算成"跳过/没事"
     expect(
       r.undecidable.map((u) => u.sessionId),
@@ -521,36 +521,36 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
     expect(r.skipped).toBe(0)
   })
 
-  it('🔴 A108 反向钉：正常长度的轮（turn/start 在窗口内）**不得**被判成不可判定', () => {
+  it('🔴 A108 反向钉：正常长度的轮（turn/start 在窗口内）**不得**被判成不可判定', async () => {
     writeSession('session-normal', [
       { type: 'turn/start', seq: 1, time: 1000, data: { turn: 3 } },
       { type: 'tool/call', seq: 2, time: 1001, data: { turn: 3, callId: 'c1', name: 'read' } },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.undecidable).toEqual([])
     expect(r.sessions.map((s) => s.sessionId)).toEqual(['session-normal'])
   })
 
-  it('🔴 A108 反向钉：空会话（从没有过轮）⇒ 不得判成不可判定', () => {
+  it('🔴 A108 反向钉：空会话（从没有过轮）⇒ 不得判成不可判定', async () => {
     writeSession('session-empty', [{ type: 'session/header', seq: 0, time: 1000, data: {} }])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     // "从来没有过轮"是**确定的**，不是"不知道" ⇒ 必须落 skipped，不许进 undecidable
     expect(r.undecidable).toEqual([])
     expect(r.sessions).toEqual([])
     expect(r.skipped).toBe(1)
   })
 
-  it('🔴 形态 B 接线反向钉 · 第二个：已收尾的会话同样不得误报', () => {
+  it('🔴 形态 B 接线反向钉 · 第二个：已收尾的会话同样不得误报', async () => {
     writeSession('session-closed2', [
       { type: 'turn/start', seq: 1, time: 1000, data: { turn: 5 } },
       { type: 'turn/end', seq: 2, time: 1002, data: { turn: 5, reason: { kind: 'completed' } } },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.sessions).toEqual([])
     expect(r.skipped).toBe(1)
   })
 
-  it('🔴 回看窗口生效：窗口外的会话不被检查', () => {
+  it('🔴 回看窗口生效：窗口外的会话不被检查', async () => {
     const sessionDir = writeSession('session-old', [
       ...turnEvents(4, 'interrupted'),
       { type: 'session/end-seed', data: {} },
@@ -559,17 +559,17 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
     const longAgo = new Date(Date.now() - 48 * 3600 * 1000)
     utimesSync(logPath, longAgo, longAgo)
 
-    const r = scanInterruptedSessions(dir, { lookbackMs: 8 * 3600 * 1000 })
+    const r = await scanInterruptedSessions(dir, { lookbackMs: 8 * 3600 * 1000 })
     expect(r.scanned).toBe(0)
     expect(r.sessions).toEqual([])
   })
 
-  it('liveIds 的会话被跳过（正在跑的不算待续）', () => {
+  it('liveIds 的会话被跳过（正在跑的不算待续）', async () => {
     writeSession('session-live', [
       ...turnEvents(5, 'interrupted'),
       { type: 'session/end-seed', data: {} },
     ])
-    const r = scanInterruptedSessions(dir, { liveIds: new Set(['session-live']) })
+    const r = await scanInterruptedSessions(dir, { liveIds: new Set(['session-live']) })
     expect(r.scanned).toBe(0)
     expect(r.sessions).toEqual([])
   })
@@ -584,7 +584,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
    *
    * ⇒ 判据：`excluded` 必须列出被排除的会话，且 `scanned + excluded.length` = 窗口内总数。
    */
-  it('🔴🔴 D245：被 liveIds 排除的会话必须出现在 `excluded` 里（不许静默吞掉）', () => {
+  it('🔴🔴 D245：被 liveIds 排除的会话必须出现在 `excluded` 里（不许静默吞掉）', async () => {
     writeSession('session-live', [
       ...turnEvents(5, 'interrupted'),
       { type: 'session/end-seed', data: {} },
@@ -593,7 +593,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
       ...turnEvents(6, 'interrupted'),
       { type: 'session/end-seed', data: {} },
     ])
-    const r = scanInterruptedSessions(dir, { liveIds: new Set(['session-live']) })
+    const r = await scanInterruptedSessions(dir, { liveIds: new Set(['session-live']) })
     // 被排除的那个**必须**登记（这是本条的全部意义）
     expect(r.excluded, '排除集为空 ⇒ 读者会以为"窗口内就这么点会话"').toEqual(['session-live'])
     // 窗口内总数 = 检查 + 排除（两个数必须自洽）
@@ -602,7 +602,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
     expect(r.sessions.map((s) => s.sessionId)).toEqual(['session-dead'])
   })
 
-  it('🔴 D245 反向钉：排除数不能把「窗口外」的会话算进来', () => {
+  it('🔴 D245 反向钉：排除数不能把「窗口外」的会话算进来', async () => {
     writeSession('session-live-old', [
       ...turnEvents(5, 'interrupted'),
       { type: 'session/end-seed', data: {} },
@@ -612,7 +612,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
     const longAgo = new Date(Date.now() - 48 * 3600 * 1000)
     utimesSync(logPath, longAgo, longAgo)
 
-    const r = scanInterruptedSessions(dir, {
+    const r = await scanInterruptedSessions(dir, {
       lookbackMs: 8 * 3600 * 1000,
       liveIds: new Set(['session-live-old']),
     })
@@ -620,13 +620,13 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
     expect(r.excluded).toEqual([])
   })
 
-  it('不存在的根目录 ⇒ 空结果（非错误）', () => {
-    const r = scanInterruptedSessions(join(dir, 'does-not-exist'))
+  it('不存在的根目录 ⇒ 空结果（非错误）', async () => {
+    const r = await scanInterruptedSessions(join(dir, 'does-not-exist'))
     expect(r.sessions).toEqual([])
     expect(r.errors).toEqual([])
   })
 
-  it('多条命中按时间倒序（最新在前）', () => {
+  it('多条命中按时间倒序（最新在前）', async () => {
     writeSession('session-a', [
       ...turnEvents(1, 'interrupted'),
       { type: 'session/end-seed', time: 5_000, data: {} },
@@ -635,7 +635,7 @@ describe('scanInterruptedSessions（真日志 + 多帧）', () => {
       ...turnEvents(2, 'interrupted'),
       { type: 'session/end-seed', time: 9_000, data: {} },
     ])
-    const r = scanInterruptedSessions(dir)
+    const r = await scanInterruptedSessions(dir)
     expect(r.sessions.map((s) => s.sessionId)).toEqual(['session-b', 'session-a'])
   })
 })

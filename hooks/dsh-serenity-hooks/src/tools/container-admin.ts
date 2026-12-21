@@ -28,7 +28,7 @@
 
 import type { JsonValue } from '../kernel/json.js'
 import type { SerenityCapability } from './serenity-bash/capability.js'
-import { runMsm, MSM_ACTIONS } from './msm/service.js'
+import { runMsmAsync, MSM_ACTIONS } from './msm/service.js'
 import { trajectoryConstraintMsmGate } from '../trajectory/session.js'
 import { validateTrajectoryConstraint, applyTrajectoryConstraint, listTrajectoryConstraintSummary } from './trajectory-constraint-admin.js'
 import { docsPointer } from './config-docs.js'
@@ -260,8 +260,8 @@ export const ADMIN_CAPABILITY: SerenityCapability = {
         if (!mgmtActions.includes(action)) {
           throw new Error(`admin msm requires action: ${mgmtActions.join(' | ')} (execution: msm <name> [args...])`)
         }
-        // 同步执行（register/deregister 走 git 精提交；check/guide/catalog/ccc-config 纯读）
-        const out = runMsm(root, {
+        // 异步执行：register/deregister 走 git 精提交（execFile 不阻塞事件循环）；check/guide/catalog/ccc-config 纯读
+        const out = await runMsmAsync(root, {
           action: action as (typeof MSM_ACTIONS)[number],
           name: args.name as string | undefined,
           skill: args.skill as string | undefined,

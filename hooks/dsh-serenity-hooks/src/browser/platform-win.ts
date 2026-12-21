@@ -37,12 +37,12 @@
  * `parseCimProcesses` / `winChromeCandidates`）。原因就是 v1.137.8 那次教训：
  * `process.platform` 在测试里改不了 ⇒ 写死平台的判据**在 Linux 上结构上判不了**，
  * 删掉整条 Windows 分支测试也照样全绿。⇒ 本文件里**所有判据都能在 Linux 上真跑**，
- * 只有 `execFileSync` 那几行薄包装不行（它们各自只用一条「失败方向」用例兜住）。
+ * 只有那几行子进程薄包装不行（它们各自只用一条「失败方向」用例兜住）。
  */
 
 import { existsSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
+import { execFileAsync } from './exec-async.js'
 
 /** 当前是否 Windows（**纯函数**，测试可注入） */
 export function isWin(platform: string = process.platform): boolean {
@@ -220,16 +220,13 @@ const PS = 'powershell.exe'
  *   而命令行里常有**中文用户名路径**（`C:\Users\张三\…`）⇒ 不设就会拿到乱码，
  *   于是"认领"静默失败，且与"进程真的没了"在读数上同形。
  */
-function runPs(script: string, timeoutMs = 8000): string | null {
-  try {
-    return execFileSync(
-      PS,
-      ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;${script}`],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
-    )
-  } catch {
-    return null
-  }
+async function runPs(script: string, timeoutMs = 8000): Promise<string | null> {
+  const r = await execFileAsync(
+    PS,
+    ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;${script}`],
+    { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+  )
+  return r.error === null ? r.stdout : null
 }
 
 /**
@@ -243,31 +240,43 @@ function runPs(script: string, timeoutMs = 8000): string | null {
  */
 const SNAPSHOT_TTL_MS = 1000
 let snapshotCache: { at: number; entries: WinProcEntry[] } | null = null
+/** 同一时刻只在飞一次 PS（同步时代是自然串行的；异步后必须自己合并，否则 20 槽位会起 20 个） */
+let snapshotInflight: Promise<WinProcEntry[]> | null = null
 
 /** 取一次进程快照（含缓存） */
-export function winProcessSnapshot(now = Date.now()): WinProcEntry[] {
+export async function winProcessSnapshot(now = Date.now()): Promise<WinProcEntry[]> {
   if (snapshotCache !== null && now - snapshotCache.at < SNAPSHOT_TTL_MS) return snapshotCache.entries
-  const raw = runPs('Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress')
-  const entries = raw === null ? [] : parseCimProcesses(raw)
-  snapshotCache = { at: now, entries }
-  return entries
+  if (snapshotInflight !== null) return await snapshotInflight
+  const p = (async (): Promise<WinProcEntry[]> => {
+    const raw = await runPs('Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress')
+    const entries = raw === null ? [] : parseCimProcesses(raw)
+    snapshotCache = { at: now, entries }
+    return entries
+  })()
+  snapshotInflight = p
+  try {
+    return await p
+  } finally {
+    snapshotInflight = null
+  }
 }
 
 /** 清缓存（测试与「杀完之后立刻复认」用） */
 export function resetWinSnapshotCache(): void {
   snapshotCache = null
+  snapshotInflight = null
 }
 
 /** 按 profile 认领 pid（Windows 版） */
-export function winFindPidsByProfile(profileDir: string): number[] {
+export async function winFindPidsByProfile(profileDir: string): Promise<number[]> {
   if (profileDir === '') return []
-  return pickPidsByProfile(winProcessSnapshot(), profileDir)
+  return pickPidsByProfile(await winProcessSnapshot(), profileDir)
 }
 
 /** 某 pid 的命令行是否属于这个 profile（Windows 版；⛔ 供归因用，不是「杀谁」的依据） */
-export function winPidClaimsProfile(pid: number, profileDir: string): boolean {
+export async function winPidClaimsProfile(pid: number, profileDir: string): Promise<boolean> {
   if (!Number.isInteger(pid) || pid <= 1 || profileDir === '') return false
-  const found = winProcessSnapshot().find((e) => e.pid === pid)
+  const found = (await winProcessSnapshot()).find((e) => e.pid === pid)
   if (found === undefined) return false
   return found.cmd.toLowerCase().includes(profileDir.toLowerCase())
 }
@@ -278,20 +287,14 @@ export function winPidClaimsProfile(pid: number, profileDir: string): boolean {
  * ⚠️ 降级已在上方文件头登记：别人的进程可能因权限查不到 ⇒ 回空，
  *   而空在调用方等价于「没人占」。兜底 = CDP 探活那一步。
  */
-export function winPortHolders(port: number): number[] {
-  let out: string
-  try {
-    out = execFileSync('netstat', ['-ano', '-p', 'TCP'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5000,
-      maxBuffer: 16 * 1024 * 1024,
-      windowsHide: true,
-    })
-  } catch {
-    return []
-  }
-  return parseNetstatListeners(out, port)
+export async function winPortHolders(port: number): Promise<number[]> {
+  const r = await execFileAsync('netstat', ['-ano', '-p', 'TCP'], {
+    timeout: 5000,
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  })
+  if (r.error !== null) return []
+  return parseNetstatListeners(r.stdout, port)
 }
 
 /**
@@ -332,23 +335,17 @@ export function winIsAlive(pid: number): boolean {
  * ⚠️ 用 `/F`（强制）是刻意的：见差异 ①，Windows 上本来就**没有优雅退出**这回事。
  *   回执三档语义不变（`killed`/`absent`/`denied`），只是「先温和后强硬」两层并成了一层。
  */
-export function winKillTree(pid: number): WinKillOutcome {
+export async function winKillTree(pid: number): Promise<WinKillOutcome> {
   if (!Number.isInteger(pid) || pid <= 1) return 'absent'
-  try {
-    execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 8000,
-      windowsHide: true,
-    })
-    return 'killed'
-  } catch (e) {
-    // taskkill 的非 0 退出同时代表多种情况 ⇒ 用「我们还活着吗」再判一次，⛔ 不猜错误码文案
-    const err = e as { status?: number; stdout?: string; stderr?: string }
-    const said = `${err.stdout ?? ''}${err.stderr ?? ''}`.toLowerCase()
-    if (said.includes('not found') || said.includes('没有找到') || err.status === 128) return 'absent'
-    return winIsAlive(pid) ? 'denied' : 'absent'
-  }
+  const r = await execFileAsync('taskkill', ['/PID', String(pid), '/T', '/F'], {
+    timeout: 8000,
+    windowsHide: true,
+  })
+  if (r.error === null) return 'killed'
+  // taskkill 的非 0 退出同时代表多种情况 ⇒ 用「我们还活着吗」再判一次，⛔ 不猜错误码文案
+  const said = `${r.stdout}${r.stderr}`.toLowerCase()
+  if (said.includes('not found') || said.includes('没有找到') || r.code === 128) return 'absent'
+  return winIsAlive(pid) ? 'denied' : 'absent'
 }
 
 /**

@@ -193,22 +193,22 @@ describe('macOS 兼容：ps time 解析（采样口径的承重部分）', () =>
 })
 
 describe('macOS 兼容：采样口径与 Linux 同源（增量，⛔ 不是 %cpu）', () => {
-  it('🔴 首次采样 cpuPct = 0（没有上一次就无从算增量，⛔ 不假装有读数）', () => {
-    const s = macSample([], null, 1000)
+  it('🔴 首次采样 cpuPct = 0（没有上一次就无从算增量，⛔ 不假装有读数）', async () => {
+    const s = await macSample([], null, 1000)
     expect(s.cpuPct).toBe(0)
     expect(s.alive).toBe(false)
   })
 
-  it('不存在的 pid ⇒ alive=false（⛔ 不抛）', () => {
-    const s = macSample([999_999_999], null, Date.now())
+  it('不存在的 pid ⇒ alive=false（⛔ 不抛）', async () => {
+    const s = await macSample([999_999_999], null, Date.now())
     expect(s.alive).toBe(false)
     expect(s.cpuPct).toBe(0)
   })
 })
 
 describe('macOS 兼容：进程认领与端口反查的失败方向', () => {
-  it('空 profile ⇒ 空数组（⛔ 不把空串当"匹配所有行"）', () => {
-    expect(macFindPidsByProfile('')).toEqual([])
+  it('空 profile ⇒ 空数组（⛔ 不把空串当"匹配所有行"）', async () => {
+    expect(await macFindPidsByProfile('')).toEqual([])
   })
 
   /**
@@ -220,7 +220,7 @@ describe('macOS 兼容：进程认领与端口反查的失败方向', () => {
    *
    * `findPidsByProfile` 回空是安全的（不杀），但**归因文案**会替一个不存在的成因作证。
    */
-  it('🔴 pidClaimsProfile 在 darwin 上真的走 mac 分支（⛔ 不靠 /proc 的 catch 兜出 false）', () => {
+  it('🔴 pidClaimsProfile 在 darwin 上真的走 mac 分支（⛔ 不靠 /proc 的 catch 兜出 false）', async () => {
     // 记录调用次数：这个探针**只有 mac 分支才会被调**
     let macCalls = 0
     const macClaim = (): boolean => {
@@ -229,31 +229,31 @@ describe('macOS 兼容：进程认领与端口反查的失败方向', () => {
     }
     const profile = '/tmp/serenity-browser-slots/b1/user-data'
     // darwin ⇒ 走 macClaim（Linux 上 /proc 里根本没有这个 pid，靠 /proc 会得到 false）
-    expect(pidClaimsProfile(4242, profile, 'darwin', macClaim)).toBe(true)
+    expect(await pidClaimsProfile(4242, profile, 'darwin', macClaim)).toBe(true)
     expect(macCalls).toBe(1)
     // 反控：同一个 pid 走 linux ⇒ 不调 macClaim，且 /proc 里没有 ⇒ false
-    expect(pidClaimsProfile(4242, profile, 'linux', macClaim)).toBe(false)
+    expect(await pidClaimsProfile(4242, profile, 'linux', macClaim)).toBe(false)
     expect(macCalls).toBe(1) // 仍为 1 ⇒ linux 分支没碰 mac 探针
   })
 
-  it('pidClaimsProfile：非法 pid 在两条分支上都不调 mac 探针（⛔ 不为无效输入做归属判定）', () => {
+  it('pidClaimsProfile：非法 pid 在两条分支上都不调 mac 探针（⛔ 不为无效输入做归属判定）', async () => {
     let macCalls = 0
     const macClaim = (): boolean => {
       macCalls += 1
       return true
     }
-    expect(pidClaimsProfile(0, '/p', 'darwin', macClaim)).toBe(false)
-    expect(pidClaimsProfile(-1, '/p', 'darwin', macClaim)).toBe(false)
-    expect(pidClaimsProfile(1.5, '/p', 'darwin', macClaim)).toBe(false)
+    expect(await pidClaimsProfile(0, '/p', 'darwin', macClaim)).toBe(false)
+    expect(await pidClaimsProfile(-1, '/p', 'darwin', macClaim)).toBe(false)
+    expect(await pidClaimsProfile(1.5, '/p', 'darwin', macClaim)).toBe(false)
     expect(macCalls).toBe(0)
   })
 
-  it('不存在的 profile ⇒ 空数组（不会误认领用户自己的浏览器）', () => {
-    expect(macFindPidsByProfile('/no/such/profile-xyz-12345')).toEqual([])
+  it('不存在的 profile ⇒ 空数组（不会误认领用户自己的浏览器）', async () => {
+    expect(await macFindPidsByProfile('/no/such/profile-xyz-12345')).toEqual([])
   })
 
-  it('🔴 端口查询失败/无匹配 ⇒ 空数组（⛔ 不抛、不返回 NaN）', () => {
-    const pids = macPortHolders(1) // 特权端口，普通用户查不到
+  it('🔴 端口查询失败/无匹配 ⇒ 空数组（⛔ 不抛、不返回 NaN）', async () => {
+    const pids = await macPortHolders(1) // 特权端口，普通用户查不到
     expect(Array.isArray(pids)).toBe(true)
     for (const p of pids) expect(Number.isInteger(p)).toBe(true)
   })

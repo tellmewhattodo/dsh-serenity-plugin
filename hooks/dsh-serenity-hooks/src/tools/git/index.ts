@@ -1,5 +1,5 @@
 /**
- * tools/git/index.ts — serenity_bash 的 `git` 命令（v1.30：cc_git → container_git；v1.158.0 起为原生命令）
+ * tools/git/index.ts — serenity_bash 的 `container_git` 命令（v1.30：cc_git → container_git；v1.158.0 起为原生命令；2026-12-21 由 `git` 改回 `container_git`）
  *
  * 实现全在 `./service.ts` 的 `runGit`（零 DSH 依赖，可独立单测）；
  * 本文件只把「文档 ＋ 运行」装成 serenity_bash 可分发的能力（见 `serenity-bash/capability.ts`）。

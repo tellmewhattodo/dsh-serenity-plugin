@@ -91,46 +91,46 @@ describe('detectLock：两条通道依次试，且**永不抛错**', () => {
     return { exec, calls }
   }
 
-  it('loginctl 给出确定结论 ⇒ **不查** gdbus（省一次子进程）', () => {
+  it('loginctl 给出确定结论 ⇒ **不查** gdbus（省一次子进程）', async () => {
     const { exec, calls } = fakeExec({
       loginctl: (args) =>
         args[0] === 'list-sessions'
           ? { code: 0, out: '3 1000 yh seat0 3874 user tty2 no -' }
           : { code: 0, out: 'LockedHint=yes' },
     })
-    const r = detectLock({ platform: 'linux', exec })
+    const r = await detectLock({ platform: 'linux', exec })
     expect(r.state).toBe('locked')
     expect(r.via).toBe('loginctl')
     expect(calls.some((c) => c.startsWith('gdbus'))).toBe(false)
   })
 
-  it('loginctl **读不到** ⇒ 回落 gdbus（正控：回落真的发生）', () => {
+  it('loginctl **读不到** ⇒ 回落 gdbus（正控：回落真的发生）', async () => {
     const { exec, calls } = fakeExec({
       loginctl: () => ({ code: 1, out: '' }), // 全失败
       gdbus: () => ({ code: 0, out: '(true,)' }),
     })
-    const r = detectLock({ platform: 'linux', exec })
+    const r = await detectLock({ platform: 'linux', exec })
     expect(r.state).toBe('locked')
     expect(r.via).toBe('gdbus')
     expect(calls.some((c) => c.startsWith('loginctl'))).toBe(true) // 先试过
   })
 
-  it('🔴 两条都读不到 ⇒ **unknown**，且 detail 说清为什么（⛔ 不许猜"没锁"）', () => {
+  it('🔴 两条都读不到 ⇒ **unknown**，且 detail 说清为什么（⛔ 不许猜"没锁"）', async () => {
     const { exec } = fakeExec({
       loginctl: () => ({ code: 1, out: '' }),
       gdbus: () => ({ code: 1, out: '' }),
     })
-    const r = detectLock({ platform: 'linux', exec })
+    const r = await detectLock({ platform: 'linux', exec })
     expect(r.state).toBe('unknown')
     expect(r.via).toBe('none')
     expect(r.detail)
       .toContain('loginctl')
   })
 
-  it('mac / win ⇒ **unknown 是预期**，且**一次子进程都不起**', () => {
+  it('mac / win ⇒ **unknown 是预期**，且**一次子进程都不起**', async () => {
     for (const p of ['darwin', 'win32']) {
       const { exec, calls } = fakeExec({})
-      const r = detectLock({ platform: p, exec })
+      const r = await detectLock({ platform: p, exec })
       expect(r.state).toBe('unknown')
       expect(calls.length).toBe(0)
       expect(r.detail)
@@ -138,13 +138,13 @@ describe('detectLock：两条通道依次试，且**永不抛错**', () => {
     }
   })
 
-  it('🔴 执行器**抛错**也不许把调用方带崩（探测只回答"读到什么"）', () => {
+  it('🔴 执行器**抛错**也不许把调用方带崩（探测只回答"读到什么"）', async () => {
     const throwing: LockExec = () => { throw new Error('boom') }
-    const r = detectLock({ platform: 'linux', exec: throwing })
+    const r = await detectLock({ platform: 'linux', exec: throwing })
     expect(r.state).toBe('unknown')
   })
 
-  it('有多个会话时**逐个问**（权限不足的跳过，⛔ 不据此判"没锁"）', () => {
+  it('有多个会话时**逐个问**（权限不足的跳过，⛔ 不据此判"没锁"）', async () => {
     const seen: string[] = []
     const { exec } = fakeExec({
       loginctl: (args) => {
@@ -159,7 +159,7 @@ describe('detectLock：两条通道依次试，且**永不抛错**', () => {
       },
       gdbus: () => ({ code: 1, out: '' }),
     })
-    const r = detectLock({ platform: 'linux', exec })
+    const r = await detectLock({ platform: 'linux', exec })
     expect(seen).toEqual(['1', '3']) // 两个都问过
     expect(r.state).toBe('locked') // 只凭会话 3 就判出锁屏
   })

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { buildTrajectoryDetail, MAX_TRAJECTORY_PROMPT_BYTES } from '../../src/trajectory/detail.js'
+import { buildTrajectoryDetail, buildTrajectoryDetailAsync, MAX_TRAJECTORY_PROMPT_BYTES } from '../../src/trajectory/detail.js'
 import { makeTempCcc, type TempDir } from '../helpers/temp-dir.js'
 
 const DIR = '2026-12-20--S999--demo'
@@ -116,5 +116,28 @@ describe('trajectory/detail: 轨迹详情取数', () => {
     t.write('AGENT_SESSIONS/wake-registry.json', '{ bad json')
     const d = buildTrajectoryDetail(t.path, DIR)
     expect(d!.wakes).toEqual({ readable: false, pending: [] })
+  })
+
+  it('🔴 buildTrajectoryDetailAsync 与同步版逐字段一致（含截断、缺失与非法目录）', async () => {
+    t.write(trajectoryPath('PROMPT.md'), '# 章程\n按这个做。\n')
+    t.write(trajectoryPath('SESSION.md'), '# SESSION: demo\n')
+    t.writeJSON(trajectoryPath('current.dsh_session_bind'), {
+      sessionId: 's-1', at: 1766160000000, action: 'create', note: '建载体',
+    })
+    t.writeJSON(trajectoryPath('trajectory.json'), {
+      model: 'p/m',
+      tools: ['read'],
+      cognitiveTrajectory: { keeper: false },
+      resident: { serves: '演示用' },
+    })
+    expect(await buildTrajectoryDetailAsync(t.path, DIR)).toEqual(buildTrajectoryDetail(t.path, DIR))
+
+    t.write(trajectoryPath('PROMPT.md'), 'a'.repeat(MAX_TRAJECTORY_PROMPT_BYTES + 64))
+    const truncated = await buildTrajectoryDetailAsync(t.path, DIR)
+    expect(truncated).toEqual(buildTrajectoryDetail(t.path, DIR))
+    expect(truncated!.promptMd.truncated).toBe(true)
+
+    expect(await buildTrajectoryDetailAsync(t.path, '../etc')).toBeNull()
+    expect(await buildTrajectoryDetailAsync(t.path, '2026-01-01--S000--nope')).toBeNull()
   })
 })

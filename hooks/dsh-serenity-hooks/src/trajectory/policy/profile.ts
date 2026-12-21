@@ -33,12 +33,14 @@
  */
 
 import { existsSync, readdirSync } from 'node:fs'
+import { readFile as readFileAsync } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readUtf8, resolveInside } from '../../kernel/ccc.js'
 import { parseTrajectoryCode, sessionsRoot } from '../core.js'
 import { listBindDeclarations } from '../bind-file.js'
 import { trajectoryDirNameForSession } from './window.js'
 import type { RawPromptInjection } from '../prompt-injection.js'
+import { findTrajectoryFileAsync } from '../read-async.js'
 import {
   findTrajectoryFile,
   readTrajectoryFile,
@@ -141,6 +143,22 @@ export interface TrajectoryConstraint {
  */
 const warnedBrokenProfiles = new Set<string>()
 
+function warnBrokenProfileJson(found: string, err: unknown): void {
+  if (!warnedBrokenProfiles.has(found)) {
+    warnedBrokenProfiles.add(found)
+    console.warn(
+      `[serenity-hooks] ✗ ${TRAJECTORY_FILENAME} 解析失败 ⇒ 该轨迹**按普通轨迹处理**（工具白名单与提示词约束全部不施加）。请修 JSON: ${found} — ${String((err as Error)?.message ?? err)}`,
+    )
+  }
+}
+
+function warnBrokenProfileTopLevel(found: string): void {
+  if (!warnedBrokenProfiles.has(found)) {
+    warnedBrokenProfiles.add(found)
+    console.warn(`[serenity-hooks] ✗ ${TRAJECTORY_FILENAME} 顶层不是对象 ⇒ 按普通轨迹处理: ${found}`)
+  }
+}
+
 /** 活跃轨迹目录名（跳过 `_`/`.` 前缀 —— 归档区与日志区不是轨迹；判据同 `readAllSessions`） */
 function activeTrajectoryDirNames(root: string): string[] {
   try {
@@ -176,23 +194,48 @@ export function readTrajectoryConstraintAt(trajectoryDir: string, root: string):
   try {
     raw = JSON.parse(readUtf8(found))
   } catch (err) {
-    if (!warnedBrokenProfiles.has(found)) {
-      warnedBrokenProfiles.add(found)
-      console.warn(
-        `[serenity-hooks] ✗ ${TRAJECTORY_FILENAME} 解析失败 ⇒ 该轨迹**按普通轨迹处理**（工具白名单与提示词约束全部不施加）。请修 JSON: ${found} — ${String((err as Error)?.message ?? err)}`,
-      )
-    }
+    warnBrokenProfileJson(found, err)
     return null
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    if (!warnedBrokenProfiles.has(found)) {
-      warnedBrokenProfiles.add(found)
-      console.warn(`[serenity-hooks] ✗ ${TRAJECTORY_FILENAME} 顶层不是对象 ⇒ 按普通轨迹处理: ${found}`)
-    }
+    warnBrokenProfileTopLevel(found)
     return null
   }
-  const obj = raw as Record<string, unknown>
-  const file = found
+  return normalizeTrajectoryConstraint(dirName, code, root, found, raw as Record<string, unknown>)
+}
+
+/** {@link readTrajectoryConstraintAt} 的异步版：同一归一与告警逻辑，只把读盘换成 fs/promises。 */
+export async function readTrajectoryConstraintAtAsync(
+  trajectoryDir: string,
+  root: string,
+): Promise<TrajectoryConstraint | null> {
+  const dirName = trajectoryDir.split('/').filter(Boolean).pop() ?? ''
+  const code = parseTrajectoryCode(dirName)
+  if (code === null) return null
+  const found = await findTrajectoryFileAsync(trajectoryDir)
+  if (found === null) return null
+  let raw: unknown
+  try {
+    // readUtf8 同样剥 BOM（见 kernel/ccc.ts）
+    raw = JSON.parse((await readFileAsync(found, 'utf-8')).replace(/^\uFEFF/, ''))
+  } catch (err) {
+    warnBrokenProfileJson(found, err)
+    return null
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    warnBrokenProfileTopLevel(found)
+    return null
+  }
+  return normalizeTrajectoryConstraint(dirName, code, root, found, raw as Record<string, unknown>)
+}
+
+function normalizeTrajectoryConstraint(
+  dirName: string,
+  code: string,
+  root: string,
+  file: string,
+  obj: Record<string, unknown>,
+): TrajectoryConstraint {
   /**
    * 白名单字段的**两态**读取（D181，owner 2026-10-20 裁「不写当然不收窄」）：
    *

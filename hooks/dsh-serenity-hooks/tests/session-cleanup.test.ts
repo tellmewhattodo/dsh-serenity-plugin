@@ -8,13 +8,18 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   collectEligibleSessions,
+  collectEligibleSessionsAsync,
   cutoffDaysAgo,
   findSessionLog,
   hasSessionLogById,
+  hasSessionLogByIdAsync,
   hasSessionLogInProject,
+  hasSessionLogInProjectAsync,
   performCleanup,
+  performCleanupAsync,
   sessionLogArtifacts,
   sessionLogBytesById,
+  sessionLogBytesByIdAsync,
 } from '../src/trajectory/cleanup.js'
 
 /** 造一个真实会话目录（project/session-id/session.jsonl），mtime 可调 */
@@ -282,5 +287,47 @@ describe('session-cleanup: hasSessionLogInProject（作用域判据，2026-12-17
   it('空 sessionId / 空 projectDir ⇒ false（形状守卫，不抛）', () => {
     expect(hasSessionLogInProject(root, SLUG, '')).toBe(false)
     expect(hasSessionLogInProject(root, '', 'session-abc')).toBe(false)
+  })
+})
+
+describe('session-cleanup: 异步版与同步版同判据', () => {
+  it('collectEligibleSessionsAsync 与同步版结果一致（含 live 过滤与多世代 mtime）', async () => {
+    makeSession(root, '--proj--', 'old-1', 30 * 24 * 3600 * 1000)
+    makeSession(root, '--proj--', 'new-1', 1 * 24 * 3600 * 1000)
+    const live = new Set(['old-1'])
+    const cutoff = cutoffDaysAgo(7)
+    expect(await collectEligibleSessionsAsync(root, cutoff, live)).toEqual(
+      collectEligibleSessions(root, cutoff, live),
+    )
+    expect(await collectEligibleSessionsAsync(join(root, 'nope'), cutoff)).toEqual([])
+  })
+
+  it('performCleanupAsync：dryRun 不删、非 dryRun 删目录且返回字段一致', async () => {
+    const dir = makeSession(root, '--proj--', 'old-1', 30 * 24 * 3600 * 1000)
+    const preview = await performCleanupAsync(root, cutoffDaysAgo(7), new Set(), { dryRun: true })
+    expect(preview.candidates.map((c) => c.id)).toEqual(['old-1'])
+    expect(preview.result).toBeNull()
+    expect(existsSync(dir)).toBe(true)
+
+    const { result } = await performCleanupAsync(root, cutoffDaysAgo(7))
+    expect(result!.deleted).toEqual(['old-1'])
+    expect(result!.errors).toEqual([])
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('sessionLogBytesByIdAsync / hasSessionLogByIdAsync / hasSessionLogInProjectAsync 一致', async () => {
+    const dir = makeSession(root, '--proj--', 'session-abc', 1000)
+    const log = join(dir, 'session.jsonl')
+    expect(await sessionLogBytesByIdAsync(root, 'session-abc')).toEqual(sessionLogBytesById(root, 'session-abc'))
+    expect((await sessionLogBytesByIdAsync(root, 'session-abc'))?.path).toBe(log)
+    expect(await sessionLogBytesByIdAsync(root, 'abc')).toEqual(sessionLogBytesById(root, 'abc'))
+    expect(await sessionLogBytesByIdAsync(root, 'nope')).toBeNull()
+    expect(await hasSessionLogByIdAsync(root, 'session-abc')).toBe(true)
+    expect(await hasSessionLogByIdAsync(root, 'session-gone')).toBe(false)
+    expect(await hasSessionLogByIdAsync(join(root, '不存在'), 'anything')).toBe(true)
+    expect(await hasSessionLogInProjectAsync(root, '--proj--', 'session-abc')).toBe(true)
+    expect(await hasSessionLogInProjectAsync(root, '--proj--', 'session-gone')).toBe(false)
+    expect(await hasSessionLogInProjectAsync(join(root, '不存在'), '--proj--', 'x')).toBe(true)
+    expect(await hasSessionLogInProjectAsync(root, '--proj--', '')).toBe(false)
   })
 })

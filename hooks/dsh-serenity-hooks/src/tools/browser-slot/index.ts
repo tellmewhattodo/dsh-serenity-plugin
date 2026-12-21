@@ -275,7 +275,7 @@ async function runBrowserAction(
     case 'release': {
       const n = normalizeSlotId(String(args.slot ?? ''))
       if (n === 0) return '⛔ release needs --slot <b1..b20>'
-      const r = releaseSlot(root, sessionId, n)
+      const r = await releaseSlot(root, sessionId, n)
       // 🔴 只在**真的释放成功**时才提"写说明书"（owner 裁的触发点就是这里）。
       //    "本就无人占用"那条路径 released=false ⇒ ⛔ 一个字都不加。
       return r.detail + (r.released && r.ok ? domainSkillPrompt(root) : '')
@@ -284,7 +284,7 @@ async function runBrowserAction(
       const n = normalizeSlotId(String(args.slot ?? ''))
       if (n === 0) return '⛔ reap needs --slot <b1..b20>'
       const reason = typeof args.reason === 'string' && args.reason ? args.reason : 'manual reaping'
-      return reapSlot(root, n, reason).detail
+      return (await reapSlot(root, n, reason)).detail
     }
     case 'hold': {
       // 🔴 保活（owner 2026-11-24 裁）：长下载／慢查询期间别被闲置强关误杀。
@@ -300,13 +300,13 @@ async function runBrowserAction(
     }
     case 'status': {
       const n = normalizeSlotId(String(args.slot ?? ''))
-      const v = n > 0 ? slotStatus(root, n) : null
+      const v = n > 0 ? await slotStatus(root, n) : null
       if (!v) return `⛔ invalid slot (1..${MAX_SLOTS})`
       return row(v).trimStart()
     }
     case 'list':
     default: {
-      const { views, ledgerAgeMin } = listSlots(root)
+      const { views, ledgerAgeMin } = await listSlots(root)
       const occupied = views.filter((v) => v.state !== 'free')
       const bad = views.filter((v) => v.state === 'stale' || v.state === 'orphaned')
       const lines: string[] = []
@@ -347,7 +347,7 @@ async function runBrowserAction(
       return lines.join('\n')
     }
     case 'doctor': {
-      return JSON.stringify(doctorSlots(root), null, 2)
+      return JSON.stringify(await doctorSlots(root), null, 2)
     }
     // ── ② 页面层（v1.129.0 从 browser MSM 搬入）──────────────────
     case 'targets': {

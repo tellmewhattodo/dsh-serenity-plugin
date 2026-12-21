@@ -43,8 +43,8 @@
  */
 
 import { existsSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
+import { execFileAsync } from './exec-async.js'
 
 /** 当前是否 macOS（**纯函数**，测试可注入） */
 export function isMac(platform: string = process.platform): boolean {
@@ -115,19 +115,14 @@ export function macDisplayDetail(): string {
  *   而 `--user-data-dir=<长路径>` 往往正好在被截掉的尾部 ⇒ 认领**静默失败**，
  *   且表现与"进程真的没了"在读数上同形。
  */
-export function macFindPidsByProfile(profileDir: string): number[] {
+export async function macFindPidsByProfile(profileDir: string): Promise<number[]> {
   if (profileDir === '') return []
-  let out: string
-  try {
-    out = execFileSync('ps', ['-ww', '-Ao', 'pid=,command='], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5000,
-      maxBuffer: 16 * 1024 * 1024,
-    })
-  } catch {
-    return []
-  }
+  const r = await execFileAsync('ps', ['-ww', '-Ao', 'pid=,command='], {
+    timeout: 5000,
+    maxBuffer: 16 * 1024 * 1024,
+  })
+  if (r.error !== null) return []
+  const out = r.stdout
   const pids: number[] = []
   for (const line of out.split('\n')) {
     if (!line.includes(profileDir)) continue
@@ -147,20 +142,15 @@ export function macFindPidsByProfile(profileDir: string): number[] {
  * ⚠️ 降级已在上方文件头登记：`lsof` 可能因权限看不见别人的端口 ⇒ 返回空。
  *   `lsof` 非 0 退出同时代表「没有匹配」与「没权限」，两者此处不可分。
  */
-export function macPortHolders(port: number): number[] {
-  try {
-    const out = execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 3000,
-    })
-    return out
-      .split('\n')
-      .map((l) => Number(l.trim()))
-      .filter((n) => Number.isInteger(n) && n > 0 && n !== process.pid)
-  } catch {
-    return []
-  }
+export async function macPortHolders(port: number): Promise<number[]> {
+  const r = await execFileAsync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
+    timeout: 3000,
+  })
+  if (r.error !== null) return []
+  return r.stdout
+    .split('\n')
+    .map((l) => Number(l.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0 && n !== process.pid)
 }
 
 /**
@@ -190,21 +180,16 @@ export function parsePsTime(s: string): number | null {
  *   用两次采样的增量算占比。⛔ 不直接报 `%cpu`（那是"累计 ÷ 存活时长"：
  *   本仓事故里它给出 35.2%，而实际累计 12 小时 57 分 —— 判据量错了东西）。
  */
-export function macSample(pids: number[], prev: MacProcSample | null, now = Date.now()): MacProcSample {
+export async function macSample(pids: number[], prev: MacProcSample | null, now = Date.now()): Promise<MacProcSample> {
   let cpuSec = 0
   let rssKb = 0
   let anyAlive = false
   for (const pid of pids) {
-    let out: string
-    try {
-      out = execFileSync('ps', ['-o', 'time=,rss=', '-p', String(pid)], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 2000,
-      })
-    } catch {
-      continue // 该 pid 已退出
-    }
+    const r = await execFileAsync('ps', ['-o', 'time=,rss=', '-p', String(pid)], {
+      timeout: 2000,
+    })
+    if (r.error !== null) continue // 该 pid 已退出
+    const out = r.stdout
     const line = out.trim()
     if (line === '') continue
     const parts = line.split(/\s+/)
@@ -237,19 +222,13 @@ export function macSample(pids: number[], prev: MacProcSample | null, now = Date
  *
  * ⚠️ `ps` 查不到该 pid ⇒ **false**（与 Linux 侧"读不到 = 不属于"同向，保守：不杀）。
  */
-export function macPidClaimsProfile(pid: number, profileDir: string): boolean {
+export async function macPidClaimsProfile(pid: number, profileDir: string): Promise<boolean> {
   if (!Number.isInteger(pid) || pid <= 1 || profileDir === '') return false
-  let out: string
-  try {
-    out = execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'command='], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 3000,
-    })
-  } catch {
-    return false
-  }
-  return out.includes(profileDir)
+  const r = await execFileAsync('ps', ['-ww', '-p', String(pid), '-o', 'command='], {
+    timeout: 3000,
+  })
+  if (r.error !== null) return false
+  return r.stdout.includes(profileDir)
 }
 
 /**

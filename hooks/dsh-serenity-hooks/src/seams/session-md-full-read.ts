@@ -46,6 +46,7 @@
  *   若那个机制被拆掉，本模块会让一次读取无界 ⇒ 登记为耦合项。
  */
 import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { basename, isAbsolute } from 'node:path'
 
 /** 只接管这**一个**文件名（精确匹配，⛔ 不是后缀/包含匹配） */
@@ -81,51 +82,95 @@ export function isSessionMdRead(filePath: unknown): boolean {
   return basename(filePath) === SESSION_MD_BASENAME
 }
 
-/**
- * 把宿主产出的「前 N 行」接续成全文。
- *
- * 🔴 **路径来源（真机踩过，v1.137.13 发布后当场发现）**：调用方传进来的 `file_path`
- * 往往是**相对路径**（如 `AGENT_SESSIONS/<轨迹>/SESSION.md`），而 `readFileSync` 按
- * **进程 cwd** 解析 —— 宿主进程的 cwd 不是 CCC 根 ⇒ 读到 ENOENT ⇒ 本模块静默放行，
- * **功能看起来"没生效"而实际是路径取错了**。
- * ⇒ 权威路径 = 宿主信封里的 `<path>`（`displayPath`，实测是绝对路径）。
- * ⚠️ 两者都试：**先信封、后参数**，并都要求绝对（相对路径无法可靠解析，⛔ 不猜）。
- * 安全性由**接缝核验**兜底：读错了文件 ⇒ 最后一行对不上 ⇒ 放行。
- *
- * @param content 宿主给模型看的文本（单个 text 块的内容）
- * @param hintPath 调用参数里的路径（兜底用；通常是相对路径）
- * @returns `text=null` 表示不接管
- */
-export function extendToWholeFile(content: string, hintPath?: string): FullReadOutcome {
+/** 解析后的接续计划（信封/页脚/已给行都认得 ⇒ 只剩读盘与接缝核验） */
+interface ExtendPlan {
+  /** 信封里的 `<path>` 原文（写回时照抄） */
+  envelopePath: string
+  /** 宿主给的前缀正文（逐行 `N: text`） */
+  bodyLinesText: string
+  /** 宿主给的最后一个行号与正文（接缝核验的锚） */
+  lastGiven: { number: number; text: string }
+  /** 可尝试的绝对路径（先信封、后参数） */
+  candidates: string[]
+}
+
+/** 信封/页脚/编号识别（纯逻辑；同步与异步入口共用，识别不出 ⇒ 直接给放行结果） */
+function prepareExtend(content: string, hintPath?: string): { outcome: FullReadOutcome } | { plan: ExtendPlan } {
   const m = ENVELOPE_RE.exec(content)
-  if (!m) return { text: null, reason: 'envelope-unrecognized' }
+  if (!m) return { outcome: { text: null, reason: 'envelope-unrecognized' } }
 
   const candidates = [m[1]!, hintPath ?? ''].filter((p) => p.length > 0 && isAbsolute(p))
 
   const body = m[2]!
   // 末尾空行 + footer：宿主在正文与 footer 之间恒有一个空行
   const split = body.lastIndexOf('\n\n')
-  if (split < 0) return { text: null, reason: 'no-footer-separator' }
+  if (split < 0) return { outcome: { text: null, reason: 'no-footer-separator' } }
   const bodyLinesText = body.slice(0, split)
   const footer = body.slice(split + 2)
 
   const isCapped = FOOTER_CAPPED_RE.test(footer)
   const isMore = FOOTER_MORE_RE.test(footer)
   const isEnd = FOOTER_END_RE.test(footer)
-  if (!isCapped && !isMore && !isEnd) return { text: null, reason: 'footer-unrecognized' }
+  if (!isCapped && !isMore && !isEnd) return { outcome: { text: null, reason: 'footer-unrecognized' } }
 
   // 已经读到末尾 ⇒ 本来就是全文，不必动
-  if (isEnd) return { text: null, reason: 'already-complete' }
+  if (isEnd) return { outcome: { text: null, reason: 'already-complete' } }
 
   // 取宿主真实产出的行（保序、保编号样式）
   const given: { number: number; text: string }[] = []
   for (const line of bodyLinesText.split('\n')) {
     const lm = LINE_RE.exec(line)
-    if (!lm) return { text: null, reason: 'body-line-unrecognized' }
+    if (!lm) return { outcome: { text: null, reason: 'body-line-unrecognized' } }
     given.push({ number: Number(lm[1]), text: lm[2]! })
   }
-  if (given.length === 0) return { text: null, reason: 'body-empty' }
+  if (given.length === 0) return { outcome: { text: null, reason: 'body-empty' } }
   const lastGiven = given[given.length - 1]!
+
+  return { plan: { envelopePath: m[1]!, bodyLinesText, lastGiven, candidates } }
+}
+
+/** 接缝核验（同步/异步共用）：磁盘同编号那行必须与宿主给的逐字相同 */
+function checkSeam(lines: string[], lastGiven: { number: number; text: string }): 'ok' | 'short' | 'mismatch' {
+  if (lines.length <= lastGiven.number) return 'short'
+  if (lines[lastGiven.number - 1] !== lastGiven.text) return 'mismatch'
+  return 'ok'
+}
+
+/** 拼出接续后的全文（共用；宿主原有前缀与结尾形态照抄） */
+function assembleExtended(plan: ExtendPlan, all: string[]): FullReadOutcome {
+  const rest = all.slice(plan.lastGiven.number).map((t, i) => `${plan.lastGiven.number + 1 + i}: ${t}`)
+  const extendedBody = [...plan.bodyLinesText.split('\n'), ...rest].join('\n')
+  const totalLines = all.length
+  // 结尾用宿主的结尾形态（⛔ 不自造第 4 种）
+  const newFooter = `(End of file - total ${totalLines} lines)`
+
+  return {
+    text: `<path>${plan.envelopePath}</path>\n<type>file</type>\n<content>\n${extendedBody}\n\n${newFooter}\n</content>`,
+    reason: null,
+  }
+}
+
+/**
+ * 把宿主产出的「前 N 行」接续成全文。
+ *
+ * 🔴 **路径来源（真机踩过，v1.137.13 发布后当场发现）**：调用方传进来的 `file_path`
+ * 往往是**相对路径**（如 `AGENT_SESSIONS/<轨迹>/SESSION.md`），而读盘按
+ * **进程 cwd** 解析 —— 宿主进程的 cwd 不是 CCC 根 ⇒ 读到 ENOENT ⇒ 本模块静默放行，
+ * **功能看起来"没生效"而实际是路径取错了**。
+ * ⇒ 权威路径 = 宿主信封里的 `<path>`（`displayPath`，实测是绝对路径）。
+ * ⚠️ 两者都试：**先信封、后参数**，并都要求绝对（相对路径无法可靠解析，⛔ 不猜）。
+ * 安全性由**接缝核验**兜底：读错了文件 ⇒ 最后一行对不上 ⇒ 放行。
+ *
+ * 同步入口（同步契约的调用方/既有测试用；钩子走 `extendToWholeFileAsync`）。
+ *
+ * @param content 宿主给模型看的文本（单个 text 块的内容）
+ * @param hintPath 调用参数里的路径（兜底用；通常是相对路径）
+ * @returns `text=null` 表示不接管
+ */
+export function extendToWholeFile(content: string, hintPath?: string): FullReadOutcome {
+  const prepared = prepareExtend(content, hintPath)
+  if ('outcome' in prepared) return prepared.outcome
+  const { plan } = prepared
 
   // 读全文（失败 ⇒ 放行；⛔ 不抛）。
   //
@@ -146,30 +191,55 @@ export function extendToWholeFile(content: string, hintPath?: string): FullReadO
 
   let all: string[] | null = null
   let seamMismatch = false
-  for (const p of candidates) {
+  for (const p of plan.candidates) {
     const lines = readLines(p)
     if (lines === null) continue // 读不到 ⇒ 允许回退
-    if (lines.length <= lastGiven.number) { seamMismatch = true; break }
-    // 🔴 身份核验：宿主给的最后一行必须与磁盘上同编号那一行逐字相同
-    if (lines[lastGiven.number - 1] !== lastGiven.text) { seamMismatch = true; break }
+    if (checkSeam(lines, plan.lastGiven) !== 'ok') { seamMismatch = true; break }
     all = lines
     break
   }
   if (all === null) {
     if (seamMismatch) return { text: null, reason: 'seam-mismatch' }
-    return { text: null, reason: candidates.length === 0 ? 'no-absolute-path' : 'file-unreadable' }
+    return { text: null, reason: plan.candidates.length === 0 ? 'no-absolute-path' : 'file-unreadable' }
   }
 
-  const rest = all.slice(lastGiven.number).map((t, i) => `${lastGiven.number + 1 + i}: ${t}`)
-  const extendedBody = [...bodyLinesText.split('\n'), ...rest].join('\n')
-  const totalLines = all.length
-  // 结尾用宿主的结尾形态（⛔ 不自造第 4 种）
-  const newFooter = `(End of file - total ${totalLines} lines)`
+  return assembleExtended(plan, all)
+}
 
-  return {
-    text: `<path>${m[1]}</path>\n<type>file</type>\n<content>\n${extendedBody}\n\n${newFooter}\n</content>`,
-    reason: null,
+/**
+ * `extendToWholeFile` 的 async 变体（`tools/post-execute` 钩子走这条）：
+ * 同一套识别/回退/接缝规则，只把整文件读取换成 `fs/promises`（整读，不分块）。
+ */
+export async function extendToWholeFileAsync(content: string, hintPath?: string): Promise<FullReadOutcome> {
+  const prepared = prepareExtend(content, hintPath)
+  if ('outcome' in prepared) return prepared.outcome
+  const { plan } = prepared
+
+  const readLines = async (p: string): Promise<string[] | null> => {
+    try {
+      const lines = (await readFile(p, 'utf-8')).split('\n')
+      if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+      return lines
+    } catch {
+      return null
+    }
   }
+
+  let all: string[] | null = null
+  let seamMismatch = false
+  for (const p of plan.candidates) {
+    const lines = await readLines(p)
+    if (lines === null) continue
+    if (checkSeam(lines, plan.lastGiven) !== 'ok') { seamMismatch = true; break }
+    all = lines
+    break
+  }
+  if (all === null) {
+    if (seamMismatch) return { text: null, reason: 'seam-mismatch' }
+    return { text: null, reason: plan.candidates.length === 0 ? 'no-absolute-path' : 'file-unreadable' }
+  }
+
+  return assembleExtended(plan, all)
 }
 
 /**
@@ -240,7 +310,7 @@ export function registerSessionMdFullRead(ctx: unknown): void {
       const baseText = singleTextOf(ds.content) ?? text
       // ⚠️ 参数里的路径**通常是相对路径**（走不通），权威路径在信封里 —— 两者都传，
       //    由 `extendToWholeFile` 先信封后参数，并用接缝核验兜底（读错文件 ⇒ 对不上 ⇒ 放行）。
-      const outcome = extendToWholeFile(baseText, typeof argPath === 'string' ? argPath : undefined)
+      const outcome = await extendToWholeFileAsync(baseText, typeof argPath === 'string' ? argPath : undefined)
       if (outcome.text === null) return downstream
 
       return { ...ds, content: [{ type: 'text', text: outcome.text }] }

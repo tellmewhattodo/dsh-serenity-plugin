@@ -178,7 +178,7 @@ MSM is ACC's deterministic executable-unit layer — all shell/exec operations g
 ## Registering a new MSM (admin msm register)
 1. Write the script under <skill>/scripts/ (runnable via tsx; must include a main() CLI guard with an import.meta.url check)
 2. admin msm register <name> --skill <s> --path <script path relative to root> --category <mech|semi-mech> --description <desc>
-3. Auto-writes mech-registry.json (preserving the original format) + git commit (commits only the registry file)
+3. Auto-writes mech-registry.json (preserving the original format) + git commit (commits only the registry file; via container_git)
 4. Validation: path must be inside root, script must exist, name must be globally unique
 
 ## flag schema (v1)
@@ -817,6 +817,97 @@ function writeRegistry(path: string, entries: MsmEntry[], isV1Wrapped = true): v
   writeFileSync(path, payload, 'utf-8')
 }
 
+interface RegistryCommit {
+  readonly relRegistry: string
+  readonly message: string
+}
+
+function commitRegistrySync(root: string, commit: RegistryCommit | undefined): void {
+  if (commit === undefined) return
+  try {
+    // 对齐 osp：精提交（只 add 注册表文件，非 add -A）
+    execFileSync('git', ['add', '--', commit.relRegistry], { cwd: root, stdio: 'pipe' })
+    execFileSync('git', ['commit', '-m', commit.message], { cwd: root, stdio: 'pipe' })
+  } catch {
+    /* 非 git 环境忽略 */
+  }
+}
+
+async function commitRegistryAsync(root: string, commit: RegistryCommit | undefined): Promise<void> {
+  if (commit === undefined) return
+  try {
+    await execFileAsync('git', ['add', '--', commit.relRegistry], { cwd: root })
+    await execFileAsync('git', ['commit', '-m', commit.message], { cwd: root })
+  } catch {
+    /* 非 git 环境忽略 */
+  }
+}
+
+function registerCore(root: string, args: MsmArgs): { result: JsonValue; commit?: RegistryCommit } {
+  const name = args.name ?? ''
+  const { skill, path, category, description } = args
+  if (!name) throw new Error('register requires name')
+  if (!path || !category || !description) throw new Error('register requires path/category/description')
+  // 对齐 osp：path 必须根内 + 脚本必须存在
+  const scriptAbs = resolve(root, path)
+  if (classifyPath(scriptAbs, root) === 'outside') {
+    throw new Error(`MSM register: path "${path}" escapes CCC root "${root}"`)
+  }
+  if (!existsSync(scriptAbs)) {
+    throw new Error(`MSM script not found: "${path}"`)
+  }
+  // 对齐 osp：name 全局唯一（聚合所有注册表判重，与 loadMsmEntries 一致）
+  if (loadMsmEntries(root).some((e) => e.name === name)) {
+    throw new Error(`MSM already registered: "${name}"`)
+  }
+  const regPath = registryPathFor(root, skill)
+  // P3-③ review：首建统一 v1 wrapper；剥 BOM 防 Windows 编辑器 \uFEFF（审计#13）
+  const raw = existsSync(regPath) ? readFileSync(regPath, 'utf-8').replace(/^\uFEFF/, '') : ''
+  const isV1Wrapped = raw === '' ? true : !Array.isArray(JSON.parse(raw))
+  const entries = existsSync(regPath) ? parseRegistry(readFileSync(regPath, 'utf-8')) : []
+  let flags: MsmFlag[] | undefined
+  if (args.flags) {
+    try {
+      const parsed = JSON.parse(args.flags) as unknown
+      if (!Array.isArray(parsed)) throw new Error('flags must be a JSON array')
+      flags = parsed as MsmFlag[]
+    } catch (e) {
+      throw new Error(`register flags parse failed: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  entries.push({
+    name, path, skill, category, description,
+    usage: args.usage ?? `msm ${name} [args...]`,
+    flags: flags ?? [],
+  })
+  writeRegistry(regPath, entries, isV1Wrapped)
+  const relRegistry = relative(root, regPath)
+  return {
+    result: { registered: name, registry: relRegistry },
+    commit: { relRegistry, message: `chore(msm): register ${name}` },
+  }
+}
+
+function deregisterCore(root: string, args: MsmArgs): { result: JsonValue; commit?: RegistryCommit } {
+  const name = args.name ?? ''
+  for (const regPath of findRegistries(root)) {
+    // 剥 BOM 防 Windows 编辑器 \uFEFF（审计#13，与 parseRegistry 一致）
+    const dRaw = readFileSync(regPath, 'utf-8').replace(/^\uFEFF/, '')
+    const isV1Wrapped = !Array.isArray(JSON.parse(dRaw))
+    const entries = parseRegistry(readFileSync(regPath, 'utf-8'))
+    const idx = entries.findIndex((e) => e.name === name)
+    if (idx >= 0) {
+      entries.splice(idx, 1)
+      writeRegistry(regPath, entries, isV1Wrapped)
+      return {
+        result: { deregistered: name },
+        commit: { relRegistry: relative(root, regPath), message: `chore(msm): deregister ${name}` },
+      }
+    }
+  }
+  throw new Error(`MSM not registered: "${name}"`)
+}
+
 export function runMsm(root: string, args: MsmArgs): JsonValue {
   switch (args.action) {
     case 'list': {
@@ -864,79 +955,15 @@ export function runMsm(root: string, args: MsmArgs): JsonValue {
     }
 
     case 'register': {
-      const name = args.name ?? ''
-      const { skill, path, category, description } = args
-      if (!name) throw new Error('register requires name')
-      if (!path || !category || !description) throw new Error('register requires path/category/description')
-      // 对齐 osp：path 必须根内 + 脚本必须存在
-      const scriptAbs = resolve(root, path)
-      if (classifyPath(scriptAbs, root) === 'outside') {
-        throw new Error(`MSM register: path "${path}" escapes CCC root "${root}"`)
-      }
-      if (!existsSync(scriptAbs)) {
-        throw new Error(`MSM script not found: "${path}"`)
-      }
-      // 对齐 osp：name 全局唯一（聚合所有注册表判重，与 loadMsmEntries 一致）
-      if (loadMsmEntries(root).some((e) => e.name === name)) {
-        throw new Error(`MSM already registered: "${name}"`)
-      }
-      const regPath = registryPathFor(root, skill)
-      // 对齐 osp：保留原注册表格式（数组 vs v1 wrapper）；剥 BOM 防 Windows 编辑器 \uFEFF（审计#13）
-      // P3-③ review：**首建统一 v1 wrapper**——文件不存在（raw===''）时旧逻辑 isV1Wrapped=false
-      // → 裸数组，与 writeRegistry 默认 v1 wrapper 并存（格式分裂）。首建一律 v1 wrapper。
-      const raw = existsSync(regPath) ? readFileSync(regPath, 'utf-8').replace(/^\uFEFF/, '') : ''
-      const isV1Wrapped = raw === '' ? true : !Array.isArray(JSON.parse(raw))
-      const entries = existsSync(regPath) ? parseRegistry(readFileSync(regPath, 'utf-8')) : []
-      // flags/usage 入参（对齐 osp：可选，缺省空数组 / 自描述 usage）
-      let flags: MsmFlag[] | undefined
-      if (args.flags) {
-        try {
-          const parsed = JSON.parse(args.flags) as unknown
-          if (!Array.isArray(parsed)) throw new Error('flags must be a JSON array')
-          flags = parsed as MsmFlag[]
-        } catch (e) {
-          throw new Error(`register flags parse failed: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      }
-      entries.push({
-        name, path, skill, category, description,
-        usage: args.usage ?? `msm ${name} [args...]`,
-        flags: flags ?? [],
-      })
-      writeRegistry(regPath, entries, isV1Wrapped)
-      try {
-        // 对齐 osp：精提交（只 add 注册表文件，非 add -A）
-        const relRegistry = relative(root, regPath)
-        execFileSync('git', ['add', '--', relRegistry], { cwd: root, stdio: 'pipe' })
-        execFileSync('git', ['commit', '-m', `chore(msm): register ${name}`], { cwd: root, stdio: 'pipe' })
-      } catch {
-        /* 非 git 环境忽略 */
-      }
-      return { registered: name, registry: relative(root, regPath) }
+      const core = registerCore(root, args)
+      commitRegistrySync(root, core.commit)
+      return core.result
     }
 
     case 'deregister': {
-      const name = args.name ?? ''
-      for (const regPath of findRegistries(root)) {
-        // 剥 BOM 防 Windows 编辑器 \uFEFF（审计#13，与 parseRegistry 一致）
-        const dRaw = readFileSync(regPath, 'utf-8').replace(/^\uFEFF/, '')
-        const isV1Wrapped = !Array.isArray(JSON.parse(dRaw))
-        const entries = parseRegistry(readFileSync(regPath, 'utf-8'))
-        const idx = entries.findIndex((e) => e.name === name)
-        if (idx >= 0) {
-          entries.splice(idx, 1)
-          writeRegistry(regPath, entries, isV1Wrapped)
-          try {
-            const relRegistry = relative(root, regPath)
-            execFileSync('git', ['add', '--', relRegistry], { cwd: root, stdio: 'pipe' })
-            execFileSync('git', ['commit', '-m', `chore(msm): deregister ${name}`], { cwd: root, stdio: 'pipe' })
-          } catch {
-            /* 忽略 */
-          }
-          return { deregistered: name }
-        }
-      }
-      throw new Error(`MSM not registered: "${name}"`)
+      const core = deregisterCore(root, args)
+      commitRegistrySync(root, core.commit)
+      return core.result
     }
 
     // 🔴 2026-10-19 v1.75.0：`ccc-config` **降为指针**，同 `catalog`（owner 裁 Q3）。
@@ -1086,6 +1113,16 @@ function isBunMissing(err: NodeJS.ErrnoException): boolean {
 }
 
 export async function runMsmAsync(root: string, args: MsmArgs): Promise<JsonValue> {
+  if (args.action === 'register') {
+    const core = registerCore(root, args)
+    await commitRegistryAsync(root, core.commit)
+    return core.result
+  }
+  if (args.action === 'deregister') {
+    const core = deregisterCore(root, args)
+    await commitRegistryAsync(root, core.commit)
+    return core.result
+  }
   if (args.action !== 'exec') return runMsm(root, args)
   const { entry, businessArgs, fmtJson, hasHelp, protocol } = prepareExec(root, args)
   const p = protocolResult(protocol)

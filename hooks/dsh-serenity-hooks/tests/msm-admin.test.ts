@@ -212,6 +212,27 @@ describe('msm-ops · register 校验与落盘', () => {
   })
 })
 
+describe('msm-ops · runMsmAsync register/deregister（异步 git 精提交）', () => {
+  it('异步 register 落盘并精提交；异步 deregister 同理；未注册仍响亮拒绝', async () => {
+    gitInit()
+    writeScript('async-tool.ts')
+    const r = await runMsmAsync(dir, {
+      action: 'register',
+      name: 'async-tool',
+      path: `${SCRIPTS_REL}/async-tool.ts`,
+      skill: 't',
+      category: 'mech',
+      description: 'd',
+    } as never) as { registered: string }
+    expect(r.registered).toBe('async-tool')
+    expect(gitLog()).toContain('chore(msm): register async-tool')
+    await expect(runMsmAsync(dir, { action: 'deregister', name: 'nope' } as never)).rejects.toThrow(/MSM not registered/)
+    const d = await runMsmAsync(dir, { action: 'deregister', name: 'async-tool' } as never)
+    expect(d).toEqual({ deregistered: 'async-tool' })
+    expect(gitLog()).toContain('chore(msm): deregister async-tool')
+  })
+})
+
 // ── deregister ────────────────────────────────────────────────────────────────
 
 describe('msm-ops · deregister', () => {

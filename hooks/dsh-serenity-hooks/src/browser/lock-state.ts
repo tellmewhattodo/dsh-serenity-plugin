@@ -22,7 +22,7 @@
  * ⇒ 本模块的返回是**三态** `locked | unlocked | unknown`，且 `unknown` 的处置必须是
  *   **显式**写在 `decideDisplayPolicy` 里（默认：保持可见），⛔ 不许折叠成 `unlocked`。
  */
-import { spawnSync } from 'node:child_process'
+import { execFileAsync } from './exec-async.js'
 
 /**
  * 锁屏三态。
@@ -89,12 +89,17 @@ export interface ExecResult {
   out: string
 }
 
-/** 执行器签名（**唯一测试注入点**；默认走 `spawnSync`，带硬超时） */
-export type LockExec = (cmd: string, args: string[]) => ExecResult
+/**
+ * 执行器签名（**唯一测试注入点**；默认走异步 `execFile`，带硬超时）。
+ *
+ * ⚠️ 返回值允许同步或 Promise：测试里的假执行器是同步的（逐字未改），
+ *    生产默认是异步的 —— `detectLock` 统一 `await`，两种都吃得下。
+ */
+export type LockExec = (cmd: string, args: string[]) => ExecResult | Promise<ExecResult>
 
-const defaultExec: LockExec = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 4000 })
-  return { code: r.status, out: (r.stdout ?? '').trim() }
+const defaultExec: LockExec = async (cmd, args) => {
+  const r = await execFileAsync(cmd, args, { timeout: 4000 })
+  return { code: r.code, out: r.stdout.trim() }
 }
 
 export interface LockDetectDeps {
@@ -116,7 +121,7 @@ export interface LockDetectDeps {
  * ⚠️ **两条都拿不到确定结论 ⇒ `unknown`**，⛔ 不许"猜一个"。
  *    探测本身**永不抛错**：它只回答"读到什么"，不负责替调用方做决定。
  */
-export function detectLock(deps: LockDetectDeps = {}): LockProbe {
+export async function detectLock(deps: LockDetectDeps = {}): Promise<LockProbe> {
   const platform = deps.platform ?? process.platform
   const exec = deps.exec ?? defaultExec
 
@@ -127,7 +132,7 @@ export function detectLock(deps: LockDetectDeps = {}): LockProbe {
 
   // ① loginctl：先枚举会话，再逐个问 LockedHint（`list-sessions` 的输出格式稳定：`ID UID USER ...`）
   try {
-    const ls = exec('loginctl', ['list-sessions', '--no-legend'])
+    const ls = await exec('loginctl', ['list-sessions', '--no-legend'])
     if (ls.code === 0 && ls.out !== '') {
       const ids = ls.out
         .split('\n')
@@ -136,7 +141,7 @@ export function detectLock(deps: LockDetectDeps = {}): LockProbe {
       if (ids.length > 0) {
         let combined = ''
         for (const id of ids) {
-          const r = exec('loginctl', ['show-session', id, '-p', 'LockedHint'])
+          const r = await exec('loginctl', ['show-session', id, '-p', 'LockedHint'])
           // 权限不足（别人的会话）⇒ code!=0，跳过；⛔ 不据此判"没锁"
           if (r.code === 0) combined += r.out + '\n'
         }
@@ -154,7 +159,7 @@ export function detectLock(deps: LockDetectDeps = {}): LockProbe {
 
   // ② gdbus（GNOME）：只有它能回答时才采信
   try {
-    const g = exec('gdbus', [
+    const g = await exec('gdbus', [
       'call', '--session',
       '--dest', 'org.gnome.ScreenSaver',
       '--object-path', '/org/gnome/ScreenSaver',
