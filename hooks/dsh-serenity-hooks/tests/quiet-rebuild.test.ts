@@ -327,6 +327,16 @@ describe('调度器 quiet rebuild 阶段', () => {
     expect(log.join('\n')).toContain('注入 1')
   })
 
+  it('🔴 空闲 12 分钟（≥10 新窗口、<27 旧窗口）⇒ 注入一次（变异回 27m 会红）', async () => {
+    writeSessionDir()
+    enableQuiet()
+    const session = idleSession(BOUND_ID, 12)
+    const { agent, msgs } = makeQuietAgent('idle')
+    const log = await runTick(makeCtx(session, agent, 250_000))
+    expect(msgs).toHaveLength(1)
+    expect(log.join('\n')).toContain('注入 1')
+  })
+
   it('🔴 同一空闲期第二次 tick ⇒ latch 拦下（不再注入，日志报 latched）', async () => {
     writeSessionDir()
     enableQuiet()
@@ -361,7 +371,7 @@ describe('调度器 quiet rebuild 阶段', () => {
     expect(log.join('\n')).toContain('context-below 1')
   })
 
-  it('空闲不足 27 分钟 ⇒ 不注入（日志报 idle-below）', async () => {
+  it('空闲不足 10 分钟 ⇒ 不注入（日志报 idle-below）', async () => {
     writeSessionDir()
     enableQuiet()
     const session = idleSession(BOUND_ID, 5)
@@ -587,7 +597,7 @@ describe('调度器 quiet rebuild 阶段：冷会话（未加载）', () => {
     expect(log.join('\n')).toContain('context-below 1')
   })
 
-  it('冷会话空闲不足 27 分钟 ⇒ 不载入也不注入（日志报 idle-below）', async () => {
+  it('冷会话空闲不足 10 分钟 ⇒ 不载入也不注入（日志报 idle-below）', async () => {
     writeBindFor(DIR_NAME, BOUND_ID)
     writeCold(5, 250_000)
     enableQuiet()

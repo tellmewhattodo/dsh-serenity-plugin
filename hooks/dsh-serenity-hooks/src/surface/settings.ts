@@ -254,8 +254,12 @@ export interface CccLifecycleSettings {
   quietRebuild: { enabled: boolean; thresholdK: number }
 }
 
-/** quiet rebuild 空闲窗口（分钟）：27 = 实测最短缓存 TTL（opencode-go ~30m）的 90%（owner 2026-12-19 定） */
-export const QUIET_REBUILD_IDLE_MINUTES = 27
+/**
+ * quiet rebuild 空闲窗口（分钟）：10（owner 2026-12-21 令由 27 下调）。
+ * 实测（本机账本 2026-12-21 今日 opencode-go-2）：10-20m 命中比例 ~89%、20-30m ~86%、30-60m 掉到 ~26%
+ * ⇒ 27m 贴着 30m 失效墙只留 3 分钟余量，提前到 10m 留足热窗内完成的余量。
+ */
+export const QUIET_REBUILD_IDLE_MINUTES = 10
 /** quiet rebuild 上下文阈值缺省（K token） */
 export const DEFAULT_QUIET_REBUILD_THRESHOLD_K = 200
 

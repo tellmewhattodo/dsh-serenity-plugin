@@ -1791,7 +1791,7 @@ interface QuietCandidate {
  *
  * 判据（全部 AND）：该 CCC 的 `cccLifecycle[<CCC名>].quietRebuild.enabled === true`；
  * 已绑定载体；无 pending 唤醒；不在跑（`listRunningSessionIds` ＋ `agent.status`）；
- * 非 subagent；最后事件距今 ≥ 27 分钟；context 压力 ≥ `thresholdK*1000`；
+ * 非 subagent；最后事件距今 ≥ 10 分钟；context 压力 ≥ `thresholdK*1000`；
  * 同一空闲期未注入过（latch = sessionId → 注入时的 lastEventAt）。
  * 排除：`_archived/` 下的绑定（归档轨迹不再被注入）与活跃目录缺 SESSION.md 的绑定（rebuild 必然定位失败），
  * 分别记 `archived` / `no-session-md` 跳过理由。

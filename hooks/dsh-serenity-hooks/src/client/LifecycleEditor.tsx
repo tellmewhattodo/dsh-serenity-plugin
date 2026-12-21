@@ -95,7 +95,7 @@ export function LifecycleEditor(props: LifecycleEditorProps): React.JSX.Element 
         <div className="ss-rowCard">
           <div className="ss-rowText">
             <span className="ss-rowName">空闲重建（quiet rebuild，实验性）</span>
-            <span className="ss-rowDesc">空闲 ≥ 27 分钟且上下文 ≥ 下方阈值时，自动排队静默重建</span>
+            <span className="ss-rowDesc">空闲 ≥ 10 分钟且上下文 ≥ 下方阈值时，自动排队静默重建</span>
           </div>
           <div className="ss-rowControl">
             <label className="ss-switch">

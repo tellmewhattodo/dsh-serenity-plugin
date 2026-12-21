@@ -118,8 +118,8 @@ describe('resolveQuietRebuild：按 CCC 读取、缺省关', () => {
 })
 
 describe('owner 裁决常量（改动须同步改测试）', () => {
-  it('空闲窗口 27 分钟（实测最短 TTL 30m×90%）与 quiet 缺省阈值 200k', () => {
-    expect(QUIET_REBUILD_IDLE_MINUTES).toBe(27)
+  it('空闲窗口 10 分钟（owner 2026-12-21 令，原 27）与 quiet 缺省阈值 200k', () => {
+    expect(QUIET_REBUILD_IDLE_MINUTES).toBe(10)
     expect(DEFAULT_QUIET_REBUILD_THRESHOLD_K).toBe(200)
   })
 })
