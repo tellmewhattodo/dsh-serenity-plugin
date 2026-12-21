@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { imLogRoots, scanImContacts } from '../../src/im/log-scan.js'
+import { imLogRoots, imLogRootsAsync, scanImContacts, scanImContactsAsync } from '../../src/im/log-scan.js'
 
 let root = ''
 
@@ -157,5 +157,40 @@ describe('scanImContacts：汇总', () => {
   it('无任何日志目录 ⇒ 全空（不抛）', () => {
     const r = scanImContacts(root)
     expect(r).toEqual({ contacts: [], sources: [], errors: [] })
+  })
+})
+
+describe('async 变体：判据与同步入口同源', () => {
+  it('imLogRootsAsync 与 imLogRoots 同序同值（新旧两代都列）', async () => {
+    mkdirSync(join(root, 'AGENT_SESSIONS', '_weixin-logs'), { recursive: true })
+    mkdirSync(join(root, 'AGENT_SESSIONS', '_im-logs', 'weixin'), { recursive: true })
+    expect(await imLogRootsAsync(root)).toEqual(imLogRoots(root))
+  })
+
+  it('同一份日志 ⇒ scanImContactsAsync 与 scanImContacts 逐字段相等', async () => {
+    putLog(['_im-logs', 'qq'], '2026-10-22.jsonl', [
+      { event: 'incoming', ts: 5, accountId: 'qq-1', userId: 'c2c:y', channel: 'qq' },
+    ])
+    putLog(['_weixin-logs'], '2026-10-01.jsonl', [
+      { event: 'incoming', ts: 1, accountId: 'w1', userId: 'u-a' },
+      { event: 'outgoing', ts: 3, accountId: 'w1', userId: 'u-a' },
+    ])
+    expect(await scanImContactsAsync(root)).toEqual(scanImContacts(root))
+  })
+
+  it('坏行照记 errors、好行照出（容错同源）', async () => {
+    const dir = join(root, 'AGENT_SESSIONS', '_weixin-logs')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, '2026-10-01.jsonl'),
+      JSON.stringify({ event: 'incoming', ts: 1, userId: 'good' }) + '\n{ 坏行\n',
+    )
+    const r = await scanImContactsAsync(root)
+    expect(r.contacts.map((c) => c.userId)).toEqual(['good'])
+    expect(r.errors).toHaveLength(1)
+  })
+
+  it('无任何日志目录 ⇒ 全空（与同步同值）', async () => {
+    expect(await scanImContactsAsync(root)).toEqual({ contacts: [], sources: [], errors: [] })
   })
 })

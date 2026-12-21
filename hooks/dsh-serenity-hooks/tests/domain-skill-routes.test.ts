@@ -14,7 +14,14 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DOMAIN_SKILL_MAX_BYTES, ROUTES_FILENAME, loadSkillInjection, readRoutes } from '../src/browser/domain-skill.js'
+import {
+  DOMAIN_SKILL_MAX_BYTES,
+  ROUTES_FILENAME,
+  loadSkillInjection,
+  loadSkillInjectionAsync,
+  readRoutes,
+  readRoutesAsync,
+} from '../src/browser/domain-skill.js'
 
 const HOST = 'example.test'
 const DIR = 'example.test'
@@ -148,5 +155,35 @@ describe('E 逃逸守卫与入口校验', () => {
     const { routes, problems } = readRoutes(root, `https://${HOST}`)
     expect(routes.length).toBe(1)
     expect(problems.length).toBe(2)
+  })
+})
+
+describe('F async 变体与同步入口同值', () => {
+  it('readRoutesAsync 与 readRoutes 同值（无文件 / 命中 / 坏条目三态）', async () => {
+    expect(await readRoutesAsync(root, `https://${HOST}`)).toEqual(readRoutes(root, `https://${HOST}`))
+    writeRouteFile('pd.md', '# 页面设计器的坑\n')
+    writeRoutes([
+      { pattern: '/p', file: 'pd.md' },
+      { pattern: '/bad', file: '../x.md' },
+    ])
+    expect(await readRoutesAsync(root, `https://${HOST}`)).toEqual(readRoutes(root, `https://${HOST}`))
+  })
+
+  it('loadSkillInjectionAsync 与 loadSkillInjection 同值（命中站点/路径、预算、诊断）', async () => {
+    writeSite('# 站点级说明\n内容')
+    writeRouteFile('pd.md', '# 路径级说明\n内容')
+    writeRoutes([{ pattern: '/p/**', file: 'pd.md' }])
+    const url = `https://${HOST}`
+    expect(await loadSkillInjectionAsync(root, url, '/p/x')).toBe(loadSkillInjection(root, url, '/p/x'))
+    expect(await loadSkillInjectionAsync(root, url, '/other')).toBe(loadSkillInjection(root, url, '/other'))
+  })
+
+  it('loadSkillInjectionAsync 同样报出缺失文件与坏 JSON（⛔ 静默）', async () => {
+    writeRoutes([{ pattern: '/p', file: 'missing.md' }])
+    const out = await loadSkillInjectionAsync(root, `https://${HOST}`, '/p')
+    expect(out).toContain('missing.md')
+    expect(out).toMatch(/不存在|没有生效/)
+    writeFileSync(join(root, 'BROWSER', DIR, ROUTES_FILENAME), '{ not json', 'utf8')
+    expect(await loadSkillInjectionAsync(root, `https://${HOST}`, '/p')).toContain('无法解析')
   })
 })

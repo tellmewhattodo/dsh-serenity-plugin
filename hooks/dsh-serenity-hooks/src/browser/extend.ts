@@ -50,6 +50,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveInside } from '../kernel/ccc.js'
 
@@ -94,11 +95,37 @@ export function listExtensions(cccRoot: string): ExtEntry[] {
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** `listExtensions` 的 async 变体（过滤/排序规则同源，只换 fs/promises） */
+export async function listExtensionsAsync(cccRoot: string): Promise<ExtEntry[]> {
+  const dir = join(cccRoot, EXT_DIR_REL)
+  let names: string[]
+  try {
+    names = (await readdir(dir)) as string[]
+  } catch {
+    return []
+  }
+  const out: ExtEntry[] = []
+  for (const n of names) {
+    if (n.includes('.test.')) continue
+    const m = /^(.+)\.(ts|mjs|js)$/.exec(n)
+    if (!m) continue
+    out.push({ name: m[1]!, path: join(dir, n) })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
 /** 按名字找扩展（名字非法或不存在 ⇒ null，⛔ 不抛） */
 export function findExtension(cccRoot: string, name: string): ExtEntry | null {
   // 名字收窄：它就是文件名主干，⛔ 不许路径分隔符（否则能点读任意文件）
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(name)) return null
   return listExtensions(cccRoot).find((e) => e.name === name) ?? null
+}
+
+/** `findExtension` 的 async 变体（名字收窄判据同源） */
+export async function findExtensionAsync(cccRoot: string, name: string): Promise<ExtEntry | null> {
+  // 名字收窄：它就是文件名主干，⛔ 不许路径分隔符（否则能点读任意文件）
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(name)) return null
+  return (await listExtensionsAsync(cccRoot)).find((e) => e.name === name) ?? null
 }
 
 /** runner 执行结果 */

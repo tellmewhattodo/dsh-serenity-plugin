@@ -65,7 +65,7 @@ import { normalizeSlotId } from '../../browser/process.js'
 import { refToBackendId, renderAx } from '../../browser/ax.js'
 import { parseXY, xyFormHint } from '../../browser/coords.js'
 import { renderHit } from '../../browser/hit-test.js'
-import { loadDomainSkill, loadSkillInjection, recordVisit, domainSkillPrompt, readVisits, hasDomainSkill, snippetTail } from '../../browser/domain-skill.js'
+import { recordVisit, loadSkillInjectionAsync, domainSkillPromptAsync, readVisitsAsync, hasDomainSkillAsync, snippetTailAsync } from '../../browser/domain-skill.js'
 import { resolveAttachmentImage } from '../attachment-image.js'
 import type { CapabilityMedia, SerenityCapability } from '../serenity-bash/capability.js'
 import { readFileSync } from 'node:fs'
@@ -195,7 +195,7 @@ function extArgs(args: Record<string, unknown>): Record<string, unknown> {
  *
  * ⚠️ 任何异常都吞掉 —— 说明书是旁路，⛔ 不许让"打开网页"因它失败。
  */
-function domainSkillTail(root: string, url: string, sessionId: string, slot: number): string {
+async function domainSkillTail(root: string, url: string, sessionId: string, slot: number): Promise<string> {
   try {
     // 记账**先于**注入：即使读说明书失败，"用过这个站"这个事实也要留下（设计 §改动 2）
     recordVisit(root, url, sessionId, slot)
@@ -209,10 +209,10 @@ function domainSkillTail(root: string, url: string, sessionId: string, slot: num
       // URL 解析不了 ⇒ 只可能命中"无路径"的规则；传空串让 /** 之外的规则都不命中
       pathname = ''
     }
-    const inject = loadSkillInjection(root, url, pathname)
+    const inject = await loadSkillInjectionAsync(root, url, pathname)
     // 🔴 片段清单与说明书**各自独立**：说明书没写但放了片段 ⇒ 片段清单照样出现。
     //    ⛔ 不要写成"有说明书才看片段" —— 那是两个不同的存在，互不依赖。
-    const snip = snippetTail(root, url)
+    const snip = await snippetTailAsync(root, url)
     return inject + snip
   } catch {
     return ''
@@ -278,7 +278,7 @@ async function runBrowserAction(
       const r = await releaseSlot(root, sessionId, n)
       // 🔴 只在**真的释放成功**时才提"写说明书"（owner 裁的触发点就是这里）。
       //    "本就无人占用"那条路径 released=false ⇒ ⛔ 一个字都不加。
-      return r.detail + (r.released && r.ok ? domainSkillPrompt(root) : '')
+      return r.detail + (r.released && r.ok ? await domainSkillPromptAsync(root) : '')
     }
     case 'reap': {
       const n = normalizeSlotId(String(args.slot ?? ''))
@@ -330,17 +330,19 @@ async function runBrowserAction(
       // 🔴 P3 读数面（v1.138.1）：域名台账此前**只有写没有读** —— 那等于"记了但没人能看"，
       //    而"写了没人读"的机制无法被验，也无法被质疑。这里给它一个最小可见面。
       //    ⚠️ 只列**前 5 个**（按次数降序）：list 是高频调用的动作，⛔ 不能变成一份长报告。
-      const visits = Object.entries(readVisits(root).domains).sort(
+      const visits = Object.entries((await readVisitsAsync(root)).domains).sort(
         (a, b) => b[1].opens - a[1].opens || b[1].lastAt - a[1].lastAt,
       )
       if (visits.length > 0) {
-        const missing = visits.filter(([h]) => !hasDomainSkill(root, h)).length
+        const documented = new Map<string, boolean>()
+        for (const [h] of visits) documented.set(h, await hasDomainSkillAsync(root, h))
+        const missing = visits.filter(([h]) => !documented.get(h)).length
         lines.push('')
         lines.push(
           `domains ${visits.length}${missing > 0 ? ` (${missing} without notes)` : ' (all documented)'}:`,
         )
         for (const [h, v] of visits.slice(0, 5)) {
-          lines.push(`  ${hasDomainSkill(root, h) ? '✓' : '·'} ${h.padEnd(28)} ${v.opens}x`)
+          lines.push(`  ${documented.get(h) ? '✓' : '·'} ${h.padEnd(28)} ${v.opens}x`)
         }
         if (visits.length > 5) lines.push(`  …${visits.length - 5} more (BROWSER/_index.json)`)
       }
@@ -369,7 +371,7 @@ async function runBrowserAction(
       const url = str(args.url)
       if (!url) return '⛔ needs --url=<address>'
       const id = await slotOpen(root, n, sessionId, url)
-      return `[browser] targetId=${id}` + domainSkillTail(root, url, sessionId, n)
+      return `[browser] targetId=${id}` + (await domainSkillTail(root, url, sessionId, n))
     }
     case 'goto': {
       // 🔴 2026-11-24 实测代价：一次只报一个缺参 ⇒ 调用方要猜两轮才拼对
@@ -396,7 +398,7 @@ async function runBrowserAction(
       const destUrl = url as string
       const tgt = target ?? (await needTarget(root, slotN, sessionId, args))
       await slotGoto(root, slotN, sessionId, tgt, destUrl)
-      return `[browser] navigate ${tgt} → ${destUrl}` + domainSkillTail(root, destUrl, sessionId, slotN)
+      return `[browser] navigate ${tgt} → ${destUrl}` + (await domainSkillTail(root, destUrl, sessionId, slotN))
     }
     case 'eval': {
       const n = needSlot(args)
@@ -638,7 +640,7 @@ async function runBrowserAction(
     }
     // ── ③ 扩展层 ─────────────────────────────────────────────────
     case 'ext-list': {
-      const exts = slotExtList(root)
+      const exts = await slotExtList(root)
       if (exts.length === 0) {
         return (
           `No browser extensions in this CCC yet.\n` +

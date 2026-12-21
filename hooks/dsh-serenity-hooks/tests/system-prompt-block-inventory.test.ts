@@ -103,6 +103,8 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
     expect(headingsIn(text)).toEqual([
       'Serenity Soul',
       'Serenity ACC',
+      // 2026-12-21 15:47 owner 令：系统提示词恢复核心工具使用说明块（serenity_bash 全部命令）
+      'Serenity Core Tools',
       // 🔴 2026-12-05：`Serenity Operator Creed` 整块删除（owner 裁「同意C 执行」）⇒ 缺省态 8 → 7。
       //    判据并进 Principles 的 "Before calling work done" 一节（⛔ 不另起块）。
       'Serenity Metaphor',
@@ -132,6 +134,8 @@ describe('system-prompt 装配：块清单闭合（多一个/少一个都必须�
     expect(headingsIn(text)).toEqual([
       'Serenity Soul',
       'Serenity ACC',
+      // 2026-12-21 15:47 owner 令：系统提示词恢复核心工具使用说明块（serenity_bash 全部命令）
+      'Serenity Core Tools',
       // 🔴 2026-12-05：Creed 整块删除 ⇒ 条件全开 12 → 11
       'Serenity Metaphor',
       'Serenity Principles',

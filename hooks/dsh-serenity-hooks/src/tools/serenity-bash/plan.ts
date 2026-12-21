@@ -5,7 +5,7 @@
  */
 
 import { parseArgs } from './translate.js'
-import { SERENITY_BASH_COMMAND_NAMES } from './registry.js'
+import { SERENITY_BASH_COMMAND_NAMES, serenityBashUsage } from './registry.js'
 import { SLOT_ACTIONS } from '../../browser/actions.js'
 import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
 
@@ -27,6 +27,11 @@ export type SerenityCommandPlanOutcome =
 
 function invalid(message: string): SerenityCommandPlanOutcome {
   return { ok: false, message }
+}
+
+/** usage 提示一律取注册表（单一真相源，⛔ 不在这里手写第二份用法） */
+function usageOf(name: string): string {
+  return serenityBashUsage(name) ?? name
 }
 
 function strFlag(flags: Map<string, string | true>, name: string): string | undefined {
@@ -226,7 +231,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
     // ── container_git（CCC 仓库操作；原 `git` 命令；2026-12-21 owner 令改名） ──────
     case 'container_git': {
       const sub = args[0]
-      if (sub === undefined) return invalid('container_git: usage: container_git <status|log|diff|commit|push|pull> ...')
+      if (sub === undefined) return invalid(`container_git: usage: ${usageOf('container_git')}`)
       if (!(GIT_ACTIONS as readonly string[]).includes(sub)) {
         return invalid(`container_git: unknown subcommand: ${sub} (status|log|diff|commit|push|pull)`)
       }
@@ -331,7 +336,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       const p = parseArgs(args, { value: ['--scope'] })
       if (typeof p === 'string') return invalid(`localstore: ${p}`)
       const [sub, name, value, ...extra] = p.positional
-      if (sub === undefined) return invalid('localstore: usage: localstore <list|get|set|unset|show|doc> [name] [value] [--scope credential|config]')
+      if (sub === undefined) return invalid(`localstore: usage: ${usageOf('localstore')}`)
       if (!(LOCALSTORE_ACTIONS as readonly string[]).includes(sub)) {
         return invalid(`localstore: unknown subcommand: ${sub} (list|get|set|unset|show|doc)`)
       }
@@ -360,7 +365,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       const p = parseArgs(args)
       if (typeof p === 'string') return invalid(`skill: ${p}`)
       const [sub, name, ...extra] = p.positional
-      if (sub === undefined) return invalid('skill: usage: skill <guide|create|check|review|index|status> [name]')
+      if (sub === undefined) return invalid(`skill: usage: ${usageOf('skill')}`)
       if (!(SKILL_ACTIONS as readonly string[]).includes(sub)) {
         return invalid(`skill: unknown subcommand: ${sub} (guide|create|check|review|index|status)`)
       }
@@ -385,7 +390,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
     case 'trajectory': {
       const sub = args[0]
       if (sub === undefined) {
-        return invalid('trajectory: usage: trajectory <list|show|create|use|rebuild|archive|uid|send-now|send-later|cro-guide|resident> [...]')
+        return invalid(`trajectory: usage: ${usageOf('trajectory')}`)
       }
       if (!(TRAJECTORY_ACTIONS as readonly string[]).includes(sub)) {
         return invalid(`trajectory: unknown subcommand: ${sub} (${TRAJECTORY_ACTIONS.join('|')})`)
@@ -445,9 +450,9 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
     }
     // ── admin（v1.155.0-dev.3，P2 吸收：container_admin → admin 命令） ─────────
     case 'admin': {
-      if (args.length === 0) return invalid('admin: usage: admin <config|msm> <action> [args...]')
+      if (args.length === 0) return invalid(`admin: usage: ${usageOf('admin')}`)
       const domain = args[0]
-      if (domain === undefined) return invalid('admin: usage: admin <config|msm> <action> [args...]')
+      if (domain === undefined) return invalid(`admin: usage: ${usageOf('admin')}`)
       if (!(ADMIN_DOMAINS as readonly string[]).includes(domain)) {
         return invalid(`admin: unknown domain: ${domain} (config|msm)`)
       }

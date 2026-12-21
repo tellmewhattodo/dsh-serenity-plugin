@@ -21,6 +21,7 @@
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** 日志根目录族（**新旧两代并存**：`_im-logs/<channel>/` 与存量 `_weixin-logs/`） */
@@ -101,6 +102,56 @@ function jsonlFilesIn(root: string, rel: string): string[] {
   return out
 }
 
+/** `existsSync` 的 async 等价（任何 stat 失败 ⇒ false） */
+async function existsAsync(path: string): Promise<boolean> {
+  try {
+    await stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** `imLogRoots` 的 async 变体（顺序/判据一致，只换 fs/promises） */
+export async function imLogRootsAsync(root: string): Promise<string[]> {
+  const out: string[] = []
+  const newBase = join(root, 'AGENT_SESSIONS', IM_LOG_DIR_NEW)
+  const legacy = join(root, 'AGENT_SESSIONS', IM_LOG_DIR_LEGACY)
+  if (await existsAsync(newBase)) out.push(join('AGENT_SESSIONS', IM_LOG_DIR_NEW))
+  if (await existsAsync(legacy)) out.push(join('AGENT_SESSIONS', IM_LOG_DIR_LEGACY))
+  return out
+}
+
+/** `jsonlFilesIn` 的 async 变体（规则逐条同源；只换 fs/promises） */
+async function jsonlFilesInAsync(root: string, rel: string): Promise<string[]> {
+  const abs = join(root, rel)
+  const out: string[] = []
+  let entries: string[] = []
+  try {
+    entries = (await readdir(abs, { withFileTypes: true })).map((d) => d.name)
+  } catch {
+    return out
+  }
+  for (const name of entries.sort()) {
+    if (name.startsWith('.')) continue
+    if (name.endsWith('.jsonl')) {
+      out.push(join(rel, name))
+      continue
+    }
+    if (rel === join('AGENT_SESSIONS', IM_LOG_DIR_NEW)) {
+      const sub = join(rel, name)
+      try {
+        for (const child of (await readdir(join(root, sub))).sort()) {
+          if (child.endsWith('.jsonl')) out.push(join(sub, child))
+        }
+      } catch {
+        /* 子目录读不了 ⇒ 跳过（不阻断其它目录） */
+      }
+    }
+  }
+  return out
+}
+
 /** 从文件名 / 所在目录猜渠道（**只作为回填的最后一级**，不是判据） */
 function channelFromPath(rel: string): string | null {
   const parts = rel.split('/')
@@ -110,31 +161,19 @@ function channelFromPath(rel: string): string | null {
   return candidate !== undefined && candidate !== '' ? candidate : null
 }
 
-/**
- * 扫描本 CCC 的全部聊天记录，按 `(channel, userId)` 汇总。
- *
- * @param root CCC 根
- * @param accountChannel 存量事件缺 `channel` 时的回填表（`accountId → channel`）
- * @returns 汇总结果 ＋ **扫描域** ＋ 读取错误（三者都不可省）
- */
-export function scanImContacts(
-  root: string,
-  accountChannel: Record<string, string> = {},
-): ScanResult {
+/** 逐文件汇总器：同步入口与异步入口共用同一段逐行解析（防两份逻辑漂开） */
+function createContactScanner(accountChannel: Record<string, string>) {
   const byKey = new Map<string, ScannedContact>()
   const sources: string[] = []
   const errors: string[] = []
-
-  for (const rel of imLogRoots(root)) {
-    for (const fileRel of jsonlFilesIn(root, rel)) {
+  return {
+    noteSource(fileRel: string): void {
       sources.push(fileRel)
-      let text = ''
-      try {
-        text = readFileSync(join(root, fileRel), 'utf8')
-      } catch (err) {
-        errors.push(`${fileRel}: ${err instanceof Error ? err.message : String(err)}`)
-        continue
-      }
+    },
+    noteReadError(fileRel: string, err: unknown): void {
+      errors.push(`${fileRel}: ${err instanceof Error ? err.message : String(err)}`)
+    },
+    addFile(fileRel: string, text: string): void {
       const pathChannel = channelFromPath(fileRel)
       for (const line of text.split('\n')) {
         const trimmed = line.trim()
@@ -179,9 +218,60 @@ export function scanImContacts(
         }
         entry.messages += 1
       }
+    },
+    result(): ScanResult {
+      const contacts = [...byKey.values()].sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
+      return { contacts, sources, errors }
+    },
+  }
+}
+
+/**
+ * 扫描本 CCC 的全部聊天记录，按 `(channel, userId)` 汇总。
+ *
+ * @param root CCC 根
+ * @param accountChannel 存量事件缺 `channel` 时的回填表（`accountId → channel`）
+ * @returns 汇总结果 ＋ **扫描域** ＋ 读取错误（三者都不可省）
+ */
+export function scanImContacts(
+  root: string,
+  accountChannel: Record<string, string> = {},
+): ScanResult {
+  const scanner = createContactScanner(accountChannel)
+  for (const rel of imLogRoots(root)) {
+    for (const fileRel of jsonlFilesIn(root, rel)) {
+      scanner.noteSource(fileRel)
+      let text = ''
+      try {
+        text = readFileSync(join(root, fileRel), 'utf8')
+      } catch (err) {
+        scanner.noteReadError(fileRel, err)
+        continue
+      }
+      scanner.addFile(fileRel, text)
     }
   }
+  return scanner.result()
+}
 
-  const contacts = [...byKey.values()].sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
-  return { contacts, sources, errors }
+/** `scanImContacts` 的 async 变体（工具调用路径走它，不阻塞事件循环） */
+export async function scanImContactsAsync(
+  root: string,
+  accountChannel: Record<string, string> = {},
+): Promise<ScanResult> {
+  const scanner = createContactScanner(accountChannel)
+  for (const rel of await imLogRootsAsync(root)) {
+    for (const fileRel of await jsonlFilesInAsync(root, rel)) {
+      scanner.noteSource(fileRel)
+      let text = ''
+      try {
+        text = await readFile(join(root, fileRel), 'utf8')
+      } catch (err) {
+        scanner.noteReadError(fileRel, err)
+        continue
+      }
+      scanner.addFile(fileRel, text)
+    }
+  }
+  return scanner.result()
 }

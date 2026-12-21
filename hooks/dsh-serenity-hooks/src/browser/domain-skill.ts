@@ -26,9 +26,20 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { normalizeDomain } from './domain.js'
 import { matchUrlPattern } from './route-match.js'
+
+/** `existsSync` 的 async 等价（任何 stat 失败 ⇒ false） */
+async function existsAsync(path: string): Promise<boolean> {
+  try {
+    await stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
 
 /** 单个 SKILL.md 进注入的体量上限（设计 §4.3）。超出则截断 ＋ 可见记号。 */
 export const DOMAIN_SKILL_MAX_BYTES = 8 * 1024
@@ -60,6 +71,12 @@ export function domainSkillPath(cccRoot: string, urlOrHost: string): string | nu
 export function hasDomainSkill(cccRoot: string, urlOrHost: string): boolean {
   const p = domainSkillPath(cccRoot, urlOrHost)
   return !!p && existsSync(p)
+}
+
+/** `hasDomainSkill` 的 async 变体（工具调用路径用，不阻塞事件循环） */
+export async function hasDomainSkillAsync(cccRoot: string, urlOrHost: string): Promise<boolean> {
+  const p = domainSkillPath(cccRoot, urlOrHost)
+  return !!p && (await existsAsync(p))
 }
 
 // ───────────────────────── 可复用片段（供 eval） ─────────────────────────
@@ -135,6 +152,41 @@ export function listSnippets(
   return { items, oversize }
 }
 
+/** `listSnippets` 的 async 变体（判据/排序/超限分组逐条同源，只换 fs/promises） */
+export async function listSnippetsAsync(
+  cccRoot: string,
+  urlOrHost: string,
+): Promise<{ items: DomainSnippet[]; oversize: DomainSnippet[] }> {
+  const dir = snippetDir(cccRoot, urlOrHost)
+  if (!dir || !(await existsAsync(dir))) return { items: [], oversize: [] }
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch {
+    return { items: [], oversize: [] }
+  }
+  const items: DomainSnippet[] = []
+  const oversize: DomainSnippet[] = []
+  for (const name of names.sort()) {
+    // 只认小写 `.js` 结尾；目录、隐藏文件、其它后缀一律不认
+    if (!name.endsWith('.js')) continue
+    if (name.startsWith('.')) continue
+    const p = join(dir, name)
+    let bytes: number
+    try {
+      const st = await stat(p)
+      if (!st.isFile()) continue
+      bytes = st.size
+    } catch {
+      continue
+    }
+    const rec: DomainSnippet = { name, path: p, bytes }
+    if (bytes > SNIPPET_MAX_BYTES) oversize.push(rec)
+    else items.push(rec)
+  }
+  return { items, oversize }
+}
+
 /** 读一个片段（供参考；**⛔ 本模块不执行它** —— 执行永远走既有的 `eval` 动作） */
 export function loadSnippet(cccRoot: string, urlOrHost: string, name: string): string | null {
   const dir = snippetDir(cccRoot, urlOrHost)
@@ -148,6 +200,24 @@ export function loadSnippet(cccRoot: string, urlOrHost: string, name: string): s
     const st = statSync(p)
     if (!st.isFile() || st.size > SNIPPET_MAX_BYTES) return null
     return readFileSync(p, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/** `loadSnippet` 的 async 变体（逃逸守卫与上限判据同源） */
+export async function loadSnippetAsync(cccRoot: string, urlOrHost: string, name: string): Promise<string | null> {
+  const dir = snippetDir(cccRoot, urlOrHost)
+  if (!dir) return null
+  // 🔴 路径逃逸守卫：只接受**裸文件名**。`--name` 若含 `/`、`\` 或 `..` 一律拒 ——
+  //    否则 `../../localstore.json` 就能借"读片段"读任意文件。
+  if (!name || name.includes('/') || name.includes('\\') || name.includes('..')) return null
+  if (!name.endsWith('.js')) return null
+  const p = join(dir, name)
+  try {
+    const st = await stat(p)
+    if (!st.isFile() || st.size > SNIPPET_MAX_BYTES) return null
+    return await readFile(p, 'utf8')
   } catch {
     return null
   }
@@ -291,22 +361,88 @@ export function loadRoutedSkills(
   return { hits, problems }
 }
 
+/** `readRoutes` 的 async 变体（校验与问题列表规则同源） */
+export async function readRoutesAsync(
+  cccRoot: string,
+  urlOrHost: string,
+): Promise<{ routes: RouteEntry[]; problems: string[] }> {
+  const p = routesPath(cccRoot, urlOrHost)
+  if (!p) return { routes: [], problems: [] }
+  const problems: string[] = []
+  let raw: unknown
+  try {
+    raw = JSON.parse(await readFile(p, 'utf8'))
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return { routes: [], problems: [] }
+    // JSON 坏 ⇒ 整份不可用（这不是"一条坏"，是结构没了）
+    return { routes: [], problems: [`${ROUTES_FILENAME} 无法解析`] }
+  }
+  const list = (raw as { routes?: unknown })?.routes
+  if (!Array.isArray(list)) return { routes: [], problems: [`${ROUTES_FILENAME} 缺少 routes 数组`] }
+  const routes: RouteEntry[] = []
+  for (const [i, item] of list.entries()) {
+    const it = item as Partial<RouteEntry>
+    if (typeof it?.pattern !== 'string' || it.pattern === '') {
+      problems.push(`routes[${i}] 缺 pattern`)
+      continue
+    }
+    if (typeof it?.file !== 'string' || it.file === '') {
+      problems.push(`routes[${i}] 缺 file`)
+      continue
+    }
+    // 🔴 逃逸守卫：只认裸文件名（与 loadSnippet 同口径）
+    if (it.file.includes('/') || it.file.includes('\\') || it.file.includes('..')) {
+      problems.push(`routes[${i}] file 含路径分隔或 ..（拒绝）：${it.file}`)
+      continue
+    }
+    if (!it.file.endsWith('.md')) {
+      // 说明书就是 markdown；别的后缀在这条通道上没有语义
+      problems.push(`routes[${i}] file 不是 .md（拒绝）：${it.file}`)
+      continue
+    }
+    routes.push({ pattern: it.pattern, file: it.file, ...(it.note ? { note: it.note } : {}) })
+  }
+  return { routes, problems }
+}
+
+/** `loadRoutedSkills` 的 async 变体（命中/问题规则同源） */
+export async function loadRoutedSkillsAsync(
+  cccRoot: string,
+  urlOrHost: string,
+  pathname: string,
+): Promise<{ hits: RouteHit[]; problems: string[] }> {
+  const d = domainDir(cccRoot, urlOrHost)
+  if (!d) return { hits: [], problems: [] }
+  const { routes, problems } = await readRoutesAsync(cccRoot, urlOrHost)
+  const hits: RouteHit[] = []
+  for (const r of routes) {
+    if (!matchUrlPattern(r.pattern, pathname)) continue
+    const p = join(d, r.file)
+    let body: string
+    try {
+      body = await readFile(p, 'utf8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        // 🔴 清单指了、文件不在 ⇒ **必须报**。静默跳过会让"我写了路由"与"其实没生效"同形。
+        problems.push(`pattern ${r.pattern} 指向的 ${r.file} 不存在`)
+      } else {
+        problems.push(`pattern ${r.pattern} 的 ${r.file} 读失败`)
+      }
+      continue
+    }
+    hits.push({ pattern: r.pattern, file: r.file, path: p, body })
+  }
+  return { hits, problems }
+}
+
 
 /**
  * 读该域名的说明书；未命中 ⇒ `null`（调用方**原样返回**回执，⛔ 不加任何噪声）。
  *
  * 读失败（权限、半写状态）也返回 `null` —— 打开页面的主流程**不因说明书而失败**。
  */
-export function loadDomainSkill(cccRoot: string, urlOrHost: string): DomainSkillHit | null {
-  const p = domainSkillPath(cccRoot, urlOrHost)
-  if (!p) return null
-  let raw: string
-  try {
-    if (!existsSync(p)) return null
-    raw = readFileSync(p, 'utf8')
-  } catch {
-    return null
-  }
+/** 已读到的原文 ⇒ 注入块（截断/抬头规则只此一份，同步与异步入口共用） */
+function buildDomainSkillHit(raw: string, p: string, urlOrHost: string): DomainSkillHit {
   // 按**字节**判体量（设计写的是 8 KB），但裁在字符边界上避免把多字节字符切坏。
   const truncated = Buffer.byteLength(raw, 'utf8') > DOMAIN_SKILL_MAX_BYTES
   let body = raw
@@ -320,6 +456,32 @@ export function loadDomainSkill(cccRoot: string, urlOrHost: string): DomainSkill
   }
   const head = `\n\n──── 本站说明书（BROWSER/${normalizeDomain(urlOrHost)?.dirName ?? urlOrHost}/SKILL.md）────\n`
   return { text: head + body, path: p, truncated }
+}
+
+export function loadDomainSkill(cccRoot: string, urlOrHost: string): DomainSkillHit | null {
+  const p = domainSkillPath(cccRoot, urlOrHost)
+  if (!p) return null
+  let raw: string
+  try {
+    if (!existsSync(p)) return null
+    raw = readFileSync(p, 'utf8')
+  } catch {
+    return null
+  }
+  return buildDomainSkillHit(raw, p, urlOrHost)
+}
+
+/** `loadDomainSkill` 的 async 变体（工具调用路径用，不阻塞事件循环） */
+export async function loadDomainSkillAsync(cccRoot: string, urlOrHost: string): Promise<DomainSkillHit | null> {
+  const p = domainSkillPath(cccRoot, urlOrHost)
+  if (!p) return null
+  let raw: string
+  try {
+    raw = await readFile(p, 'utf8')
+  } catch {
+    return null
+  }
+  return buildDomainSkillHit(raw, p, urlOrHost)
 }
 
 /**
@@ -342,13 +504,14 @@ export function loadDomainSkill(cccRoot: string, urlOrHost: string): DomainSkill
  *
  * @param pathname URL 的 pathname
  */
-export function loadSkillInjection(
+/** 已读到的层 ⇒ 预算装配文本（同步与异步入口共用同一份预算/诊断逻辑） */
+function assembleSkillInjection(
   cccRoot: string,
   urlOrHost: string,
-  pathname: string,
+  siteLevel: DomainSkillHit | null,
+  hits: RouteHit[],
+  problems: string[],
 ): string {
-  const siteLevel = loadDomainSkill(cccRoot, urlOrHost)
-  const { hits, problems } = loadRoutedSkills(cccRoot, urlOrHost, pathname)
   const dirName = normalizeDomain(urlOrHost)?.dirName ?? urlOrHost
 
   // 配置问题必须报（⛔ 不与"没说明书"混为一谈）
@@ -414,6 +577,29 @@ export function loadSkillInjection(
   return parts.join('') + diag
 }
 
+export function loadSkillInjection(
+  cccRoot: string,
+  urlOrHost: string,
+  pathname: string,
+): string {
+  const siteLevel = loadDomainSkill(cccRoot, urlOrHost)
+  const { hits, problems } = loadRoutedSkills(cccRoot, urlOrHost, pathname)
+  return assembleSkillInjection(cccRoot, urlOrHost, siteLevel, hits, problems)
+}
+
+/** `loadSkillInjection` 的 async 变体（工具调用路径用，不阻塞事件循环） */
+export async function loadSkillInjectionAsync(
+  cccRoot: string,
+  urlOrHost: string,
+  pathname: string,
+): Promise<string> {
+  const [siteLevel, routed] = await Promise.all([
+    loadDomainSkillAsync(cccRoot, urlOrHost),
+    loadRoutedSkillsAsync(cccRoot, urlOrHost, pathname),
+  ])
+  return assembleSkillInjection(cccRoot, urlOrHost, siteLevel, routed.hits, routed.problems)
+}
+
 
 /**
  * 片段的注入尾巴（设计 §改动 3）—— **只列清单，⛔ 不注入内容、⛔ 不执行**。
@@ -434,10 +620,9 @@ export function loadSkillInjection(
  *
  * @returns 追加文本；无片段 ⇒ **空串**（未命中零噪声，与说明书同一口径）
  */
-export function snippetTail(cccRoot: string, urlOrHost: string): string {
-  try {
-    const { items, oversize } = listSnippets(cccRoot, urlOrHost)
-    if (items.length === 0 && oversize.length === 0) return ''
+/** 已列出的片段 ⇒ 清单尾巴文本（同步与异步入口共用同一份渲染） */
+function formatSnippetTail(items: DomainSnippet[], oversize: DomainSnippet[]): string {
+  if (items.length === 0 && oversize.length === 0) return ''
     const lines: string[] = [`\n──── 本站可用片段（snippets/，供 eval 用）────`]
     for (const it of items) {
       lines.push(`  · ${it.name}　${(it.bytes / 1024).toFixed(1)} KB　→ ${it.path}`)
@@ -449,9 +634,25 @@ export function snippetTail(cccRoot: string, urlOrHost: string): string {
     }
     lines.push(
       `  用法：读一份说明书里对它的说明，再自己决定要不要 \`browser eval --slot b1 --js "<片段内容>"\`。\n` +
-        `  ⛔ 片段**不会自动执行** —— 它只是文本。`,
+      `  ⛔ 片段**不会自动执行** —— 它只是文本。`,
     )
     return lines.join('\n') + '\n'
+}
+
+export function snippetTail(cccRoot: string, urlOrHost: string): string {
+  try {
+    const { items, oversize } = listSnippets(cccRoot, urlOrHost)
+    return formatSnippetTail(items, oversize)
+  } catch {
+    return ''
+  }
+}
+
+/** `snippetTail` 的 async 变体（工具调用路径用，不阻塞事件循环） */
+export async function snippetTailAsync(cccRoot: string, urlOrHost: string): Promise<string> {
+  try {
+    const { items, oversize } = await listSnippetsAsync(cccRoot, urlOrHost)
+    return formatSnippetTail(items, oversize)
   } catch {
     return ''
   }
@@ -604,14 +805,12 @@ export function readVisits(cccRoot: string): VisitLedger {
  *
  * @returns 追加到 release 回执后的文本；无值得提示的站 ⇒ 空串（回执保持原样）
  */
-export function domainSkillPrompt(cccRoot: string): string {
-  try {
-    const ledger = readVisitLedger(cccRoot)
-    const entries = Object.entries(ledger.domains)
-    // 只提示**还没有说明书**的站：已有说明书的站不需要再被催（owner 要的是"补上缺的"）
-    const missing = entries.filter(([host]) => !hasDomainSkill(cccRoot, host))
-    if (missing.length === 0) return ''
-
+/** 已筛出的「用过但还没写说明书」站点 ⇒ 提示文本（同步与异步入口共用同一份渲染） */
+function renderDomainSkillPrompt(
+  cccRoot: string,
+  missing: Array<[string, DomainVisit]>,
+): string {
+  if (missing.length === 0) return ''
     // 按 opens 降序（用得最多的最值得写）；同次数按最近使用
     missing.sort((a, b) => b[1].opens - a[1].opens || b[1].lastAt - a[1].lastAt)
     const shown = missing.slice(0, 3)
@@ -630,6 +829,59 @@ export function domainSkillPrompt(cccRoot: string): string {
       `  这站的特殊之处 ／ 已知坑 ／ 有效操作序列 ／ 失效记录\n` +
       `⚠️ 每条坑都要写「怎么发现的」—— 只有"有效操作"不成，后人重建不出来。\n`
     )
+}
+
+export function domainSkillPrompt(cccRoot: string): string {
+  try {
+    const ledger = readVisitLedger(cccRoot)
+    const entries = Object.entries(ledger.domains)
+    // 只提示**还没有说明书**的站：已有说明书的站不需要再被催（owner 要的是"补上缺的"）
+    const missing = entries.filter(([host]) => !hasDomainSkill(cccRoot, host))
+    return renderDomainSkillPrompt(cccRoot, missing)
+  } catch {
+    // 🔴 拼提示失败绝不许影响释放（设计判据 7）
+    return ''
+  }
+}
+
+/** `readVisitLedger` 的 async 变体 */
+async function readVisitLedgerAsync(cccRoot: string): Promise<VisitLedger> {
+  const empty: VisitLedger = { version: 1, domains: {}, updatedAt: 0 }
+  try {
+    const raw = JSON.parse(await readFile(visitLedgerPath(cccRoot), 'utf8')) as Partial<VisitLedger>
+    const domains: Record<string, DomainVisit> = {}
+    for (const [k, v] of Object.entries(raw?.domains ?? {})) {
+      const d = v as Partial<DomainVisit>
+      // 坏条目逐条剔除（与 ledger.ts 同口径）——⛔ 不让一条坏记录带走整份台账
+      if (typeof k !== 'string' || !k) continue
+      domains[k] = {
+        opens: Number(d?.opens) || 0,
+        lastAt: Number(d?.lastAt) || 0,
+        lastSession: typeof d?.lastSession === 'string' ? d.lastSession : '',
+        lastSlot: Number(d?.lastSlot) || 0,
+      }
+    }
+    return { version: Number(raw?.version) || 1, domains, updatedAt: Number(raw?.updatedAt) || 0 }
+  } catch {
+    return empty
+  }
+}
+
+/** `readVisits` 的 async 变体（工具调用路径用，不阻塞事件循环） */
+export async function readVisitsAsync(cccRoot: string): Promise<VisitLedger> {
+  return readVisitLedgerAsync(cccRoot)
+}
+
+/** `domainSkillPrompt` 的 async 变体（工具调用路径用，不阻塞事件循环） */
+export async function domainSkillPromptAsync(cccRoot: string): Promise<string> {
+  try {
+    const ledger = await readVisitLedgerAsync(cccRoot)
+    const entries = Object.entries(ledger.domains)
+    const missing: Array<[string, DomainVisit]> = []
+    for (const entry of entries) {
+      if (!(await hasDomainSkillAsync(cccRoot, entry[0]))) missing.push(entry)
+    }
+    return renderDomainSkillPrompt(cccRoot, missing)
   } catch {
     // 🔴 拼提示失败绝不许影响释放（设计判据 7）
     return ''

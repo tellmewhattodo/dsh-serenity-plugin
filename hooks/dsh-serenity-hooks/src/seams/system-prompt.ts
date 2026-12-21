@@ -20,6 +20,8 @@
  * **装配序**（v1.19.8 精简，S142 重建视角 R↓；⚠️ 下面这些 **是装配位序，⛔ 不是 specs 的"块号"**）：
  *   0. `=== Serenity Soul ===`         — 灵魂（"我是什么"；owner 2026-11-15 亲手正文，v1.136.2）
  *   1. `=== Serenity ACC ===`          — 身份（ACC/CCC 模型 ＋ 路径约定；**v1.124.0 起不含工具清单**）
+ *   1c. `=== Serenity Core Tools ===`  — 核心工具使用说明（serenity_bash 全部命令的用法一行一条，从 registry 派生；
+ *        owner 2026-12-21 15:47 令「核心工具的使用说明还是要在系统提示词有个块 简洁完整」，取代原 Absorbed commands 说明块）
  *   ~~1b. 操作员宪章（Operator Creed）~~ — 🔴 **2026-12-05 整块删除**（owner 裁「同意C 执行」），
  *      判据并进 Principles 的 "Before calling work done" 一节。这一位**现在空着**，⛔ 不要补块。
  *      ⚠️ 这一行**刻意不再写它的标题字面量**：本文件头注有一条闸，
@@ -79,7 +81,7 @@ import { shellToolNameFor } from './guards.js'
 import { createTrajectoryPromptReader, trajectoryPromptBlock } from '../trajectory/prompt.js'
 import { planPromptInjection, type RawPromptInjection } from '../trajectory/prompt-injection.js'
 import { isSubagentSession } from '../trajectory/user-quotes.js'
-import { absorbedCommandsPromptBlock } from '../tools/serenity-bash/registry.js'
+import { coreToolsPromptBlock } from '../tools/serenity-bash/registry.js'
 
 /** 读取 persona 彩蛋配置（plugin 全局；未配置 → mode='' 彩蛋关闭） */
 function readPersonaSettings(): { mode: string; overrideText: string } {
@@ -722,8 +724,7 @@ export function serenitySystemPrompt(
   //    所以这里没有 `if (!plan.replaces.has('identity'))` 的分支 —— 那不是漏写。
   //    若哪天要开放身份块替换（标准级决定），**两处必须同批改**：词表 ＋ 本行。
   parts.push(identityBlock(root))
-  const absorbedCommands = absorbedCommandsPromptBlock()
-  if (absorbedCommands !== '') parts.push(absorbedCommands)
+  parts.push(coreToolsPromptBlock())
   // 🔴 2026-12-05：这里原先 `parts.push(creedBlock())`（操作员宪章，v1.135.0）。
   //    **整块已删**，判据并进 `principlesBlock()` 的 "Before calling work done" 一节
   //    （owner 裁「同意C 执行」）。⛔ 别在这一位补一个空块或空串：
@@ -785,7 +786,7 @@ export function subagentSystemPrompt(
   const parts: string[] = [
     soulBlock(),
     identityBlock(root),
-    absorbedCommandsPromptBlock(),
+    coreToolsPromptBlock(),
     subagentBlock(),
     principlesBlock(root, false, { subagent: true }),
     eapBlock(),

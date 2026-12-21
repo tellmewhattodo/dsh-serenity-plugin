@@ -89,8 +89,8 @@ import { headlessShot } from './headless-shot.js'
 import {
   EXT_DIR_REL,
   buildExtPayload,
-  findExtension,
-  listExtensions,
+  findExtensionAsync,
+  listExtensionsAsync,
   runExtension,
   type ExtEntry,
   type ExtRunResult,
@@ -1573,8 +1573,8 @@ export async function slotDialog(
 // ═══════════════════════════════════════════════════════════════════
 
 /** 列本 CCC 的扩展 */
-export function slotExtList(root: string): ExtEntry[] {
-  return listExtensions(root)
+export async function slotExtList(root: string): Promise<ExtEntry[]> {
+  return listExtensionsAsync(root)
 }
 
 /**
@@ -1592,9 +1592,9 @@ export async function slotExt(
   args: Record<string, unknown>,
 ): Promise<ExtRunResult> {
   assertSlotOwned(root, slot, sessionId)
-  const entry = findExtension(root, name)
+  const entry = await findExtensionAsync(root, name)
   if (!entry) {
-    const known = listExtensions(root).map((e) => e.name)
+    const known = (await listExtensionsAsync(root)).map((e) => e.name)
     return {
       ok: false,
       code: 'ext-not-found',

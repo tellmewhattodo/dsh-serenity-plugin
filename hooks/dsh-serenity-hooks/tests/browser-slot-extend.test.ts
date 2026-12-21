@@ -22,7 +22,9 @@ import {
   buildExtPayload,
   extDirExists,
   findExtension,
+  findExtensionAsync,
   listExtensions,
+  listExtensionsAsync,
   parseExtOutput,
   runExtension,
 } from '../src/browser/extend.js'
@@ -86,6 +88,17 @@ describe('扫描（文件在 = 启用，不在 = 禁用；无 enabled 字段、�
     }
     // 负控：名字合法但文件不存在 ⇒ 也是 null（证明上面不是"所有名字都 null"）
     expect(findExtension(ccc, 'nothere')).toBeNull()
+  })
+
+  it('④b async 变体与同步入口同值（目录缺失 / 列表 / 名字收窄）', async () => {
+    expect(await listExtensionsAsync(ccc)).toEqual([])
+    writeExt('ok', ECHO)
+    writeExt('bad.test', ECHO)
+    expect(await listExtensionsAsync(ccc)).toEqual(listExtensions(ccc))
+    expect((await findExtensionAsync(ccc, 'ok'))?.name).toBe('ok')
+    for (const bad of ['../ok', 'a/b', 'ok/../../etc/passwd', '', 'x'.repeat(65), 'ok\n', 'nothere']) {
+      expect(await findExtensionAsync(ccc, bad)).toBeNull()
+    }
   })
 })
 

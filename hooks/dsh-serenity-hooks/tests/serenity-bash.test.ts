@@ -27,6 +27,7 @@ import {
   serenityBashHelpText,
   serenityBashHelpFor,
   serenityBashToolDescription,
+  coreToolsPromptBlock,
 } from '../src/tools/serenity-bash/registry.js'
 import { translateCall as tr } from '../src/tools/serenity-bash/translate.js'
 
@@ -616,6 +617,19 @@ describe('serenity-bash 自描述', () => {
       expect(help, `help 缺 ${name}`).toContain(name)
     }
     for (const c of SERENITY_BASH_COMMANDS) expect(help).toContain(c.usage)
+  })
+
+  it('核心工具块：标题＋调用约定＋每条命令 usage/summary 一行（从注册表派生）', () => {
+    const block = coreToolsPromptBlock()
+    expect(block.startsWith('=== Serenity Core Tools ===\n')).toBe(true)
+    expect(block).toContain('`commands` as an array of simple command strings')
+    expect(block).toContain('No pipes, redirections')
+    expect(block).toContain('standalone tools are not registered')
+    for (const c of SERENITY_BASH_COMMANDS) {
+      expect(block, `核心工具块缺 ${c.name}`).toContain(`- ${c.usage} — ${c.summary}`)
+    }
+    // owner 截屏痛点：trajectory 的 send-now 语法必须完整到场（变异：usage 退回旧省略式 ⇒ 红）
+    expect(block).toContain('send-now --target <S###|dir> --message "<text>"')
   })
 })
 

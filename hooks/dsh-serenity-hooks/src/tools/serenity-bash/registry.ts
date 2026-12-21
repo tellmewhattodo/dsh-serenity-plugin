@@ -47,12 +47,12 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'dashboard', usage: 'dashboard [health|time|diag]', summary: 'container instruments (health / time / diag; default health)', write: false, pathArgs: [], kind: 'native' },
   { name: 'praxis', usage: 'praxis [eap|neat|cce|ontology]', summary: 'load a cognitive framework (omitted = the index)', write: false, pathArgs: [], kind: 'native', uncapped: true },
   { name: 'ontology', usage: 'ontology <init|check|explain|verify|review|compliance|viz> <file> [--level L] [--template T] [--skills dir] [--format F] [--png]', summary: 'ontology engine (Turtle judgement sets)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['init'] },
-  { name: 'container_git', usage: 'container_git <status [--short]|log [n]|diff [path] [--staged] [--ref R]|commit -m msg [paths...] [--no-push]|push|pull>', summary: 'CCC repository operations (status/commit/push/pull/log/diff; the CCC repo only)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['commit', 'push', 'pull'] },
-  { name: 'msm', usage: 'msm [--help <name>] [name] [args...]', summary: 'run a registered CCC MSM (no name = index; --help = usage)', write: false, pathArgs: [], kind: 'native' },
+  { name: 'container_git', usage: 'container_git status [--short] | log [n] | diff [path] [--staged] [--ref R] | commit -m <msg> [paths...] [--no-push] | push | pull', summary: 'CCC repository operations (status/commit/push/pull/log/diff; the CCC repo only)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['commit', 'push', 'pull'] },
+  { name: 'msm', usage: 'msm [--help <name>] | msm <name> [args...]', summary: 'run a registered CCC MSM (no name = index; --help <name> = its usage)', write: false, pathArgs: [], kind: 'native' },
   { name: 'localstore', usage: 'localstore <list|get|set|unset|show|doc> [name] [value] [--scope credential|config]', summary: 'credential / config store (localstore.json)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['set', 'unset'] },
   { name: 'skill', usage: 'skill <guide|create|check|review|index|status> [name]', summary: 'serenity-skill creator', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['create'] },
-  { name: 'trajectory', usage: 'trajectory <list|show|create|use|rebuild|archive|uid|send-now|send-later|cro-guide|resident> [...]', summary: 'cognitive trajectory lifecycle and delivery', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['create', 'use', 'archive', 'rebuild', 'send-now', 'send-later'] },
-  { name: 'admin', usage: 'admin <config|msm> <action> [args...] [--chapter C] [--name N] [--path P] [--category C] [--description D] [--skill S] [--flags JSON] [--usage U]', summary: 'CCC administration: config (docs/view/guide/validate/apply/list) / msm registry (register/deregister/check/guide/catalog/ccc-config)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['msm register', 'msm deregister'] },
+  { name: 'trajectory', usage: 'trajectory list | show <code|dir> | create --id <code> [--desc <d>|--issue <t>] [--name <n>] [--goal <g>] [--dry-run] | use <code> | rebuild [--note <text>] [--quiet] | archive <code> [--dry-run] | uid | cro-guide | resident | send-now --target <S###|dir> --message "<text>" [--reply-requested] | send-later --target <S###|dir> --at <RFC3339|+30m> --message "<text>"', summary: 'cognitive trajectory lifecycle and delivery', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['create', 'use', 'archive', 'rebuild', 'send-now', 'send-later'] },
+  { name: 'admin', usage: 'admin config <docs|view|guide|validate|apply|list> [--chapter C] [--name N] [--path P] | admin msm <register|deregister|check|guide|catalog|ccc-config> [name] [--description D] [--skill S] [--usage U] [--flags JSON]', summary: 'CCC administration: config (docs/view/guide/validate/apply/list) / msm registry (register/deregister/check/guide/catalog/ccc-config)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['msm register', 'msm deregister'] },
   { name: 'diagram', usage: "diagram '<source>' [--width N] [--name X]", summary: 'draw a diagram (tag-format source) and show it in the conversation', write: false, pathArgs: [], kind: 'native' },
   { name: 'browser', usage: 'browser <action> [--slot b1] [--flag value] ...', summary: 'browser slot manager and page control (30 actions: slots / pages / extensions; run `help browser`)', write: false, pathArgs: [], kind: 'native' },
   // ── v1.166.0（owner 2026-12-21 令）：收编宿主工具 + im-bridge 工具 → 原生命令 ──
@@ -105,6 +105,11 @@ export function isSerenityBashWriteCommand(action: string): boolean {
   return SERENITY_BASH_WRITE_ACTIONS.has(action)
 }
 
+/** 某条命令的 usage（错误消息与提示块共用；不存在 ⇒ undefined） */
+export function serenityBashUsage(name: string): string | undefined {
+  return SERENITY_BASH_COMMANDS.find((c) => c.name === name)?.usage
+}
+
 /** `help` 输出 = 一行一条「用法 — 说明」 */
 export function serenityBashHelpText(): string {
   return SERENITY_BASH_COMMANDS.map((c) => `${c.usage} — ${c.summary}`).join('\n')
@@ -141,14 +146,17 @@ export function serenityBashToolDescription(): string {
 }
 
 /**
- * 2026-12-21 收编说明块：收进 serenity_bash 的命令（宿主同名工具已隐藏）逐条给用法。
- * 从注册表派生，不另写名单；注入位置与开销由 owner 2026-12-21 令明确接受（prompt 不省）。
+ * 系统提示词「核心工具」块（owner 2026-12-21 15:47 令：「我们核心工具的使用说明 还是要
+ * 在系统提示词有个块 简洁完整的说明，避免LLM使用起来这么挣扎」）。
+ * 从注册表派生（usage + summary），不另写第二份命令表；收编来源（宿主命令 / im-bridge）在引言里点名。
  */
-export function absorbedCommandsPromptBlock(): string {
-  const specs = SERENITY_BASH_COMMANDS.filter((c) => c.absorbedFrom !== undefined)
-  if (specs.length === 0) return ''
+export function coreToolsPromptBlock(): string {
   return [
-    'Absorbed commands — these are commands of `serenity_bash` (inside the `commands` array; their standalone tools are not registered in CCC sessions):',
-    ...specs.map((c) => `  - ${c.usage} — ${c.summary}`),
+    '=== Serenity Core Tools ===',
+    '',
+    'All ACC operations are commands of the single `serenity_bash` tool: pass `commands` as an array of simple command strings, executed serially in order with every output kept; a failing command reports its exit code without stopping the rest. No pipes, redirections, substitution, variables, globbing, assignments, or control flow. Paths resolve against the CCC root; quote arguments that contain spaces or shell glob characters. Run `help <command>` for full details and flags. The absorbed host commands (read / grep / read_image / web_fetch / glob / web_search) and im-bridge are commands here too — their standalone tools are not registered.',
+    '',
+    'Commands:',
+    ...SERENITY_BASH_COMMANDS.map((c) => `- ${c.usage} — ${c.summary}`),
   ].join('\n')
 }

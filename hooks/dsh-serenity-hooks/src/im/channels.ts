@@ -18,10 +18,10 @@
  * - **记录归通道**（R5）：通道实现负责让每次发送都落既有 hook。
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { resolve as resolvePath, relative, isAbsolute } from 'node:path'
 import { readWeixinSettings, readImSettings } from './route.js'
-import { scanImContacts } from './log-scan.js'
+import { scanImContactsAsync } from './log-scan.js'
 
 /** 文本长度上限（微信侧单条实践上限；超限拒绝而非静默截断——与 HTTP 入口同值） */
 export const IM_SEND_MAX_TEXT = 4000
@@ -301,24 +301,26 @@ function fail(code: string, error: string, remediation?: string): ImToolResult {
 }
 
 /** CCC 内文件读取（路径逃逸/缺失/超限一律拒绝，返回稳定码） */
-function readCccFile(root: string, relOrAbs: string): { ok: true; data: Buffer; fileName: string } | { ok: false; code: string; error: string } {
+async function readCccFile(root: string, relOrAbs: string): Promise<{ ok: true; data: Buffer; fileName: string } | { ok: false; code: string; error: string }> {
   const abs = isAbsolute(relOrAbs) ? resolvePath(relOrAbs) : resolvePath(root, relOrAbs)
   const rel = relative(resolvePath(root), abs)
   if (rel.startsWith('..') || isAbsolute(rel)) {
     return { ok: false, code: 'FILE_ESCAPE', error: `file escapes the CCC root: ${relOrAbs}` }
   }
-  if (!existsSync(abs)) return { ok: false, code: 'FILE_NOT_FOUND', error: `file not found: ${relOrAbs}` }
   let size = 0
   try {
-    size = statSync(abs).size
+    size = (await stat(abs)).size
   } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return { ok: false, code: 'FILE_NOT_FOUND', error: `file not found: ${relOrAbs}` }
+    }
     return { ok: false, code: 'FILE_NOT_FOUND', error: `cannot stat file: ${relOrAbs} (${err instanceof Error ? err.message : String(err)})` }
   }
   if (size > IM_FILE_MAX_BYTES) {
     return { ok: false, code: 'FILE_TOO_LARGE', error: `file is ${size} bytes (> ${IM_FILE_MAX_BYTES})` }
   }
   try {
-    return { ok: true, data: readFileSync(abs), fileName: abs.split('/').pop() ?? 'file' }
+    return { ok: true, data: await readFile(abs), fileName: abs.split('/').pop() ?? 'file' }
   } catch (err) {
     return { ok: false, code: 'FILE_NOT_FOUND', error: `cannot read file: ${relOrAbs} (${err instanceof Error ? err.message : String(err)})` }
   }
@@ -375,7 +377,7 @@ export async function runImBridge(root: string, req: ImToolRequest): Promise<ImT
           : 'weixin'
       }
     }
-    const scanned = scanImContacts(root, accountChannel)
+    const scanned = await scanImContactsAsync(root, accountChannel)
     // 只保留**本渠道**的联系人（本动作是"按渠道"提问的）
     const mine = scanned.contacts.filter((c) => c.channel === channelId)
 
@@ -445,7 +447,7 @@ export async function runImBridge(root: string, req: ImToolRequest): Promise<ImT
     if (fileArg === '') return fail('FILE_REQUIRED', 'file is required')
     const resolved = channel.resolveUser(root, rawUser)
     if (!resolved) return fail('ALIAS_UNKNOWN', `unknown user "${rawUser}"`)
-    const file = readCccFile(root, fileArg)
+    const file = await readCccFile(root, fileArg)
     if (!file.ok) return fail(file.code, file.error)
     try {
       const sent = await channel.sendFile({

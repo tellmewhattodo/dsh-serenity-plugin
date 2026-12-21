@@ -43,6 +43,13 @@ import {
   readVisits,
   domainSkillPrompt,
   browserRoot,
+  hasDomainSkillAsync,
+  loadDomainSkillAsync,
+  listSnippetsAsync,
+  loadSnippetAsync,
+  snippetTailAsync,
+  readVisitsAsync,
+  domainSkillPromptAsync,
 } from '../src/browser/domain-skill.js'
 
 let ROOT: string
@@ -304,5 +311,48 @@ describe('Q 片段（snippets/*.js）：只列清单，⛔ 不执行', () => {
     writeSnippet('only-snip.com', 'a.js', 'x')
     expect(hasDomainSkill(ROOT, 'only-snip.com')).toBe(false)
     expect(snippetTail(ROOT, 'only-snip.com')).toContain('a.js')
+  })
+})
+
+describe('async 变体：判据与同步入口同源', () => {
+  /** 造一个片段文件 */
+  function writeSnip(host: string, name: string, body: string): void {
+    const d = snippetDir(ROOT, host)!
+    mkdirSync(d, { recursive: true })
+    writeFileSync(join(d, name), body, 'utf8')
+  }
+
+  it('loadDomainSkillAsync 与 loadDomainSkill 同值（命中/未命中两路）', async () => {
+    writeSkill('example.com', '# 说明书\n正文')
+    expect(await loadDomainSkillAsync(ROOT, 'https://example.com/')).toEqual(
+      loadDomainSkill(ROOT, 'https://example.com/'),
+    )
+    expect(await loadDomainSkillAsync(ROOT, 'https://nobody-here.com/')).toBeNull()
+  })
+
+  it('hasDomainSkillAsync 与 hasDomainSkill 同判据（写前 false / 写后 true）', async () => {
+    expect(await hasDomainSkillAsync(ROOT, 'x.com')).toBe(false)
+    writeSkill('x.com', 'body')
+    expect(await hasDomainSkillAsync(ROOT, 'x.com')).toBe(true)
+  })
+
+  it('listSnippetsAsync / loadSnippetAsync / snippetTailAsync 与同步入口同值', async () => {
+    writeSnip('s.com', 'ok.js', 'document.title')
+    writeSnip('s.com', 'notes.md', 'nope')
+    writeSnip('big.com', 'huge.js', 'x'.repeat(SNIPPET_MAX_BYTES + 1))
+    expect(await listSnippetsAsync(ROOT, 's.com')).toEqual(listSnippets(ROOT, 's.com'))
+    expect(await listSnippetsAsync(ROOT, 'big.com')).toEqual(listSnippets(ROOT, 'big.com'))
+    expect(await loadSnippetAsync(ROOT, 's.com', 'ok.js')).toBe(loadSnippet(ROOT, 's.com', 'ok.js'))
+    expect(await loadSnippetAsync(ROOT, 's.com', '../ok.js')).toBeNull()
+    expect(await snippetTailAsync(ROOT, 's.com')).toBe(snippetTail(ROOT, 's.com'))
+    expect(await snippetTailAsync(ROOT, 'big.com')).toBe(snippetTail(ROOT, 'big.com'))
+    expect(await snippetTailAsync(ROOT, 'nobody.com')).toBe('')
+  })
+
+  it('readVisitsAsync / domainSkillPromptAsync 与同步入口同值', async () => {
+    recordVisit(ROOT, 'https://example.com/a', 's1', 1)
+    recordVisit(ROOT, 'https://undoc.com/b', 's1', 2)
+    expect(await readVisitsAsync(ROOT)).toEqual(readVisits(ROOT))
+    expect(await domainSkillPromptAsync(ROOT)).toBe(domainSkillPrompt(ROOT))
   })
 })
