@@ -1,0 +1,111 @@
+/*
+ * SerenityBashToolView.css — serenity_bash 工具卡（Chat 视图）
+ * 只用官方 --dsw-alias-* 令牌 + 允许的 --ds-* / --dsl-* 变量（tests/client-css-tokens.test.ts 守卫）。
+ */
+
+.sp-sbCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sp-sbSep {
+  flex: none;
+  width: 2px;
+  height: 2px;
+  border-radius: 1px;
+  margin: 0 8px;
+  background: var(--dsw-alias-label-caption);
+}
+
+.sp-sbSummary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 24px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.sp-sbMore {
+  flex: none;
+  margin-left: 6px;
+  font-size: 12px;
+  line-height: 24px;
+  color: var(--dsw-alias-label-caption);
+}
+
+.sp-sbExit {
+  flex: none;
+  font-size: 12px;
+  line-height: 24px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.sp-sbBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sp-sbTerminal {
+  --dsl-terminal-output-max-height: 224px;
+  --dsl-terminal-command-whitespace: pre-wrap;
+  margin: 4px 0 4px 4px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.sp-sbRaw {
+  margin: 4px 0 4px 4px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-markdown-code-block);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-code, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 224px;
+  overflow: auto;
+}
+
+.sp-sbCommandLine {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sp-sbError {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.sp-sbImages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 4px 4px;
+}
+
+.sp-sbImage {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.sp-sbImageHint,
+.sp-sbImageError {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.sp-sbImageError {
+  color: var(--dsw-alias-state-error-primary);
+}

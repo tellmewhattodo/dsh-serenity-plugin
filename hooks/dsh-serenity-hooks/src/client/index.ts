@@ -47,6 +47,8 @@ import { FileFallbackDock, FileFallbackInjected } from './FileFallbackDock.js'
 import { uploadFile } from './file-fallback-api.js'
 import { SettingsSection, SettingsSectionInjected, SerenitySimpleWire } from './SettingsSection.js'
 import { DiagramToolView } from './DiagramToolView.js'
+import { SerenityBashToolView } from './SerenityBashToolView.js'
+import { SERENITY_BASH_TOOL_NAME } from './serenity-bash-result.js'
 import { DiagramImageTail, diagramTailInjected } from './DiagramImageTail.js'
 import { apply as applyWorkspace, inject as workspaceInject } from './workspace/index.ts'
 
@@ -151,6 +153,18 @@ export function apply(ctx: ClientContext): void {
           scope.slots.register({ name: 'tool.call.toolview', key: 'diagram' }, DiagramToolView),
         ),
       'serenity: diagram tool view',
+    )
+
+    // serenity_bash 的专用工具卡：逐条命令 + 输出 + 退出码 + 图片（取代通用行的 JSON 输入/平铺输出）。
+    scope.effect(
+      () =>
+        scope.slots.inject('tool.call.toolview', () =>
+          scope.slots.register(
+            { name: 'tool.call.toolview', key: SERENITY_BASH_TOOL_NAME },
+            SerenityBashToolView,
+          ),
+        ),
+      'serenity: serenity_bash tool view',
     )
 
     // v1.51.3 轮尾图行（Chat 视图）：工具卡**可折叠** ⇒ 折起来图就没了。owner 的诉求是
