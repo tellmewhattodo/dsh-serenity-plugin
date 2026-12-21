@@ -21,6 +21,7 @@ import {
   firstFailureExit,
   parseSerenityBashSections,
   serenityBashResultModel,
+  splitCommandLine,
 } from '../src/client/serenity-bash-result.js'
 
 const clientDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client')
@@ -232,6 +233,14 @@ describe('serenity-bash-result: collapsedSummaryLines', () => {
   })
 })
 
+describe('serenity-bash-result: splitCommandLine', () => {
+  it('首个空白前是命令名、其余是参数；无参数时 rest 为空', () => {
+    expect(splitCommandLine('read "a b.md" --limit 20')).toEqual({ name: 'read', rest: '"a b.md" --limit 20' })
+    expect(splitCommandLine('  pwd  ')).toEqual({ name: 'pwd', rest: '' })
+    expect(splitCommandLine('mcp__srv__tool  x')).toEqual({ name: 'mcp__srv__tool', rest: 'x' })
+  })
+})
+
 describe('serenity_bash 工具视图：注册形态守卫', () => {
   it('注册进 keyed 槽 tool.call.toolview，key = SERENITY_BASH_TOOL_NAME（单一常量）', () => {
     expect(entrySource).toMatch(/slots\.inject\(\s*'tool\.call\.toolview'/)
@@ -261,9 +270,9 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
   it('外层标题行：图标常显 ＋ 亮色标题（owner：图标或亮色）', () => {
     expect(viewSource).toContain('sp-sbHeadIcon')
     expect(viewSource).toContain('sp-sbHeadChevron')
-    expect(viewSource).toContain('<IconApiOutlineRegular')
+    expect(viewSource).toContain('<IconTerminalOutlineRegular')
     expect(cssSource).toContain('.sp-sbHeadIcon')
-    expect(cssSource).toContain('--dsw-alias-brand-primary')
+    expect(cssSource).toMatch(/\.sp-sbHeadIcon\s*\{[^}]*--dsw-alias-state-business-primary/)
     expect(cssSource).toMatch(/\.sp-sbTitle\s*\{[^}]*font-weight:\s*600/)
   })
 
@@ -282,9 +291,12 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
   it('折叠 summary 样式：所有行 $ 提示符统一蓝色，命令行单行省略不换行', () => {
     expect(viewSource).toContain('sp-sbCmdPrompt')
     expect(viewSource).toContain('sp-sbCmdLineText')
+    expect(viewSource).toContain('sp-sbCmdPill')
+    expect(viewSource).toContain('sp-sbCount')
     expect(cssSource).toMatch(/\.sp-sbCmdPrompt\s*\{[^}]*--dsw-alias-state-business-primary/)
     expect(cssSource).toMatch(/\.sp-sbCmdLineText\s*\{[^}]*text-overflow:\s*ellipsis/)
     expect(cssSource).toMatch(/\.sp-sbCmdLineText\s*\{[^}]*white-space:\s*nowrap/)
+    expect(cssSource).toMatch(/\.sp-sbCmdPill\s*\{[^}]*background:\s*var\(--dsw-alias-bg-layer-2\)/)
   })
 
   it('折叠 summary 是一个代码块（border/底色）；整块可点展开，展开后不重复显示 summary', () => {

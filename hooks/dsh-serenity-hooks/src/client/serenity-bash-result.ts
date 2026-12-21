@@ -154,3 +154,11 @@ export function collapsedSummaryLines(commands: readonly string[], fallback: str
   if (commands.length > 0) return [...commands]
   return fallback === '' ? [] : [fallback]
 }
+
+/** 把一条命令行拆成「命令名 + 其余参数」（首个空白之前 / 之后）——摘要里的命令名要做小标签。 */
+export function splitCommandLine(line: string): { name: string; rest: string } {
+  const trimmed = line.trim()
+  const space = trimmed.search(/\s/)
+  if (space === -1) return { name: trimmed, rest: '' }
+  return { name: trimmed.slice(0, space), rest: trimmed.slice(space + 1).trim() }
+}

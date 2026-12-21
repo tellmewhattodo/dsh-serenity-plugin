@@ -13,9 +13,9 @@ import type { MessageImageLoader, ToolResultNode } from '@deepseek-ai/dsh-client
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TerminalBlockLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
-  IconApiOutlineRegular,
   IconChevronDownOutlineRegular,
   IconChevronUpOutlineRegular,
+  IconTerminalOutlineRegular,
   InspectButton,
   StateDot,
   TerminalBlock,
@@ -32,6 +32,7 @@ import {
   firstFailureExit,
   firstLine,
   serenityBashResultModel,
+  splitCommandLine,
 } from './serenity-bash-result.js'
 import type { SerenityBashSection } from './serenity-bash-result.js'
 import './SerenityBashToolView.css'
@@ -56,7 +57,7 @@ const TERMINAL_LABELS: TerminalBlockLabels = {
   expand: (hidden) => `… 其余 ${hidden} 行`,
 }
 
-const BASH_ICON = <IconApiOutlineRegular size={14} />
+const BASH_ICON = <IconTerminalOutlineRegular size={14} />
 
 type BashState = 'preparing' | 'running' | 'ok' | 'error'
 
@@ -152,12 +153,14 @@ function CardHeader({
   open,
   expandable,
   toggle,
+  count,
   summary,
   accessory,
 }: {
   readonly open: boolean
   readonly expandable: boolean
   readonly toggle: () => void
+  readonly count: number
   readonly summary: ReactNode
   readonly accessory: ReactNode
 }): ReactNode {
@@ -174,6 +177,7 @@ function CardHeader({
       <div className="sp-sbHeadRow">
         <span className="sp-sbHeadIcon" aria-hidden>{BASH_ICON}</span>
         <span className="sp-sbTitle">{SERENITY_BASH_TOOL_NAME}</span>
+        {count > 1 ? <span className="sp-sbCount">{count}</span> : null}
         {accessory}
         {expandable
           ? (
@@ -279,12 +283,16 @@ export function SerenityBashToolView(props: SerenityBashToolViewProps): ReactNod
     )
     : (
       <span className="sp-sbSummary">
-        {summaryLines.map((line, index) => (
-          <span key={index} className="sp-sbCmdSummary">
-            <span className="sp-sbCmdPrompt" aria-hidden>$</span>
-            <span className="sp-sbCmdLineText">{line}</span>
-          </span>
-        ))}
+        {summaryLines.map((line, index) => {
+          const { name, rest } = splitCommandLine(line)
+          return (
+            <span key={index} className="sp-sbCmdSummary">
+              <span className="sp-sbCmdPrompt" aria-hidden>$</span>
+              <span className="sp-sbCmdPill">{name}</span>
+              {rest === '' ? null : <span className="sp-sbCmdLineText">{rest}</span>}
+            </span>
+          )
+        })}
       </span>
     )
 
@@ -298,6 +306,7 @@ export function SerenityBashToolView(props: SerenityBashToolViewProps): ReactNod
         open={open}
         expandable={expandable}
         toggle={toggle}
+        count={commands.length}
         summary={open ? null : collapsedContent}
         accessory={headerAccessory}
       />
