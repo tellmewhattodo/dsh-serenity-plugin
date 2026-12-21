@@ -20,7 +20,7 @@
 
 import { readFile, stat } from 'node:fs/promises'
 import { resolve as resolvePath, relative, isAbsolute } from 'node:path'
-import { readWeixinSettings, readImSettings } from './route.js'
+import { readWeixinSettings, readImSettings, imAccountBindingForTrajectory, listImBindingRows } from './route.js'
 import { scanImContactsAsync } from './log-scan.js'
 
 /** 文本长度上限（微信侧单条实践上限；超限拒绝而非静默截断——与 HTTP 入口同值） */
@@ -232,13 +232,20 @@ export function isImWiredTrajectory(root: string, trajectoryCode: string | null 
   if (typeof trajectoryCode !== 'string' || trajectoryCode.trim() === '') return false
   // ② CCC 级前置：没有可用账号，路由表再全也没人能收
   if (!hasEnabledImChannel(root)) return false
+  const wanted = trajectoryCode.trim()
   let settings
   try {
     settings = readImSettings(root)
   } catch {
     return false
   }
-  const wanted = trajectoryCode.trim()
+  // ③ 新判据：轨迹目录里的 `im-account` 绑定文件点名了一个**存在且启用**的账号
+  const binding = imAccountBindingForTrajectory(root, wanted)
+  if (binding !== null) {
+    const acc = (settings.accounts ?? []).find((a) => a.accountId === binding.accountId)
+    if (acc !== undefined && acc.enabled !== false) return true
+  }
+  // ④ 旧表回退（向前兼容：还没写绑定文件的 CCC 仍按 routes 点名算接线）
   for (const route of settings.routes ?? []) {
     const target = typeof route.trajectory === 'string' ? route.trajectory.trim() : ''
     if (target !== '' && target === wanted) return true
@@ -388,19 +395,38 @@ export async function runImBridge(root: string, req: ImToolRequest): Promise<ImT
         routeMap.set(route.user, typeof route.trajectory === 'string' ? route.trajectory : '')
       }
     }
+    // 账号 → 绑定轨迹（`<轨迹目录>/im-account`，1:1）；同一账号多绑时标冲突（不替调用方任选）
+    const bindingRows = listImBindingRows(root, channelId)
+    const bindingByAccount = new Map<string, string | null>()
+    for (const row of bindingRows) {
+      const prev = bindingByAccount.get(row.accountId)
+      bindingByAccount.set(row.accountId, prev === undefined ? row.trajectory : null)
+    }
+    /** 一个对端经账号绑定落到哪条轨迹：任一账号有唯一绑定即用它（新优先级），否则回退旧表 */
+    const boundTrajectory = (accountIds: string[]): string | null => {
+      for (const id of accountIds) {
+        const t = bindingByAccount.get(id)
+        if (typeof t === 'string' && t !== '') return t
+      }
+      return null
+    }
 
-    const contacts: ImJson[] = mine.map((c) => ({
-      channel: c.channel,
-      userId: c.userId,
-      accountIds: c.accountIds,
-      route: routeMap.get(c.userId) ?? null,
-      firstSeen: c.firstSeen === null ? null : new Date(c.firstSeen).toISOString(),
-      lastSeen: c.lastSeen === null ? null : new Date(c.lastSeen).toISOString(),
-      messages: c.messages,
-    }))
+    const contacts: ImJson[] = mine.map((c) => {
+      const bound = boundTrajectory(c.accountIds)
+      const route = bound !== null ? bound : (routeMap.get(c.userId) ?? null)
+      return {
+        channel: c.channel,
+        userId: c.userId,
+        accountIds: c.accountIds,
+        route,
+        firstSeen: c.firstSeen === null ? null : new Date(c.firstSeen).toISOString(),
+        lastSeen: c.lastSeen === null ? null : new Date(c.lastSeen).toISOString(),
+        messages: c.messages,
+      }
+    })
     const seenUsers = new Set(mine.map((c) => c.userId))
-    // ⚠️ 有往来、但当前路由表里没有它 ⇒ 这个人的消息现在**无处可去**
-    const unrouted = mine.filter((c) => !routeMap.has(c.userId)).map((c) => c.userId)
+    // ⚠️ 有往来、但既没有账号绑定、旧路由表里也没有它 ⇒ 这个人的消息现在**无处可去**
+    const unrouted = mine.filter((c) => boundTrajectory(c.accountIds) === null && !routeMap.has(c.userId)).map((c) => c.userId)
     // ❓ 配了路由、但记录里从没出现过 ⇒ 大概率 id 写错了（或从未有人发过消息）
     const orphanRoutes = [...routeMap.keys()].filter((user) => !seenUsers.has(user))
 

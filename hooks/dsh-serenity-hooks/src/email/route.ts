@@ -9,6 +9,7 @@ import { loadSerenityConfig, DEFAULT_SERENITY_CONFIG_PATHS } from '../kernel/ccc
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { isAccountAllowedForCcc } from './accounts.js'
+import { readAccountBindings, lookupAccountBinding } from '../trajectory/account-binding.js'
 import type { EmailAccountSettings, EmailCccSettings, EmailRouteConfig, EmailSettings, EmailSubscriptionSettings } from './types.js'
 
 export interface EmailRouteTarget {
@@ -31,12 +32,13 @@ export interface EmailRouteMatchInput {
 export interface EmailRouteHit {
   target: EmailRouteTarget
   score: number
-  source: 'machine' | 'ccc'
+  source: 'binding' | 'machine' | 'ccc'
   ccc?: string
   rowIndex: number
 }
 
 export type EmailRouteDecision =
+  | { kind: 'binding'; target: EmailRouteTarget; hits: EmailRouteHit[]; defects: string[] }
   | { kind: 'machine'; target: EmailRouteTarget; hits: EmailRouteHit[]; defects: string[] }
   | { kind: 'ccc'; target: EmailRouteTarget; hits: EmailRouteHit[]; defects: string[] }
   | { kind: 'conflict'; hits: EmailRouteHit[]; defects: string[] }
@@ -124,6 +126,36 @@ export function decideEmailRoute(input: EmailRouteMatchInput): EmailRouteDecisio
     cc: input.cc,
     deliveredTo: input.deliveredTo,
     subject: input.subject,
+  }
+
+  // ① 新形态优先：轨迹目录里的 `email-account` 绑定文件（账号 1:1 ↔ 轨迹）。
+  //    任何 ccc（其 email 开关打开且账号对它 allowed）里出现该账号的绑定，就由绑定决定目标；
+  //    多轨迹绑同一账号 ⇒ conflict（不投递、不推进游标）。
+  const bindingHits: EmailRouteHit[] = []
+  for (const ccc of input.cccs) {
+    if (!ccc.settings.enabled) continue
+    if (!isAccountAllowedForCcc(input.account, ccc.name, ccc.root)) continue
+    const scan = readAccountBindings(ccc.root, 'email')
+    for (const d of scan.defects) defects.push(`ccc ${ccc.name}: ${d}`)
+    const lookup = lookupAccountBinding(scan.bindings, input.accountId)
+    if (lookup.kind === 'conflict') {
+      defects.push(`ccc ${ccc.name}: account ${input.accountId} is bound by multiple trajectories: ${lookup.bindings.map((b) => b.dirName).join(', ')}`)
+      for (const b of lookup.bindings) {
+        bindingHits.push({ target: { ccc: ccc.name, trajectory: b.code }, score: 100, source: 'binding', ccc: ccc.name, rowIndex: -1 })
+      }
+      continue
+    }
+    if (lookup.kind === 'unique') {
+      const b = lookup.binding
+      bindingHits.push({ target: { ccc: ccc.name, trajectory: b.code }, score: 100, source: 'binding', ccc: ccc.name, rowIndex: -1 })
+    }
+  }
+  if (bindingHits.length > 0) {
+    const first = bindingHits[0]!
+    if (bindingHits.some((h) => !sameTarget(h.target, first.target))) {
+      return { kind: 'conflict', hits: bindingHits, defects }
+    }
+    return { kind: 'binding', target: first.target, hits: bindingHits, defects }
   }
 
   const machineHits: EmailRouteHit[] = []

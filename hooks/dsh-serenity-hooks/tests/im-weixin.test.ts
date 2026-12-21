@@ -155,6 +155,7 @@ describe('im-weixin: status（工具返回值必须可 JSON 化）', () => {
       //    ⚠️ 本夹具里 `role: 'my-role'` **不是**真实轨迹编码 ⇒ 期望值必须是 `false`
       //    （正好也把"它会真的去查"这件事钉住了）。
       routes: [{ user: '*', role: 'my-role', targetExists: false }],
+      bindings: [],
       accounts: [{ accountId: 'wechat-1', lastPollAt: 123, lastError: 'boom' }],
     })
     expect(JSON.parse(JSON.stringify(status))).toEqual(status)
@@ -165,6 +166,7 @@ describe('im-weixin: status（工具返回值必须可 JSON 化）', () => {
     expect(status).toEqual({
       enabled: false,
       routes: [],
+      bindings: [],
       accounts: [],
     })
   })

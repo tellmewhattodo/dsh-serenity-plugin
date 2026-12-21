@@ -2,8 +2,9 @@
  * EmailBridgeEditor.tsx — 设置面板「邮箱桥（本 CCC）」区块。
  *
  * 全局账号/凭据在「全局设置 → 邮箱桥（ACC 全局）」（EmailAccountsEditor）编辑；
- * 本组件只读显示 bound/allowed 并支持测试连接，同时编辑本 CCC 的 email.enabled / routes / hook
- * （写 .opencode/serenity.json 的 email 段）。
+ * 本组件只读显示 bound/allowed 并支持测试连接，同时编辑本 CCC 的 email.enabled / hook
+ * （写 .opencode/serenity.json 的 email 段）。收件路由不再在面板配置：
+ * 轨迹目录里的 `email-account` 绑定文件（一行账号 id）即路由，本组件只读列出绑定与旧路由表。
  */
 
 import { useEffect, useState } from 'react'
@@ -31,17 +32,24 @@ interface EmailRouteWire {
   targetExists?: boolean
 }
 
+interface EmailBindingWire {
+  trajectory: string
+  dirName: string
+  accountId: string
+  accountExists: boolean
+  targetExists: boolean
+}
+
 interface EmailStatusWire {
   global: { enabled: boolean; pollIntervalSec: number }
   accounts: EmailAccountWire[]
   pollers: Array<{ accountId: string; lastPollAt: number | null; lastError: string | null; failures: number }>
-  ccc: { enabled: boolean; hook: string | null; routes: EmailRouteWire[] }
+  ccc: { enabled: boolean; hook: string | null; routes: EmailRouteWire[]; bindings?: EmailBindingWire[] }
 }
 
 export function EmailBridgeEditor({ cccRoot }: EmailBridgeEditorProps): React.JSX.Element {
   const [status, setStatus] = useState<EmailStatusWire | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [routesDraft, setRoutesDraft] = useState('[]')
   const [hookDraft, setHookDraft] = useState('')
   const [enabledDraft, setEnabledDraft] = useState(false)
   const [testNotice, setTestNotice] = useState<Record<string, string>>({})
@@ -60,7 +68,6 @@ export function EmailBridgeEditor({ cccRoot }: EmailBridgeEditorProps): React.JS
       setStatus(body)
       setEnabledDraft(body.ccc.enabled)
       setHookDraft(body.ccc.hook ?? '')
-      setRoutesDraft(JSON.stringify(body.ccc.routes.map(({ targetExists: _t, ...r }) => r), null, 2))
       setError(null)
     } catch {
       /* 静默 */
@@ -87,7 +94,6 @@ export function EmailBridgeEditor({ cccRoot }: EmailBridgeEditorProps): React.JS
         setStatus(body)
         setEnabledDraft(body.ccc.enabled)
         setHookDraft(body.ccc.hook ?? '')
-        setRoutesDraft(JSON.stringify(body.ccc.routes.map(({ targetExists: _t, ...r }) => r), null, 2))
       } catch {
         /* 静默 */
       }
@@ -97,19 +103,11 @@ export function EmailBridgeEditor({ cccRoot }: EmailBridgeEditorProps): React.JS
 
   const saveCcc = async (): Promise<void> => {
     if (!cccRoot) return
-    let routes: Array<Record<string, unknown>>
-    try {
-      routes = JSON.parse(routesDraft) as Array<Record<string, unknown>>
-      if (!Array.isArray(routes)) throw new Error('not array')
-    } catch {
-      setError('路由表 JSON 格式错误（期望 [{trajectory, from?, account?, to?, subject?}, ...]）')
-      return
-    }
     try {
       const res = await fetch('/serenity/email', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-serenity-ui': '1' },
-        body: JSON.stringify({ action: 'save-ccc', ccc: cccRoot, enabled: enabledDraft, hook: hookDraft.trim(), routes }),
+        body: JSON.stringify({ action: 'save-ccc', ccc: cccRoot, enabled: enabledDraft, hook: hookDraft.trim() }),
       })
       const body = (await res.json().catch(() => null)) as { error?: string } | null
       if (!res.ok) {
@@ -213,22 +211,24 @@ export function EmailBridgeEditor({ cccRoot }: EmailBridgeEditorProps): React.JS
           <li>
             <div className="ss-rowCard">
               <div className="ss-rowText">
-                <span className="ss-rowName">收件路由表</span>
-                <span className="ss-rowDesc">account/from/to/subject → 轨迹编码（所有指定条件 AND；from 支持 *@domain 与 *）</span>
+                <span className="ss-rowName">收件路由（轨迹目录绑定文件）</span>
+                <span className="ss-rowDesc">
+                  在轨迹目录写一行账号 id 的 email-account 文件即完成绑定（账号 1:1）；此处只读列出。
+                  {(status.ccc.bindings ?? []).length === 0 ? ' 当前无绑定文件' : ''}
+                </span>
               </div>
-              <div className="ss-rowControl">
-                <button type="button" className="ss-loginBtn" onClick={() => void saveCcc()}>保存</button>
-              </div>
+              <div className="ss-rowControl" />
             </div>
-            <textarea
-              className="ss-routesEditor"
-              rows={4}
-              value={routesDraft}
-              onChange={(e) => setRoutesDraft(e.target.value)}
-            />
-            <p className="ss-rowDesc">
-              {'[{"from":"*@example.com","trajectory":"<轨迹编码>"}]；targetExists=false 表示轨迹编码写错'}
-            </p>
+            {(status.ccc.bindings ?? []).map((b) => (
+              <p key={`${b.dirName}:${b.accountId}`} className="ss-rowDesc">
+                {`${b.trajectory} ← ${b.accountId}${b.accountExists ? '' : '（账号不存在）'}${b.targetExists ? '' : '（轨迹目录不存在）'}`}
+              </p>
+            ))}
+            {status.ccc.routes.length > 0 && (
+              <p className="ss-rowDesc">
+                {`旧路由表（向前兼容，仍生效）：${status.ccc.routes.length} 行`}
+              </p>
+            )}
           </li>
           <li>
             <div className="ss-rowCard">
@@ -244,6 +244,17 @@ export function EmailBridgeEditor({ cccRoot }: EmailBridgeEditorProps): React.JS
                   value={hookDraft}
                   onChange={(e) => setHookDraft(e.target.value)}
                 />
+              </div>
+            </div>
+          </li>
+          <li>
+            <div className="ss-rowCard">
+              <div className="ss-rowText">
+                <span className="ss-rowName">保存本 CCC 设置</span>
+                <span className="ss-rowDesc">写入本 CCC 的 email.enabled 与 hook（旧 routes 保持不动）</span>
+              </div>
+              <div className="ss-rowControl">
+                <button type="button" className="ss-loginBtn" onClick={() => void saveCcc()}>保存</button>
               </div>
             </div>
           </li>

@@ -394,3 +394,18 @@ email-bridge send --account qq-main --to boss@example.com --subject "Re: 发票"
 3. **发送确认**：默认与 im-bridge 一致，轨迹主动调用即发送，不设 `--confirm` 硬闸。备选：加 `--confirm` 硬闸。
 4. **收件只读**：默认 `BODY.PEEK` 不改已读/不删；账号级 `markRead` 可选（默认关）。
 5. **轮询 vs IDLE**：默认 60s 轮询（简单、重启自愈）；IDLE 留作 P4 优化。
+
+## 十四、改版记录（2026-12-22 · owner 令「路由走轨迹目录绑定文件」）
+
+owner 令：路由表太复杂；实践上 IM/邮箱账号与轨迹是 1:1，把账号写进轨迹目录的文件即可；旧配置向前兼容；面板不再配路由表；「文件即配置」是好的设计哲学。
+
+- **绑定文件**：`AGENT_SESSIONS/<轨迹目录>/im-account`（一行账号 id，如 `wechat-1`）与
+  `AGENT_SESSIONS/<轨迹目录>/email-account`（一行邮箱账号 id，如 `qq-main`）；空行与 `#` 注释跳过，
+  首条有效行为账号 id，多余有效行告警。核心模块 `src/trajectory/account-binding.ts`。
+- **优先级**：绑定文件 > 旧配置。邮箱：绑定文件 → 机器级 `email.subscriptions` → CCC 级 `email.routes`
+  按特异度打分（§4.3 打分规则仍在，只作旧形态回退）。IM：绑定文件 → 旧 `im.routes`（user → trajectory）。
+- **冲突**：多轨迹绑同一账号（或跨 CCC 多绑定）⇒ `conflict`：响亮日志、不投递、邮箱不推进游标。
+- **落地范围**：`isImWiredTrajectory`/`isEmailWiredTrajectory` 加绑定判据（绑定账号须存在且启用）；
+  `status`/`contacts` 增 `bindings[]` 与绑定优先的 `route`；面板去掉路由表编辑器（只读列出绑定，
+  保留旧 routes 回显）；`save-ccc` 未提供 `routes` 时保留存量旧 routes（不抹）。
+- **迁移**：新版本部署后再给轨迹写绑定文件；旧 `routes` 可保留（新绑定优先），确认后由 CCC 自行删除。

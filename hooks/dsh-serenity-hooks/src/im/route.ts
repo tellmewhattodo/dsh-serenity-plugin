@@ -17,6 +17,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { loadSerenityConfig, DEFAULT_SERENITY_CONFIG_PATHS, type WeixinSettings, type WeixinRouteConfig, type WeixinAccountConfig, type ImSettings, type ImAccountConfig, type ImRouteConfig } from '../kernel/ccc.js'
 import { writeEntry, getEntry, unsetEntry } from '../tools/localstore/service.js'
+import { readAccountBindings, lookupAccountBinding, type AccountBinding } from '../trajectory/account-binding.js'
 import type { WeixinMediaRef, WeixinMessageItem } from './ilink.js'
 
 /** localstore 凭据键前缀（**credential scope**——token 是凭据，走 UPPER_SNAKE 键；
@@ -319,6 +320,95 @@ export function matchWeixinRoute(routes: WeixinRouteConfig[], fromUserId: string
     if (r.user === '*') return r.trajectory
   }
   return null
+}
+
+/**
+ * 入站 CB 级路由：**轨迹目录绑定文件（`<轨迹目录>/im-account`）优先 → 旧 `routes` 回退**。
+ *
+ * 绑定粒度 = **账号**（1:1：一个 IM 账号至多绑一条轨迹）；旧表粒度是「对端用户」。
+ * 两者并存时的顺序：有账号绑定就用绑定（旧表即使也能命中也不看，避免两套判据打架）；
+ * 没有绑定才回退旧表——缺口径与 owner 令「旧配置向前兼容」一致。
+ * 多轨迹绑同一账号 ⇒ `conflict`：不投递，`defects` 带原因（调用方负责响亮报出）。
+ */
+export interface ImInboundRouteResolution {
+  trajectory: string | null
+  source: 'binding' | 'routes' | 'conflict' | 'none'
+  defects: string[]
+}
+
+export function resolveImInboundTrajectory(root: string, accountId: string, fromUserId: string): ImInboundRouteResolution {
+  const scan = readAccountBindings(root, 'im')
+  const defects = [...scan.defects]
+  const lookup = lookupAccountBinding(scan.bindings, accountId)
+  if (lookup.kind === 'conflict') {
+    defects.push(
+      `account "${accountId}" is bound by ${lookup.bindings.length} trajectories (${lookup.bindings.map((b) => b.dirName).join(', ')}) — 1:1 binding violated, message not delivered`,
+    )
+    return { trajectory: null, source: 'conflict', defects }
+  }
+  if (lookup.kind === 'unique') return { trajectory: lookup.binding.code, source: 'binding', defects }
+  let settings: ImSettings
+  try {
+    settings = readImSettings(root)
+  } catch {
+    return { trajectory: null, source: 'none', defects }
+  }
+  const target = matchWeixinRoute(settings.routes ?? [], fromUserId)
+  return target ? { trajectory: target, source: 'routes', defects } : { trajectory: null, source: 'none', defects }
+}
+
+/** 这条轨迹（按编码）在绑定文件里声明的账号；没有绑定文件 ⇒ null。 */
+export function imAccountBindingForTrajectory(root: string, code: string): AccountBinding | null {
+  const wanted = code.trim()
+  if (wanted === '') return null
+  const { bindings } = readAccountBindings(root, 'im')
+  return bindings.find((b) => b.code === wanted) ?? null
+}
+
+/** 出站记录用：某账号绑定到的轨迹编码（唯一绑定）；无绑定/冲突 ⇒ null。 */
+export function imBindingTrajectoryOfAccount(root: string, accountId: string): string | null {
+  const lookup = lookupAccountBinding(readAccountBindings(root, 'im').bindings, accountId)
+  return lookup.kind === 'unique' ? lookup.binding.code : null
+}
+
+/** 出站记录用：先看账号绑定，再回退旧表（按对端用户）；都没有 ⇒ ''。 */
+export function imTrajectoryForOutbound(root: string, accountId: string | undefined, userId: string): string {
+  const bound = accountId ? imBindingTrajectoryOfAccount(root, accountId) : null
+  if (bound !== null) return bound
+  try {
+    return matchWeixinRoute(readImSettings(root).routes ?? [], userId) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export interface ImBindingRow {
+  dirName: string
+  trajectory: string
+  accountId: string
+  accountExists: boolean
+}
+
+/**
+ * 面板/status 用的绑定清单（`channel` 省略 = 全部）。
+ * 只回存在性读数（`accountExists`），不连网、不动配置。
+ */
+export function listImBindingRows(root: string, channel?: string): ImBindingRow[] {
+  const settings = readImSettings(root)
+  const accounts = new Map((settings.accounts ?? []).map((a) => [a.accountId, a]))
+  const { bindings } = readAccountBindings(root, 'im')
+  const out: ImBindingRow[] = []
+  for (const b of bindings) {
+    const acc = accounts.get(b.accountId)
+    if (channel !== undefined && acc !== undefined && (acc.channel ?? 'weixin') !== channel) continue
+    out.push({
+      dirName: b.dirName,
+      trajectory: b.code,
+      accountId: b.accountId,
+      accountExists: acc !== undefined,
+    })
+  }
+  return out
 }
 
 /**

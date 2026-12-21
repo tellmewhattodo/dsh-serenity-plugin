@@ -358,9 +358,9 @@ export function registerWeixinOutputGuard(ctx: Context): void {
         // 不打回，但**必须出声**（D186：可以拒绝，但不许不出声；出声必须指名哪一半）
         console.warn(
           `[serenity-hooks] ✗ im 输出闸门：session=${sessionId} role=${session.role} `
-          + `**没有 im-bridge 发送权**（该轨迹不在本 CCC 的 IM 路由表 im.routes 里）⇒ **不打回**。`
-          + `本轮 agent 若想说话也无路可走 —— 请把该轨迹编码加进 .opencode/serenity.json 的 im.routes，`
-          + `或让它把话交给已被点名的接线轨迹。`,
+          + `**没有 im-bridge 发送权**（该轨迹既没有 im-account 绑定文件，也未出现在本 CCC 的 IM 路由表 im.routes 里）⇒ **不打回**。`
+          + `本轮 agent 若想说话也无路可走 —— 请在轨迹目录写 im-account（一行账号 id，如 wechat-1），`
+          + `或让它把话交给已接线的轨迹。`,
         )
         rebukeCounts.delete(sessionId)
         return

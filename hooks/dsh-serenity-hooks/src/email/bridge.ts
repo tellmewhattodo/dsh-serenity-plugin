@@ -16,6 +16,7 @@ import { ImapClient, type ImapFetchResult } from './imap.js'
 import { SmtpClient } from './smtp.js'
 import { parseAddress, parseMessage, parseHeaders, splitHeadersBody, decodeHeaderValue } from './mime.js'
 import { readCccEmailSettings, matchFromPattern } from './route.js'
+import { readAccountBindings, bindingForTrajectoryCode } from '../trajectory/account-binding.js'
 import {
   appendJournal,
   loadEmailState,
@@ -463,6 +464,14 @@ function doStatus(root: string, deps: EmailBridgeDeps, settings: EmailSettings, 
     ...r,
     targetExists: findDirNameByCode(root, r.trajectory) !== null,
   }))
+  const scan = readAccountBindings(root, 'email')
+  const bindings = scan.bindings.map((b) => ({
+    trajectory: b.code,
+    dirName: b.dirName,
+    accountId: b.accountId,
+    accountExists: settings.accounts.some((a) => a.accountId === b.accountId),
+    targetExists: findDirNameByCode(root, b.code) !== null,
+  }))
   const cursors: Record<string, unknown> = {}
   for (const a of settings.accounts) {
     const st = state.accounts[a.accountId]
@@ -478,6 +487,8 @@ function doStatus(root: string, deps: EmailBridgeDeps, settings: EmailSettings, 
       cccName,
       accounts,
       routes,
+      bindings,
+      defects: scan.defects,
       subscriptions: settings.subscriptions.length,
       cursors,
     },
@@ -487,6 +498,12 @@ function doStatus(root: string, deps: EmailBridgeDeps, settings: EmailSettings, 
 function doContacts(root: string, deps: EmailBridgeDeps, settings: EmailSettings, state: EmailState, statePath: string): EmailBridgeResult {
   const cccName = cccNameOf(root, deps)
   const routes = readCccEmailSettings(root).routes
+  // 账号 → 绑定轨迹（`<轨迹目录>/email-account`）；同一账号多绑时记 null（冲突不任选）
+  const bindingsByAccount = new Map<string, string | null>()
+  for (const b of readAccountBindings(root, 'email').bindings) {
+    const prev = bindingsByAccount.get(b.accountId)
+    bindingsByAccount.set(b.accountId, prev === undefined ? b.code : null)
+  }
   const routeForPeer = (peer: string): string | null => {
     for (const r of routes) {
       if (r.from && matchFromPattern(r.from, peer)) return r.trajectory
@@ -504,14 +521,24 @@ function doContacts(root: string, deps: EmailBridgeDeps, settings: EmailSettings
     cur.messages += 1
     contacts.set(key, cur)
   }
-  const list = [...contacts.values()].map((c) => ({
-    peer: c.peer,
-    accountIds: [...c.accountIds],
-    route: routeForPeer(c.peer),
-    firstSeen: new Date(c.firstSeen).toISOString(),
-    lastSeen: new Date(c.lastSeen).toISOString(),
-    messages: c.messages,
-  }))
+  const list = [...contacts.values()].map((c) => {
+    const accountIds = [...c.accountIds]
+    let bound: string | null = null
+    for (const id of accountIds) {
+      if (bindingsByAccount.has(id) && bindingsByAccount.get(id) !== null) {
+        bound = bindingsByAccount.get(id)!
+        break
+      }
+    }
+    return {
+      peer: c.peer,
+      accountIds,
+      route: bound !== null ? bound : routeForPeer(c.peer),
+      firstSeen: new Date(c.firstSeen).toISOString(),
+      lastSeen: new Date(c.lastSeen).toISOString(),
+      messages: c.messages,
+    }
+  })
   const seen = new Set(contacts.keys())
   const unrouted = list.filter((c) => c.route === null).map((c) => c.peer)
   const orphanRoutes = routes
@@ -551,12 +578,18 @@ export async function runEmailBridge(
   }
 }
 
-/** 轨迹级可见性判据（同 im-bridge）：本 CCC email.enabled 且该轨迹出现在 email.routes[].trajectory */
+/** 轨迹级可见性判据（同 im-bridge）：本 CCC email.enabled 且该轨迹有绑定文件（账号存在）或出现在旧 email.routes[].trajectory */
 export function isEmailWiredTrajectory(root: string, trajectoryCode: string | null | undefined): boolean {
   if (typeof trajectoryCode !== 'string' || trajectoryCode.trim() === '') return false
   const settings = readCccEmailSettings(root)
   if (!settings.enabled) return false
   const wanted = trajectoryCode.trim()
+  const binding = bindingForTrajectoryCode(root, wanted, 'email')
+  if (binding !== null) {
+    const global = readSimpleSettings().email
+    const acc = global.accounts.find((a) => a.accountId === binding.accountId)
+    if (acc !== undefined && acc.enabled !== false) return true
+  }
   return settings.routes.some((r) => r.trajectory === wanted)
 }
 

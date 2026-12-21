@@ -22,7 +22,7 @@
  */
 import { readStore } from '../tools/localstore/service.js'
 import {
-  readQqCredential, readWeixinSettings, weixinSessionIdForTrajectory, matchWeixinRoute, sanitizeFileName,
+  readQqCredential, readWeixinSettings, weixinSessionIdForTrajectory, imTrajectoryForOutbound, listImBindingRows, sanitizeFileName,
 } from './route.js'
 import { weixinBridgeStatus } from './bridge.js'
 import { markdownToPlainText } from './ilink.js'
@@ -205,7 +205,7 @@ export const qqChannel: ImChannel = {
 
     // 记录用的会话 id / 轨迹编码：与该用户平时对话同一条轨迹
     const settings = readWeixinSettings(input.root)
-    const trajectory = matchWeixinRoute(settings.routes ?? [], input.userId) ?? ''
+    const trajectory = imTrajectoryForOutbound(input.root, account.accountId, input.userId)
     const sessionId = weixinSessionIdForTrajectory(
       trajectory !== '' ? trajectory : sanitizeFileName(input.userId) || 'unknown',
     )
@@ -267,9 +267,17 @@ export const qqChannel: ImChannel = {
       role: route.trajectory,
       targetExists: trajectoryDirExists(root, route.trajectory),
     }))
+    const bindings: ImJson[] = listImBindingRows(root, 'qq').map((b) => ({
+      trajectory: b.trajectory,
+      dirName: b.dirName,
+      accountId: b.accountId,
+      targetExists: trajectoryDirExists(root, b.trajectory),
+      accountExists: b.accountExists,
+    }))
     return {
       enabled: settings.enabled === true,
       routes,
+      bindings,
       accounts,
     }
   },

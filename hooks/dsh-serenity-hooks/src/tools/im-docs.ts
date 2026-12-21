@@ -43,9 +43,21 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ⚠️ 渠道不一定支持全部动作（未实现的动作会如实返回 \`ACTION_UNSUPPORTED\`）。
 **如实返回"不支持"比假装支持好**——后者会得到一条"发出去但对方收不到"的静默故障。
 
-## 三、🔴 配路由：先 \`contacts\`，再写，再 \`status\` 自检
+## 三、🔴 配路由：在轨迹目录写 \`im-account\` 绑定文件（账号 1:1）
 
-路由的形状（\`.opencode/serenity.json\` 的 \`im.routes\`）：
+**新形态（推荐，文件即配置）**：在轨迹目录放一个 \`im-account\` 文件，第一行有效内容写**账号 id**
+（如 \`wechat-1\` / \`qq-1\`——\`status\` 的 \`accounts[].accountId\`）：
+
+    AGENT_SESSIONS/<轨迹目录>/im-account
+
+    wechat-1
+
+- 空行与 \`#\` 开头的行跳过；第一条有效行 = 账号 id；多写有效行会被告警（只认第一条）。
+- 一个账号至多绑一条轨迹（1:1）；多条轨迹写同一账号 ⇒ 冲突：响亮报错、**不投递**。
+- 生效后：该账号收到的消息投给这条轨迹；这条轨迹也能运行 \`im-bridge\`（不再需要写任何路由表）。
+- 改完无需重启（每轮重读）。
+
+**旧形态（向前兼容）**：\`.opencode/serenity.json\` 的 \`im.routes\`（user → trajectory）在没有账号绑定文件时仍然生效：
 
 \`\`\`json
 {
@@ -72,6 +84,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ### 那个 \`user\` id 从哪里来 —— 这是本节存在的原因
 
 **你不知道对方 id，而它也不在任何配置文件里。** 它只出现在聊天记录中。
+（用 \`im-account\` 绑定文件时不需要它；只有走旧 \`im.routes\` 时才会用到。）
 ⇒ 在 \`serenity_bash\` 里运行 \`im-bridge <渠道> contacts\`（微信 \`weixin\` ／ QQ \`qq\`），它会给出：
 
 \`\`\`json
@@ -97,10 +110,12 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 ### 写完怎么自检
 
-\`im-bridge weixin status\` 的 \`routes[]\` 每条都带 **\`targetExists\`**：
+\`im-bridge weixin status\` 的 \`bindings[]\`（绑定文件）与 \`routes[]\`（旧路由表）每条都带 **\`targetExists\`**，
+绑定行还带 \`accountExists\`：
 
-- \`true\` ⇒ 该轨迹目录真实存在，路由**有机会**生效
-- \`false\` ⇒ **轨迹编码写错了**（或那条轨迹已被归档/删除）
+- \`targetExists: true\` ⇒ 该轨迹目录真实存在，路由**有机会**生效
+- \`targetExists: false\` ⇒ **轨迹编码写错了**（或那条轨迹已被归档/删除）
+- \`accountExists: false\` ⇒ 绑定的账号 id 在当前账号表里不存在（拼错或账号已被移除）
 
 🔴 这一格是"配了不生效"的**唯一机械信号**：写错一个编码**不会有任何报错**，
 消息进来找不到目标就静默不投递，你只会看到"没回音"。
@@ -143,7 +158,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
     trajectory create --id <code> --desc <desc> [--name <显示名>] [--goal <一句话目标>]
 
-- \`--id\` 就是**轨迹编码**，后面 \`im.routes[].trajectory\` 写的就是它：\`[A-Za-z0-9._-]\`、≤64、不以中文/\`--\` 开头、不能与活跃轨迹重码。
+- \`--id\` 就是**轨迹编码**，旧路由表 \`im.routes[].trajectory\` 写的就是它（绑定文件按目录定位，不用写编码）：\`[A-Za-z0-9._-]\`、≤64、不以中文/\`--\` 开头、不能与活跃轨迹重码。
 - 例：\`trajectory create --id im-wired --desc im-bridge --name "IM 桥接线" --goal "承接 IM 消息并用 im-bridge 回复"\`
 - 生成目录 \`AGENT_SESSIONS/<YYYY-MM-DD>--<code>--<desc>/\`，内含 \`SESSION.md\`。
 - 当前会话**没有绑定任何轨迹**时，create 会自动激活这条新轨迹；当前已绑定别的轨迹时只建不抢——用 \`trajectory use <code>\` 切过去，或 \`trajectory send-now --target <code> --message "<话>"\` 先让它跑一轮。
@@ -167,9 +182,17 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 普通轨迹不需要 \`trajectory.json\`；若这条轨迹要做成「轨迹约束」（有 \`trajectory.json\`），其 \`tools\` 白名单里**必须包含 \`serenity_bash\`**，且 \`commands\` 白名单（若收窄）必须包含 \`im-bridge\`（或具体动作）；否则路由点名了它也会被拒（见 \`admin config docs trajectory-constraint\` / \`trajectory-self\`）。
 
-### 第 3 步：把路由写进 \`.opencode/serenity.json\`
+### 第 3 步：在轨迹目录写绑定文件 \`im-account\`
 
-用文件编辑工具**读→改→写**该文件（保留同段其它键），在 \`im.routes\` 里加一行：
+在 \`AGENT_SESSIONS/<轨迹目录>/\` 下新建 \`im-account\`，一行写账号 id：
+
+    qq-1
+
+- 账号 id = \`.opencode/serenity.json\` 的 \`im.accounts[].accountId\`（\`im-bridge <渠道> status\` 的 \`accounts[].accountId\` 同源）。
+- 1:1：一个账号只绑一条轨迹；多条轨迹绑同一账号 ⇒ 冲突、不投递。
+- 账户本身怎么加（凭据/开关）仍由人做（第 0 步）。
+
+旧做法（向前兼容，仍可用）：用文件编辑工具**读→改→写** \`.opencode/serenity.json\`（保留同段其它键），在 \`im.routes\` 里加一行：
 
     { "im": {
         "enabled": true,
@@ -191,17 +214,17 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 1. 让**这条新轨迹**进入一轮（\`trajectory use <code>\`，或 \`trajectory send-now --target <code> --message "自检"\`，或等第一条入站消息——入站会自动为它建载体并投递）。
 2. 在它里面运行 \`im-bridge <weixin|qq> status\`：
-   - \`routes[]\` 里你那行 \`targetExists: true\`（\`false\` = 轨迹编码写错）
+   - \`bindings[]\`（或旧 \`routes[]\`）里你那行 \`targetExists: true\`（\`false\` = 轨迹编码写错）；\`accountExists: true\`
    - \`enabled: true\`，\`accounts[]\` 里有启用且已绑定的账号
 3. 出站测试：\`im-bridge <渠道> send --user "<id|别名>" --text "在线测试"\` 成功返回 = 出站通；让对方发一条消息 = 入站通；新轨迹按章程回一条 = 闭环。
 
-⚠️ \`im-bridge\` 命令是**轨迹级受限**的：只有 \`routes[].trajectory\` 里被点名的轨迹才能运行它（否则 \`COMMAND_DENIED\`）。当前轨迹没被点名不是故障；在路由里点名它，或切到被点名的轨迹里自检。
+⚠️ \`im-bridge\` 命令是**轨迹级受限**的：只有写了 \`im-account\` 绑定文件（或旧 \`im.routes[].trajectory\` 点名）的轨迹才能运行它（否则 \`COMMAND_DENIED\`）。当前轨迹没被点名不是故障；写绑定文件，或切到已接线的轨迹里自检。
 
 排"收到了但没人回"：看目标轨迹的 PROMPT.md 是否要求调 \`im-bridge\`；看 \`status\` 的 \`accounts[].lastError\`；看 \`AGENT_SESSIONS/_im-logs/<channel>/\`（需配 \`im.hook\`）。
 
 ### 第 5 步：常见坑
 
-- 只建了轨迹没写路由 ⇒ 入站未命中不投递，轨迹也跑不了 \`im-bridge\`。
+- 只建了轨迹没写绑定文件/路由 ⇒ 入站未命中不投递，轨迹也跑不了 \`im-bridge\`。
 - 路由 \`user\` 写的是 QQ 号 / 微信号 / 别名 ⇒ 不会命中（必须是渠道对端 id，或 \`*\`）。
 - \`im.enabled\` 忘开 / 账号没绑凭据 ⇒ 桥不起，消息收不到。
 - 轨迹约束的 \`tools\` 白名单漏了 \`serenity_bash\`／\`commands\` 白名单漏了 \`im-bridge\` ⇒ 即使路由点名了也无法运行。

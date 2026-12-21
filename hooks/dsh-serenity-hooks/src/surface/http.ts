@@ -1173,11 +1173,23 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
               bound: imCredentialBound(chk.root, a.accountId, channel),
             }
           })
+          const { listImBindingRows } = await import('../im/route.js')
+          const { findDirNameByCode } = await import('../trajectory/policy/profile.js')
+          const bindings = listImBindingRows(chk.root).map((b) => {
+            let targetExists = false
+            try {
+              targetExists = findDirNameByCode(chk.root, b.trajectory) !== null
+            } catch {
+              targetExists = false
+            }
+            return { ...b, targetExists }
+          })
           sendJson(res, 200, {
             enabled: settings.enabled === true,
             botType: settings.botType ?? undefined,
             accounts,
             routes: settings.routes ?? [],
+            bindings,
             bridge: bridge?.accounts ?? [],
           })
           return
@@ -1354,9 +1366,23 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           const { emailPollerStatus } = await import('../email/poller.js')
           const { findDirNameByCode } = await import('../trajectory/policy/profile.js')
           const { readCccName } = await import('../kernel/ccc.js')
+          const { readAccountBindings } = await import('../trajectory/account-binding.js')
           const global = readSimpleSettings().email
           const ccc = readCccEmailSettings(chk.root)
           const name = readCccName(chk.root)
+          const bindings = readAccountBindings(chk.root, 'email').bindings.map((b) => ({
+            trajectory: b.code,
+            dirName: b.dirName,
+            accountId: b.accountId,
+            accountExists: global.accounts.some((a) => a.accountId === b.accountId),
+            targetExists: (() => {
+              try {
+                return findDirNameByCode(chk.root, b.code) !== null
+              } catch {
+                return false
+              }
+            })(),
+          }))
           sendJson(res, 200, {
             global: { enabled: global.enabled, pollIntervalSec: global.pollIntervalSec },
             accounts: global.accounts.map((a) => ({
@@ -1372,6 +1398,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             ccc: {
               enabled: ccc.enabled,
               hook: ccc.hook ?? null,
+              bindings,
               routes: ccc.routes.map((r) => ({
                 ...r,
                 targetExists: (() => {
@@ -1405,31 +1432,41 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         }
         const root = chk.root
         if (body.action === 'save-ccc') {
-          const rawRoutes = Array.isArray(body.routes) ? body.routes : []
-          const routes: Array<{ account?: string; from?: string; to?: string; subject?: string; trajectory: string }> = []
-          for (const r of rawRoutes) {
-            const trajectory = typeof r?.trajectory === 'string' ? r.trajectory.trim() : ''
-            if (trajectory === '') {
-              sendJson(res, 400, { error: 'each email route needs a non-empty trajectory' })
+          const { readCccEmailSettings, saveCccEmailSettings } = await import('../email/route.js')
+          const existing = readCccEmailSettings(root)
+          // 面板不再编辑路由表（改用轨迹目录 `email-account` 绑定文件）；
+          // body.routes **未提供 = 保留旧 routes**（向前兼容，⛔ 不能当成 [] 抹掉存量配置）。
+          let routes = existing.routes
+          if (body.routes !== undefined) {
+            if (!Array.isArray(body.routes)) {
+              sendJson(res, 400, { error: 'invalid routes (expected array)' })
               return
             }
-            const route: { account?: string; from?: string; to?: string; subject?: string; trajectory: string } = { trajectory }
-            for (const key of ['account', 'from', 'to', 'subject'] as const) {
-              if (typeof r?.[key] === 'string' && (r[key] as string).trim() !== '') route[key] = (r[key] as string).trim()
+            const parsed: Array<{ account?: string; from?: string; to?: string; subject?: string; trajectory: string }> = []
+            for (const r of body.routes) {
+              const trajectory = typeof r?.trajectory === 'string' ? r.trajectory.trim() : ''
+              if (trajectory === '') {
+                sendJson(res, 400, { error: 'each email route needs a non-empty trajectory' })
+                return
+              }
+              const route: { account?: string; from?: string; to?: string; subject?: string; trajectory: string } = { trajectory }
+              for (const key of ['account', 'from', 'to', 'subject'] as const) {
+                if (typeof r?.[key] === 'string' && (r[key] as string).trim() !== '') route[key] = (r[key] as string).trim()
+              }
+              if (route.account === undefined && route.from === undefined && route.to === undefined && route.subject === undefined) {
+                sendJson(res, 400, { error: 'each email route needs at least one match condition (account/from/to/subject)' })
+                return
+              }
+              const { findDirNameByCode } = await import('../trajectory/policy/profile.js')
+              if (findDirNameByCode(root, trajectory) === null) {
+                sendJson(res, 400, { error: `unknown trajectory: ${trajectory} (no such trajectory code in ${root})` })
+                return
+              }
+              parsed.push(route)
             }
-            if (route.account === undefined && route.from === undefined && route.to === undefined && route.subject === undefined) {
-              sendJson(res, 400, { error: 'each email route needs at least one match condition (account/from/to/subject)' })
-              return
-            }
-            const { findDirNameByCode } = await import('../trajectory/policy/profile.js')
-            if (findDirNameByCode(root, trajectory) === null) {
-              sendJson(res, 400, { error: `unknown trajectory: ${trajectory} (no such trajectory code in ${root})` })
-              return
-            }
-            routes.push(route)
+            routes = parsed
           }
           const hook = typeof body.hook === 'string' && body.hook.trim() !== '' ? body.hook.trim() : undefined
-          const { saveCccEmailSettings } = await import('../email/route.js')
           saveCccEmailSettings(root, { enabled: body.enabled === true, routes, ...(hook ? { hook } : {}) })
           sendJson(res, 200, { saved: routes.length, enabled: body.enabled === true })
           return

@@ -36,7 +36,7 @@ import {
 } from './inbound.js'
 // 机器级配置的**唯一读取入口**（P0-1 起 `humanChannel` 随它一起出）⇒ 天然热生效（方案 Q8）
 import { readSimpleSettings, type HumanChannelSettings } from '../surface/settings.js'
-import { readWeixinSettings, readWeixinCredential, readQqCredential, weixinSessionIdForTrajectory, matchWeixinRoute, extractWeixinText, hasVoiceItem, extractWeixinMedia, sanitizeFileName, type WeixinAccountCredential } from './route.js'
+import { readWeixinSettings, readWeixinCredential, readQqCredential, weixinSessionIdForTrajectory, imTrajectoryForOutbound, extractWeixinText, hasVoiceItem, extractWeixinMedia, sanitizeFileName, type WeixinAccountCredential } from './route.js'
 import { getUpdates, sendTextMessage, getConfig, sendTyping, TypingStatus, downloadMedia, sniffImageExt, markdownToPlainText, type WeixinMessage } from './ilink.js'
 import { getTrajectoryAgent, askTrajectory, workspaceCognitiveTrajectoryLine, ensureWorkspacePromptSection, trajectoryWorkspaceMdPath } from '../trajectory/session.js'
 import { noteManualOutputSession, forgetManualOutputSession, clearSentThisTurn, hasSentThisTurn, isWeixinOutputGuardActive } from './guard.js'
@@ -658,7 +658,7 @@ export async function sendProactiveText(input: ProactiveSendInput): Promise<Proa
 
   // 记录用的会话 id：按**该用户当前路由到的轨迹**派生（与真实对话同一条轨迹，
   // 记录里能直接按会话串联）。无路由 ⇒ 用用户标识兜底（仍可串联，只是没有轨迹语义）。
-  const trajectory = matchWeixinRoute(settings.routes ?? [], toUserId) ?? ''
+  const trajectory = imTrajectoryForOutbound(root, accountId, toUserId)
   const sessionId = weixinSessionIdForTrajectory(trajectory !== '' ? trajectory : sanitizeFileName(toUserId) || 'unknown')
   /**
    * 🔴 **带上最近一次的 `context_token`**（2026-10-21，协议规范 §5.10/§6.4）。

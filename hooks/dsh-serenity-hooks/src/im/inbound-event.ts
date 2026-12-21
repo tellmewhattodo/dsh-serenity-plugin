@@ -36,7 +36,7 @@ import { join, relative } from 'node:path'
 import { appendHumanChannelAudit, planInboundRoute, type InboundRoutePlan } from './inbound.js'
 import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint } from './marker.js'
 import { readSimpleSettings } from '../surface/settings.js'
-import { readWeixinSettings, weixinSessionIdForTrajectory, matchWeixinRoute, sanitizeFileName, weixinInboundDir } from './route.js'
+import { readWeixinSettings, weixinSessionIdForTrajectory, resolveImInboundTrajectory, sanitizeFileName, weixinInboundDir } from './route.js'
 import { sniffImageExt, sniffVideoExt, markdownToPlainText } from './ilink.js'
 import { readTrajectoryConstraintByCode, findDirNameByCode, type TrajectoryConstraint } from '../trajectory/policy/profile.js'
 import { listBoundSessionIds } from '../trajectory/bound.js'
@@ -391,7 +391,13 @@ export async function handleInboundEvent(
     resolved = preset.target // 机器级模式：目标已解析（且**不看本 CCC 的 enabled**）
   } else {
     if (!settings.enabled) return
-    const cccTarget = matchWeixinRoute(settings.routes ?? [], fromUserId)
+    const routeRes = resolveImInboundTrajectory(root, accountId, fromUserId)
+    for (const d of routeRes.defects) console.warn(`[serenity-hooks] im binding defect: ${d}`)
+    if (routeRes.source === 'conflict') {
+      console.error(`[serenity-hooks] ✗ im route conflict for account=${accountId} user=${fromUserId} — 不投递（多轨迹绑同一账号）`)
+      return
+    }
+    const cccTarget = routeRes.trajectory
     resolved = await resolveInboundTarget(ctx, {
       account: accountId,
       user: fromUserId,

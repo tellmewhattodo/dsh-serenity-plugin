@@ -15,7 +15,7 @@
  * **CCC 级配置**（S142 用户拍板：dsh 一个进程含多个 CCC，每个 CCC 独立对接 IM 桥）：
  * - 顶部 **CCC 选择器**（数据源 /serenity/cccs——listCccs 复用）——显式选择配置目标，
  *   不隐式依赖"当前活跃会话"（WebUI 顶层全局，IM 桥是配置写入必须显式）
- * - 选中 CCC 后：总开关 / 账号列表 / 路由表（user → 轨迹编码）
+ * - 选中 CCC 后：总开关 / 账号列表 / 轨迹绑定（只读；绑定由轨迹目录里的 `im-account` 文件决定）
  * - 扫码绑定（**微信专用**）：POST login-start → qrcode-generator 生成二维码 SVG
  *
  * 全部端点带显式 ccc 参数 + x-serenity-ui 头（服务端校验）。
@@ -42,6 +42,7 @@ interface ImStatusWire {
   /** `channel` 是账号实现名（`weixin` / `qq` …）；缺省 ⇒ 后端按 `weixin` 归一 */
   accounts: Array<{ accountId: string; name?: string; enabled: boolean; bound: boolean; channel?: string }>
   routes: Array<{ user: string; role: string }>
+  bindings?: Array<{ trajectory: string; dirName: string; accountId: string; targetExists: boolean; accountExists: boolean }>
   bridge: Array<{ accountId: string; lastPollAt: number; lastError?: string }>
 }
 
@@ -75,9 +76,6 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
   const [loginKey, setLoginKey] = useState<string>('')
   const [loginError, setLoginError] = useState<string | null>(null)
   const [loginNotice, setLoginNotice] = useState<string | null>(null)
-
-  // 路由编辑（草稿）
-  const [routesDraft, setRoutesDraft] = useState<string>('')
 
   // QQ 凭据表单
   const [qqAppId, setQqAppId] = useState<string>('')
@@ -124,7 +122,6 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
         const body = (await res.json()) as ImStatusWire
         if (!alive) return
         setStatus(body)
-        setRoutesDraft(JSON.stringify(body.routes ?? [], null, 2))
       } catch {
         /* 静默 */
       }
@@ -209,37 +206,6 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
       })
       if (!res.ok) return
       // 刷新状态
-      const sres = await fetch(`/serenity/weixin?ccc=${encodeURIComponent(selectedRoot)}`, { headers: { accept: 'application/json', 'x-serenity-ui': '1' } })
-      const sbody = (await sres.json().catch(() => null)) as ImStatusWire | null
-      if (sbody) setStatus(sbody)
-    } catch {
-      /* 静默 */
-    }
-  }
-
-  const saveRoutes = async (): Promise<void> => {
-    if (!selectedRoot) return
-    let routes: Array<{ user: string; role: string }>
-    try {
-      routes = JSON.parse(routesDraft) as Array<{ user: string; role: string }>
-      if (!Array.isArray(routes) || routes.some((r) => typeof r?.user !== 'string' || typeof r?.role !== 'string')) throw new Error('bad')
-    } catch {
-      setLoadError('路由表 JSON 格式错误（期望 [{user, role}, ...]）')
-      return
-    }
-    try {
-      const res = await fetch('/serenity/weixin', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-serenity-ui': '1' },
-        body: JSON.stringify({ action: 'save-routes', ccc: selectedRoot, routes }),
-      })
-      const body = (await res.json().catch(() => null)) as { error?: string } | null
-      if (!res.ok) {
-        setLoadError(body?.error ?? `HTTP ${res.status}`)
-        return
-      }
-      setLoadError(null)
-      // 刷新
       const sres = await fetch(`/serenity/weixin?ccc=${encodeURIComponent(selectedRoot)}`, { headers: { accept: 'application/json', 'x-serenity-ui': '1' } })
       const sbody = (await sres.json().catch(() => null)) as ImStatusWire | null
       if (sbody) setStatus(sbody)
@@ -512,26 +478,28 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
             </li>
           )}
 
-          {/* 路由表（JSON 编辑；v1.27.5 紧凑化：textarea 默认 3 行） */}
+          {/* 轨迹绑定（只读；绑定 = 轨迹目录里的 im-account 文件，一行账号 id） */}
           <li>
             <div className="ss-rowCard">
               <div className="ss-rowText">
-                <span className="ss-rowName">路由表</span>
-                <span className="ss-rowDesc">IM 用户 → 轨迹编码（* = 通配）</span>
+                <span className="ss-rowName">轨迹绑定（im-account 文件）</span>
+                <span className="ss-rowDesc">
+                  在轨迹目录写一行账号 id 的 im-account 文件即完成绑定（账号 1:1）；此处只读列出。
+                  {(status.bindings ?? []).length === 0 ? ' 当前无绑定文件' : ''}
+                </span>
               </div>
-              <div className="ss-rowControl">
-                <button type="button" className="ss-loginBtn" onClick={() => void saveRoutes()}>保存路由</button>
-              </div>
+              <div className="ss-rowControl" />
             </div>
-            <textarea
-              className="ss-routesEditor"
-              rows={3}
-              value={routesDraft}
-              onChange={(e) => setRoutesDraft(e.target.value)}
-            />
-            <p className="ss-rowDesc">
-              {'[{"user":"<渠道用户ID>","trajectory":"<轨迹编码>"}]；* 通配；编码 = 目录名 YYYY-MM-DD--<编码> 的编码段；未命中不回复'}
-            </p>
+            {(status.bindings ?? []).map((b) => (
+              <p key={`${b.dirName}:${b.accountId}`} className="ss-rowDesc">
+                {`${b.trajectory} ← ${b.accountId}${b.accountExists ? '' : '（账号不存在）'}${b.targetExists ? '' : '（轨迹目录不存在）'}`}
+              </p>
+            ))}
+            {status.routes.length > 0 && (
+              <p className="ss-rowDesc">
+                {`旧路由表（向前兼容，仍生效）：${status.routes.length} 行`}
+              </p>
+            )}
           </li>
         </>
       )}

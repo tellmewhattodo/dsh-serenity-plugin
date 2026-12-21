@@ -138,7 +138,7 @@ async function deliverMessage(
   decision: EmailRouteDecision,
   cccs: Array<{ name: string; root: string }>,
 ): Promise<{ outcome: 'delivered' | 'target-missing' | 'failed'; ccc?: string; trajectory?: string; sessionId?: string; error?: string }> {
-  if (decision.kind !== 'machine' && decision.kind !== 'ccc') return { outcome: 'failed', error: 'not a delivery decision' }
+  if (decision.kind !== 'machine' && decision.kind !== 'ccc' && decision.kind !== 'binding') return { outcome: 'failed', error: 'not a delivery decision' }
   const target = decision.target
   const ccc = resolveCccByAlias(target.ccc, cccs)
   if (!ccc) return { outcome: 'target-missing', ccc: target.ccc, trajectory: target.trajectory, error: `target CCC "${target.ccc}" not found` }

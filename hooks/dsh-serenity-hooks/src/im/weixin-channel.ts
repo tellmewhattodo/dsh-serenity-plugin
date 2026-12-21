@@ -12,7 +12,7 @@
  */
 
 import { readStore } from '../tools/localstore/service.js'
-import { readWeixinSettings, weixinSessionIdForTrajectory, matchWeixinRoute, sanitizeFileName } from './route.js'
+import { readWeixinSettings, weixinSessionIdForTrajectory, imTrajectoryForOutbound, listImBindingRows, sanitizeFileName } from './route.js'
 import { findDirNameByCode } from '../trajectory/policy/profile.js'
 import { sendProactiveText, weixinBridgeStatus, resolveWeixinAccount } from './bridge.js'
 import { sendFileMessage, sendTextMessage } from './ilink.js'
@@ -141,8 +141,8 @@ export const weixinChannel: ImChannel = {
     }
     // 记录（与对话回复同源；source=proactive + file 元数据——CCC 侧只读勿改）
     if (settings.hook) {
-      // 会话 id = 该用户当前路由到的**轨迹**（与真实对话同一条轨迹）
-      const trajectory = matchWeixinRoute(settings.routes ?? [], input.userId) ?? ''
+      // 会话 id = 该账号绑定的**轨迹**（先看轨迹目录绑定文件，再回退旧路由表）
+      const trajectory = imTrajectoryForOutbound(input.root, account.accountId, input.userId)
       void invokeWeixinHook(input.root, settings.hook, buildOutgoingHookEvent({
         cccRoot: input.root,
         // 本文件即 `weixin` 的实现 ⇒ 渠道是**已知常量**，不是从 accountId 名字猜的（D167）
@@ -194,12 +194,21 @@ export const weixinChannel: ImChannel = {
         targetExists: trajectoryDirExists(root, code),
       }
     })
+    // 新形态：轨迹目录里的 `im-account` 绑定（1:1）；`routes` 保留为旧配置回显（向前兼容）
+    const bindings: ImJson[] = listImBindingRows(root, 'weixin').map((b) => ({
+      trajectory: b.trajectory,
+      dirName: b.dirName,
+      accountId: b.accountId,
+      targetExists: trajectoryDirExists(root, b.trajectory),
+      accountExists: b.accountExists,
+    }))
     return {
       enabled: settings.enabled === true,
       // 🔴 2026-10-24（D238）：`autoReplyWithLastMessage` / `fallbackOnNoSend` 已整条退役，
       // 不再出现在 status 回显里（旧字段留着会让读的人以为还能配）。
       // 出站只有一条路：agent 自己调 im-bridge。
       routes,
+      bindings,
       accounts,
     }
   },

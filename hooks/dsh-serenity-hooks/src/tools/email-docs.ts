@@ -13,7 +13,8 @@ export const EMAIL_BRIDGE_GUIDE = `# 邮件桥（email-bridge）—— 怎么用
 ACC 持有标准邮箱协议（IMAP/SMTP）与全局账号；各 CCC 的轨迹只通过 \`serenity_bash\` 命令
 \`email-bridge\` 收发邮件。账号与凭据只在 **ACC 全局配置**（plugin Config 的 \`email\` 段），
 CCC 不配账号、不碰凭据。设置面板「全局设置 → 邮箱桥（ACC 全局）」直接配置全局账号与凭据；
-「按 CCC 设置 → 邮箱桥（本 CCC）」显示账号状态、可测试连接，并编辑本 CCC 的路由与 hook。
+「按 CCC 设置 → 邮箱桥（本 CCC）」显示账号状态、可测试连接，并编辑本 CCC 的开关与 hook。
+收件路由不在面板配置：**轨迹目录里的 \`email-account\` 绑定文件**（一行账号 id）就是路由。
 
 - 收件：ACC 按账号轮询 IMAP（默认 60s，只读 \`BODY.PEEK\`），解析后按路由投递到指定 CCC 的指定轨迹
 - 发件：轨迹主动运行 \`email-bridge send\`（桥**不会**替你自动回复）
@@ -28,7 +29,7 @@ CCC 不配账号、不碰凭据。设置面板「全局设置 → 邮箱桥（AC
 | \`read\` | 读一封邮件（纯文本正文＋附件清单） | \`<uid>\` \`--folder\` \`--full\` \`--save-attachments <relDir>\` \`--json\` \`--account\` |
 | \`search\` | 服务端 IMAP SEARCH | \`"<query>"\` \`--folder\` \`--account\` |
 | \`folders\` | 列文件夹 | \`--account\` |
-| \`status\` | 账号健康＋本 CCC 可用账号＋路由（含 \`targetExists\`）＋游标＋\`lastError\` | \`--json\` |
+| \`status\` | 账号健康＋本 CCC 可用账号＋绑定/路由（含 \`targetExists\`）＋游标＋\`lastError\` | \`--json\` |
 | \`contacts\` | 与本 CCC 有过邮件往来的地址（含 \`unrouted\` / \`orphanRoutes\` / \`sources\`） | \`--account\` |
 
 返回形状：成功 \`{ ok: true, action, detail }\`；失败 \`{ ok: false, code, error, remediation? }\`。
@@ -61,7 +62,20 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
 - \`allowCccs\`：账号级授权名单（CCC 名或绝对路径；缺省 \`["*"]\`）。不在名单内的 CCC 不能发、其路由也不命中该账号。
 - \`status\` 只回 \`bound\` 布尔，不回凭据值；凭据不进日志与错误文案。
 
-## 四、CCC 级路由与 hook（\`.opencode/serenity.json\` 的 \`email\` 段）
+## 四、收件路由：轨迹目录 \`email-account\` 绑定文件（账号 1:1）
+
+**新形态（推荐，文件即配置）**：在轨迹目录放 \`email-account\`，第一行有效内容写**邮箱账号 id**（如 \`qq-main\`）：
+
+    AGENT_SESSIONS/<轨迹目录>/email-account
+
+    qq-main
+
+- 空行与 \`#\` 开头的行跳过；第一条有效行 = 账号 id；多余的写行会被告警（只认第一条）。
+- 1:1：一个账号至多绑一条轨迹；多轨迹绑同一账号 ⇒ **冲突**：不投递、响亮日志、不推进游标。
+- 生效前提：本 CCC \`.opencode/serenity.json\` 的 \`email.enabled: true\` 且该账号 \`allowCccs\` 允许本 CCC。
+- 命中绑定文件即由绑定决定目标（优先于机器级 \`email.subscriptions\` 与旧 CCC 级 \`email.routes\`）。
+
+**旧形态（向前兼容）**：\`.opencode/serenity.json\` 的 \`email\` 段（\`routes\` 与 \`hook\`）在没有绑定文件时仍然生效：
 
     {
       "email": {
@@ -81,6 +95,7 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
 - 路由优先级：**机器级 \`email.subscriptions\` 优先**（配置顺序第一条命中即生效）→ CCC 级 routes
   按特异度打分（\`from\` 精确 4 / \`*@domain\` 2 / \`*\` 1；\`account\`/\`to\`/\`subject\` 每个 +1）。
   最高分多行且目标不同 ⇒ **冲突**：不投递、响亮日志、\`status\` 可见、不推进游标。
+- \`status\` 的 \`bindings[]\` 列出绑定文件（\`accountExists\` / \`targetExists\`），\`routes[]\` 列出旧路由表。
 - \`hook\`：相对 CCC 根的脚本路径；入站投递成功 / 出站发送成功后 spawn，事件 JSON 单行经 stdin 传入。
 
 ## 五、给本容器新建一条「邮件桥集成」轨迹（完整配方）
@@ -111,9 +126,16 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
        把 --body 换成回复内容即可。
     3. 桥不会替你转发最终文本：不发 = 对方收不到。
 
-### 第 3 步：把路由写进 \`.opencode/serenity.json\`
+### 第 3 步：在轨迹目录写绑定文件 \`email-account\`
 
-在 \`email.routes\` 里加一行（同时 \`email.enabled: true\`）：
+在 \`AGENT_SESSIONS/<轨迹目录>/\` 下新建 \`email-account\`，一行写邮箱账号 id（同时本 CCC \`email.enabled: true\`）：
+
+    qq-main
+
+- 账号 id = ACC 全局 \`email.accounts[].accountId\`（\`email-bridge status\` 的 \`accounts[].accountId\` 同源）。
+- 1:1：一个邮箱账号只绑一条轨迹；多条轨迹绑同一账号 ⇒ 冲突（不投递、不推进游标）。
+
+旧做法（向前兼容，仍可用）：在 \`email.routes\` 里加一行：
 
     { "email": {
         "enabled": true,
@@ -126,7 +148,7 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
 ### 第 4 步：验证（三步）
 
 1. 让这条新轨迹进入一轮（\`trajectory use <code>\` 或 \`trajectory send-now --target <code> --message "自检"\`）。
-2. 在它里面运行 \`email-bridge status\`：\`routes[]\` 里你那行 \`targetExists: true\`，\`enabled: true\`，账号 \`bound: true\`。
+2. 在它里面运行 \`email-bridge status\`：\`bindings[]\`（或旧 \`routes[]\`）里你那行 \`targetExists: true\`、\`accountExists: true\`，\`enabled: true\`，账号 \`bound: true\`。
 3. 出站测试：\`email-bridge send --to "<地址>" --subject "测试" --body "在线测试"\` 成功返回 = 出站通；
    让对方发一封 = 入站通；新轨迹按章程回一条 = 闭环。
 
@@ -164,13 +186,13 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
 | \`FILE_ESCAPE\` | 附件或保存目录跑出 CCC 根 | 用容器内相对路径 |
 | \`UID_NOT_FOUND\` | 该 UID 在文件夹里不存在 | 先 \`list\` 拿 UID |
 
-排「收到但没投递」：看 \`status\` 的 \`routes[].targetExists\`、\`email.routes\` 条件、\`allowCccs\`、
+排「收到但没投递」：看 \`status\` 的 \`bindings[]\`/\`routes[]\` 的 \`targetExists\`、\`email.routes\` 条件、\`allowCccs\`、
 ACC 日志里的 \`unrouted\`/\`conflict\`/\`target-missing\`；\`contacts\` 可看往来地址与 \`unrouted\`。
 
 ## 八、边界（明确不做）
 
 - ⛔ 跨 CCC 发送（只作用于本容器）
-- ⛔ Web 邮箱/通用邮件客户端 UI（面板只做账号与路由配置）
+- ⛔ Web 邮箱/通用邮件客户端 UI（面板只做账号、开关与 hook 配置；路由走轨迹目录绑定文件）
 - ⛔ 自动回复/兜底转发（出站只来自轨迹主动调用）
 - ⛔ 标记已读/删除/移动/归档（默认只读 \`BODY.PEEK\`；\`markRead\` 是账号级可选开关）
 - ⛔ PGP/S/MIME、Exchange/EWS、CalDAV、HTML 渲染（HTML 一律转纯文本）
