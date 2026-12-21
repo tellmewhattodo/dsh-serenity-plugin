@@ -283,7 +283,7 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
     expect(viewSource).toContain('sp-sbCmdSummaryFirst')
     expect(cssSource).toMatch(/\.sp-sbCmdSummary\s*\{[^}]*text-overflow:\s*ellipsis/)
     expect(cssSource).toMatch(/\.sp-sbCmdSummary\s*\{[^}]*white-space:\s*nowrap/)
-    expect(cssSource).toMatch(/\.sp-sbCmdSummaryFirst\s*\{[^}]*--dsw-alias-brand-primary/)
+    expect(cssSource).toMatch(/\.sp-sbCmdSummaryFirst\s*\{[^}]*--dsw-alias-state-business-primary/)
   })
 
   it('命令行拆分复用 commands-input（单真相源，不在 client 再写一份）', () => {
