@@ -11,8 +11,8 @@ export const EMAIL_BRIDGE_GUIDE = `# 邮件桥（email-bridge）—— 怎么用
 ## 一、它是什么
 
 ACC 持有标准邮箱协议（IMAP/SMTP）与全局账号；各 CCC 的轨迹只通过 \`serenity_bash\` 命令
-\`email-bridge\` 收发邮件。账号与凭据只在 **ACC 全局配置**（plugin Config 的 \`email\` 段，
-设置面板「邮箱桥」可编辑），CCC 不配账号、不碰凭据。
+\`email-bridge\` 收发邮件。账号与凭据只在 **ACC 全局配置**（plugin Config 的 \`email\` 段），
+CCC 不配账号、不碰凭据。设置面板「邮箱桥」显示账号状态、可测试连接，并编辑本 CCC 的路由与 hook。
 
 - 收件：ACC 按账号轮询 IMAP（默认 60s，只读 \`BODY.PEEK\`），解析后按路由投递到指定 CCC 的指定轨迹
 - 发件：轨迹主动运行 \`email-bridge send\`（桥**不会**替你自动回复）
@@ -37,7 +37,7 @@ ACC 持有标准邮箱协议（IMAP/SMTP）与全局账号；各 CCC 的轨迹�
 
 ## 三、账号与凭据（人做，agent 不改凭据）
 
-ACC 全局 plugin Config 的 \`email\` 段：
+ACC 全局 plugin Config 的 \`email\` 段（当前面板只读显示账号与 bound 状态；新增/改账号改这里）：
 
     serenity-hooks:
       email:
@@ -157,7 +157,7 @@ ACC 全局 plugin Config 的 \`email\` 段：
 | \`EMAIL_NOT_CONFIGURED\` | ACC 全局 email 未启用/无账号，或本 CCC 未启用 | 看设置面板「邮箱桥」与本 CCC \`email.enabled\` |
 | \`ACCOUNT_UNKNOWN\` | \`--account\` 写错 | 看 \`status\` 的 \`accounts[]\` |
 | \`ACCOUNT_FORBIDDEN\` | 账号 \`allowCccs\` 不含本 CCC，或账号被停用 | 在账号的 \`allowCccs\` 加本 CCC |
-| \`ACCOUNT_NOT_BOUND\` | 账号没有凭据 | 在 ACC 设置面板填凭据 |
+| \`ACCOUNT_NOT_BOUND\` | 账号没有凭据 | 在 ACC plugin Config 的 \`email.accounts[].auth\` 填凭据 |
 | \`IMAP_FAILED\` / \`SEND_FAILED\` | 连接/认证/发送失败 | 看 \`status\` 的 \`lastError\`；确认授权码/网络/端口 |
 | \`FILE_ESCAPE\` | 附件或保存目录跑出 CCC 根 | 用容器内相对路径 |
 | \`UID_NOT_FOUND\` | 该 UID 在文件夹里不存在 | 先 \`list\` 拿 UID |

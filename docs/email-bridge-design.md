@@ -1,7 +1,7 @@
 # email-bridge — ACC 级标准邮箱客户端与 CCC 邮件桥（设计稿 v0.1）
 
 - 日期：2026-12-21
-- 状态：草案（待 owner 审阅；未实现）
+- 状态：已实现（v1.166.1-dev.4：P0 配置/协议层、P1 email-bridge 命令、P2 入站链路、P3 面板与本 CCC 路由编辑；ACC 全局账号新增/改仍走 plugin Config，面板只读显示并支持测试连接）
 - 需求来源：owner 2026-12-21 19:41 ——「ACC 级邮箱客户端，使用标准邮箱协议，ACC 全局配置好邮箱收发即可；各个 CCC 通过我们自定的协议和外部通信，通过类似 im-bridge 的 email-bridge 进行收发，邮箱收件要有 hook 能 hook 到指定轨迹」
 - 先例锚点：`docs/human-channel-plan.md`（机器级账号/订阅/主控）、`docs/im-bridge-redesign.md` 与 `src/im/`（im-bridge 动作协议、`im.hook`、`im-bridge status/contacts`、出站标记）、`docs/weixin-message-hook-design.md`（hook 事件 stdin JSON）、CCC 侧 `.opencode/skills/home-mail/`（标准协议实测坑：QQ 登录前 `ID`、`BODY.PEEK`、MIME 边界折行等）
 
