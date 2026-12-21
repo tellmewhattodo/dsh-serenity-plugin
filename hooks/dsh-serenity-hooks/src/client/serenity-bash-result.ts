@@ -149,7 +149,8 @@ export function firstLine(text: string): string {
   return index === -1 ? text : text.slice(0, index)
 }
 
-/** 折叠态外层 summary：这一条调用里的全部命令逐行列出；没有命令时退回 fallback。 */
-export function collapsedSummaryText(commands: readonly string[], fallback: string): string {
-  return commands.length > 0 ? commands.join('\n') : fallback
+/** 折叠态外层 summary 的逐行文本：这一条调用里的全部命令；没有命令时退回 fallback。 */
+export function collapsedSummaryLines(commands: readonly string[], fallback: string): string[] {
+  if (commands.length > 0) return [...commands]
+  return fallback === '' ? [] : [fallback]
 }

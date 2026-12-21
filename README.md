@@ -228,7 +228,6 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find [path] -
 | `praxis [eap\|neat\|cce\|ontology]` | 按需注入四套方法：EAP／Neat／CCE／本体工程 |
 | `ontology <init\|check\|explain\|verify\|review\|compliance\|viz> <file>` | 本体工程引擎（Turtle 判据集）；`init` 落模板 |
 | `container_git <status\|log\|diff\|commit\|push\|pull>` | 容器的 git 操作：`status [--short]`、`commit -m msg [paths...] [--no-push]`；**绝不自动强推** |
-| `git [-C <path>] <只读子命令> [git args...]` | 原生只读 git（CCC 根内任意仓库，参数原样透传）：`log --oneline -5`、`branch -a --list`、`show`、`ls-files`、`grep` 等；写操作用 `container_git` |
 | `msm [--help <name>] [name] [args...]` | 跑一个已注册的小工具（无参 = 目录，`--help` = 用法） |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | 凭据与本地偏好（`localstore.json`） |
 | `skill <guide\|create\|check\|review\|index\|status>` | 增强型技能的创建器 |

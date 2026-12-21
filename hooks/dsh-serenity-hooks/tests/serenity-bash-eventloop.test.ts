@@ -5,7 +5,6 @@ import { performance } from 'node:perf_hooks'
 import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 import { GREP_CAPABILITY, GLOB_CAPABILITY, READ_CAPABILITY } from '../src/tools/serenity-bash/host-commands.js'
 import { runSerenityBashAsync } from '../src/tools/serenity-bash/service.js'
-import { GIT_NATIVE_CAPABILITY } from '../src/tools/git/native.js'
 import { runGit } from '../src/tools/git/service.js'
 
 let tc: TempDir
@@ -122,7 +121,7 @@ describe('事件循环不被阻塞：正控 + 异步 I/O 实测', () => {
     expect(readStats.maxGapMs).toBeLessThan(busy.maxGapMs / 2)
   })
 
-  it('异步 git（原生 git 与 container_git 的 runGit）等待慢子进程时事件循环仍让出', async () => {
+  it('异步 git（container_git 的 runGit）等待慢子进程时事件循环仍让出', async () => {
     const bin = join(root, 'fakebin')
     mkdirSync(bin, { recursive: true })
     writeFileSync(join(bin, 'git'), '#!/bin/sh\nsleep 0.25\n', { mode: 0o755 })
@@ -134,13 +133,6 @@ describe('事件循环不被阻塞：正控 + 异步 I/O 实测', () => {
       const busy = await measureLoop(async () => {
         busyWait(100)
       })
-      const nativeStats = await measureLoop(async () => {
-        const r = await GIT_NATIVE_CAPABILITY.run({ argv: ['status'] }, { root, exec: {}, ctx: {} } as never) as { __exit: number }
-        expect(r.__exit).toBe(0)
-      })
-      expect(nativeStats.ticks).toBeGreaterThanOrEqual(5)
-      expect(nativeStats.maxGapMs).toBeLessThan(busy.maxGapMs / 2)
-
       const containerStats = await measureLoop(async () => {
         const r = await runGit(root, { action: 'status' }) as { clean?: boolean }
         expect(r.clean).toBe(true)

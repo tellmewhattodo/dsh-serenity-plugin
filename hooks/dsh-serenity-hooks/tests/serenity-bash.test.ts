@@ -144,7 +144,6 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       praxis: ['eap'],
       ontology: ['check', 'x.ttl'],
       container_git: ['status'],
-      git: ['status'],
       msm: ['--help'],
       localstore: ['list'],
       skill: ['status'],
@@ -192,7 +191,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
     [{ name: 'help', args: [] }, { op: 'help' }],
     [{ name: 'help', args: ['ls'] }, { op: 'help', target: 'ls' }],
     [{ name: 'dashboard', args: ['time'] }, { op: 'command', command: 'dashboard', args: ['time'] }],
-    [{ name: 'git', args: ['status'] }, { op: 'command', command: 'git', args: ['status'] }],
+    [{ name: 'container_git', args: ['status'] }, { op: 'command', command: 'container_git', args: ['status'] }],
     [{ name: 'trajectory', args: ['show', 'S142'] }, { op: 'command', command: 'trajectory', args: ['show', 'S142'] }],
   ])('翻译 %j', (call, ir) => {
     const r = tr(call)
@@ -562,7 +561,7 @@ describe('serenity-bash 输出渲染（bash tool 同形）', () => {
   it('超 32 000 字符：截尾保留尾部，全文落盘到 CCC _tmp 且提示给出相对路径', async () => {
     const full = `HEAD-MARK\n${'x'.repeat(SERENITY_BASH_MAX_STREAM_CHARS + 500)}\nTAIL-MARK\n`
     const o = await runSerenityBashAsync(
-      ['git status'],
+      ['container_git status'],
       { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null },
       async () => full,
     )
@@ -724,7 +723,6 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     praxis: ['eap'],
     ontology: ['check', 'x.ttl'],
     container_git: ['status'],
-    git: ['status'],
     msm: ['--help'],
     localstore: ['list'],
     skill: ['status'],

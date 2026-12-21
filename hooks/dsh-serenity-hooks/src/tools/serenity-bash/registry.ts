@@ -48,7 +48,6 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'praxis', usage: 'praxis [eap|neat|cce|ontology]', summary: 'load a cognitive framework (omitted = the index)', write: false, pathArgs: [], kind: 'native', uncapped: true },
   { name: 'ontology', usage: 'ontology <init|check|explain|verify|review|compliance|viz> <file> [--level L] [--template T] [--skills dir] [--format F] [--png]', summary: 'ontology engine (Turtle judgement sets)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['init'] },
   { name: 'container_git', usage: 'container_git <status [--short]|log [n]|diff [path] [--staged] [--ref R]|commit -m msg [paths...] [--no-push]|push|pull>', summary: 'CCC repository operations (status/commit/push/pull/log/diff; the CCC repo only)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['commit', 'push', 'pull'] },
-  { name: 'git', usage: 'git [-C <path>] <status|log|diff|show|branch|rev-parse|ls-files|grep|...> [git args...]', summary: 'read-only native git over repositories inside the CCC (write ops use container_git)', write: false, pathArgs: [], kind: 'native' },
   { name: 'msm', usage: 'msm [--help <name>] [name] [args...]', summary: 'run a registered CCC MSM (no name = index; --help = usage)', write: false, pathArgs: [], kind: 'native' },
   { name: 'localstore', usage: 'localstore <list|get|set|unset|show|doc> [name] [value] [--scope credential|config]', summary: 'credential / config store (localstore.json)', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['set', 'unset'] },
   { name: 'skill', usage: 'skill <guide|create|check|review|index|status> [name]', summary: 'serenity-skill creator', write: false, pathArgs: [], kind: 'native', writeSubcommands: ['create'] },
@@ -126,7 +125,7 @@ export function serenityBashHelpFor(name: string): string | null {
 /**
  * 工具 description：声明支持的命令范围（生成，不手写）；v1.154.0 起只列命令名，用法交给 `help <command>`。
  * v1.158.0（owner 2026-12-16 19:28 令）：ACC 的工具面**只有 serenity_bash** —— 文件命令内建，
- * 其余命令（dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin）都是它自己的原生命令。
+ * 其余命令（dashboard/praxis/ontology/container_git/msm/localstore/skill/trajectory/admin）都是它自己的原生命令。
  */
 export function serenityBashToolDescription(): string {
   return 'Run one or more commands in a sandboxed bash-like shell confined to the CCC root (the single ACC entry point). '

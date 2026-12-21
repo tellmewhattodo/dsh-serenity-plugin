@@ -317,14 +317,14 @@ describe('轨迹约束角色逻辑（v1.30 起归 container_admin role 域）: l
     expect(v.issues.join('\n')).toContain('commands "no_such_cmd" is not a serenity_bash command')
   })
 
-  it('commands 子动作条目：`browser shot` / `git status` 合法；未知子动作被点名', () => {
-    makeTrajectory(dir, 'c-sub-ok', 轨迹约束Json({ tools: ['serenity_bash'], commands: ['browser shot', 'git status', 'msm git-tool'] }))
-    makeTrajectory(dir, 'c-sub-bad', 轨迹约束Json({ tools: ['serenity_bash'], commands: ['browser nope', 'git'], }))
+  it('commands 子动作条目：`browser shot` / `container_git status` 合法；未知子动作被点名', () => {
+    makeTrajectory(dir, 'c-sub-ok', 轨迹约束Json({ tools: ['serenity_bash'], commands: ['browser shot', 'container_git status', 'msm git-tool'] }))
+    makeTrajectory(dir, 'c-sub-bad', 轨迹约束Json({ tools: ['serenity_bash'], commands: ['browser nope', 'container_git'], }))
     const v = validateTrajectoryConstraint(dir) as { ok: boolean; issues: string[] }
     const text = v.issues.join('\n')
     expect(text).not.toContain('"c-sub-ok": commands')
     expect(text).toContain('commands "browser nope" subcommand "nope" is not a valid subcommand of browser')
-    expect(text).not.toContain('commands "git"')
+    expect(text).not.toContain('commands "container_git"')
   })
 
   it('有轨迹（systemPromptFile）→ promptSource=file + 文件路径展示（v1.25.10）', () => {

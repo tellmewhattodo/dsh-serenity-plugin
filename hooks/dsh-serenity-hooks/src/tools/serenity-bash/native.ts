@@ -17,7 +17,6 @@ import { ADMIN_CAPABILITY } from '../container-admin.js'
 import { TRAJECTORY_CAPABILITY } from '../cognitive-trajectory.js'
 import { DASHBOARD_CAPABILITY } from '../kit/index.js'
 import { GIT_CAPABILITY } from '../git/index.js'
-import { GIT_NATIVE_CAPABILITY } from '../git/native.js'
 import { LOCALSTORE_CAPABILITY } from '../localstore/index.js'
 import { MSM_CAPABILITY } from '../msm/index.js'
 import { ONTOLOGY_CAPABILITY } from '../ontology-eng.js'
@@ -40,7 +39,6 @@ export const SERENITY_CAPABILITIES: Readonly<Record<string, SerenityCapability>>
   praxis: PRAXIS_CAPABILITY,
   ontology: ONTOLOGY_CAPABILITY,
   container_git: GIT_CAPABILITY,
-  git: GIT_NATIVE_CAPABILITY,
   msm: MSM_CAPABILITY,
   localstore: LOCALSTORE_CAPABILITY,
   skill: SKILL_CAPABILITY,

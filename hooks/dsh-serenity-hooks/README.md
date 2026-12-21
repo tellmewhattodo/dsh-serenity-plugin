@@ -216,8 +216,8 @@ type: file
 **文件命令**（直接在容器目录里读写，不调用 shell）：
 
 ```
-pwd  realpath  test  ls [-l] [path]...  tree [-L n]  relpath
-mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
+pwd  realpath  test -e|-f|-d <path>  ls [-l] [-a|-A] [-1] [-h] [path]...  tree [-L n]  relpath
+mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find [path] -name|-iname <pattern> [-type f|d] [-maxdepth <n>]
 ```
 
 **ACC 命令**（`serenity_bash` 的原生命令）：
@@ -227,7 +227,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `dashboard [health\|time\|diag]` | 常开仪表：三项自检／时钟／运行态诊断（live 会话、唤醒时钟、CRO、唤醒注册表） |
 | `praxis [eap\|neat\|cce\|ontology]` | 按需注入四套方法：EAP／Neat／CCE／本体工程 |
 | `ontology <init\|check\|explain\|verify\|review\|compliance\|viz> <file>` | 本体工程引擎（Turtle 判据集）；`init` 落模板 |
-| `git <status\|log\|diff\|commit\|push\|pull>` | 容器的 git：`status [--short]`、`commit -m msg [paths...] [--no-push]`；**绝不自动强推** |
+| `container_git <status\|log\|diff\|commit\|push\|pull>` | 容器的 git 操作：`status [--short]`、`commit -m msg [paths...] [--no-push]`；**绝不自动强推** |
 | `msm [--help <name>] [name] [args...]` | 跑一个已注册的小工具（无参 = 目录，`--help` = 用法） |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | 凭据与本地偏好（`localstore.json`） |
 | `skill <guide\|create\|check\|review\|index\|status>` | 增强型技能的创建器 |
@@ -236,7 +236,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `diagram '<source>' [--width N] [--name X]` | 标签源码 → 图，进程内光栅化并贴进对话（不起浏览器、不落文件） |
 | `browser <action> [--slot b1] [--flag value]` | 浏览器槽位管理器（最多 20 个独立 Chrome）＋ 页面操作＋扩展：`acquire`/`release`/`list` 等槽位动作与 `open`/`goto`/`ax`/`shot`/`click` 等页面动作；`help browser` 列全 30 个动作。槽位有归属、有状态；忘了归还时看守会提醒占用它的会话 |
 | `read <path> [--offset N] [--limit N]` | 读文本文件（带行号；默认 2000 行；二进制拒绝）——原宿主 `read` 工具 |
-| `grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]` | 按正则搜文件内容（`路径:行号: 行`；默认跳过 `.git`/`node_modules`/`coverage`/`dist` 与二进制）——原宿主 `grep` 工具 |
+| `grep [OPTIONS] <pattern> [path...]` | 按正则搜文件内容（GNU grep 用法：`-i -v -c -l -L -o -w -x -F -E -e PAT -m N -A/-B/-C N -h -q -r -n --include G --exclude G --exclude-dir D --max N --all`；`路径:行号: 行`；无命中退出码 1）——原宿主 `grep` 工具 |
 | `read_image <path>` | 读图片（PNG/JPEG/WebP/GIF）并附进对话——原宿主 `read_image` 工具 |
 | `web_fetch <url> [--max-time N]` | 抓取 http(s) URL 文本（最多 100k 字符）——原宿主 `web_fetch` 工具 |
 | `glob <pattern> [path]` | 按 glob 模式（`**`/`*`/`?`）找文件：mtime 倒序、最多 100 条、跳过 VCS 元数据目录、包含隐藏/被忽略文件——原宿主 `glob` 工具 |

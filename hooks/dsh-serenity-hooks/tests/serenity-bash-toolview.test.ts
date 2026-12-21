@@ -16,7 +16,7 @@ import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/cli
 
 import {
   SERENITY_BASH_TOOL_NAME,
-  collapsedSummaryText,
+  collapsedSummaryLines,
   commandLinesOfArgs,
   firstFailureExit,
   parseSerenityBashSections,
@@ -223,11 +223,12 @@ describe('serenity-bash-result: firstFailureExit', () => {
   })
 })
 
-describe('serenity-bash-result: collapsedSummaryText', () => {
+describe('serenity-bash-result: collapsedSummaryLines', () => {
   it('多命令逐行列全，单命令原样，无命令退回 fallback', () => {
-    expect(collapsedSummaryText(['ls', 'pwd'], 'fallback')).toBe('ls\npwd')
-    expect(collapsedSummaryText(['ls'], 'fallback')).toBe('ls')
-    expect(collapsedSummaryText([], 'fallback')).toBe('fallback')
+    expect(collapsedSummaryLines(['ls', 'pwd'], 'fallback')).toEqual(['ls', 'pwd'])
+    expect(collapsedSummaryLines(['ls'], 'fallback')).toEqual(['ls'])
+    expect(collapsedSummaryLines([], 'fallback')).toEqual(['fallback'])
+    expect(collapsedSummaryLines([], '')).toEqual([])
   })
 })
 
@@ -275,8 +276,14 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
   })
 
   it('折叠态外层 summary 列出全部命令（owner：外面是个 summary，不只首条）', () => {
-    expect(viewSource).toContain('collapsedSummaryText')
-    expect(cssSource).toMatch(/\.sp-sbSummary\s*\{[^}]*white-space:\s*pre-wrap/)
+    expect(viewSource).toContain('collapsedSummaryLines')
+  })
+
+  it('折叠 summary 样式：首条高亮品牌色、各条单行省略不换行', () => {
+    expect(viewSource).toContain('sp-sbCmdSummaryFirst')
+    expect(cssSource).toMatch(/\.sp-sbCmdSummary\s*\{[^}]*text-overflow:\s*ellipsis/)
+    expect(cssSource).toMatch(/\.sp-sbCmdSummary\s*\{[^}]*white-space:\s*nowrap/)
+    expect(cssSource).toMatch(/\.sp-sbCmdSummaryFirst\s*\{[^}]*--dsw-alias-brand-primary/)
   })
 
   it('命令行拆分复用 commands-input（单真相源，不在 client 再写一份）', () => {

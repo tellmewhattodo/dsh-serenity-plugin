@@ -8,7 +8,6 @@ import { parseArgs } from './translate.js'
 import { SERENITY_BASH_COMMAND_NAMES } from './registry.js'
 import { SLOT_ACTIONS } from '../../browser/actions.js'
 import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
-import { NATIVE_GIT_SUBCOMMANDS } from '../git/native.js'
 
 export interface SerenityCommandPlan {
   /** 原生命令名（与 `native.ts` 的 SERENITY_CAPABILITIES 键同名） */
@@ -145,7 +144,6 @@ function knownSubcommandsOf(command: string): readonly string[] | null {
     case 'praxis': return PRAXIS_SECTIONS
     case 'ontology': return ONTOLOGY_COMMANDS
     case 'container_git': return GIT_ACTIONS
-    case 'git': return NATIVE_GIT_SUBCOMMANDS
     case 'localstore': return LOCALSTORE_ACTIONS
     case 'skill': return SKILL_ACTIONS
     case 'trajectory': return TRAJECTORY_ACTIONS
@@ -306,43 +304,6 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         default:
           return invalid(`container_git: unsupported subcommand: ${sub}`)
       }
-    }
-    // ── git（通用只读原生 git；2026-12-21 owner 令） ─────────────────────────────
-    case 'git': {
-      if (args.length === 0) {
-        return invalid("git: usage: git [-C <path>] <status|log|diff|show|branch|rev-parse|...> [git args...] (run `help git`)")
-      }
-      const guardPaths: string[] = []
-      let cwdRel = ''
-      let i = 0
-      while (i < args.length) {
-        const a = args[i]!
-        if (a === '-C') {
-          const p = args[i + 1]
-          if (p === undefined || p === '') return invalid('git: -C requires a path')
-          cwdRel = cwdRel === '' ? p : (p.startsWith('/') ? p : `${cwdRel}/${p}`)
-          guardPaths.push(cwdRel)
-          i += 2
-          continue
-        }
-        if (a === '-c') {
-          if (args[i + 1] === undefined) return invalid('git: -c requires key=value')
-          i += 2
-          continue
-        }
-        if (a === '--no-pager' || a === '--no-color' || a === '--paginate') {
-          i += 1
-          continue
-        }
-        break
-      }
-      const sub = args[i]
-      if (sub === undefined) return invalid('git: missing subcommand (run `help git`)')
-      if (sub.startsWith('-')) return invalid(`git: unsupported global option: ${sub}`)
-      if (!(NATIVE_GIT_SUBCOMMANDS as readonly string[]).includes(sub)) {
-        return invalid(`git: subcommand "${sub}" is not supported (read-only git commands only; use container_git for CCC repo write ops)`)
-      }
-      return { ok: true, plan: { command: 'git', args: { argv: args }, guardPaths, subcommand: sub } }
     }
     // ── msm ──────────────────────────────────────────────────────────────────
     case 'msm': {

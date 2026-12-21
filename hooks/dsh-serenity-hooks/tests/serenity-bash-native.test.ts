@@ -117,29 +117,6 @@ describe('planSerenityCommand：9 个命令的映射', () => {
     expect(plan('container_git nope')).toEqual({ ok: false, message: expect.stringContaining('unknown subcommand') })
   })
 
-  it('git（通用只读原生 git）：-C 进 guardPaths；只允许只读子命令；写操作指向 container_git', () => {
-    expect(plan("git -C sub log --oneline -5 origin/main")).toEqual({
-      ok: true,
-      plan: {
-        command: 'git',
-        args: { argv: ['-C', 'sub', 'log', '--oneline', '-5', 'origin/main'] },
-        guardPaths: ['sub'],
-        subcommand: 'log',
-      },
-    })
-    expect(plan('git branch -a --list *27109*')).toEqual({
-      ok: true,
-      plan: {
-        command: 'git',
-        args: { argv: ['branch', '-a', '--list', '*27109*'] },
-        guardPaths: [],
-        subcommand: 'branch',
-      },
-    })
-    expect(plan('git commit -m x')).toEqual({ ok: false, message: expect.stringContaining('container_git') })
-    expect(plan('git')).toEqual({ ok: false, message: expect.stringContaining('usage: git') })
-  })
-
   it('msm：无参=目录 / --help=inspect / 其余 name + args[]', () => {
     expect(plan('msm')).toEqual({ ok: true, plan: { command: 'msm', args: {}, guardPaths: [], subcommand: '(index)' } })
     expect(plan('msm --help')).toEqual({ ok: true, plan: { command: 'msm', args: { inspect: true }, guardPaths: [], subcommand: '(help)' } })
