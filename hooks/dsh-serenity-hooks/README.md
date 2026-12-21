@@ -432,7 +432,7 @@ cccLifecycle:
 | 微信主动发送口 | 3082（只绑 `127.0.0.1`） | 容器外的脚本用它发微信；容器内的 AI 不用它，直接用 `im-bridge` |
 | 微信桥 | 无端口（出站长轮询） | 家人在微信里直接跟 AI 说话：扫码绑定，收文字／语音／图片／文件 |
 | QQ 桥 | 无端口（出站 WebSocket 长连接） | 家人在 QQ 里直接跟 AI 说话：设置面板「IM 桥 → 添加账号 → QQ」填 QQ 开放平台机器人的 AppID + AppSecret；收单聊与群内 @机器人消息；出站是主动消息（需用户在客户端允许主动发送／群主允许机器人主动发言） |
-| 邮箱桥 | 无端口（IMAP 轮询） | 标准邮箱收发：账号/凭据在 ACC 全局 plugin Config 的 `email` 段，CCC 在 `.opencode/serenity.json` 的 `email.routes` 配收件路由与 hook；设置面板「邮箱桥」可编辑本 CCC 路由并测试连接；说明见 `admin config docs email-bridge` |
+| 邮箱桥 | 无端口（IMAP 轮询） | 标准邮箱收发：账号/凭据在 ACC 全局 plugin Config 的 `email` 段（设置面板「全局设置 → 邮箱桥（ACC 全局）」直接配置全局账号）；CCC 在 `.opencode/serenity.json` 的 `email.routes` 配收件路由与 hook（设置面板「按 CCC 设置 → 邮箱桥（本 CCC）」编辑本 CCC 路由、hook 并测试连接）；说明见 `admin config docs email-bridge` |
 
 - **会话挂在轨迹上**：同一条轨迹固定同一个会话，重启后历史还在。
 - **路由 = 渠道对端 id → 轨迹编码**（微信形如 `xxx@im.wechat`，QQ 为 `c2c:<openid>` 或 `group:<group_openid>`；精确匹配优先，`*` 兜底）。QQ 的用法详见工具手册 `admin config docs im-bridge`。

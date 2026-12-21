@@ -465,7 +465,7 @@ of working is not locked to one version.
 | WeChat proactive send | 3082 (`127.0.0.1` only) | scripts outside the container use it to send WeChat messages; the agent inside does not — it uses `im-bridge` directly |
 | WeChat bridge | no port (outbound long poll) | family members talk to the agent directly in WeChat: QR binding, accepts text / voice / image / file |
 | QQ bridge | no port (outbound WebSocket gateway) | family members talk to the agent directly in QQ: add an account under Settings → IM bridge → QQ with the AppID + AppSecret of the QQ Open Platform bot; receives private chats and group @-mentions; outbound messages are proactive (the user must allow proactive messages, the group owner must allow the bot to speak) |
-| Email bridge | no port (IMAP polling) | standard mailbox send/receive: accounts and credentials live in the ACC-global plugin Config `email` section; each CCC configures `email.routes` and `hook` in `.opencode/serenity.json`; the Settings panel "邮箱桥" edits this CCC's routes and tests connections; see `admin config docs email-bridge` |
+| Email bridge | no port (IMAP polling) | standard mailbox send/receive: accounts and credentials live in the ACC-global plugin Config `email` section (Settings → Global → 邮箱桥（ACC 全局） configures global accounts directly); each CCC configures `email.routes` and `hook` in `.opencode/serenity.json` (Settings → Per CCC → 邮箱桥（本 CCC） edits this CCC's routes, hook and tests connections); see `admin config docs email-bridge` |
 
 - **Sessions hang off trajectories**: the same trajectory keeps the same session, history survives a
   restart.

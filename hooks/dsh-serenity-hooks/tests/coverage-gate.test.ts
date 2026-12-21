@@ -47,6 +47,8 @@ const INDIRECT_COVERED = new Set([
   'neat.ts',
   // v1.158.0：serenity_bash 原生命令的**纯类型**契约（无运行时代码；被 native.ts 与九个能力模块 import type）
   'capability.ts',
+  // v1.166.1-dev.6：email 配置形状的**纯类型**模块（无运行时代码；client 面板与服务端共同 import type）
+  'config-types.ts',
 ])
 
 function collectSrcTs(dir: string, base: string): string[] {

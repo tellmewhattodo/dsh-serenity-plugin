@@ -77,8 +77,8 @@ interface SimpleConfigFragment {
   // ⚠️ `acpFace?` **已删除**（owner 2026-10-19 裁整面移除 ACP）。旧配置残留 ⇒ 静默忽略。
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）：账号 ／ 订阅表 ／ 主控 ／ 出站白名单 */
   humanChannel?: HumanChannelConfigFragment
-  /** email（ACC 全局邮箱桥；机器级结构化表；凭据在账号行） */
-  email?: EmailConfigFragment
+  /** email（ACC 全局邮箱桥；机器级结构化表；凭据在账号行；面板可读写 ⇒ volatile 包装） */
+  email?: EmailConfigFragment | Volatile<EmailConfigFragment>
   /** 按 CCC 的生命周期配置（机器级结构化表；CCC 名 = `.serenity` 首行；面板层 volatile 包装） */
   cccLifecycle?: Record<string, CccLifecycleConfigFragment> | Volatile<Record<string, CccLifecycleConfigFragment>>
   // ── 面板层（扁平键；无默认值 ⇒ "未设置"可观测；**0.1.7 起运行期是 `Volatile<T>` 包装**）──
@@ -180,9 +180,12 @@ interface VolatileRef<T> {
  * @param value - volatile 引用 ｜ 裸值 ｜ undefined
  * @returns 解包后的裸值（引用 ⇒ `.get()`；裸值原样；缺省 ⇒ `undefined`）
  */
-export function unwrapVolatile<T>(value: T | VolatileRef<T> | undefined): T | undefined {
+export function unwrapVolatile<T>(value: T | VolatileRef<T> | undefined): T | undefined
+/** 宿主 Volatile<T> 的 get() 返回 DeepReadonly<T>（数组变 readonly）⇒ 该重载按结构判定、调用方按自己的 T 解读 */
+export function unwrapVolatile<T>(value: T | VolatileRef<unknown> | undefined): T | undefined
+export function unwrapVolatile<T>(value: T | VolatileRef<unknown> | undefined): T | undefined {
   if (value === undefined || value === null) return undefined
-  if (typeof (value as VolatileRef<T>).get === 'function') return (value as VolatileRef<T>).get()
+  if (typeof (value as VolatileRef<unknown>).get === 'function') return (value as VolatileRef<unknown>).get() as T
   return value as T
 }
 
@@ -490,7 +493,7 @@ export function simpleSettingsFromConfig(config: SimpleConfigFragment): Serenity
     // ⚠️ 面 E（官方 ACP）的 `acpFace*` 两键**已删除**（owner 2026-10-19 整面退役）⇒ 不进本结构。
     // human-channel（机器级）：结构化表**不经 volatile**（volatile 是面板层开关的约定）
     humanChannel: humanChannelSettingsFromConfig(config.humanChannel),
-    email: emailSettingsFromConfig(config.email),
+    email: emailSettingsFromConfig(unwrapVolatile<EmailConfigFragment>(config.email)),
     // 面板层字段经 volatile 包装 ⇒ 读取必须先解包（同面板布尔/数值键）
     cccLifecycle: cccLifecycleSettingsFromConfig(
       unwrapVolatile<Record<string, CccLifecycleConfigFragment>>(config.cccLifecycle),

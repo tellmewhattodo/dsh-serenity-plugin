@@ -4,7 +4,7 @@
  * 凭据只来自账号行（plugin Config）；错误与 status 只回 bound 布尔，不回凭据值。
  */
 
-import type { EmailAccountSettings, EmailAuth, EmailSettings } from './types.js'
+import type { EmailAccountSettings, EmailAuth, EmailSettings } from './config-types.js'
 
 export interface EmailAccountResolution {
   ok: true

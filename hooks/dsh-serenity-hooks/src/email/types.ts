@@ -5,72 +5,17 @@
  * 避免 index.ts 的 schemastery、surface/settings.ts 的归一、以及协议层各写一份。
  */
 
-export type EmailSecurity = 'tls' | 'starttls' | 'none'
-
-export type EmailAuth =
-  | { kind: 'password'; username: string; password: string }
-  | {
-      kind: 'oauth2'
-      username: string
-      clientId: string
-      refreshToken: string
-      tokenEndpoint?: string
-      scope?: string
-    }
-
-export type EmailEndpoint = {
-  host: string
-  port: number
-  security: EmailSecurity
-}
-
-/** ACC 全局账号行（凭据在账号行；status 只回 bound 布尔，不回凭据值） */
-export type EmailAccountSettings = {
-  accountId: string
-  address: string
-  name?: string
-  enabled?: boolean
-  imap: EmailEndpoint
-  smtp: EmailEndpoint
-  auth: EmailAuth
-  folders?: string[]
-  allowCccs?: string[]
-  markRead?: boolean
-  maxAttachmentMB?: number
-}
-
-/** 机器级订阅行（优先于 CCC 级 routes） */
-export type EmailSubscriptionSettings = {
-  account?: string
-  from?: string
-  to?: string
-  subject?: string
-  ccc: string
-  trajectory: string
-}
-
-/** ACC 全局 email 段（plugin Config，机器级一份） */
-export type EmailSettings = {
-  enabled: boolean
-  pollIntervalSec: number
-  accounts: EmailAccountSettings[]
-  subscriptions: EmailSubscriptionSettings[]
-}
-
-/** CCC 级 email 段（.opencode/serenity.json） */
-export interface EmailRouteConfig {
-  account?: string
-  from?: string
-  to?: string
-  subject?: string
-  trajectory: string
-}
-
-export interface EmailCccSettings {
-  enabled: boolean
-  routes: EmailRouteConfig[]
-  hook?: string
-}
+// 配置形状（无 Node 依赖，client 侧面板也导入）在 config-types.ts；此处原样 re-export 保持旧导入路径
+export type {
+  EmailSecurity,
+  EmailAuth,
+  EmailEndpoint,
+  EmailAccountSettings,
+  EmailSubscriptionSettings,
+  EmailSettings,
+  EmailRouteConfig,
+  EmailCccSettings,
+} from './config-types.js'
 
 /** 归一后的收件地址/摘要（mime.ts 产出） */
 export interface EmailAddress {

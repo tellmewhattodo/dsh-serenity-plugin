@@ -494,6 +494,58 @@ body[data-ds-dark-theme] .ss-channelTag { color: #3ddc9a; }
   color: var(--dsw-alias-label-secondary);
 }
 
+/* 邮箱账号表单（全局账号编辑器）：同款竖排输入；主机/端口/安全方式一行三格 */
+.ss-emailForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ss-emailForm .ss-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.ss-emailForm .ss-input::placeholder {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.ss-emailRow {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ss-emailRow .ss-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ss-emailRow .ss-emailPort {
+  flex: none;
+  width: 72px;
+}
+
+.ss-emailRow .ss-emailSecurity {
+  flex: none;
+  width: 96px;
+}
+
+.ss-emailCheck {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+
 /* 渠道二选一（owner 2026-10-21：「不对称，交互上要体现二选一」）。
  * 判据：**选中态必须一眼可见**（描边 + 文字色），因为这两个按钮的"当前只有一个成立"
  * 是这条交互的全部语义；没有选中态就退化成两个普通按钮，等于没做二选一。 */

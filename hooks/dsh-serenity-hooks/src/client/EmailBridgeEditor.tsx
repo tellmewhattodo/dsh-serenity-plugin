@@ -1,8 +1,9 @@
 /**
- * EmailBridgeEditor.tsx — 设置面板「邮箱桥」区块（按 CCC）。
+ * EmailBridgeEditor.tsx — 设置面板「邮箱桥（本 CCC）」区块。
  *
- * 全局账号/凭据由 ACC 插件配置（本面板只读显示 bound/allowed，并支持测试连接）；
- * 本 CCC 的 email.enabled / routes / hook 在这里编辑（写 .opencode/serenity.json 的 email 段）。
+ * 全局账号/凭据在「全局设置 → 邮箱桥（ACC 全局）」（EmailAccountsEditor）编辑；
+ * 本组件只读显示 bound/allowed 并支持测试连接，同时编辑本 CCC 的 email.enabled / routes / hook
+ * （写 .opencode/serenity.json 的 email 段）。
  */
 
 import { useEffect, useState } from 'react'
@@ -167,7 +168,7 @@ export function EmailBridgeEditor({ cccRoot }: EmailBridgeEditorProps): React.JS
                 <span className="ss-rowDesc">
                   {status.global.enabled
                     ? `已启用 · 轮询 ${status.global.pollIntervalSec}s · 账号 ${status.accounts.length}`
-                    : '未启用（在 ACC 插件配置 email 段开启并填账号）'}
+                    : '未启用（在全局设置 → 邮箱桥（ACC 全局）开启并填账号）'}
                 </span>
               </div>
               <div className="ss-rowControl" />

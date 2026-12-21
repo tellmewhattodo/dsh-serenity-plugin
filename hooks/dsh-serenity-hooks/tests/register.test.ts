@@ -15,7 +15,7 @@ vi.mock('schemastery', () => {
   const chain = (val: unknown) => Object.assign(() => val, { default: () => val })
   return {
     default: {
-      object: (spec: unknown) => spec,
+      object: (spec: unknown) => ({ ...(spec as object), volatile: () => spec }),
       array: () => chain([]),
       dict: () => chain({}),
       string: () => chain(''),
@@ -39,7 +39,7 @@ vi.mock('@deepseek-ai/schemastery', () => {
   })
   return {
     default: {
-      object: (spec: unknown) => spec,
+      object: (spec: unknown) => ({ ...(spec as object), volatile: () => spec }),
       array: () => chain,
       dict: () => chain,
       string: () => chain,

@@ -203,8 +203,10 @@ export interface Config {
   visionPatch?: { enabled?: boolean }
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）—— 见 `HumanChannelConfig` */
   humanChannel?: HumanChannelConfig
-  /** ACC 全局邮箱桥（机器级；凭据在账号行；同 humanChannel 落点） */
-  email?: EmailSettings
+  /** ACC 全局邮箱桥（机器级；凭据在账号行；同 humanChannel 落点）
+   *  🔴 面板可读写（owner 2026-12-21 令）⇒ schema 标 `.volatile()` ⇒ 解析后是 Volatile 包装，
+   *  读取面经 `surface/settings.ts` 的 `unwrapVolatile` 解包。 */
+  email?: Volatile<EmailSettings>
   /**
    * **宿主级按轨迹分配工具**（`hostToolAllocation`，owner 2026-12-18）—— **机器级**（插件 Config）。
    *
@@ -387,13 +389,15 @@ export const Config = z.object({
     relay: z.object({ ccc: z.string() }),
     sending: z.object({ allow: z.array(z.string()).default(['*']) }),
   }),
-  // ACC 全局邮箱桥（机器级；凭据在账号行；结构化表，不标 volatile）
+  // ACC 全局邮箱桥（机器级；凭据在账号行；结构化表）
+  // 🔴 `.volatile()` 是面板可读写的硬前提（宿主 settings.write 拒非 volatile 路径）——
+  //    owner 2026-12-21 令「全局账号直接在 Serenity 面板配置」⇒ 必须标（同 cccLifecycle）。
   email: z.object({
     enabled: z.boolean().default(false),
     pollIntervalSec: z.number().min(15).default(60),
     accounts: z.array(emailAccountSchema).default([]),
     subscriptions: z.array(emailSubscriptionSchema).default([]),
-  }),
+  }).volatile(),
   // 🔴 宿主级按轨迹分配（owner 2026-12-18）—— **机器级**（插件 Config）；**不是**面板 volatile 键。
   hostToolAllocation: hostToolAllocationSchema,
   // 按 CCC 的生命周期配置（owner 2026-12-19，实验性）—— 机器级结构化表；面板写入。

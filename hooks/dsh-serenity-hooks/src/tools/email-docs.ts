@@ -12,7 +12,8 @@ export const EMAIL_BRIDGE_GUIDE = `# 邮件桥（email-bridge）—— 怎么用
 
 ACC 持有标准邮箱协议（IMAP/SMTP）与全局账号；各 CCC 的轨迹只通过 \`serenity_bash\` 命令
 \`email-bridge\` 收发邮件。账号与凭据只在 **ACC 全局配置**（plugin Config 的 \`email\` 段），
-CCC 不配账号、不碰凭据。设置面板「邮箱桥」显示账号状态、可测试连接，并编辑本 CCC 的路由与 hook。
+CCC 不配账号、不碰凭据。设置面板「全局设置 → 邮箱桥（ACC 全局）」直接配置全局账号与凭据；
+「按 CCC 设置 → 邮箱桥（本 CCC）」显示账号状态、可测试连接，并编辑本 CCC 的路由与 hook。
 
 - 收件：ACC 按账号轮询 IMAP（默认 60s，只读 \`BODY.PEEK\`），解析后按路由投递到指定 CCC 的指定轨迹
 - 发件：轨迹主动运行 \`email-bridge send\`（桥**不会**替你自动回复）
@@ -35,9 +36,10 @@ CCC 不配账号、不碰凭据。设置面板「邮箱桥」显示账号状态�
 \`ACTION_UNKNOWN\` / \`RECIPIENT_REQUIRED\` / \`TEXT_REQUIRED\` / \`FILE_ESCAPE\` / \`FILE_NOT_FOUND\` /
 \`FILE_TOO_LARGE\` / \`UID_NOT_FOUND\` / \`SEND_FAILED\` / \`IMAP_FAILED\`。
 
-## 三、账号与凭据（人做，agent 不改凭据）
+## 三、账号与凭据（在 Serenity 面板配置）
 
-ACC 全局 plugin Config 的 \`email\` 段（当前面板只读显示账号与 bound 状态；新增/改账号改这里）：
+ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮箱桥（ACC 全局）」可编辑：
+总开关、轮询间隔、账号增删改；下例为等价 YAML 形态）：
 
     serenity-hooks:
       email:

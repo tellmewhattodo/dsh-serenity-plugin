@@ -25,6 +25,7 @@ const PANEL_FILES = [
   'AccountsEditor.tsx',
   'PersonaEditor.tsx',
   'ImBridgeEditor.tsx',
+  'EmailAccountsEditor.tsx',
 ] as const
 
 function stripComments(code: string): string {

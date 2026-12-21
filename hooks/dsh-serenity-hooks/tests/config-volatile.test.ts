@@ -69,7 +69,7 @@ const PANEL_KEYS = [
  *  且是结构化表 —— 所以不放进 PANEL_KEYS 的「不得带 default」那条判据里。
  *  🔴 漏标 volatile 的症状 = 面板保存被宿主拒（Config field "cccLifecycle" is not volatile）
  *  ＋ 表单 value 里根本没有它。 */
-const STRUCTURED_PANEL_KEYS = ['cccLifecycle'] as const
+const STRUCTURED_PANEL_KEYS = ['cccLifecycle', 'email'] as const
 
 /** 部署层（嵌套段）——**不是**用户可改字段，与面板层是同一份数据的两种拼写
  *  🔴 v1.51（D104）：新增 `diagram`（缺省关）。**它必须在这里被钉住"不标 volatile"**：
@@ -124,6 +124,35 @@ describe('config-volatile: 设置面板层各键必须标 .volatile()（0.1.7 �
       rebuildThresholdK: 600,
       quietRebuild: { enabled: true, thresholdK: 250 },
     })
+  })
+
+  it('🔴 email 段必须标 .volatile()（owner 2026-12-21 令：全局账号直接在 Serenity 面板配置）', () => {
+    const f = field('email')
+    expect(f, 'schema 里缺字段 email').toBeDefined()
+    expect(f?.meta.volatile, 'email 未标 .volatile()：宿主会报 Config field "email" is not volatile ⇒ 面板保存不了').toBe(true)
+  })
+
+  it('🔴 email 真 resolve 是 Volatile 包装，且读取面解包后读得到（面板保存→运行时生效整条链）', () => {
+    const resolved = Config({
+      email: {
+        enabled: true,
+        pollIntervalSec: 30,
+        accounts: [{
+          accountId: 'qq-main',
+          address: '604516675@qq.com',
+          imap: { host: 'imap.qq.com', port: 993, security: 'tls' },
+          smtp: { host: 'smtp.qq.com', port: 465, security: 'tls' },
+          auth: { kind: 'password', username: '604516675@qq.com', password: 'x' },
+        }],
+      },
+    } as never)
+    expect(typeof (resolved.email as unknown as { get?: unknown })?.get).toBe('function')
+    const settings = simpleSettingsFromConfig(resolved as never)
+    expect(settings.email.enabled).toBe(true)
+    expect(settings.email.pollIntervalSec).toBe(30)
+    expect(settings.email.accounts).toHaveLength(1)
+    expect(settings.email.accounts[0]!.accountId).toBe('qq-main')
+    expect(settings.email.accounts[0]!.address).toBe('604516675@qq.com')
   })
 
   it('🔴 部署层嵌套段**不得**标 volatile（同一份数据两种拼写：都标 ⇒ 用户看到两个互相打架的控件）', () => {

@@ -28,9 +28,11 @@ import { useEffect, useState } from 'react'
 import { AccountsEditor } from './AccountsEditor.js'
 import { PersonaEditor } from './PersonaEditor.js'
 import { ImBridgeEditor } from './ImBridgeEditor.js'
+import { EmailAccountsEditor } from './EmailAccountsEditor.js'
 import { EmailBridgeEditor } from './EmailBridgeEditor.js'
 import { LifecycleEditor } from './LifecycleEditor.js'
 import type { CccLifecycleWire } from './lifecycle-model.js'
+import type { EmailSettings } from '../email/config-types.js'
 import './SettingsSection.css'
 
 /** 一个 CCC 的生命周期配置（host Config `cccLifecycle` 的一行；与 settings.ts 同形） */
@@ -46,6 +48,8 @@ export interface SerenitySimpleWire {
   croEnabled?: boolean
   /** 按 CCC 的生命周期配置（结构化表；CCC 名 → 阈值/quiet 开关） */
   cccLifecycle?: Record<string, CccLifecycleWire>
+  /** ACC 全局邮箱桥（机器级结构化表；凭据在账号行；owner 2026-12-21 令：面板直接配置全局账号） */
+  email?: Partial<EmailSettings>
   // ⚠️ `acpFaceEnabled` / `acpFacePort` **已删除**（owner 2026-10-19 裁整面移除 ACP）。
 }
 
@@ -256,6 +260,13 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         </li>
       </Group>
 
+      <Group title="邮箱桥（ACC 全局）">
+        <EmailAccountsEditor
+          emailValue={value?.email}
+          setEmail={(next) => set('email', next)}
+        />
+      </Group>
+
       <ul className="ss-rows">
         <li>
           <RowCard
@@ -306,7 +317,7 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         <ImBridgeEditor cccRoot={selectedCccRoot} />
       </Group>
 
-      <Group title="邮箱桥">
+      <Group title="邮箱桥（本 CCC）">
         <EmailBridgeEditor cccRoot={selectedCccRoot} />
       </Group>
 
