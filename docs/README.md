@@ -43,6 +43,7 @@
 ## ② 在办 / 待裁决的依据件（活着，但不是契约）
 
 [`bindings-json-retirement-reconciliation.md`](./bindings-json-retirement-reconciliation.md)（**A7** 三形态待裁）·
+[`email-bridge-design.md`](./email-bridge-design.md)（**v0.1 草案，未实现**：ACC 全局邮箱账号 ＋ CCC `email-bridge` 协议 ＋ 收件路由/hook 到轨迹）·
 [`deadcode-batch2-ruling.md`](./deadcode-batch2-ruling.md)（**②第 2 批**逐条裁决清单）·
 [`cro-wake-log-design.md`](./cro-wake-log-design.md)（**CRO 流水**；🔴 **v1.75.0 形态已变**：JSON → 纯文本 `.log`，见文首告示）·
 [`unattended-proxy-design.md`](./unattended-proxy-design.md)（**D77；🔴 功能已于 2026-10-18 整条退役**
