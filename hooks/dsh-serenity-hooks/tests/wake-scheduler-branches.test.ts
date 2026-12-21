@@ -379,7 +379,11 @@ describe('wake-scheduler 分支面: B CRO 与容错兜底', () => {
     registerWakeScheduler(makeCtx() as never)
     // 等到 8 条都真被评估过（正控：先证明活了，再证明快）
     const deadline = Date.now() + 10_000
-    while (croState.spans.length < N && Date.now() < deadline) {
+    while (
+      (croState.spans.length < N
+        || !wakeSchedulerState().lastTickLog.join('\n').includes(`CRO 评估 ${N} 条`))
+      && Date.now() < deadline
+    ) {
       await new Promise((r) => setTimeout(r, 20))
     }
     const text = wakeSchedulerState().lastTickLog.join('\n')
