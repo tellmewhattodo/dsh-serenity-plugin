@@ -279,18 +279,20 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
     expect(viewSource).toContain('collapsedSummaryLines')
   })
 
-  it('折叠 summary 样式：首条高亮品牌色、各条单行省略不换行', () => {
-    expect(viewSource).toContain('sp-sbCmdSummaryFirst')
-    expect(cssSource).toMatch(/\.sp-sbCmdSummary\s*\{[^}]*text-overflow:\s*ellipsis/)
-    expect(cssSource).toMatch(/\.sp-sbCmdSummary\s*\{[^}]*white-space:\s*nowrap/)
-    expect(cssSource).toMatch(/\.sp-sbCmdSummaryFirst\s*\{[^}]*--dsw-alias-state-business-primary/)
+  it('折叠 summary 样式：所有行 $ 提示符统一蓝色，命令行单行省略不换行', () => {
+    expect(viewSource).toContain('sp-sbCmdPrompt')
+    expect(viewSource).toContain('sp-sbCmdLineText')
+    expect(cssSource).toMatch(/\.sp-sbCmdPrompt\s*\{[^}]*--dsw-alias-state-business-primary/)
+    expect(cssSource).toMatch(/\.sp-sbCmdLineText\s*\{[^}]*text-overflow:\s*ellipsis/)
+    expect(cssSource).toMatch(/\.sp-sbCmdLineText\s*\{[^}]*white-space:\s*nowrap/)
   })
 
-  it('折叠 summary 是一个代码块（$ 前缀、border/底色）；展开后不重复显示 summary', () => {
-    expect(viewSource).toContain('$ ${line}')
+  it('折叠 summary 是一个代码块（border/底色）；整块可点展开，展开后不重复显示 summary', () => {
     expect(cssSource).toMatch(/\.sp-sbSummary\s*\{[^}]*background:\s*var\(--dsw-alias-markdown-code-block\)/)
     expect(cssSource).toMatch(/\.sp-sbSummary\s*\{[^}]*border:\s*0\.5px solid var\(--dsw-alias-border-l1\)/)
     expect(viewSource).toContain('summary={open ? null : collapsedContent}')
+    expect(viewSource).toMatch(/className="sp-sbHead"[\s\S]*onClick=\{expandable \? toggle : undefined\}/)
+    expect(cssSource).toMatch(/\.sp-sbHead\[data-expandable\]\s*\{[^}]*cursor:\s*pointer/)
   })
 
   it('命令行拆分复用 commands-input（单真相源，不在 client 再写一份）', () => {

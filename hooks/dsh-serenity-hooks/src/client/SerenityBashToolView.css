@@ -17,6 +17,10 @@
   min-height: 24px;
 }
 
+.sp-sbHead[data-expandable] {
+  cursor: pointer;
+}
+
 .sp-sbHeadRow {
   flex: 1 1 auto;
   display: flex;
@@ -24,10 +28,6 @@
   gap: 6px;
   min-width: 0;
   color: var(--dsw-alias-label-primary);
-}
-
-.sp-sbHeadRow[data-expandable] {
-  cursor: pointer;
 }
 
 .sp-sbHeadIcon {
@@ -73,16 +73,26 @@
 }
 
 .sp-sbCmdSummary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sp-sbCmdPrompt {
+  flex: none;
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 600;
+  user-select: none;
+}
+
+.sp-sbCmdLineText {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--dsw-alias-label-secondary);
-}
-
-.sp-sbCmdSummaryFirst {
-  color: var(--dsw-alias-state-business-primary);
-  font-weight: 600;
 }
 
 .sp-sbExit {

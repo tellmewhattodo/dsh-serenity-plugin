@@ -162,16 +162,16 @@ function CardHeader({
   readonly accessory: ReactNode
 }): ReactNode {
   return (
-    <div className="sp-sbHead">
-      <div
-        className="sp-sbHeadRow"
-        role={expandable ? 'button' : undefined}
-        tabIndex={expandable ? 0 : undefined}
-        aria-expanded={expandable ? open : undefined}
-        data-expandable={expandable ? '' : undefined}
-        onClick={expandable ? toggle : undefined}
-        onKeyDown={expandable ? (event) => { toggleOnKey(event, toggle) } : undefined}
-      >
+    <div
+      className="sp-sbHead"
+      role={expandable ? 'button' : undefined}
+      tabIndex={expandable ? 0 : undefined}
+      aria-expanded={expandable ? open : undefined}
+      data-expandable={expandable ? '' : undefined}
+      onClick={expandable ? toggle : undefined}
+      onKeyDown={expandable ? (event) => { toggleOnKey(event, toggle) } : undefined}
+    >
+      <div className="sp-sbHeadRow">
         <span className="sp-sbHeadIcon" aria-hidden>{BASH_ICON}</span>
         <span className="sp-sbTitle">{SERENITY_BASH_TOOL_NAME}</span>
         {accessory}
@@ -280,7 +280,10 @@ export function SerenityBashToolView(props: SerenityBashToolViewProps): ReactNod
     : (
       <span className="sp-sbSummary">
         {summaryLines.map((line, index) => (
-          <span key={index} className={index === 0 ? 'sp-sbCmdSummary sp-sbCmdSummaryFirst' : 'sp-sbCmdSummary'}>{`$ ${line}`}</span>
+          <span key={index} className="sp-sbCmdSummary">
+            <span className="sp-sbCmdPrompt" aria-hidden>$</span>
+            <span className="sp-sbCmdLineText">{line}</span>
+          </span>
         ))}
       </span>
     )
