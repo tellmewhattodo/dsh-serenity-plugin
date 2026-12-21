@@ -8,6 +8,7 @@ import { parseArgs } from './translate.js'
 import { SERENITY_BASH_COMMAND_NAMES, serenityBashUsage } from './registry.js'
 import { SLOT_ACTIONS } from '../../browser/actions.js'
 import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
+import { isAbsolute } from 'node:path'
 
 export interface SerenityCommandPlan {
   /** 原生命令名（与 `native.ts` 的 SERENITY_CAPABILITIES 键同名） */
@@ -23,10 +24,10 @@ export interface SerenityCommandPlan {
 
 export type SerenityCommandPlanOutcome =
   | { ok: true; plan: SerenityCommandPlan }
-  | { ok: false; message: string }
+  | { ok: false; message: string; code?: string; exitCode?: number }
 
-function invalid(message: string): SerenityCommandPlanOutcome {
-  return { ok: false, message }
+function invalid(message: string, opts: { code?: string; exitCode?: number } = {}): SerenityCommandPlanOutcome {
+  return { ok: false, message, ...(opts.code === undefined ? {} : { code: opts.code }), ...(opts.exitCode === undefined ? {} : { exitCode: opts.exitCode }) }
 }
 
 /** usage 提示一律取注册表（单一真相源，⛔ 不在这里手写第二份用法） */
@@ -43,6 +44,40 @@ function parseIntStrict(value: string): number | null {
   if (!/^-?\d+$/.test(value)) return null
   const n = Number(value)
   return Number.isSafeInteger(n) ? n : null
+}
+
+interface FileListProblem {
+  message: string
+  code: string
+  exitCode: number
+}
+
+/**
+ * Static checks for `container_git commit|preview --files` (the git capability repeats the
+ * fs-level containment check). Exit codes follow the selective-commit contract:
+ * 1 = user input (aggregate/glob entry), 3 = path escape.
+ */
+function validateGitFileList(files: string[], allowAbs: boolean): FileListProblem | null {
+  if (files.length === 0) {
+    return { message: 'container_git: --files requires a non-empty comma-separated list', code: 'INVALID_FILES', exitCode: 1 }
+  }
+  for (const raw of files) {
+    const f = raw.trim()
+    if (f === '.' || f === './' || f.startsWith('-') || /[*?[\]]/.test(f)) {
+      return {
+        message: `container_git: --files must be an explicit file list (rejected aggregate/glob entry: ${raw})`,
+        code: 'AGGREGATE_ENTRY',
+        exitCode: 1,
+      }
+    }
+    if (f.includes('..')) {
+      return { message: `container_git: path "${raw}" contains '..' (path escape rejected)`, code: 'PATH_ESCAPE', exitCode: 3 }
+    }
+    if (isAbsolute(f) && !allowAbs) {
+      return { message: `container_git: absolute path rejected: ${raw} (pass --allow-abs if intended)`, code: 'ABSOLUTE_PATH', exitCode: 3 }
+    }
+  }
+  return null
 }
 
 /** grep 数值选项：返回数字 / undefined（未给）/ 错误串（给了但不合法） */
@@ -104,7 +139,7 @@ const GREP_REPEAT_FLAGS = ['-e', '--regexp', '--include', '--exclude', '--exclud
 const DASHBOARD_ACTIONS = ['health', 'time', 'diag'] as const
 const PRAXIS_SECTIONS = ['eap', 'neat', 'cce', 'ontology'] as const
 const ONTOLOGY_COMMANDS = ['init', 'check', 'explain', 'verify', 'review', 'compliance', 'viz'] as const
-const GIT_ACTIONS = ['status', 'log', 'diff', 'commit', 'push', 'pull'] as const
+const GIT_ACTIONS = ['status', 'log', 'diff', 'commit', 'preview', 'merge', 'push', 'pull'] as const
 const LOCALSTORE_ACTIONS = ['list', 'get', 'set', 'unset', 'show', 'doc'] as const
 const SKILL_ACTIONS = ['guide', 'create', 'check', 'review', 'index', 'status'] as const
 const TRAJECTORY_ACTIONS = ['list', 'show', 'create', 'use', 'rebuild', 'archive', 'uid', 'send-now', 'send-later', 'cro-guide', 'resident'] as const
@@ -233,7 +268,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       const sub = args[0]
       if (sub === undefined) return invalid(`container_git: usage: ${usageOf('container_git')}`)
       if (!(GIT_ACTIONS as readonly string[]).includes(sub)) {
-        return invalid(`container_git: unknown subcommand: ${sub} (status|log|diff|commit|push|pull)`)
+        return invalid(`container_git: unknown subcommand: ${sub} (${GIT_ACTIONS.join('|')})`)
       }
       const rest = args.slice(1)
       switch (sub) {
@@ -279,17 +314,85 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
           return { ok: true, plan: { command: 'container_git', args: a, guardPaths: [], subcommand: 'diff' } }
         }
         case 'commit': {
-          const p = parseArgs(rest, { bool: ['--no-push'], value: ['-m', '--message'] })
+          const p = parseArgs(rest, {
+            bool: ['--no-push', '--allow-empty', '--allow-abs', '--dry-run', '--json', '--force-ignored'],
+            value: ['-m', '--message'],
+            repeat: ['--files'],
+          })
           if (typeof p === 'string') return invalid(`container_git commit: ${p}`)
           const message = strFlag(p.flags, '-m') ?? strFlag(p.flags, '--message')
           if (message === undefined || message.trim() === '') return invalid('container_git commit: -m <message> is required')
           const paths = p.positional
+          const rawFiles = p.repeated.get('--files') ?? []
+          const files = rawFiles.flatMap((v) => v.split(',')).map((s) => s.trim()).filter((s) => s !== '')
           const a: Record<string, unknown> = { action: 'commit', message }
           if (p.flags.has('--no-push')) a.noPush = true
-          if (paths.length > 0) a.paths = paths
+          if (p.flags.has('--allow-empty')) a.allowEmpty = true
+          if (p.flags.has('--allow-abs')) a.allowAbs = true
+          if (p.flags.has('--dry-run')) a.dryRun = true
+          if (p.flags.has('--json')) a.json = true
+          if (p.flags.has('--force-ignored')) a.forceIgnored = true
+          let guardPaths: string[] = paths
+          if (rawFiles.length > 0) {
+            if (paths.length > 0) {
+              return invalid('container_git commit: use either --files <list> or positional paths, not both')
+            }
+            const problem = validateGitFileList(files, p.flags.has('--allow-abs'))
+            if (problem !== null) return invalid(problem.message, { code: problem.code, exitCode: problem.exitCode })
+            a.files = files
+            guardPaths = files
+          } else if (paths.length > 0) {
+            a.paths = paths
+          }
           return {
             ok: true,
-            plan: { command: 'container_git', args: a, writeAction: 'container_git commit', guardPaths: paths, subcommand: 'commit' },
+            plan: { command: 'container_git', args: a, writeAction: 'container_git commit', guardPaths, subcommand: 'commit' },
+          }
+        }
+        case 'preview': {
+          const p = parseArgs(rest, { bool: ['--force-ignored', '--allow-abs', '--json'], repeat: ['--files'] })
+          if (typeof p === 'string') return invalid(`container_git preview: ${p}`)
+          if (p.positional.length > 0) {
+            return invalid('container_git preview: takes no positional arguments (use --files <list>)')
+          }
+          const rawFiles = p.repeated.get('--files') ?? []
+          const files = rawFiles.flatMap((v) => v.split(',')).map((s) => s.trim()).filter((s) => s !== '')
+          if (rawFiles.length === 0 || files.length === 0) {
+            return invalid('container_git preview: --files <list> is required', { exitCode: 1 })
+          }
+          const problem = validateGitFileList(files, p.flags.has('--allow-abs'))
+          if (problem !== null) return invalid(problem.message, { code: problem.code, exitCode: problem.exitCode })
+          const a: Record<string, unknown> = { action: 'preview', files }
+          if (p.flags.has('--force-ignored')) a.forceIgnored = true
+          if (p.flags.has('--allow-abs')) a.allowAbs = true
+          if (p.flags.has('--json')) a.json = true
+          return {
+            ok: true,
+            plan: { command: 'container_git', args: a, guardPaths: files, subcommand: 'preview' },
+          }
+        }
+        case 'merge': {
+          const p = parseArgs(rest, {
+            bool: ['--dry-run', '--no-managed-fix', '--yes', '-y', '--json'],
+            value: ['--source'],
+            repeat: ['--pick'],
+          })
+          if (typeof p === 'string') return invalid(`container_git merge: ${p}`)
+          if (p.positional.length > 0) {
+            return invalid(`container_git merge: unexpected argument: ${p.positional[0]} (merge only merges origin/<source> into the CCC root current branch)`)
+          }
+          const a: Record<string, unknown> = { action: 'merge' }
+          const source = strFlag(p.flags, '--source')
+          if (source !== undefined) a.source = source
+          const pick = p.repeated.get('--pick')
+          if (pick !== undefined) a.pick = pick
+          if (p.flags.has('--dry-run')) a.dryRun = true
+          if (p.flags.has('--no-managed-fix')) a.noManagedFix = true
+          if (p.flags.has('--yes') || p.flags.has('-y')) a.yes = true
+          if (p.flags.has('--json')) a.json = true
+          return {
+            ok: true,
+            plan: { command: 'container_git', args: a, writeAction: 'container_git merge', guardPaths: [], subcommand: 'merge' },
           }
         }
         case 'push':

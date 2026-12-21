@@ -21,13 +21,16 @@
  *   ③ 超时/未确认一律**不报成功**，并给出 `git ls-remote` 核验指令。
  */
 
-import { execFile } from 'node:child_process'
 import { checkLocalstoreGitCompliance } from '../localstore/service.js'
 import type { JsonValue } from '../../kernel/json.js'
+import { git, localTimeout, netTimeout } from './run.js'
+import { getCurrentBranch, hasChanges, hasRemote, pushCore } from './remote.js'
+import { runPreview, runSelectiveCommit } from './selective.js'
+import { runMerge } from './merge.js'
 
-type GitAction = 'status' | 'commit' | 'push' | 'log' | 'pull' | 'diff'
+type GitAction = 'status' | 'commit' | 'push' | 'log' | 'pull' | 'diff' | 'preview' | 'merge'
 
-export const GIT_ACTIONS: readonly GitAction[] = ['status', 'commit', 'push', 'log', 'pull', 'diff']
+export const GIT_ACTIONS: readonly GitAction[] = ['status', 'commit', 'preview', 'merge', 'push', 'log', 'pull', 'diff']
 
 export interface GitArgs {
   action: GitAction
@@ -46,153 +49,26 @@ export interface GitArgs {
   path?: string
   /** status：一行一个改动（`<status> <path>`），不返回 JSON 对象 */
   short?: boolean
-}
-
-/** 本地动作超时（ms） */
-const DEFAULT_LOCAL_TIMEOUT_MS = 30_000
-/** 网络动作（fetch/push/pull）超时（ms）——大体量推送可能远超 30s（实测某实例 >60s） */
-const DEFAULT_NET_TIMEOUT_MS = 180_000
-
-/**
- * 超时可覆盖（`DSH_localTimeout()` / `DSH_netTimeout()`）。
- * 🔵 两个用途：① 慢远端／大体量推送的用户可自行放宽 ② 测试可在**不真等 180s** 的前提下
- *    驱动"超时"这条路径（本仓对它的回归测试就靠这个缝）。
- * ⚠️ **每次调用现读**（不在模块加载时固化）——否则测试改了 env 也影响不到已加载的模块。
- */
-function timeoutMs(envName: string, dflt: number): number {
-  const v = Number(process.env[envName] ?? '')
-  return Number.isFinite(v) && v > 0 ? v : dflt
-}
-const localTimeout = (): number => timeoutMs('DSH_GIT_TIMEOUT_MS', DEFAULT_LOCAL_TIMEOUT_MS)
-const netTimeout = (): number => timeoutMs('DSH_GIT_NET_TIMEOUT_MS', DEFAULT_NET_TIMEOUT_MS)
-
-interface GitResult {
-  /** 进程正常退出（exit 0） */
-  ok: boolean
-  stdout: string
-  /** 🔴 只在**失败**时有值（成功路径仍丢弃 stderr，保持旧 `execFileSync` 语义——这正是旧 bug 的一半成因） */
-  stderr: string
-  /** 超时被杀（判据见下方 git()：兼容 `err.killed` / `ETIMEDOUT` / signal 三种形态） */
-  timedOut: boolean
-  /** 退出码（超时/未启动时为 null） */
-  status: number | null
-}
-
-/**
- * 执行 git 并交出**结构化结果**（execFile 异步；非零退出走回调 err，统一归一成 GitResult）。
- * 🔴 超时判据保留 `killed===true || code==='ETIMEDOUT' || (signal!=null && status==null)`——
- *    `spawnSync` 超时曾不设 `err.killed`（2026-09-26 实测），故三者并列兼容。
- * ⚠️ 本机 Node 的 execFile 错误对象实测只有 `code/killed/signal/cmd`，无 stdout/stderr ⇒
- *    取回调参数兜底（否则非零退出的输出会被吞掉）。
- */
-function git(root: string, args: string[], timeoutMs: number = localTimeout()): Promise<GitResult> {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      args,
-      {
-        cwd: root,
-        encoding: 'utf8',
-        maxBuffer: 1024 * 1024,
-        timeout: timeoutMs,
-      },
-      (err: any, stdout: string, stderr: string) => {
-        if (!err) {
-          resolve({ ok: true, stdout: String(stdout).trimEnd(), stderr: '', timedOut: false, status: 0 })
-          return
-        }
-        const timedOut =
-          err?.killed === true || err?.code === 'ETIMEDOUT' || (err?.signal != null && err?.status == null)
-        resolve({
-          ok: false,
-          stdout: ((err?.stdout ?? stdout) ?? '').toString().trimEnd(),
-          stderr: ((err?.stderr ?? stderr) ?? '').toString().trimEnd(),
-          timedOut,
-          status:
-            typeof err?.status === 'number'
-              ? err.status
-              : typeof err?.code === 'number'
-                ? err.code
-                : null,
-        })
-      },
-    )
-  })
-}
-
-async function getCurrentBranch(root: string): Promise<string> {
-  const r = await git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])
-  if (!r.ok || !r.stdout) throw new Error('git: cannot determine current branch')
-  return r.stdout
-}
-
-async function hasChanges(root: string): Promise<boolean> {
-  return (await git(root, ['-c', 'core.quotepath=false', 'status', '--porcelain'])).stdout.length > 0
-}
-
-async function hasRemote(root: string): Promise<boolean> {
-  return (await git(root, ['remote'])).stdout.length > 0
-}
-
-/** 推送成功与否的**唯一**核验指令（给使用者，也写进回执） */
-function verifyHint(branch: string): string {
-  return `🔴 Verification (the only honest check): git ls-remote origin ${branch}, or git fetch && git rev-parse origin/${branch} — compare against local HEAD. **Do not trust any receipt.**`
-}
-
-const REJECTED_TEXT = (branch: string): string =>
-  `[REJECTED] Push to origin/${branch} was rejected (non-fast-forward).\n\nRemote has new commits and your local branch is behind. Suggested actions:\n  1. Use bash: git fetch origin ${branch}\n  2. Inspect remote changes: git log HEAD..origin/${branch}\n  3. Merge or rebase: git merge origin/${branch} or git rebase origin/${branch}\n  4. Resolve conflicts manually if any: git add ... && git commit\n  5. Push again: git push`
-
-/**
- * 推送并把结果**如实**翻成文本（`hard` = 作为独立动作时应抛错）。
- * 🔴 成功判据 = `--porcelain` 的 **stdout 里有 ref 行**；退出码 0 但读不到 ref 行 ⇒ **不视为成功**。
- */
-async function pushCore(root: string): Promise<{ text: string; hard: boolean }> {
-  if (!(await hasRemote(root))) {
-    return {
-      text: '⚠️ 未配置 remote ⇒ **未推送**（本地提交不受影响）。加 remote: git remote add origin <url>',
-      hard: true,
-    }
-  }
-  const branch = await getCurrentBranch(root)
-  // fetch 非致命（保持原行为）：仅为让 origin/<branch> 尽量新
-  await git(root, ['fetch', 'origin', branch], netTimeout())
-
-  const r = await git(root, ['push', '--porcelain', 'origin', branch], netTimeout())
-
-  if (r.timedOut) {
-    return {
-      text: `[TIMEOUT] git push 在 ${netTimeout() / 1000}s 内未结束 —— 🔴 **推送是否成功【未确认】**（既未成功也未失败）。\n原始输出: ${r.stdout || '(空)'}\n${r.stderr ? `stderr: ${r.stderr}\n` : ''}${verifyHint(branch)}`,
-      hard: true,
-    }
-  }
-
-  // `--porcelain` 的 ref 行形如 `<flag>\t<from>:<to>\t<summary>`；flag: '=' 最新 / '*' 新建 / '+' 强推 / '!' 被拒
-  const refLines = r.stdout.split('\n').filter((l) => /^[ =*+!-]\t/.test(l))
-  if (refLines.some((l) => l.startsWith('!'))) {
-    return { text: REJECTED_TEXT(branch), hard: false }
-  }
-  const updated = refLines.filter((l) => /^[ *+-]/.test(l))
-  // 🔴 flag 语义（git-push --porcelain 文档）：` `=成功快进 ／ `+`=强推 ／ `*`=新建 ／ `-`=删除 ／ `=`=已最新 ／ `!`=被拒。
-  //    ⚠️ **正常快进用的是【空格】flag** —— 首版只认 `*`/`+`，把真成功的推送报成"已是最新"
-  //    （**假阴性**，与原 bug 同族）⇒ 被 `tests/git-ops-remote.test.ts` 当场打回，据此更正。
-  const upToDate = refLines.length > 0 && refLines.every((l) => l.startsWith('='))
-  if (updated.length > 0 && !upToDate) {
-    // 回显 before..after 的 SHA 变迁 = 可核验事实（对齐 git push 原生输出）
-    return { text: `✅ 已推送 origin/${branch}\n${updated.join('\n')}`, hard: false }
-  }
-  if (upToDate) {
-    return { text: `origin/${branch} 已是最新（无可推送的新提交）\n${refLines.join('\n')}`, hard: false }
-  }
-  if (!r.ok) {
-    return {
-      text: `[FAILED] git push 退出码 ${r.status ?? '未知'} —— **未推送**\n${r.stderr || r.stdout || '(无输出)'}\n${verifyHint(branch)}`,
-      hard: true,
-    }
-  }
-  return {
-    text: `[UNVERIFIED] git push 退出码 0，但**未从 --porcelain 读到 ref 行** ⇒ 🔴 **不视为成功**。\n原始输出: ${r.stdout || '(空)'}\n${verifyHint(branch)}`,
-    hard: true,
-  }
+  /** commit/preview：显式文件清单（逗号分隔的 `--files` 归一后的数组） */
+  files?: string[]
+  /** commit --files：允许空提交 */
+  allowEmpty?: boolean
+  /** commit/preview --files：允许绝对路径（仍须在 CCC 根内） */
+  allowAbs?: boolean
+  /** commit --files：只打印将执行的命令，不实际 add/commit */
+  dryRun?: boolean
+  /** commit/preview：JSON 输出（仅结构化结果） */
+  json?: boolean
+  /** commit/preview --files：被 .gitignore 命中的文件改为 `git add -f` */
+  forceIgnored?: boolean
+  /** merge：源分支（可带 origin/ 前缀） */
+  source?: string
+  /** merge：按文件选边（`file:ours|theirs` 条目数组） */
+  pick?: string[]
+  /** merge：关闭 ACC 受管注册表 JSON 并集自动解析 */
+  noManagedFix?: boolean
+  /** merge：兼容旧 CLI 的 --yes（无实际作用） */
+  yes?: boolean
 }
 
 export async function runGit(root: string, args: GitArgs): Promise<JsonValue> {
@@ -237,6 +113,19 @@ export async function runGit(root: string, args: GitArgs): Promise<JsonValue> {
       return out as JsonValue
     }
     case 'commit': {
+      // explicit --files list ⇒ selective commit contract (FR-C)
+      if (args.files !== undefined) {
+        return runSelectiveCommit(root, {
+          files: args.files,
+          message: args.message,
+          allowEmpty: args.allowEmpty,
+          allowAbs: args.allowAbs,
+          dryRun: args.dryRun,
+          json: args.json,
+          forceIgnored: args.forceIgnored,
+          noPush: args.noPush,
+        }) as unknown as JsonValue
+      }
       // localstore git 联动（S134 第二道防线）：文件存在 && deny && .gitignore 未覆盖 → 拒绝 commit
       const ls = checkLocalstoreGitCompliance(root)
       if (!ls.ok) throw new Error(ls.reason)
@@ -356,6 +245,24 @@ export async function runGit(root: string, args: GitArgs): Promise<JsonValue> {
       if (!r.ok) return `[WARN] git diff failed:\n${r.stderr || r.stdout || '(no output)'}`
       if (!r.stdout) return '(no diff)'
       return r.stdout
+    }
+    case 'preview': {
+      return runPreview(root, {
+        files: args.files ?? [],
+        allowAbs: args.allowAbs,
+        json: args.json,
+        forceIgnored: args.forceIgnored,
+      }) as unknown as JsonValue
+    }
+    case 'merge': {
+      return runMerge(root, {
+        source: args.source,
+        pick: args.pick,
+        dryRun: args.dryRun,
+        noManagedFix: args.noManagedFix,
+        yes: args.yes,
+        json: args.json,
+      }) as unknown as JsonValue
     }
     default:
       throw new Error(`Unknown action: ${args.action as string}`)

@@ -227,7 +227,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find [path] -
 | `dashboard [health\|time\|diag]` | 常开仪表：三项自检／时钟／运行态诊断（live 会话、唤醒时钟、CRO、唤醒注册表） |
 | `praxis [eap\|neat\|cce\|ontology]` | 按需注入四套方法：EAP／Neat／CCE／本体工程 |
 | `ontology <init\|check\|explain\|verify\|review\|compliance\|viz> <file>` | 本体工程引擎（Turtle 判据集）；`init` 落模板 |
-| `container_git <status\|log\|diff\|commit\|push\|pull>` | 容器的 git 操作：`status [--short]`、`commit -m msg [paths...] [--no-push]`；**绝不自动强推** |
+| `container_git <status\|log\|diff\|commit\|preview\|merge\|push\|pull>` | 容器的 git 操作：`status [--short]`、`commit -m msg [paths...] [--no-push]`（无 paths = 整仓 `add -A`）；**`commit --files a.md,b.ts`** 显式清单（忽略文件分流、空提交拒绝、pom 版本行闸、pre-commit hook warn-only）、**`preview --files`** 只读预览、**`merge [--source S] [--pick file:ours\|theirs] [--dry-run] [--no-managed-fix]`** 合并 `origin/<source>` 到当前分支（受管注册表冲突自动 JSON 并集）；未知 flag / `--worktree` 拒绝；**绝不自动强推** |
 | `msm [--help <name>] [name] [args...]` | 跑一个已注册的小工具（无参 = 目录，`--help` = 用法） |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | 凭据与本地偏好（`localstore.json`） |
 | `skill <guide\|create\|check\|review\|index\|status>` | 增强型技能的创建器 |

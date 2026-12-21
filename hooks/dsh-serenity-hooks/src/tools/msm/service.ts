@@ -501,6 +501,14 @@ serenity-hooks.config）里，键 = CCC 名（.serenity 首行）：
 quiet rebuild 默认关（实验性）：空闲 10 分钟且上下文投影 ≥ 阈值时注入一次
 \`trajectory rebuild --quiet\` 提示（重建后仍 steer 一句「读进度待命」），同一空闲期只注入一次；
 未加载的冷会话同样纳入（日志尾部读空闲与最近 usage 估算，命中后先载入再复核）；每 tick 最多 1 条。
+
+── 12. containerGit.preCommitHook（container_git 提交前挂接点，owner 2026-12-21）──
+可选：相对 CCC 根的脚本路径。\`container_git commit --files\` 在暂存之后、commit 之前调用一次，
+事件 JSON 单行经 stdin 传入：{ "event": "pre-commit", "root": "...", "message": "...", "files": [...], "staged": [...] }。
+**默认 warn 不阻断**：脚本非 0 退出/超时只把输出附在回执里，提交照常进行（与容器侧 comment-lint 现行为一致）。
+未配置 ⇒ 不触发。脚本须在 CCC 根内（路径逃逸拒绝）；bun 优先 / node 兜底；15s 超时。
+  Config:
+    { "containerGit": { "preCommitHook": ".opencode/hooks/comment-lint.ts" } }
 `
 
 

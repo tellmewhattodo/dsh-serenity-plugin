@@ -295,7 +295,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `dashboard [health\|time\|diag]` | always-on instruments: three self-checks / clock / runtime diagnosis (live sessions, wake clock, CRO, wake registry) |
 | `praxis [eap\|neat\|cce\|ontology]` | on-demand method injection: EAP / Neat / CCE / ontology engineering |
 | `ontology <init\|check\|explain\|verify\|review\|compliance\|viz> <file>` | ontology engineering engine (Turtle criteria sets); `init` writes a template |
-| `container_git <status\|log\|diff\|commit\|push\|pull>` | the container's git: `status [--short]`, `commit -m msg [paths...] [--no-push]`; **never force-pushes** |
+| `container_git <status\|log\|diff\|commit\|preview\|merge\|push\|pull>` | the container's git: `status [--short]`, `commit -m msg [paths...] [--no-push]` (no paths = whole-repo `add -A`); **`commit --files a.md,b.ts`** explicit list (ignored-file partition, empty-commit refusal, pom version-line gate, warn-only pre-commit hook), **`preview --files`** read-only preview, **`merge [--source S] [--pick file:ours\|theirs] [--dry-run] [--no-managed-fix]`** merges `origin/<source>` into the current branch (ACC-managed registry conflicts are JSON-unioned); unknown flags / `--worktree` rejected; **never force-pushes** |
 | `msm [--help <name>] [name] [args...]` | run a registered small tool (no args = catalog, `--help` = usage) |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | credentials and local preferences (`localstore.json`) |
 | `skill <guide\|create\|check\|review\|index\|status>` | creator for enhanced skills |

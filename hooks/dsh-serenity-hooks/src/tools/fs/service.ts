@@ -45,7 +45,7 @@ import {
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { join, relative, dirname, resolve } from 'node:path'
 import { platform } from 'node:os'
-import { resolveInside, pathInside, readCccName } from '../../kernel/ccc.js'
+import { resolveInside, pathInside, managedRegistryRelPath } from '../../kernel/ccc.js'
 import type { JsonValue } from '../../kernel/json.js'
 import { isoLocal } from '../../kernel/time.js'
 
@@ -168,9 +168,8 @@ function findNameMatcher(pattern: string, caseInsensitive: boolean): (name: stri
  * @returns null = 无 cccName（无法定位 → 不保护）；否则 { fileRel, ancestorDirs } 相对根的正斜杠 rel
  */
 function protectedRegistryTargets(root: string): { fileRel: string; ancestorDirs: string[] } | null {
-  const cccName = readCccName(root) // review P2-2：统一 ccc.ts readCccName（跳 # 注释/空行首非空行）
-  if (!cccName) return null
-  const fileRel = `.opencode/skills/${cccName}/references/mech-registry.json`
+  const fileRel = managedRegistryRelPath(root) // single source: kernel/ccc.ts
+  if (!fileRel) return null
   const segs = fileRel.split('/') // ['.opencode','skills',cccName,'references','mech-registry.json']
   const ancestorDirs: string[] = []
   // 只含 references/ 目录本身（segs 末位是文件名，倒数第二位是 references）——

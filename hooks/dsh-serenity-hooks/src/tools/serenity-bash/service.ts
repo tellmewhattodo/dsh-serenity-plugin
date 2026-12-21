@@ -407,7 +407,11 @@ function preflight(
     if (ir.op === 'command') {
       const planned = planSerenityCommand(ir.command, ir.args)
       if (!planned.ok) {
-        prepared.push({ kind: 'result', command, outcome: indexed(fail(`INVALID_ARGS: ${planned.message}`, 2)) })
+        prepared.push({
+          kind: 'result',
+          command,
+          outcome: indexed(fail(`${planned.code ?? 'INVALID_ARGS'}: ${planned.message}`, planned.exitCode ?? 2)),
+        })
         continue
       }
       const plan = planned.plan

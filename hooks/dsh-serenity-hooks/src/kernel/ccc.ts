@@ -96,6 +96,20 @@ export function readCccName(root: string): string | null {
   }
 }
 
+/**
+ * ACC-managed mech-registry.json path relative to the CCC root (null when `.serenity` has no name).
+ * container_git merge uses it to identify managed files without hard-coding any CCC name.
+ */
+export function managedRegistryRelPath(root: string): string | null {
+  const cccName = readCccName(root)
+  return cccName ? `.opencode/skills/${cccName}/references/mech-registry.json` : null
+}
+
+export function isManagedRegistryRelPath(root: string, rel: string): boolean {
+  const target = managedRegistryRelPath(root)
+  return target !== null && rel.replace(/\\/g, '/') === target
+}
+
 // ── 配置（.opencode/serenity.json 规范位置 / .dsh/serenity.json 回退）──
 
 interface SerenityConfig {
@@ -260,6 +274,16 @@ interface SerenityConfig {
    * 归属（D23）：**机制在 ACC**（怎么读、怎么判、隐藏与拒绝），**内容在 CCC**（本键）。
    */
   toolAllocation?: Record<string, string[]>;
+  /**
+   * container_git 的 CCC 级挂接点（owner 2026-12-21 令：advanced-ccc-git 能力上移 ACC 原生）。
+   *
+   * preCommitHook = 相对 CCC 根的脚本路径；`container_git commit --files` 在暂存之后、
+   * commit 之前被调用一次，事件 JSON 经 stdin 传入。默认 warn 不阻断（脚本退出码非 0
+   * 只把输出附在回执里，提交照常进行）。未配置 ⇒ 不触发。
+   */
+  containerGit?: {
+    preCommitHook?: string;
+  };
 }
 
 /**
@@ -637,6 +661,17 @@ export function readToolAllocation(
     }
   }
   return out
+}
+
+/**
+ * 读取 container_git 的提交前挂接脚本（相对 CCC 根）；未配置/非字符串/空白 ⇒ null。
+ * ACC 只负责"调它、把输出附回执"，不认脚本内容 —— comment-lint 等容器侧纪律由 CCC 自己挂。
+ */
+export function readGitPreCommitHook(root: string, paths: string[] = DEFAULT_SERENITY_CONFIG_PATHS): string | null {
+  const hook = loadSerenityConfig(root, paths).containerGit?.preCommitHook
+  if (typeof hook !== 'string') return null
+  const trimmed = hook.trim()
+  return trimmed === '' ? null : trimmed
 }
 
 /**
