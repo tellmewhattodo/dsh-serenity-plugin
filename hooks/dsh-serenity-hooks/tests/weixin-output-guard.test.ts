@@ -52,7 +52,7 @@ function sendExec(sessionId = SESSION, args: Record<string, unknown> = {}, actio
   const channel = typeof args.channel === 'string' ? args.channel : 'weixin'
   return {
     name: 'serenity_bash',
-    arguments: { commands: `im-bridge ${channel} ${action}` },
+    arguments: { commands: [`im-bridge ${channel} ${action}`] },
     ...(turn !== undefined ? { turn } : {}),
     agent: { session: { id: sessionId } },
   }

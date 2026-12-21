@@ -107,7 +107,7 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
   describe('A · 无 CCC 时的政策', () => {
     it('政策①：serenity_bash ⇒ **抛** NO_CCC_FROM_AGENT_CWD', async () => {
       await expect(
-        execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ commands: 'ls' }, execIn(outside)),
+        execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ commands: ['ls'] }, execIn(outside)),
       ).rejects.toThrow(NO_CCC_FROM_AGENT_CWD)
     })
 
@@ -130,7 +130,7 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
     const bash = (): ExecutableTool => execOf(createSerenityBashTool(ctx), 'serenity_bash')
 
     it('serenity_bash `ls` ⇒ 走真 CCC 根，outcome 形状 {stdout,stderr,exitCode} 且列出根条目', async () => {
-      const res = await bash().execute({ commands: 'ls' }, execIn(ccc)) as { stdout: string; stderr: string; exitCode: number }
+      const res = await bash().execute({ commands: ['ls'] }, execIn(ccc)) as { stdout: string; stderr: string; exitCode: number }
       expect(res.exitCode).toBe(0)
       expect(res.stderr).toBe('')
       // 夹具根里必有这两个（makeTempCcc 造）：断言的是**真执行**而不是空结果
@@ -138,15 +138,15 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
     })
 
     it('serenity_bash `git status` ⇒ 走真仓库，如实报告未跟踪文件（真 git ＋ 真解析）', async () => {
-      const res = await bash().execute({ commands: 'git status' }, execIn(gitCcc)) as { stdout: string }
+      const res = await bash().execute({ commands: ['git status'] }, execIn(gitCcc)) as { stdout: string }
       expect(res.stdout).toContain('keep.txt')
-      const short = await bash().execute({ commands: 'git status --short' }, execIn(gitCcc)) as { stdout: string }
+      const short = await bash().execute({ commands: ['git status --short'] }, execIn(gitCcc)) as { stdout: string }
       expect(short.stdout).toContain('?? keep.txt')
     })
 
     it('serenity_bash `dashboard time` ⇒ 三个时间读数，且 epoch_ms 就是**现在**', async () => {
       const before = Date.now()
-      const res = await bash().execute({ commands: 'dashboard time' }, execIn(ccc)) as { stdout: string }
+      const res = await bash().execute({ commands: ['dashboard time'] }, execIn(ccc)) as { stdout: string }
       const parsed = JSON.parse(res.stdout) as { now_iso: string; now_local: string; epoch_ms: number }
       // 正控式断言：一个**常量**返回值也能让"字段存在"变绿 ⇒ 这里钉"它真的是当下"
       expect(typeof parsed.epoch_ms).toBe('number')
@@ -157,13 +157,13 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
     })
 
     it('serenity_bash `localstore list` ⇒ 缺省 scope=credential、空库返回空键表', async () => {
-      const res = await bash().execute({ commands: 'localstore list' }, execIn(ccc)) as { stdout: string }
+      const res = await bash().execute({ commands: ['localstore list'] }, execIn(ccc)) as { stdout: string }
       // 空库是**真实初态**（临时 CCC 里没有 localstore.json）
       expect(JSON.parse(res.stdout)).toEqual({ scope: 'credential', keys: [] })
     })
 
     it('规划错误（im-bridge 未知动作）经工具面回到 outcome（不是抛异常）', async () => {
-      const res = await bash().execute({ commands: 'im-bridge weixin nope' }, execIn(ccc)) as {
+      const res = await bash().execute({ commands: ['im-bridge weixin nope'] }, execIn(ccc)) as {
         exitCode: number; stderr: string
       }
       expect(res.exitCode).toBe(2)
@@ -171,8 +171,8 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
       expect(res.stderr).toContain('unknown action')
     })
 
-    it('commands 是换行分隔字符串：多行按序执行，空行忽略，结果带 results', async () => {
-      const res = await bash().execute({ commands: 'ls\n\nlocalstore list\n' }, execIn(ccc)) as {
+    it('commands 是数组：多条按序执行，结果带 results', async () => {
+      const res = await bash().execute({ commands: ['ls', 'localstore list'] }, execIn(ccc)) as {
         stdout: string; exitCode: number; results?: Array<{ command: string; stdout: string; exitCode: number }>
       }
       expect(res.exitCode).toBe(0)
@@ -195,10 +195,23 @@ describe('tools/*：`execute` 通路（v1.158.0 重写）', () => {
       ).rejects.toBeInstanceOf(ToolArgsError)
     })
 
-    it('空白 commands（全空行）⇒ 抛 ToolArgsError', async () => {
+    it('空数组 / 空字符串条目 ⇒ 抛 ToolArgsError', async () => {
       await expect(
-        execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ commands: '  \n\n ' }, execIn(ccc)),
+        execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ commands: [] }, execIn(ccc)),
       ).rejects.toBeInstanceOf(ToolArgsError)
+      await expect(
+        execOf(createSerenityBashTool(ctx), 'serenity_bash').execute({ commands: ['  '] }, execIn(ccc)),
+      ).rejects.toBeInstanceOf(ToolArgsError)
+    })
+  })
+
+  describe('D · 参数 schema（owner 2026-12-21：改回 JSON 数组，非换行字符串）', () => {
+    it('commands 的 schema 是 array of string', () => {
+      const tool = createSerenityBashTool(ctx) as unknown as {
+        parameters: { properties?: { commands?: { type?: string; items?: unknown } } }
+      }
+      expect(tool.parameters.properties?.commands?.type).toBe('array')
+      expect(tool.parameters.properties?.commands?.items).toEqual({ type: 'string' })
     })
   })
 })

@@ -49,19 +49,18 @@ describe('uncapped-result-restore：commandNameOf', () => {
   })
 })
 
-describe('uncapped-result-restore：uncappedCommandIn（commands 换行字符串判定）', () => {
-  it('换行字符串里任一条是 uncapped 命令（含不在第一条）⇒ true', () => {
-    expect(uncappedCommandIn('praxis eap')).toBe(true)
-    expect(uncappedCommandIn('ls\npraxis eap')).toBe(true)
-    expect(uncappedCommandIn('ls\ngit status')).toBe(false)
+describe('uncapped-result-restore：uncappedCommandIn（commands 数组判定）', () => {
+  it('数组里任一条是 uncapped 命令（含不在第一条）⇒ true', () => {
+    expect(uncappedCommandIn(['praxis eap'])).toBe(true)
+    expect(uncappedCommandIn(['ls', 'praxis eap'])).toBe(true)
+    expect(uncappedCommandIn(['ls', 'git status'])).toBe(false)
   })
 
-  it('非字符串/空串 ⇒ false（不抛）；旧数组形态容错', () => {
+  it('非数组/空数组/非字符串条目 ⇒ false（不抛）；旧字符串形态容错', () => {
     expect(uncappedCommandIn(undefined)).toBe(false)
-    expect(uncappedCommandIn('')).toBe(false)
-    expect(uncappedCommandIn(42)).toBe(false)
+    expect(uncappedCommandIn([])).toBe(false)
     expect(uncappedCommandIn([42, null])).toBe(false)
-    expect(uncappedCommandIn(['ls', 'praxis eap'])).toBe(true)
+    expect(uncappedCommandIn('praxis eap')).toBe(true)
   })
 })
 
@@ -83,7 +82,7 @@ describe('uncapped-result-restore：注册形态', () => {
 describe('uncapped-result-restore：豁免与放行', () => {
   const execFor = (command: string | string[]) => ({
     name: 'serenity_bash',
-    arguments: { commands: Array.isArray(command) ? command.join('\n') : command },
+    arguments: { commands: Array.isArray(command) ? command : [command] },
   })
 
   it('praxis（uncapped）被折叠 ⇒ 恢复执行产出全文，保留其余决策字段', async () => {

@@ -32,7 +32,7 @@ export function commandNameOf(value: unknown): string {
   return trimmed.split(/\s+/)[0] ?? ''
 }
 
-/** `commands` 字符串（换行分隔）里是否有 uncapped 命令（多命令里 praxis 不在第一条也要豁免） */
+/** `commands` 数组里是否有 uncapped 命令（多命令里 praxis 不在第一条也要豁免）；旧字符串形态容错 */
 export function uncappedCommandIn(value: unknown): boolean {
   return commandLinesOfInput(value).some((entry) => isUncappedCommand(commandNameOf(entry)))
 }

@@ -129,7 +129,7 @@ export function serenityBashHelpFor(name: string): string | null {
  */
 export function serenityBashToolDescription(): string {
   return 'Run one or more commands in a sandboxed bash-like shell confined to the CCC root (the single ACC entry point). '
-    + '`commands` is a string of simple command lines separated by newlines: each line runs serially in order, every output kept. '
+    + '`commands` is an array of simple commands: each entry runs serially in order, every output kept. '
     + 'A failing command does not stop the rest. '
     + 'No pipes, redirections, substitution, variables, globbing, assignments, control flow, or `;`/`&&`/`||` lists. '
     + 'Paths resolve against the CCC root (the only cwd); escaping it is blocked. '
@@ -148,7 +148,7 @@ export function absorbedCommandsPromptBlock(): string {
   const specs = SERENITY_BASH_COMMANDS.filter((c) => c.absorbedFrom !== undefined)
   if (specs.length === 0) return ''
   return [
-    'Absorbed commands — these are commands of `serenity_bash` (inside the `commands` string, one command per line; their standalone tools are not registered in CCC sessions):',
+    'Absorbed commands — these are commands of `serenity_bash` (inside the `commands` array; their standalone tools are not registered in CCC sessions):',
     ...specs.map((c) => `  - ${c.usage} — ${c.summary}`),
   ].join('\n')
 }

@@ -401,7 +401,7 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ commands: 'dashboard time' }, execIn(root))
+    const res = await tool.execute({ commands: ['dashboard time'] }, execIn(root))
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toContain('"now_iso"')
   })
@@ -411,11 +411,11 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ commands: 'git status' }, execIn(root))
+    const res = await tool.execute({ commands: ['git status'] }, execIn(root))
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toMatch(/"clean":/)
     expect(res.stdout).toContain('docs/')
-    const short = await tool.execute({ commands: 'git status --short' }, execIn(root))
+    const short = await tool.execute({ commands: ['git status --short'] }, execIn(root))
     expect(short.exitCode).toBe(0)
     expect(short.stdout).toContain('?? docs/')
     expect(short.stdout).not.toContain('"clean"')
@@ -425,7 +425,7 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ commands: 'localstore get KEY --scope nope' }, execIn(root))
+    const res = await tool.execute({ commands: ['localstore get KEY --scope nope'] }, execIn(root))
     expect(res.exitCode).toBe(2)
     expect(res.stderr).toContain('INVALID_ARGS')
   })
@@ -434,7 +434,7 @@ describe('createSerenityBashTool：原生命令真执行', () => {
     const tool = createSerenityBashTool({} as never) as unknown as {
       execute: (args: unknown, exec: unknown) => Promise<SerenityBashOutcome>
     }
-    const res = await tool.execute({ commands: 'admin config docs' }, execIn(root))
+    const res = await tool.execute({ commands: ['admin config docs'] }, execIn(root))
     expect(res.exitCode).toBe(0)
     expect(res.stdout).toContain('"chapters"')
   })

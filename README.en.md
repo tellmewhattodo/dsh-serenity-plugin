@@ -234,11 +234,10 @@ then proxied by `serenity_bash`. Each command's full documentation is exactly wh
 
 **A limited entry that borrows bash syntax — not real bash.**
 
-- One call passes `commands: string` (one simple command per line; separate multiple commands with
-  newlines): each line is one simple command, executed serially in order with every output kept
-  (multiple commands get a `$ <command>` header each); **no shell, no command string assembly**:
-  no pipes / redirections / variables / globs / control flow / assignments, and no shell command
-  lists (`;` / `&&` / `||`) — use newlines for multiple commands
+- One call passes `commands: string[]`: each entry is one simple command, executed serially in
+  order with every output kept (multiple commands get a `$ <command>` header each); **no shell, no
+  command string assembly**: no pipes / redirections / variables / globs / control flow /
+  assignments, and no shell command lists (`;` / `&&` / `||`) — use the array for multiple commands
 - Working directory is **fixed to the CCC root** (no `workdir` parameter)
 - Path guard: outside the container / blacklist / governance files (`.serenity` etc. are
   write-protected) / credential hard list (`localstore.json` is always refused) / trajectory write
@@ -251,17 +250,17 @@ then proxied by `serenity_bash`. Each command's full documentation is exactly wh
 - Whether safe mode is **on** or **off**, `serenity_bash` stays visible and usable; safe mode only
   decides whether native `bash` is hidden
 
-**One call can pass several commands** (the `commands` string is newline-separated; each line is
-still one simple command — newlines express order, not a shell list operator):
+**One call can pass several commands** (the `commands` array; each entry is still one simple
+command — the array expresses order, not a shell list operator):
 
 ```
-{"commands": "ls docs\ninfo docs/a.md"}
+{"commands": ["ls docs", "info docs/a.md"]}
 ```
 
-- Each line is preflighted independently (parse / command allow-list / path guard / mkdir gate, …):
-  a failing line returns its own error block and exit code; the other lines still run
-- Lines run **serially** in order; a failure in one (preflight or runtime) does not stop the next
-- Each line collects its own stdout / stderr / exit code and **every output is kept**: a single
+- Each entry is preflighted independently (parse / command allow-list / path guard / mkdir gate, …):
+  a failing entry returns its own error block and exit code; the other entries still run
+- Entries run **serially** in array order; a failure in one (preflight or runtime) does not stop the next
+- Each entry collects its own stdout / stderr / exit code and **every output is kept**: a single
   command keeps the old format verbatim; multiple commands get a `$ <command>` header each —
 
 ```
@@ -273,8 +272,8 @@ type: file
 …
 ```
 
-- The call's exit code is the last command's exit code; all command lines together are capped at 8 KiB
-- If any line is an uncapped command such as `praxis`, the whole result is exempt from the host's
+- The call's exit code is the last command's exit code; all entries together are capped at 8 KiB
+- If any entry is an uncapped command such as `praxis`, the whole result is exempt from the host's
   token folding; image-producing commands attach their images in order as `images[]` (up to 8 per call)
 
 Two-layer help: `help` lists the full table, `help <command>` gives one

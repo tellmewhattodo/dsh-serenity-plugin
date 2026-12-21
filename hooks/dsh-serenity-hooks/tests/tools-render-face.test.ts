@@ -96,7 +96,7 @@ describe('render 面（v1.158.0：单通道）', () => {
         },
       }
       const outcome = await (tool as unknown as { execute: (a: unknown, e: unknown) => Promise<{ stdout: string; image?: unknown }> })
-        .execute({ commands: `diagram '<diagram width="200" height="100"><rect id="A" box="10,10,50,40"/></diagram>'` }, exec)
+        .execute({ commands: [`diagram '<diagram width="200" height="100"><rect id="A" box="10,10,50,40"/></diagram>'`] }, exec)
       expect(outcome.stdout).toContain('图已生成')
       expect(outcome.image).toMatchObject({ attachmentId: 'att-render-1', mediaType: 'image/png' })
 

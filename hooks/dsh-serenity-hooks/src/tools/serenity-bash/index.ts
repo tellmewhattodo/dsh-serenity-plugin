@@ -26,7 +26,6 @@ import { runCapability, renderCapabilityValue } from './native.js'
 import { capabilityMediaImageOf } from './capability.js'
 import { renderImageBlocks } from '../attachment-image.js'
 import { isSubagentSession } from '../../trajectory/user-quotes.js'
-import { splitCommandLines } from './commands-input.js'
 
 function renderText(value: unknown): ContentBlock[] {
   const outcome = value as SerenityBashOutcome
@@ -41,9 +40,10 @@ export function createSerenityBashTool(ctx: Context) {
     description: serenityBashToolDescription(),
     parameters: {
       commands: {
-        type: 'string',
+        type: 'array',
+        items: { type: 'string' },
         required: true,
-        description: 'The command lines to execute — one simple command per line (separate multiple commands with newlines), run serially in order and every output is kept; a failing command does not stop the rest; write each command itself without prefixing the tool name `serenity_bash` (run `help` to list the supported commands).',
+        description: 'The command lines to execute — one simple command per entry, run serially in order and every output is kept; a failing entry does not stop the rest; write each command itself without prefixing the tool name `serenity_bash` (run `help` to list the supported commands).',
       },
     },
     output: {
@@ -51,13 +51,12 @@ export function createSerenityBashTool(ctx: Context) {
       render: (_args, value) => renderText(value),
     },
     async execute(args, exec) {
-      const raw = args.commands
-      if (typeof raw !== 'string') {
-        throw new ToolArgsError(['invalid commands: expected a string of command lines (one simple command per line)'])
+      const commands = args.commands
+      if (!Array.isArray(commands) || commands.length === 0) {
+        throw new ToolArgsError(['invalid commands: expected a non-empty array of command strings'])
       }
-      const commands = splitCommandLines(raw)
-      if (commands.length === 0) {
-        throw new ToolArgsError(['invalid commands: expected a non-empty string of command lines (one simple command per line)'])
+      if (commands.some((c) => typeof c !== 'string' || c.trim().length === 0)) {
+        throw new ToolArgsError(['invalid commands: every command must be a non-empty string'])
       }
       const root = cccRootForExec(exec)
       if (!root) throw new Error(NO_CCC_FROM_AGENT_CWD)

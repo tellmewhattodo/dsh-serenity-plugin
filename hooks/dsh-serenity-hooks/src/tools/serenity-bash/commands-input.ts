@@ -1,6 +1,6 @@
 /**
- * serenity_bash 的 `commands` 入参：一条命令一行的换行分隔字符串 → 逐条命令行。
- * 工具 schema 是单字符串；执行层（service.ts）仍接收 string[] 逐条预检/执行。
+ * serenity_bash 的 `commands` 入参：数组（当前 schema）与旧字符串形态（换行分隔）→ 逐条命令行。
+ * 执行层（service.ts）接收 string[] 逐条预检/执行。
  */
 
 /** 换行拆分：CRLF/CR 归一，逐行 trim，忽略空行 */
@@ -13,7 +13,7 @@ export function splitCommandLines(raw: string): string[] {
 }
 
 /**
- * 读 `commands` 入参：新形态是 string（换行分隔）；数组是旧形态，容错读取供守卫/结果恢复用。
+ * 读 `commands` 入参：数组（当前 schema）优先；旧字符串形态（换行分隔）容错读取，供守卫/结果恢复用。
  */
 export function commandLinesOfInput(value: unknown): string[] {
   if (typeof value === 'string') return splitCommandLines(value)

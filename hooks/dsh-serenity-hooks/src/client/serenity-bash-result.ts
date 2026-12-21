@@ -1,7 +1,7 @@
 /**
  * client/serenity-bash-result.ts — serenity_bash 工具卡的纯派生模型
  *
- * 读 props 里已有的三样东西：args.commands（换行分隔字符串，旧记录是数组）、结果的 text 块、
+ * 读 props 里已有的三样东西：args.commands（数组，旧记录是换行分隔字符串）、结果的 text 块、
  * 结果的 image 块。不触 DOM，可在 node 测试。
  */
 import type { ToolArgs } from '@deepseek-ai/dsh-client-ui-chat/client'
@@ -34,16 +34,17 @@ export interface SerenityBashResultModel {
   readonly errorLine: string | null
 }
 
-/** 读调用参数里的命令行：新形态是换行分隔字符串，旧记录是数组。 */
+/** 读调用参数里的命令行：当前形态是数组；旧记录是换行分隔字符串。 */
 export function commandLinesOfArgs(args: ToolArgs): string[] {
-  const text = args.text('commands')
-  if (text !== undefined) return splitCommandLines(text)
   const value = args.value('commands')
-  if (!Array.isArray(value)) return []
-  return value
-    .filter((line): line is string => typeof line === 'string')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
+  if (Array.isArray(value)) {
+    return value
+      .filter((line): line is string => typeof line === 'string')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+  }
+  const text = args.text('commands')
+  return text === undefined ? [] : splitCommandLines(text)
 }
 
 const EXIT_MARKER = /(?:^|\n)\[exit code: (-?\d+)\]$/
