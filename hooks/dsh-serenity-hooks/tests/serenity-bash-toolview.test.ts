@@ -286,6 +286,13 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
     expect(cssSource).toMatch(/\.sp-sbCmdSummaryFirst\s*\{[^}]*--dsw-alias-state-business-primary/)
   })
 
+  it('折叠 summary 是一个代码块（$ 前缀、border/底色）；展开后不重复显示 summary', () => {
+    expect(viewSource).toContain('$ ${line}')
+    expect(cssSource).toMatch(/\.sp-sbSummary\s*\{[^}]*background:\s*var\(--dsw-alias-markdown-code-block\)/)
+    expect(cssSource).toMatch(/\.sp-sbSummary\s*\{[^}]*border:\s*0\.5px solid var\(--dsw-alias-border-l1\)/)
+    expect(viewSource).toContain('summary={open ? null : collapsedContent}')
+  })
+
   it('命令行拆分复用 commands-input（单真相源，不在 client 再写一份）', () => {
     expect(modelSource).toMatch(/import \{ splitCommandLines \} from '\.\.\/tools\/serenity-bash\/commands-input\.js'/)
   })

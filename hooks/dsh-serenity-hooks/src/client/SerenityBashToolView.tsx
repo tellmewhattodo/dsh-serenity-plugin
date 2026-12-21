@@ -174,7 +174,7 @@ function CardHeader({
       >
         <span className="sp-sbHeadIcon" aria-hidden>{BASH_ICON}</span>
         <span className="sp-sbTitle">{SERENITY_BASH_TOOL_NAME}</span>
-        {summary}
+        {accessory}
         {expandable
           ? (
             <span className="sp-sbHeadChevron" aria-hidden>
@@ -183,7 +183,7 @@ function CardHeader({
           )
           : null}
       </div>
-      {accessory}
+      {summary}
     </div>
   )
 }
@@ -272,16 +272,17 @@ export function SerenityBashToolView(props: SerenityBashToolViewProps): ReactNod
   const open = expanded && expandable
 
   const collapsedContent = summaryLines.length === 0
-    ? (state === 'preparing' ? '准备中…' : state === 'running' ? '执行中…' : null)
+    ? (
+      <span className="sp-sbSummaryText">
+        {state === 'preparing' ? '准备中…' : state === 'running' ? '执行中…' : null}
+      </span>
+    )
     : (
-      <>
-        <span className="sp-sbSep" data-shimmer-decoration aria-hidden />
-        <span className="sp-sbSummary">
-          {summaryLines.map((line, index) => (
-            <span key={index} className={index === 0 ? 'sp-sbCmdSummary sp-sbCmdSummaryFirst' : 'sp-sbCmdSummary'}>{line}</span>
-          ))}
-        </span>
-      </>
+      <span className="sp-sbSummary">
+        {summaryLines.map((line, index) => (
+          <span key={index} className={index === 0 ? 'sp-sbCmdSummary sp-sbCmdSummaryFirst' : 'sp-sbCmdSummary'}>{`$ ${line}`}</span>
+        ))}
+      </span>
     )
 
   const headerAccessory = failure !== null
@@ -294,7 +295,7 @@ export function SerenityBashToolView(props: SerenityBashToolViewProps): ReactNod
         open={open}
         expandable={expandable}
         toggle={toggle}
-        summary={collapsedContent}
+        summary={open ? null : collapsedContent}
         accessory={headerAccessory}
       />
       {open
