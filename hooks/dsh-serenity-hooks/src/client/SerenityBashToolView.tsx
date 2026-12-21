@@ -1,9 +1,9 @@
 /**
- * client/SerenityBashToolView.tsx — serenity_bash 的客户端工具视图（v1.166.0-dev.5）
+ * client/SerenityBashToolView.tsx — serenity_bash 的客户端工具视图（v1.166.0-dev.7）
  *
  * 取代宿主通用行：通用行把 args 当 JSON 原样印（换行与转义引号全露出来），
  * 输出整段平铺、与命令对不上。本视图把「调用了什么」和「返回了什么」逐条配对：
- * 每条命令一张 TerminalBlock（`$ 命令` + 输出 + 退出码徽标），图片块单独渲染。
+ * 每条命令一段，头部是 `$ 命令` ＋ 状态点 ＋ 退出码，段可各自折叠；图片块单独渲染。
  *
  * 与 DiagramToolView 同一条纪律：不声明任何子槽（`tool.call.images` 只能有一个声明者），
  * 图片走 owner 交来的 loadImage 自渲染。
@@ -13,13 +13,16 @@ import type { MessageImageLoader, ToolResultNode } from '@deepseek-ai/dsh-client
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TerminalBlockLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
-  DisclosureRow,
   IconApiOutlineRegular,
+  IconChevronDownOutlineRegular,
+  IconChevronUpOutlineRegular,
   InspectButton,
+  StateDot,
   TerminalBlock,
+  useClipboardCopy,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 
 import type { DiagramImageRef } from './diagram-result.js'
 import {
@@ -29,6 +32,7 @@ import {
   firstLine,
   serenityBashResultModel,
 } from './serenity-bash-result.js'
+import type { SerenityBashSection } from './serenity-bash-result.js'
 import './SerenityBashToolView.css'
 
 /** 本行 props = 框架合成的完整面（owner ＋ keyed key ＋ session 标准套件）。 */
@@ -54,6 +58,12 @@ const TERMINAL_LABELS: TerminalBlockLabels = {
 const BASH_ICON = <IconApiOutlineRegular size={14} />
 
 type BashState = 'preparing' | 'running' | 'ok' | 'error'
+
+function toggleOnKey(event: KeyboardEvent<HTMLDivElement>, toggle: () => void): void {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  toggle()
+}
 
 /** 图片块：用会话授权的 loader 取 URL 后渲染（同 DiagramToolView；不声明子槽）。 */
 function BashImage({
@@ -95,6 +105,88 @@ function BashImage({
   return <img className="sp-sbImage" src={url} alt={image.name ?? SERENITY_BASH_TOOL_NAME} />
 }
 
+/**
+ * 单条命令段：头部是折叠箭头 ＋ 状态点 ＋ `$ 命令` ＋ 退出码/复制，下面是输出。
+ * 每段各自持有展开状态（默认展开）⇒ 多命令时可只留想看的段。
+ */
+function CommandSection({ section }: { readonly section: SerenityBashSection }): ReactNode {
+  const [open, setOpen] = useState(true)
+  const failed = section.exitCode !== 0
+  const { copied, onCopy } = useClipboardCopy(section.output)
+  const toggle = (): void => { setOpen((value) => !value) }
+
+  return (
+    <div className="sp-sbSection" data-state={failed ? 'error' : 'ok'} data-open={open ? '' : undefined}>
+      <div className="sp-sbSectionHead">
+        <div
+          className="sp-sbSectionToggle"
+          role="button"
+          tabIndex={0}
+          aria-expanded={open}
+          onClick={toggle}
+          onKeyDown={(event) => { toggleOnKey(event, toggle) }}
+        >
+          <span className="sp-sbChevron" aria-hidden>
+            {open ? <IconChevronUpOutlineRegular size={12} /> : <IconChevronDownOutlineRegular size={12} />}
+          </span>
+          <StateDot state={failed ? 'error' : 'done'} />
+          <span className="sp-sbCmdText">{`$ ${section.command}`}</span>
+        </div>
+        {failed ? <span className="sp-sbExit">{`退出码 ${section.exitCode}`}</span> : null}
+        {section.output === ''
+          ? null
+          : <button type="button" className="sp-sbCopy" onClick={onCopy}>{copied ? '已复制' : '复制'}</button>}
+      </div>
+      {open
+        ? (section.output === ''
+          ? <div className="sp-sbNoOutput">无输出</div>
+          : <pre className="sp-sbOutput">{section.output}</pre>)
+        : null}
+    </div>
+  )
+}
+
+/** 外层标题行：图标常显 ＋ 亮色标题；整行可点切换展开。 */
+function CardHeader({
+  open,
+  expandable,
+  toggle,
+  summary,
+  accessory,
+}: {
+  readonly open: boolean
+  readonly expandable: boolean
+  readonly toggle: () => void
+  readonly summary: ReactNode
+  readonly accessory: ReactNode
+}): ReactNode {
+  return (
+    <div className="sp-sbHead">
+      <div
+        className="sp-sbHeadRow"
+        role={expandable ? 'button' : undefined}
+        tabIndex={expandable ? 0 : undefined}
+        aria-expanded={expandable ? open : undefined}
+        data-expandable={expandable ? '' : undefined}
+        onClick={expandable ? toggle : undefined}
+        onKeyDown={expandable ? (event) => { toggleOnKey(event, toggle) } : undefined}
+      >
+        <span className="sp-sbHeadIcon" aria-hidden>{BASH_ICON}</span>
+        <span className="sp-sbTitle">{SERENITY_BASH_TOOL_NAME}</span>
+        {summary}
+        {expandable
+          ? (
+            <span className="sp-sbHeadChevron" aria-hidden>
+              {open ? <IconChevronUpOutlineRegular size={14} /> : <IconChevronDownOutlineRegular size={14} />}
+            </span>
+          )
+          : null}
+      </div>
+      {accessory}
+    </div>
+  )
+}
+
 /** 仅当结果文本对不上命令（回退）或工具级失败时，把命令行单独列出来。 */
 function RawCommandLines({ commands }: { readonly commands: readonly string[] }): ReactNode {
   if (commands.length === 0) return null
@@ -127,17 +219,7 @@ function resultBody(result: ReturnType<typeof serenityBashResultModel>, loadImag
   if (result.sections !== null) {
     return (
       <>
-        {result.sections.map((section, index) => (
-          <TerminalBlock
-            key={index}
-            command={section.command}
-            output={section.output}
-            exitCode={section.exitCode}
-            maxLines={Infinity}
-            labels={TERMINAL_LABELS}
-            className="sp-sbTerminal"
-          />
-        ))}
+        {result.sections.map((section, index) => <CommandSection key={index} section={section} />)}
         {result.images.length > 0
           ? (
             <div className="sp-sbImages">
@@ -204,34 +286,32 @@ export function SerenityBashToolView(props: SerenityBashToolViewProps): ReactNod
 
   return (
     <div className="sp-sbCard" data-serenity-bash="" data-state={state}>
-      <DisclosureRow
-        icon={BASH_ICON}
-        title={SERENITY_BASH_TOOL_NAME}
-        running={state === 'preparing' || state === 'running'}
+      <CardHeader
         open={open}
         expandable={expandable}
-        expandOnRowClick
-        keepContentWhenOpen
-        onToggle={toggle}
-        collapsedContent={collapsedContent}
-        headerAccessory={headerAccessory}
-      >
-        <div className="sp-sbBody">
-          {props.phase === 'start'
-            ? (
-              <TerminalBlock
-                command={commands.join('\n')}
-                running
-                maxLines={Infinity}
-                labels={TERMINAL_LABELS}
-                className="sp-sbTerminal"
-              />
-            )
-            : null}
-          {result !== null ? resultBody(result, props.loadImage) : null}
-          {props.inspect === undefined ? null : <InspectButton label="查看" onClick={props.inspect} />}
-        </div>
-      </DisclosureRow>
+        toggle={toggle}
+        summary={collapsedContent}
+        accessory={headerAccessory}
+      />
+      {open
+        ? (
+          <div className="sp-sbBody">
+            {props.phase === 'start'
+              ? (
+                <TerminalBlock
+                  command={commands.join('\n')}
+                  running
+                  maxLines={Infinity}
+                  labels={TERMINAL_LABELS}
+                  className="sp-sbTerminal"
+                />
+              )
+              : null}
+            {result !== null ? resultBody(result, props.loadImage) : null}
+            {props.inspect === undefined ? null : <InspectButton label="查看" onClick={props.inspect} />}
+          </div>
+        )
+        : null}
     </div>
   )
 }

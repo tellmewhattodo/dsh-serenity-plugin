@@ -9,6 +9,49 @@
   min-width: 0;
 }
 
+.sp-sbHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.sp-sbHeadRow {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.sp-sbHeadRow[data-expandable] {
+  cursor: pointer;
+}
+
+.sp-sbHeadIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-brand-primary);
+}
+
+.sp-sbTitle {
+  flex: none;
+  font-size: 13px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.sp-sbHeadChevron {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .sp-sbSep {
   flex: none;
   width: 2px;
@@ -26,7 +69,7 @@
   white-space: nowrap;
   font-size: 13px;
   line-height: 24px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-primary);
 }
 
 .sp-sbMore {
@@ -49,6 +92,84 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+.sp-sbSection {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 4px 0 0 4px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-markdown-code-block);
+  overflow: hidden;
+}
+
+.sp-sbSectionHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+}
+
+.sp-sbSectionToggle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  color: var(--dsw-alias-label-primary);
+}
+
+.sp-sbChevron {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.sp-sbCmdText {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ds-font-family-code, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.sp-sbCopy {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sp-sbOutput {
+  margin: 0;
+  padding: 0 12px 10px;
+  font-family: var(--ds-font-family-code, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 224px;
+  overflow: auto;
+}
+
+.sp-sbNoOutput {
+  padding: 0 12px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .sp-sbTerminal {

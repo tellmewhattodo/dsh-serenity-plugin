@@ -1,5 +1,5 @@
 /**
- * serenity-bash-toolview.test.ts — serenity_bash 客户端工具视图（v1.166.0-dev.5）
+ * serenity-bash-toolview.test.ts — serenity_bash 客户端工具视图（v1.166.0-dev.7）
  *
  * 两段：① 纯派生模型（src/client/serenity-bash-result.ts）真值测试；
  * ② 注册形态守卫（读源码，同 diagram-toolview.test.ts 的形态）。
@@ -26,6 +26,7 @@ const clientDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cl
 const viewSource = readFileSync(join(clientDir, 'SerenityBashToolView.tsx'), 'utf-8')
 const entrySource = readFileSync(join(clientDir, 'index.ts'), 'utf-8')
 const modelSource = readFileSync(join(clientDir, 'serenity-bash-result.ts'), 'utf-8')
+const cssSource = readFileSync(join(clientDir, 'SerenityBashToolView.css'), 'utf-8')
 const toolSource = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'tools', 'serenity-bash', 'index.ts'),
   'utf-8',
@@ -240,11 +241,28 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
     expect(code(viewSource)).toContain("PropsRuntime<'tool.call.toolview'>")
   })
 
-  it('三阶段分流；start 阶段展示命令，result 阶段走 TerminalBlock 逐条命令 + 图片', () => {
+  it('三阶段分流；start 阶段用 TerminalBlock 展示待执行命令，result 阶段逐命令段 + 图片', () => {
     expect(viewSource).toContain("props.phase === 'start'")
     expect(viewSource).toContain('<TerminalBlock')
     expect(viewSource).toContain('maxLines={Infinity}')
     expect(viewSource).toContain('loadImage')
+  })
+
+  it('外层标题行：图标常显 ＋ 亮色标题（owner：图标或亮色）', () => {
+    expect(viewSource).toContain('sp-sbHeadIcon')
+    expect(viewSource).toContain('sp-sbHeadChevron')
+    expect(viewSource).toContain('<IconApiOutlineRegular')
+    expect(cssSource).toContain('.sp-sbHeadIcon')
+    expect(cssSource).toContain('--dsw-alias-brand-primary')
+    expect(cssSource).toMatch(/\.sp-sbTitle\s*\{[^}]*font-weight:\s*600/)
+  })
+
+  it('逐条命令各自可折叠（owner：分别各自折叠）', () => {
+    expect(viewSource).toContain('function CommandSection')
+    expect(viewSource).toContain('useState(true)')
+    expect(viewSource).toContain('aria-expanded={open}')
+    expect(viewSource).toMatch(/result\.sections\.map\(.*CommandSection/)
+    expect(cssSource).toContain('.sp-sbSection')
   })
 
   it('命令行拆分复用 commands-input（单真相源，不在 client 再写一份）', () => {
