@@ -20,7 +20,7 @@
 .sp-sbHeadRow {
   flex: 1 1 auto;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
   color: var(--dsw-alias-label-primary);
@@ -64,20 +64,11 @@
 .sp-sbSummary {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 24px;
   color: var(--dsw-alias-label-primary);
-}
-
-.sp-sbMore {
-  flex: none;
-  margin-left: 6px;
-  font-size: 12px;
-  line-height: 24px;
-  color: var(--dsw-alias-label-caption);
 }
 
 .sp-sbExit {

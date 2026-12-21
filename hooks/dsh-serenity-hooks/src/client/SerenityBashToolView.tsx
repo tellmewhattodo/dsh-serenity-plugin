@@ -28,6 +28,7 @@ import type { DiagramImageRef } from './diagram-result.js'
 import {
   SERENITY_BASH_TOOL_NAME,
   commandLinesOfArgs,
+  collapsedSummaryText,
   firstFailureExit,
   firstLine,
   serenityBashResultModel,
@@ -265,18 +266,17 @@ export function SerenityBashToolView(props: SerenityBashToolViewProps): ReactNod
 
   const first = commands[0]
   const headline = first ?? (result === null ? '' : firstLine(result.errorLine ?? result.text))
-  const more = commands.length - 1
+  const summary = collapsedSummaryText(commands, headline)
   const expandable = props.phase !== 'preparing'
     && (commands.length > 0 || (result !== null && (result.text !== '' || result.images.length > 0 || result.isError)))
   const open = expanded && expandable
 
-  const collapsedContent = headline === ''
+  const collapsedContent = summary === ''
     ? (state === 'preparing' ? '准备中…' : state === 'running' ? '执行中…' : null)
     : (
       <>
         <span className="sp-sbSep" data-shimmer-decoration aria-hidden />
-        <span className="sp-sbSummary">{headline}</span>
-        {more > 0 ? <span className="sp-sbMore">{`+${more}`}</span> : null}
+        <span className="sp-sbSummary">{summary}</span>
       </>
     )
 
