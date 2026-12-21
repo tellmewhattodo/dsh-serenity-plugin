@@ -14,6 +14,21 @@
 
 ---
 
+## v1.166.0 — 2026-12-21（**`serenity_bash` 收编宿主只读工具与 im-bridge 为原生命令（`read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`/`im-bridge`，注册面只剩 `serenity_bash`）＋多命令逐条失败互不影响＋`grep`/`ls`/`find`/`test` 对齐原生用法＋全链路异步化消除事件循环阻塞＋按 owner 裁 B 删除原生 `git` 只留 `container_git`＋工具卡折叠摘要/逐条折叠/终端图标/命令名标签**）
+
+> **一句话**：owner 2026-12-21 多条令合并入版 —— 「你讲的能收的我们都收，做一版验证试用」「prompt 不能省」；「多 commands，单个失败了应该只单个失败，不能影响整体执行」；「glob web_search 这种只读的也收进来呗」；「commands 改回 JSON 数组；换行字符串让 LLM 并行积极性下降」；「重写 GUI 里 serenity_bash 工具调用的显示，让用户明确看明白调用了啥返回了啥」「外层标题行图标或亮色」「分别各自折叠」「不展开的时候只显示首行，并行是否也能显示，相当于是个 summary」「首个命令高亮」「配色和字体小优化，可试 tag/图标/颜色」；「grep 等命令要尽量和原生 bash 一致」「git 也优化，但我们的 git 不是干这个的，可更名 container_git」「修正异步阻塞，不能卡住整个 dsh」；「原生 git 是否越过很多边界」→「B，删掉吧，边界比较重要」；「满意了，发一个正式版本吧」。
+
+- **工具面收编**（`src/tools/serenity-bash/host-commands.ts`、`src/tools/im-bridge.ts`、`src/tools/serenity-bash/{native,registry,plan}.ts`、`src/seams/guards.ts`）：`read`/`grep`/`read_image`/`web_fetch`（dev.1）＋`glob`/`web_search`（dev.3）从宿主工具收编为 `serenity_bash` 原生命令，`im-bridge` 从独立工具并入为命令（仅 IM 接线轨迹可运行）；`absorbedHostTools` 隐藏宿主 6 个只读工具，注册面只剩 `serenity_bash` 一个；系统提示词注入 `Absorbed commands` 块；description 上界 800→1200（实测 827）。
+- **多命令与失败隔离**（`src/tools/serenity-bash/service.ts` preflight）：逐条预检——单条预检失败/运行失败只让该条报错并带退出码（标 `commands[i]`），其余照常执行；调用级参数（空数组/非字符串条目/总字节超限）仍整次拒绝；整次退出码取最后一条。
+- **`commands` 形态**（`index.ts`、`commands-input.ts`）：最终为 `commands: string[]`（dev.4 曾按 owner 令改换行分隔 string，dev.6 按 owner「改回 JSON 数组」回退；保留 `commandLinesOfInput` 容错给守卫/结果恢复/客户端视图）；description 与 `grep`/`glob` usage 加引号引导。
+- **原生命令对齐**（`host-commands.ts`、`src/tools/serenity-bash/plan.ts`）：`grep` 对齐 GNU grep 选项（`-i/-v/-c/-l/-L/-o/-w/-x/-F/-E/-e/-m/-A/-B/-C/-h/-q/-r/-n/--include/--exclude/--exclude-dir/--binary-files/--max/--all` ＋组合短选项＋多路径＋退出码 0 命中/1 无命中＋异步 fs/promises）；`ls`（`-la`等）、`find`（`-type`/`-iname`/`-maxdepth` 单用，不再要求 `-name`）、`test`（`-f`/`-d`）补原生写法。
+- **git 边界裁 B**（删 `src/tools/git/native.ts`、`plan.ts`/`registry.ts`/`native.ts` 映射、相关测试、README/JSON 描述）：`git`（CCC 仓库操作）改名 `container_git`；随后新增的「只读原生 git」（`-C` 根内守卫）被实测出越界面（写形子命令可透传、参数层无路径守卫、`-c` 透传、子命令参数可写/可执行），owner 裁「B，删掉吧，边界比较重要」⇒ 整支删除，只留 `container_git`。
+- **全链路异步化**（`host-commands.ts`、`fs/service.ts`、`git/service.ts`、`msm/service.ts`、`wake/scheduler.ts`、`skills/resource-index.ts`、`surface/http.ts`、`browser/process.ts` 等）：同步 fs/execFile 改 `fs/promises`＋`execFile`，消除 dsh web 事件循环阻塞（呼应 PVE 间歇 IO 爆发归因）；新增 `tests/serenity-bash-eventloop.test.ts`（正控 busyWait + 异步 grep/glob/tree/find/read + container_git runGit 的事件循环让出判据）。
+- **工具卡 UI**（新 `src/client/SerenityBashToolView.tsx`/`.css`、`src/client/serenity-bash-result.ts`，注册 `tool.call.toolview` key=`serenity_bash`）：折叠摘要代码块（`$` 蓝色提示符 + 命令名 pill `.sp-sbCmdPill` + 参数 `.sp-sbCmdLineText` 单行 ellipsis、多命令逐行列出、多命令数量 tag `.sp-sbCount`、终端图标 `IconTerminalOutlineRegular`、标题行右侧退出码/箭头、整块头部可点展开/收起、展开后不重复 summary）；展开后逐条命令各自折叠（StateDot/退出码/复制/输出 `<pre>`）；图片块自渲染；`collapsedSummaryLines`/`splitCommandLine` 等纯模型函数。
+- **测试**：全量 **301 files / 4661 tests** 绿；变异检验（预检、收编、grep/glob、异步事件循环等各靶）均精确红并还原。门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.165.1 — 2026-12-20（**QQ 出站原生 Markdown（被拒回落纯文本）＋IM 出站提示标记去微信化＋轨迹详情支持查看 PROMPT.md 并补足详情＋重启自动恢复覆盖 subagent**）
 
 > **一句话**：owner 2026-12-19/20 多条令合并入版 ——「qq 渠道是支持 markdown 的；强化支持下」；「im 桥不能绑死微信」；「轨迹右键查看轨迹详情支持看 PROMPT.md（有则显示）＋轨迹详情更详情」；「重启会导致别的会话的 subagent 停止，重启自动恢复需要照顾到这类 subagent」；「发个正式版」。
@@ -7086,6 +7101,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.0 | 2026-12-21 | **`serenity_bash` 收编宿主只读工具与 im-bridge 为原生命令（注册面只剩 `serenity_bash`）＋多命令逐条失败互不影响＋`grep`/`ls`/`find`/`test` 对齐原生用法＋全链路异步化＋按 owner 裁 B 删除原生 `git` 只留 `container_git`＋工具卡折叠摘要/逐条折叠/终端图标/命令名 pill；test **4661**。门禁见正文条目 |
 | v1.165.1 | 2026-12-20 | **QQ 出站原生 Markdown（`msg_type=2`，被平台拒绝回落纯文本）＋IM 出站提示标记去微信化（`[serenity:im-manual-output]`）＋轨迹详情支持查看 PROMPT.md 并补足详情（`GET /serenity/trajectory-detail`）＋重启自动恢复覆盖 subagent（树根 `subagents.sendMessage`）；test **4566**。门禁见正文条目 |
 | v1.165.0 | 2026-12-19 | **A156 轨迹空闲 quiet rebuild（按 CCC 可配阈值/开关；冷会话纳入；每拍 1 条；跳过已归档/缺 SESSION.md）＋设置面板按作用域重排（CRO→全局调度器、超限重建→交接式会话重建）与 EAP 文案重做＋IM 桥新增 QQ 渠道（官方 QQ Bot SDK，飞书渠道移除）＋QQ 使用说明与新建 IM 桥集成轨迹配方＋全仓旧 MSM 调用提示清理；test **4541**。门禁见正文条目 |
 | v1.164.0 | 2026-12-18 | **`serenity_bash` 参数 `command` → `commands: string[]`：多条简单命令全量 preflight 后按序串行执行、全部输出保留（单条格式零回归／多条 `$ <命令>` 段头）；`uncapped` 豁免按数组任一条判；多图 `images[]` 上限 8；README 中英补用法＋包内同步；test **4500**。门禁见正文条目 |
