@@ -14,6 +14,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { isSafeModeOn, pathInside, readBlacklist, type BlacklistRule } from '../../kernel/ccc.js'
 import { trajectoryConstraintForSession, trajectoryCodeForSession, type TrajectoryConstraint } from '../../trajectory/policy/profile.js'
 import { isImWiredTrajectory } from '../../im/channels.js'
+import { isEmailWiredTrajectory } from '../../email/bridge.js'
 import { trajectoryMkdirRefusal } from '../../trajectory/core.js'
 import { decideGuard } from '../../seams/guards.js'
 import { runCcFs, runCcFsAsync, type CcFsArgs } from '../fs/service.js'
@@ -425,6 +426,21 @@ function preflight(
             command,
             outcome: indexed(fail(
               'COMMAND_DENIED: im-bridge is only available to IM-wired trajectories (add this trajectory to im.routes)',
+              126,
+            )),
+          })
+          continue
+        }
+      }
+      if (ir.command === 'email-bridge') {
+        const wired = options.sessionId !== undefined
+          && isEmailWiredTrajectory(root, trajectoryCodeForSession(root, options.sessionId))
+        if (!wired) {
+          prepared.push({
+            kind: 'result',
+            command,
+            outcome: indexed(fail(
+              'COMMAND_DENIED: email-bridge is only available to email-wired trajectories (enable email.routes and add this trajectory in .opencode/serenity.json)',
               126,
             )),
           })

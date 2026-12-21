@@ -44,6 +44,14 @@
 
 import type { Context, Volatile } from 'cordis'
 import { hostSettings } from '../host/access.js'
+import type {
+  EmailAccountSettings,
+  EmailAuth,
+  EmailEndpoint,
+  EmailSecurity,
+  EmailSettings,
+  EmailSubscriptionSettings,
+} from '../email/types.js'
 // C4 块 B：端口默认值只从集中端口表取（不再散写）
 // ⚠️ 2026-10-19：`RETIRED_SK_DEBUG_PORT` 随 轨迹约束调试面（3099）退役而不再被本文件使用。
 
@@ -69,6 +77,8 @@ interface SimpleConfigFragment {
   // ⚠️ `acpFace?` **已删除**（owner 2026-10-19 裁整面移除 ACP）。旧配置残留 ⇒ 静默忽略。
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）：账号 ／ 订阅表 ／ 主控 ／ 出站白名单 */
   humanChannel?: HumanChannelConfigFragment
+  /** email（ACC 全局邮箱桥；机器级结构化表；凭据在账号行） */
+  email?: EmailConfigFragment
   /** 按 CCC 的生命周期配置（机器级结构化表；CCC 名 = `.serenity` 首行；面板层 volatile 包装） */
   cccLifecycle?: Record<string, CccLifecycleConfigFragment> | Volatile<Record<string, CccLifecycleConfigFragment>>
   // ── 面板层（扁平键；无默认值 ⇒ "未设置"可观测；**0.1.7 起运行期是 `Volatile<T>` 包装**）──
@@ -128,6 +138,8 @@ interface SerenitySimpleSettings {
    *  （退役动作在 P0-2~P0-4；本版**只立机器级面**，旧面照旧）。缺省与归一规则见
    *  `defaultHumanChannelSettings` ／ `humanChannelSettingsFromConfig`。 */
   humanChannel: HumanChannelSettings
+  /** ACC 全局邮箱桥配置（accounts/subscriptions/allowCccs；凭据在账号行） */
+  email: EmailSettings
   /** 按 CCC 的生命周期配置（已归一；缺键名 ⇒ 无覆盖 = 回落全局） */
   cccLifecycle: Record<string, CccLifecycleSettings>
 }
@@ -139,6 +151,7 @@ export function defaultSimpleSettings(): SerenitySimpleSettings {
     rebuildThresholdK: 400,
     croEnabled: true,
     humanChannel: defaultHumanChannelSettings(),
+    email: defaultEmailSettings(),
     cccLifecycle: {},
   }
 }
@@ -355,6 +368,104 @@ export function humanChannelSettingsFromConfig(fragment: HumanChannelConfigFragm
   }
 }
 
+// ── email（ACC 全局邮箱桥；机器级配置 → 运行时归一形态）──────────────────────────
+
+export type EmailConfigFragment = Partial<EmailSettings> & {
+  accounts?: Array<Partial<EmailAccountSettings>>
+  subscriptions?: Array<Partial<EmailSubscriptionSettings>>
+}
+
+export function defaultEmailSettings(): EmailSettings {
+  return { enabled: false, pollIntervalSec: 60, accounts: [], subscriptions: [] }
+}
+
+function emailSecurity(value: unknown): EmailSecurity {
+  return value === 'tls' || value === 'starttls' || value === 'none' ? value : 'tls'
+}
+
+function emailEndpoint(raw: unknown): EmailEndpoint | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as { host?: unknown; port?: unknown; security?: unknown }
+  if (typeof o.host !== 'string' || o.host.trim() === '') return null
+  const port = typeof o.port === 'number' && Number.isFinite(o.port) ? o.port : 0
+  if (port <= 0) return null
+  return { host: o.host.trim(), port, security: emailSecurity(o.security) }
+}
+
+function emailAuth(raw: unknown): EmailAuth | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  if (o.kind === 'password') {
+    if (typeof o.username !== 'string' || typeof o.password !== 'string') return null
+    return { kind: 'password', username: o.username, password: o.password }
+  }
+  if (o.kind === 'oauth2') {
+    if (typeof o.username !== 'string' || typeof o.clientId !== 'string' || typeof o.refreshToken !== 'string') return null
+    return {
+      kind: 'oauth2',
+      username: o.username,
+      clientId: o.clientId,
+      refreshToken: o.refreshToken,
+      ...(typeof o.tokenEndpoint === 'string' && o.tokenEndpoint !== '' ? { tokenEndpoint: o.tokenEndpoint } : {}),
+      ...(typeof o.scope === 'string' && o.scope !== '' ? { scope: o.scope } : {}),
+    }
+  }
+  return null
+}
+
+/**
+ * `email` 片段 → 运行时归一形态。坏账号行跳过（不把半张配置塞进协议层）；
+ * 凭据值原样保留在账号行（status 只回 bound 布尔）。
+ */
+export function emailSettingsFromConfig(fragment: EmailConfigFragment | undefined): EmailSettings {
+  const d = defaultEmailSettings()
+  if (!fragment) return d
+  const accounts: EmailAccountSettings[] = []
+  for (const raw of fragment.accounts ?? []) {
+    if (!raw || typeof raw !== 'object') continue
+    const accountId = nonEmptyText(raw.accountId)
+    const address = nonEmptyText(raw.address)
+    const imap = emailEndpoint(raw.imap)
+    const smtp = emailEndpoint(raw.smtp)
+    const auth = emailAuth(raw.auth)
+    if (!accountId || !address || !imap || !smtp || !auth) continue
+    accounts.push({
+      accountId,
+      address,
+      ...(nonEmptyText(raw.name) ? { name: nonEmptyText(raw.name)! } : {}),
+      enabled: raw.enabled !== false,
+      imap,
+      smtp,
+      auth,
+      folders: Array.isArray(raw.folders) ? raw.folders.filter((f): f is string => typeof f === 'string' && f.trim() !== '').map((f) => f.trim()) : ['INBOX'],
+      allowCccs: Array.isArray(raw.allowCccs) ? raw.allowCccs.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.trim()) : ['*'],
+      markRead: raw.markRead === true,
+      ...(typeof raw.maxAttachmentMB === 'number' && Number.isFinite(raw.maxAttachmentMB) && raw.maxAttachmentMB > 0
+        ? { maxAttachmentMB: raw.maxAttachmentMB }
+        : {}),
+    })
+  }
+  const subscriptions: EmailSubscriptionSettings[] = []
+  for (const raw of fragment.subscriptions ?? []) {
+    if (!raw || typeof raw !== 'object') continue
+    const ccc = nonEmptyText(raw.ccc)
+    const trajectory = nonEmptyText(raw.trajectory)
+    if (!ccc || !trajectory) continue
+    subscriptions.push({
+      ccc,
+      trajectory,
+      ...(nonEmptyText(raw.account) ? { account: nonEmptyText(raw.account)! } : {}),
+      ...(nonEmptyText(raw.from) ? { from: nonEmptyText(raw.from)! } : {}),
+      ...(nonEmptyText(raw.to) ? { to: nonEmptyText(raw.to)! } : {}),
+      ...(nonEmptyText(raw.subject) ? { subject: nonEmptyText(raw.subject)! } : {}),
+    })
+  }
+  const poll = typeof fragment.pollIntervalSec === 'number' && Number.isFinite(fragment.pollIntervalSec)
+    ? Math.max(15, Math.floor(fragment.pollIntervalSec))
+    : d.pollIntervalSec
+  return { enabled: fragment.enabled === true, pollIntervalSec: poll, accounts, subscriptions }
+}
+
 /**
  * Config（宿主 Loader 校验后的解析值）→ 扁平简单配置。**本文件唯一的读取语义**。
  *
@@ -379,6 +490,7 @@ export function simpleSettingsFromConfig(config: SimpleConfigFragment): Serenity
     // ⚠️ 面 E（官方 ACP）的 `acpFace*` 两键**已删除**（owner 2026-10-19 整面退役）⇒ 不进本结构。
     // human-channel（机器级）：结构化表**不经 volatile**（volatile 是面板层开关的约定）
     humanChannel: humanChannelSettingsFromConfig(config.humanChannel),
+    email: emailSettingsFromConfig(config.email),
     // 面板层字段经 volatile 包装 ⇒ 读取必须先解包（同面板布尔/数值键）
     cccLifecycle: cccLifecycleSettingsFromConfig(
       unwrapVolatile<Record<string, CccLifecycleConfigFragment>>(config.cccLifecycle),

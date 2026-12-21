@@ -48,6 +48,8 @@ import { registerWakeScheduler } from './wake/scheduler.js'
 import { registerCroTurnTracking } from './cro/turns.js'
 import { registerTrajectorySubscriptions, defaultSubscriptionDeps } from './trajectory/subscriptions.js'
 import { registerWeixinBridge } from './im/bridge.js'
+import { registerEmailBridge } from './email/poller.js'
+import type { EmailAccountSettings, EmailAuth, EmailEndpoint, EmailSettings, EmailSubscriptionSettings } from './email/types.js'
 import { registerWeixinSendApi } from './im/send.js'
 import { registerWeixinOutputGuard } from './im/guard.js'
 import { registerLifecycle } from './seams/lifecycle.js'
@@ -201,6 +203,8 @@ export interface Config {
   visionPatch?: { enabled?: boolean }
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）—— 见 `HumanChannelConfig` */
   humanChannel?: HumanChannelConfig
+  /** ACC 全局邮箱桥（机器级；凭据在账号行；同 humanChannel 落点） */
+  email?: EmailSettings
   /**
    * **宿主级按轨迹分配工具**（`hostToolAllocation`，owner 2026-12-18）—— **机器级**（插件 Config）。
    *
@@ -285,6 +289,42 @@ export const humanChannelSubscriptionSchema: SchemaOf<HumanChannelSubscriptionCo
 /** 宿主级按轨迹分配 schema（行形状 = `Record<string, string[]>`）；TS2742：须显式标注 */
 export const hostToolAllocationSchema: SchemaOf<Record<string, string[]>> = z.dict(z.array(z.string())).default({})
 
+const emailEndpointSchema: SchemaOf<EmailEndpoint> = z.object({
+  host: z.string(),
+  port: z.number(),
+  security: z.string().default('tls'),
+}) as unknown as SchemaOf<EmailEndpoint>
+const emailAuthSchema: SchemaOf<EmailAuth> = z.object({
+  kind: z.string(),
+  username: z.string(),
+  password: z.string(),
+  clientId: z.string(),
+  refreshToken: z.string(),
+  tokenEndpoint: z.string(),
+  scope: z.string(),
+}) as unknown as SchemaOf<EmailAuth>
+export const emailAccountSchema: SchemaOf<EmailAccountSettings> = z.object({
+  accountId: z.string(),
+  address: z.string(),
+  name: z.string(),
+  enabled: z.boolean().default(true),
+  imap: emailEndpointSchema,
+  smtp: emailEndpointSchema,
+  auth: emailAuthSchema,
+  folders: z.array(z.string()).default(['INBOX']),
+  allowCccs: z.array(z.string()).default(['*']),
+  markRead: z.boolean().default(false),
+  maxAttachmentMB: z.number(),
+})
+export const emailSubscriptionSchema: SchemaOf<EmailSubscriptionSettings> = z.object({
+  account: z.string(),
+  from: z.string(),
+  to: z.string(),
+  subject: z.string(),
+  ccc: z.string(),
+  trajectory: z.string(),
+})
+
 /**
  * 一个 CCC 的生命周期配置（`cccLifecycle[<CCC 名>]`；CCC 名 = `.serenity` 首行）。
  * 缺省不写 `rebuildThresholdK` ⇒ 回落全局面板值；`quietRebuild` 缺省关（实验性功能）。
@@ -346,6 +386,13 @@ export const Config = z.object({
     subscriptions: z.array(humanChannelSubscriptionSchema).default([]),
     relay: z.object({ ccc: z.string() }),
     sending: z.object({ allow: z.array(z.string()).default(['*']) }),
+  }),
+  // ACC 全局邮箱桥（机器级；凭据在账号行；结构化表，不标 volatile）
+  email: z.object({
+    enabled: z.boolean().default(false),
+    pollIntervalSec: z.number().min(15).default(60),
+    accounts: z.array(emailAccountSchema).default([]),
+    subscriptions: z.array(emailSubscriptionSchema).default([]),
   }),
   // 🔴 宿主级按轨迹分配（owner 2026-12-18）—— **机器级**（插件 Config）；**不是**面板 volatile 键。
   hostToolAllocation: hostToolAllocationSchema,
@@ -587,6 +634,8 @@ export function apply(ctx: Context, config: Config): void {
   // F4c-3 微信桥（v1.27.0 实验性）：CCC 级配置（serenity.json weixin + localstore 凭据）→
   // 多账号 iLink 轮询 + 消息路由到 轨迹约束 role。enabled=false 未配置 → 零资源占用。
   registerWeixinBridge(ctx)
+  // ACC 级邮箱桥：全局账号 + 每账号收件 poller（配置热生效；未启用零资源占用）
+  registerEmailBridge(ctx)
   // v1.30.9（S142 用户需求"微信桥支持被调用发消息给指定用户"）：主动发送入口——
   // 只绑 127.0.0.1 的独立监听器（默认 3082；plugin 全局配置 weixinApi），供**非 agent 调用者**
   // （外部脚本/集成）使用。v1.31.0 起 agent 侧统一走 im-bridge 工具（进程内直调 + 记录），

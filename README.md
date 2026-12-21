@@ -242,6 +242,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find [path] -
 | `glob <pattern> [path]` | 按 glob 模式（`**`/`*`/`?`）找文件：mtime 倒序、最多 100 条、跳过 VCS 元数据目录、包含隐藏/被忽略文件——原宿主 `glob` 工具 |
 | `web_search <query>` | 经宿主 web provider 搜索网页：可选摘要答案 ＋ 来源 URL 列表（带 snippet/日期）——原宿主 `web_search` 工具 |
 | `im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]` | 给联系人发消息（微信／QQ）：`send`/`send-file`/`users`/`status`/`contacts`；只有 `im.routes` 点名的轨迹可运行（原独立工具 `im-bridge`） |
+| `email-bridge <send\|list\|read\|search\|folders\|status\|contacts> [--account A] [flags...]` | 经 ACC 全局邮箱账号收发标准邮件（IMAP/SMTP）：`send`/`list`/`read`/`search`/`folders`/`status`/`contacts`；只有本 CCC `email.routes` 点名的轨迹可运行；说明见 `admin config docs email-bridge` |
 
 **只读清单**：`sort`/`awk` 一类不存在；`grep` / `glob` 已收为原生命令，按名字找文件也可用 `find`。
 
@@ -431,11 +432,13 @@ cccLifecycle:
 | 微信主动发送口 | 3082（只绑 `127.0.0.1`） | 容器外的脚本用它发微信；容器内的 AI 不用它，直接用 `im-bridge` |
 | 微信桥 | 无端口（出站长轮询） | 家人在微信里直接跟 AI 说话：扫码绑定，收文字／语音／图片／文件 |
 | QQ 桥 | 无端口（出站 WebSocket 长连接） | 家人在 QQ 里直接跟 AI 说话：设置面板「IM 桥 → 添加账号 → QQ」填 QQ 开放平台机器人的 AppID + AppSecret；收单聊与群内 @机器人消息；出站是主动消息（需用户在客户端允许主动发送／群主允许机器人主动发言） |
+| 邮箱桥 | 无端口（IMAP 轮询） | 标准邮箱收发：账号/凭据在 ACC 全局 plugin Config 的 `email` 段，CCC 在 `.opencode/serenity.json` 的 `email.routes` 配收件路由与 hook；设置面板「邮箱桥」可编辑本 CCC 路由并测试连接；说明见 `admin config docs email-bridge` |
 
 - **会话挂在轨迹上**：同一条轨迹固定同一个会话，重启后历史还在。
 - **路由 = 渠道对端 id → 轨迹编码**（微信形如 `xxx@im.wechat`，QQ 为 `c2c:<openid>` 或 `group:<group_openid>`；精确匹配优先，`*` 兜底）。QQ 的用法详见工具手册 `admin config docs im-bridge`。
 - **QQ 出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（`msg_type=2`，官方 2026-04 起对所有机器人开放）——`text` 按 Markdown 直接渲染，平台拒绝时自动回落纯文本；微信仍把 Markdown 转纯文本。细节见 `admin config docs im-bridge`。
 - **给某个 CCC 新建一条专门接 IM 的轨迹**：完整配方在容器内手册 `admin config docs im-bridge` 第 4 节（`trajectory create` → 写 `PROMPT.md` 回复纪律 → 在 `im.routes` 加路由 → `im-bridge status` 验证）。
+- **给某个 CCC 新建一条专门接邮件的轨迹**：完整配方在容器内手册 `admin config docs email-bridge` 第 5 节（`trajectory create` → 写 `PROMPT.md` 回复纪律 → 在 `email.routes` 加路由 → `email-bridge status` 验证）。
 - 默认只监听 `127.0.0.1`；要暴露到公网由你决定方式（隧道／反代／端口映射都行），插件不绑定任何一种。
 - **程序化或远程接入走宿主自带的官方 ACP server**（`dsh --profile acp`，纯 stdio）：本插件不提供 ACP 面，认证放在接入层。
 

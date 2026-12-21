@@ -23,6 +23,7 @@ import { clearActiveSessionInfo } from '../trajectory/core.js'
 import { unregisterTrajectorySession } from '../trajectory/session.js'
 import { stopAllFaces } from '../surface/faces.js'
 import { stopAllBridges } from '../im/bridge.js'
+import { stopAllEmailPollers } from '../email/poller.js'
 import { forgetManualOutputSession } from '../im/guard.js'
 import { forgetImBridgeVisibility, forgetExclusiveToolsVisibility, forgetNonCccToolVisibility, forgetHostScheduleToolHiding, forgetTrajectoryConstraintToolVisibility } from './guards.js'
 import { forgetToolVisibility } from './tool-visibility.js'
@@ -142,6 +143,11 @@ export function registerLifecycle(ctx: Context): void {
     try {
       // 非 listener 的自起资源（微信桥轮询器等）
       stopAllBridges()
+    } catch {
+      /* 已停/未启 */
+    }
+    try {
+      stopAllEmailPollers()
     } catch {
       /* 已停/未启 */
     }

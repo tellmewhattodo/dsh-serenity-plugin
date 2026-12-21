@@ -44,6 +44,7 @@ import { SKILL_CREATOR_GUIDE } from './skill-creator.js'
 import { TRAJECTORY_SELF_GUIDE } from './trajectory-self-docs.js'
 import { TRAJECTORY_CONSTRAINT_GUIDE } from './trajectory-constraint-admin.js'
 import { IM_BRIDGE_GUIDE } from './im-docs.js'
+import { EMAIL_BRIDGE_GUIDE } from './email-docs.js'
 
 /** 手册正文的存放形态（见文件头 §两种形态） */
 export type ManualCarrier =
@@ -121,6 +122,14 @@ export const MANUALS: readonly ManualEntry[] = [
     when: '要给某个家庭成员接一条消息路由、要给本容器新建一条 IM 桥集成轨迹、或消息"发不出去／收不到"要排查时',
     summary: 'send/send-file/users/status/contacts 五个动作 ＋ 路由三步法（contacts → 写 → status 自检）＋ 新建 IM 桥集成轨迹完整配方（trajectory create → PROMPT.md → im.routes → 验证）',
     carrier: { kind: 'local', render: () => IM_BRIDGE_GUIDE },
+  },
+  {
+    id: 'email-bridge',
+    title: '邮件桥：怎么用、怎么配路由',
+    audience: '要让某条轨迹收发标准邮件的 agent',
+    when: '要给本容器配邮件收件路由、新建一条邮件桥集成轨迹、或邮件「发不出去／收不到」要排查时',
+    summary: 'send/list/read/search/folders/status/contacts 七个动作 ＋ 账号与路由配置 ＋ 新建邮件桥集成轨迹完整配方 ＋ 排障',
+    carrier: { kind: 'local', render: () => EMAIL_BRIDGE_GUIDE },
   },
   {
     id: 'msm',

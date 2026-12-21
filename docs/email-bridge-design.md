@@ -214,7 +214,7 @@ incoming（收件投递成功后触发）：
 {
   "event": "incoming",
   "ts": 1797840000000,
-  "cccRoot": "/home/yh/home/home-serenity",
+  "cccRoot": "<ccc-root>",
   "channel": "email",
   "accountId": "qq-main",
   "address": "604516675@qq.com",
@@ -244,7 +244,7 @@ outgoing（SMTP 接受后触发）：
 {
   "event": "outgoing",
   "ts": 1797840000000,
-  "cccRoot": "/home/yh/home/home-serenity",
+  "cccRoot": "<ccc-root>",
   "channel": "email",
   "accountId": "qq-main",
   "address": "604516675@qq.com",

@@ -428,6 +428,21 @@ msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
   微信桥消息处理/回复不受 hook 影响；脚本须在 CCC 根内（路径逃逸拒绝）。
   媒体 relPath 指向 _tmp/weixin-inbound/（临时目录）——需持久保存媒体文件请自行 copy。
 
+── 7b. email（ACC 级邮箱桥：标准 IMAP/SMTP + CCC 收件路由）──
+账号与凭据只在 **ACC 全局 plugin Config**（\`email\` 段：enabled / pollIntervalSec / accounts[] /
+subscriptions[]；凭据在账号行 \`auth\`），CCC 不配账号、不碰凭据。
+CCC 级配置在 \`.opencode/serenity.json\` 的 \`email\` 段：
+  { "email": { "enabled": true, "routes": [ { "from": "*@example.com", "trajectory": "<code>" } ], "hook": "scripts/email-hook.ts" } }
+- \`enabled\`：本 CCC 是否启用邮件桥（缺省 false）；为 false 时 \`email-bridge\` 不可调。
+- \`routes[]\`：每行必须有 \`trajectory\`，且至少一个匹配条件（account/from/to/subject）；
+  所有指定条件 AND；\`from\` 支持精确地址、\`*@domain\`、\`*\`。
+- 路由优先级：机器级 \`subscriptions\` 优先 → CCC 级 routes 按特异度打分（from 精确 4 /
+  \`*@domain\` 2 / \`*\` 1；account/to/subject 每个 +1）；最高分多目标不同 ⇒ 冲突不投递、不推进游标。
+- \`hook\`：相对 CCC 根的脚本；入站投递成功 / 出站发送成功后 spawn，事件 JSON 单行经 stdin。
+- 命令：\`email-bridge <send|list|read|search|folders|status|contacts>\`（\`serenity_bash\` 原生命令；
+  仅 \`email.routes[].trajectory\` 点名的轨迹可调，否则预检 COMMAND_DENIED）。
+完整使用说明与新建轨迹配方 → **admin config docs email-bridge**（唯一正文入口，不在此复制）。
+
 ── 8. （已删除）exclusiveTools（专属工具声明，v1.33 → v1.106.0 删除）──
 🔴 **本键已不存在**（owner 2026-11-01 裁「机制整体删」）。
 原语义：ACC 注册但默认对所有 CCC 隐藏的工具，只有在 CCC 配置里点名才可见（fail-closed）。

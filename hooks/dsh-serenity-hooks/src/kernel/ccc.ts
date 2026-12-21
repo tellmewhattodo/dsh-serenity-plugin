@@ -10,6 +10,7 @@
 
 import { existsSync, statSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import type { EmailCccSettings } from '../email/types.js';
 
 // ── P1 有根 ──
 
@@ -214,6 +215,11 @@ interface SerenityConfig {
    * 见 `ImSettings` 的注释（含"为什么判据不是'段存在'"的坑）。
    */
   im?: ImSettings;
+  /**
+   * 邮件桥（CCC 级）：本 CCC 的收件路由与记录 hook；账号/凭据只在 ACC 全局 plugin Config。
+   * 形状见 email/types.ts 的 EmailCccSettings。
+   */
+  email?: EmailCccSettings;
   // ⚠️ `im?: ImSettings`（IM 通道选择，v1.59.0）**已删除** —— 随面 E（官方 ACP）整面退役，
   //    IM 入站只剩微信一种实现，"选通道"失去意义。旧配置残留 ⇒ 静默忽略。
   // ⚠️ `exclusiveTools?: string[]`（专属工具声明，v1.33）**已于 v1.106.0 删除**

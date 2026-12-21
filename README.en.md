@@ -310,6 +310,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `glob <pattern> [path]` | find files whose paths match a glob pattern (`**`/`*`/`?`): mtime order, up to 100 results, skips VCS metadata dirs, includes hidden/ignored files — the former host `glob` tool |
 | `web_search <query>` | search the web via the host web provider: optional summary answer plus a list of source URLs (with snippet/date) — the former host `web_search` tool |
 | `im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]` | send messages to contacts (WeChat / QQ): `send`/`send-file`/`users`/`status`/`contacts`; only trajectories named in `im.routes` may run it (the former standalone `im-bridge` tool) |
+| `email-bridge <send\|list\|read\|search\|folders\|status\|contacts> [--account A] [flags...]` | standard email (IMAP/SMTP) via ACC-global accounts: `send`/`list`/`read`/`search`/`folders`/`status`/`contacts`; only trajectories named in this CCC's `email.routes` may run it; see `admin config docs email-bridge` |
 
 **Read-only note**: `sort`/`awk` do not exist; `grep` / `glob` are now native commands, and `find` still finds files by name.
 
@@ -464,12 +465,14 @@ of working is not locked to one version.
 | WeChat proactive send | 3082 (`127.0.0.1` only) | scripts outside the container use it to send WeChat messages; the agent inside does not — it uses `im-bridge` directly |
 | WeChat bridge | no port (outbound long poll) | family members talk to the agent directly in WeChat: QR binding, accepts text / voice / image / file |
 | QQ bridge | no port (outbound WebSocket gateway) | family members talk to the agent directly in QQ: add an account under Settings → IM bridge → QQ with the AppID + AppSecret of the QQ Open Platform bot; receives private chats and group @-mentions; outbound messages are proactive (the user must allow proactive messages, the group owner must allow the bot to speak) |
+| Email bridge | no port (IMAP polling) | standard mailbox send/receive: accounts and credentials live in the ACC-global plugin Config `email` section; each CCC configures `email.routes` and `hook` in `.opencode/serenity.json`; the Settings panel "邮箱桥" edits this CCC's routes and tests connections; see `admin config docs email-bridge` |
 
 - **Sessions hang off trajectories**: the same trajectory keeps the same session, history survives a
   restart.
 - **Routing = channel peer id → trajectory code** (WeChat looks like `xxx@im.wechat`; QQ is `c2c:<openid>` or `group:<group_openid>`; exact match first, `*` as fallback). QQ usage details: `admin config docs im-bridge`.
 - **QQ outbound Markdown**: QQ renders native Markdown in private and group chats (`msg_type=2`, open to all bots since 2026-04) — `text` is sent as-is and falls back to plain text if the platform rejects Markdown; WeChat still converts Markdown to plain text. Details: `admin config docs im-bridge`.
 - **Create a dedicated trajectory for an IM channel in a CCC**: the full recipe is in the in-container manual `admin config docs im-bridge` §4 (`trajectory create` → write the reply discipline in `PROMPT.md` → add an `im.routes` entry → verify with `im-bridge <channel> status`).
+- **Create a dedicated trajectory for email in a CCC**: the full recipe is in the in-container manual `admin config docs email-bridge` §5 (`trajectory create` → write the reply discipline in `PROMPT.md` → add an `email.routes` entry → verify with `email-bridge status`).
 - Everything listens on `127.0.0.1` by default; exposing it to the internet is your call (tunnel,
   reverse proxy, port mapping — the plugin commits to none of them).
 - **Programmatic or remote access goes through the host's own official ACP server**

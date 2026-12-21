@@ -28,6 +28,7 @@ import { useEffect, useState } from 'react'
 import { AccountsEditor } from './AccountsEditor.js'
 import { PersonaEditor } from './PersonaEditor.js'
 import { ImBridgeEditor } from './ImBridgeEditor.js'
+import { EmailBridgeEditor } from './EmailBridgeEditor.js'
 import { LifecycleEditor } from './LifecycleEditor.js'
 import type { CccLifecycleWire } from './lifecycle-model.js'
 import './SettingsSection.css'
@@ -303,6 +304,10 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
 
       <Group title="IM 桥">
         <ImBridgeEditor cccRoot={selectedCccRoot} />
+      </Group>
+
+      <Group title="邮箱桥">
+        <EmailBridgeEditor cccRoot={selectedCccRoot} />
       </Group>
 
       {/* 🔴 「轨迹订阅」块**已于 v1.110.0 搬走**（owner 2026-11-01：

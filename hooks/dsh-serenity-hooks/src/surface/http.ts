@@ -48,6 +48,7 @@ const FILE_UPLOAD_PATH = '/serenity/file-upload'
 const CONFIG_PATH = '/serenity/config'
 const CCCS_PATH = '/serenity/cccs'
 const WEIXIN_PATH = '/serenity/weixin'
+const EMAIL_PATH = '/serenity/email'
 const SUBSCRIPTIONS_PATH = '/serenity/subscriptions'
 /**
  * `/serenity/trajectories` —— 侧边栏双层行 + 右键轨迹详情的数据源（2026-12-13）。
@@ -1333,6 +1334,131 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
   })
 
   // GET /serenity/weixin/login?key=<loginKey>：扫码状态轮询（面板 1s 间隔）
+  // /serenity/email：ACC 邮箱桥面板数据（全局账号只读 + 本 CCC email 路由/hook 编辑 + 测试连接）
+  webServer.register({
+    kind: 'exact',
+    path: EMAIL_PATH,
+    handler: async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        if (!requireWebUi(req, res, '邮箱桥配置仅限 WebUI（client 专用）')) return
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+        if (req.method === 'GET') {
+          const chk = requireCcc(url.searchParams.get('ccc') ?? undefined)
+          if (!chk.ok) {
+            sendJson(res, 400, { error: chk.error })
+            return
+          }
+          const { readSimpleSettings } = await import('./settings.js')
+          const { readCccEmailSettings } = await import('../email/route.js')
+          const { accountBound, isAccountAllowedForCcc } = await import('../email/accounts.js')
+          const { emailPollerStatus } = await import('../email/poller.js')
+          const { findDirNameByCode } = await import('../trajectory/policy/profile.js')
+          const { readCccName } = await import('../kernel/ccc.js')
+          const global = readSimpleSettings().email
+          const ccc = readCccEmailSettings(chk.root)
+          const name = readCccName(chk.root)
+          sendJson(res, 200, {
+            global: { enabled: global.enabled, pollIntervalSec: global.pollIntervalSec },
+            accounts: global.accounts.map((a) => ({
+              accountId: a.accountId,
+              address: a.address,
+              name: a.name ?? null,
+              enabled: a.enabled !== false,
+              bound: accountBound(a),
+              allowed: isAccountAllowedForCcc(a, name, chk.root),
+              allowCccs: a.allowCccs ?? ['*'],
+            })),
+            pollers: emailPollerStatus(),
+            ccc: {
+              enabled: ccc.enabled,
+              hook: ccc.hook ?? null,
+              routes: ccc.routes.map((r) => ({
+                ...r,
+                targetExists: (() => {
+                  try {
+                    return findDirNameByCode(chk.root, r.trajectory) !== null
+                  } catch {
+                    return false
+                  }
+                })(),
+              })),
+            },
+          })
+          return
+        }
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method not allowed' })
+          return
+        }
+        const body = JSON.parse(await readBody(req, 64 * 1024)) as {
+          action?: string
+          ccc?: string
+          enabled?: boolean
+          hook?: string
+          routes?: Array<Record<string, unknown>>
+          accountId?: string
+        }
+        const chk = requireCcc(body.ccc)
+        if (!chk.ok) {
+          sendJson(res, 400, { error: chk.error })
+          return
+        }
+        const root = chk.root
+        if (body.action === 'save-ccc') {
+          const rawRoutes = Array.isArray(body.routes) ? body.routes : []
+          const routes: Array<{ account?: string; from?: string; to?: string; subject?: string; trajectory: string }> = []
+          for (const r of rawRoutes) {
+            const trajectory = typeof r?.trajectory === 'string' ? r.trajectory.trim() : ''
+            if (trajectory === '') {
+              sendJson(res, 400, { error: 'each email route needs a non-empty trajectory' })
+              return
+            }
+            const route: { account?: string; from?: string; to?: string; subject?: string; trajectory: string } = { trajectory }
+            for (const key of ['account', 'from', 'to', 'subject'] as const) {
+              if (typeof r?.[key] === 'string' && (r[key] as string).trim() !== '') route[key] = (r[key] as string).trim()
+            }
+            if (route.account === undefined && route.from === undefined && route.to === undefined && route.subject === undefined) {
+              sendJson(res, 400, { error: 'each email route needs at least one match condition (account/from/to/subject)' })
+              return
+            }
+            const { findDirNameByCode } = await import('../trajectory/policy/profile.js')
+            if (findDirNameByCode(root, trajectory) === null) {
+              sendJson(res, 400, { error: `unknown trajectory: ${trajectory} (no such trajectory code in ${root})` })
+              return
+            }
+            routes.push(route)
+          }
+          const hook = typeof body.hook === 'string' && body.hook.trim() !== '' ? body.hook.trim() : undefined
+          const { saveCccEmailSettings } = await import('../email/route.js')
+          saveCccEmailSettings(root, { enabled: body.enabled === true, routes, ...(hook ? { hook } : {}) })
+          sendJson(res, 200, { saved: routes.length, enabled: body.enabled === true })
+          return
+        }
+        if (body.action === 'test-account') {
+          const { readSimpleSettings } = await import('./settings.js')
+          const { resolveEmailAccount } = await import('../email/accounts.js')
+          const { testEmailAccount } = await import('../email/bridge.js')
+          const { readCccName } = await import('../kernel/ccc.js')
+          const resolved = resolveEmailAccount(readSimpleSettings().email, {
+            ...(typeof body.accountId === 'string' ? { accountId: body.accountId } : {}),
+            cccName: readCccName(root),
+            cccRoot: root,
+          })
+          if (!resolved.ok) {
+            sendJson(res, 400, { ok: false, code: resolved.code, error: resolved.error })
+            return
+          }
+          const result = await testEmailAccount(resolved.account)
+          sendJson(res, result.ok ? 200 : 502, result)
+          return
+        }
+        sendJson(res, 400, { error: `unsupported action: ${body.action ?? ''}` })
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
+      }
+    },
+  })
+
   webServer.register({
     kind: 'exact',
     path: `${WEIXIN_PATH}/login`,

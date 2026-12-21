@@ -8,6 +8,7 @@ import { parseArgs } from './translate.js'
 import { SERENITY_BASH_COMMAND_NAMES, serenityBashUsage } from './registry.js'
 import { SLOT_ACTIONS } from '../../browser/actions.js'
 import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
+import { EMAIL_BRIDGE_ACTIONS } from '../../email/bridge.js'
 import { isAbsolute } from 'node:path'
 
 export interface SerenityCommandPlan {
@@ -189,6 +190,7 @@ function knownSubcommandsOf(command: string): readonly string[] | null {
     case 'trajectory': return TRAJECTORY_ACTIONS
     case 'browser': return SLOT_ACTIONS
     case 'im-bridge': return IM_BRIDGE_ACTIONS
+    case 'email-bridge': return EMAIL_BRIDGE_ACTIONS
     case 'admin':
       return [
         ...ADMIN_CONFIG_ACTIONS.map((a) => `config ${a}`),
@@ -846,6 +848,71 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         ok: true,
         plan: { command: 'im-bridge', args: a, guardPaths: file === undefined ? [] : [file], subcommand: action },
       }
+    }
+    case 'email-bridge': {
+      const p = parseArgs(args, {
+        bool: ['--unread', '--json', '--full'],
+        value: ['--account', '--subject', '--body', '--in-reply-to', '--folder', '--limit', '--since', '--from', '--save-attachments'],
+        repeat: ['--to', '--cc', '--bcc', '--attach', '--references'],
+      })
+      if (typeof p === 'string') return invalid(`email-bridge: ${p}`)
+      const [action, ...extra] = p.positional
+      if (action === undefined) {
+        return invalid(`email-bridge: usage: ${usageOf('email-bridge')}`)
+      }
+      if (!(EMAIL_BRIDGE_ACTIONS as readonly string[]).includes(action)) {
+        return invalid(`email-bridge: unknown action: ${action} (${EMAIL_BRIDGE_ACTIONS.join('|')})`)
+      }
+      const a: Record<string, unknown> = { action }
+      const account = strFlag(p.flags, '--account')
+      if (account !== undefined) a.account = account
+      const subject = strFlag(p.flags, '--subject')
+      if (subject !== undefined) a.subject = subject
+      const body = strFlag(p.flags, '--body')
+      if (body !== undefined) a.body = body
+      const inReplyTo = strFlag(p.flags, '--in-reply-to')
+      if (inReplyTo !== undefined) a.inReplyTo = inReplyTo
+      const folder = strFlag(p.flags, '--folder')
+      if (folder !== undefined) a.folder = folder
+      const since = strFlag(p.flags, '--since')
+      if (since !== undefined) a.since = since
+      const from = strFlag(p.flags, '--from')
+      if (from !== undefined) a.from = from
+      const saveAttachments = strFlag(p.flags, '--save-attachments')
+      if (saveAttachments !== undefined) a.saveAttachments = saveAttachments
+      const rawLimit = strFlag(p.flags, '--limit')
+      if (rawLimit !== undefined) {
+        const n = parseIntStrict(rawLimit)
+        if (n === null || n < 1 || n > 200) return invalid(`email-bridge: --limit must be an integer between 1 and 200 (got: ${rawLimit})`)
+        a.limit = n
+      }
+      for (const [key, flag] of [['to', '--to'], ['cc', '--cc'], ['bcc', '--bcc'], ['references', '--references'], ['attach', '--attach']] as const) {
+        const list = p.repeated.get(flag)
+        if (list !== undefined && list.length > 0) {
+          if (key === 'references') a[key] = list.flatMap((v) => v.split(/[\s,]+/)).filter((v) => v !== '')
+          else if (key === 'attach') a[key] = list
+          else a[key] = list.flatMap((v) => v.split(',')).map((v) => v.trim()).filter((v) => v !== '')
+        }
+      }
+      if (p.flags.has('--unread')) a.unread = true
+      if (p.flags.has('--json')) a.json = true
+      if (p.flags.has('--full')) a.full = true
+      if (action === 'read') {
+        if (extra.length !== 1 || !/^\d+$/.test(extra[0]!)) {
+          return invalid('email-bridge read: usage: email-bridge read <uid> [--folder INBOX] [--full] [--save-attachments <relDir>] [--json]')
+        }
+        a.uid = Number(extra[0])
+      } else if (action === 'search') {
+        if (extra.length !== 1) return invalid('email-bridge search: usage: email-bridge search "<query>" [--folder INBOX]')
+        a.query = extra[0]!
+      } else if (extra.length > 0) {
+        return invalid(`email-bridge ${action}: unexpected extra argument: ${extra[0]!}`)
+      }
+      const guardPaths: string[] = []
+      const attach = a.attach
+      if (Array.isArray(attach)) for (const f of attach) if (typeof f === 'string') guardPaths.push(f)
+      if (typeof saveAttachments === 'string') guardPaths.push(saveAttachments)
+      return { ok: true, plan: { command: 'email-bridge', args: a, guardPaths, subcommand: action } }
     }
     default:
       return invalid(`unknown native command: ${command}`)
