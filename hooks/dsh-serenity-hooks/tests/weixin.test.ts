@@ -743,7 +743,7 @@ describe('weixin-bridge: handleIncoming 集成（fake ctx + 注册表）', () =>
     expect(q).not.toContain('will NOT')
     // 标记位于**消息末尾**（recency——旧实现放在用户正文之前，实测被压过）
     expect(q.indexOf('[serenity:im-manual-output]')).toBeGreaterThan(q.indexOf('你好'))
-    expect(q.trimEnd().endsWith('"]')).toBe(true)
+    expect(q.trimEnd().endsWith('"')).toBe(true)
     // 用户原文仍在（标记是追加注入，不吞消息）
     expect(q).toContain('你好')
 

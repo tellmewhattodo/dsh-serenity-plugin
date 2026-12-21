@@ -22,6 +22,7 @@
  */
 
 import { isUncappedCommand } from '../tools/serenity-bash/registry.js'
+import { commandLinesOfInput } from '../tools/serenity-bash/commands-input.js'
 
 /** 一条命令文本的首 token（命令名）；非字符串/空 ⇒ '' */
 export function commandNameOf(value: unknown): string {
@@ -31,10 +32,9 @@ export function commandNameOf(value: unknown): string {
   return trimmed.split(/\s+/)[0] ?? ''
 }
 
-/** `commands` 数组里是否有 uncapped 命令（多命令脚本里 praxis 不在第一条也要豁免） */
+/** `commands` 字符串（换行分隔）里是否有 uncapped 命令（多命令里 praxis 不在第一条也要豁免） */
 export function uncappedCommandIn(value: unknown): boolean {
-  const entries = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
-  return entries.some((entry) => isUncappedCommand(commandNameOf(entry)))
+  return commandLinesOfInput(value).some((entry) => isUncappedCommand(commandNameOf(entry)))
 }
 
 function sameContent(a: unknown, b: unknown): boolean {

@@ -43,6 +43,7 @@ import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint } from './marker.js'
 import { isImWiredTrajectory } from './channels.js'
 import { trajectoryCodeForSession } from '../trajectory/policy/profile.js'
 import { parseSerenityBash } from '../tools/serenity-bash/parse.js'
+import { commandLinesOfInput } from '../tools/serenity-bash/commands-input.js'
 import { planSerenityCommand } from '../tools/serenity-bash/plan.js'
 
 /** 打回上限（超过则放弃并告警——避免与模型无限拉扯） */
@@ -189,7 +190,7 @@ export function isSuccessfulImSend(exec: unknown, result: unknown, channel = 'we
     const action = typeof args?.action === 'string' ? args.action : ''
     return action === 'send' || action === 'send-file'
   }
-  // 2026-12-21：im-bridge 并入 serenity_bash —— 从 commands[] 里认 im-bridge 发送命令
+  // 2026-12-21：im-bridge 并入 serenity_bash —— 从 commands 字符串里认 im-bridge 发送命令
   if (e?.name === 'serenity_bash') {
     const matched = imBridgeCommandIn(e.arguments, channel)
     if (matched === null) return false
@@ -206,12 +207,10 @@ export function isSuccessfulImSend(exec: unknown, result: unknown, channel = 'we
   return false
 }
 
-/** 从 serenity_bash 的 commands[] 里找一条发往本渠道的 im-bridge send/send-file 命令 */
+/** 从 serenity_bash 的 commands 里找一条发往本渠道的 im-bridge send/send-file 命令 */
 function imBridgeCommandIn(execArgs: unknown, channel: string): string | null {
-  const commands = (execArgs as { commands?: unknown } | null | undefined)?.commands
-  if (!Array.isArray(commands)) return null
+  const commands = commandLinesOfInput((execArgs as { commands?: unknown } | null | undefined)?.commands)
   for (const raw of commands) {
-    if (typeof raw !== 'string') continue
     const parsed = parseSerenityBash(raw)
     if (!parsed.ok || parsed.call.name !== 'im-bridge') continue
     const planned = planSerenityCommand('im-bridge', parsed.call.args)

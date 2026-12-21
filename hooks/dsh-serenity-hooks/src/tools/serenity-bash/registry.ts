@@ -57,10 +57,10 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'browser', usage: 'browser <action> [--slot b1] [--flag value] ...', summary: 'browser slot manager and page control (30 actions: slots / pages / extensions; run `help browser`)', write: false, pathArgs: [], kind: 'native' },
   // ── v1.166.0（owner 2026-12-21 令）：收编宿主工具 + im-bridge 工具 → 原生命令 ──
   { name: 'read', usage: 'read <path> [--offset N] [--limit N]', summary: 'read a text file with line numbers (default 2000 lines; binary refused)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
-  { name: 'grep', usage: 'grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]', summary: 'search file contents with a regex (skips .git / node_modules / coverage / dist)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'grep', usage: 'grep \'<pattern>\' [path] [--include \'<glob>\'] [--ignore-case] [--max <n>] [--all]', summary: 'search file contents with a regex (skips .git / node_modules / coverage / dist)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'read_image', usage: 'read_image <path>', summary: 'read an image (PNG/JPEG/WebP/GIF) and attach it to the conversation', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'web_fetch', usage: 'web_fetch <url> [--max-time N]', summary: 'fetch a http(s) URL and return its text (max 100k chars)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
-  { name: 'glob', usage: 'glob <pattern> [path]', summary: 'find files whose paths match a glob pattern (mtime order, max 100; skips VCS dirs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
+  { name: 'glob', usage: 'glob \'<pattern>\' [path]', summary: 'find files whose paths match a glob pattern (mtime order, max 100; skips VCS dirs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'web_search', usage: 'web_search <query>', summary: 'search the web via the host web provider (answer + source URLs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'im-bridge', usage: 'im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]', summary: 'send IM messages for this container (IM-wired trajectories only)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'acc-tool' },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
@@ -129,13 +129,14 @@ export function serenityBashHelpFor(name: string): string | null {
  */
 export function serenityBashToolDescription(): string {
   return 'Run one or more commands in a sandboxed bash-like shell confined to the CCC root (the single ACC entry point). '
-    + '`commands` is an array of simple commands: each entry runs serially in order, every output kept. '
+    + '`commands` is a string of simple command lines separated by newlines: each line runs serially in order, every output kept. '
     + 'A failing command does not stop the rest. '
     + 'No pipes, redirections, substitution, variables, globbing, assignments, control flow, or `;`/`&&`/`||` lists. '
     + 'Paths resolve against the CCC root (the only cwd); escaping it is blocked. '
     + 'All commands are native; no other ACC tool exists. '
     + 'A non-zero exit is reported as `[exit code: N]`. '
     + 'Write each command itself — do not prefix `serenity_bash`. '
+    + 'Quote arguments that contain spaces or shell glob characters (`*` `?` `[`), e.g. read "a b.md" or glob \'*.md\'. '
     + `Commands: ${SERENITY_BASH_COMMANDS.map((c) => c.name).join(', ')} (run \`help <command>\` for usage).`
 }
 
@@ -147,7 +148,7 @@ export function absorbedCommandsPromptBlock(): string {
   const specs = SERENITY_BASH_COMMANDS.filter((c) => c.absorbedFrom !== undefined)
   if (specs.length === 0) return ''
   return [
-    'Absorbed commands — these are commands of `serenity_bash` (inside the `commands` array; their standalone tools are not registered in CCC sessions):',
+    'Absorbed commands — these are commands of `serenity_bash` (inside the `commands` string, one command per line; their standalone tools are not registered in CCC sessions):',
     ...specs.map((c) => `  - ${c.usage} — ${c.summary}`),
   ].join('\n')
 }
