@@ -296,14 +296,21 @@ export function translateCall(call: SerenityBashCall): TranslateOutcome {
       })
       if (typeof parsed === 'string') return badArgs(`find: ${parsed}`)
       if (parsed.positional.length > 1) return badArgs('find: usage: find [path] -name <pattern> [--maxdepth <n>] [--absolute]')
-      const pattern = parsed.flags.get('-name') ?? parsed.flags.get('-iname')
-      if (typeof pattern !== 'string' || pattern === '') return badArgs('find: -name <pattern> is required')
       const rawType = parsed.flags.get('-type')
       let type: 'file' | 'dir' | undefined
       if (rawType !== undefined) {
         if (rawType === 'f') type = 'file'
         else if (rawType === 'd') type = 'dir'
         else return badArgs(`find: -type must be f or d (got: ${String(rawType)})`)
+      }
+      const rawPattern = parsed.flags.get('-name') ?? parsed.flags.get('-iname')
+      let pattern: string
+      if (typeof rawPattern === 'string' && rawPattern !== '') {
+        pattern = rawPattern
+      } else if (type !== undefined || parsed.positional.length > 0) {
+        pattern = '*'
+      } else {
+        return badArgs('find: -name <pattern> is required (or -type f|d with a path)')
       }
       let maxDepth: number | undefined
       const rawDepth = parsed.flags.get('-maxdepth') ?? parsed.flags.get('--maxdepth')

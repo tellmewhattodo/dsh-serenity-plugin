@@ -53,6 +53,7 @@ describe('serenity_bash 异步 fs 执行路径（真实工具路径）', () => {
 
   it('ls -la / test -f|-d / find -iname -maxdepth（原生命令常见写法）', async () => {
     tc.write('docs/A.TXT', 'x')
+    tc.write('docs/sub/b.txt', 'y')
     const opts = { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null }
     const ls = await runSerenityBashAsync(['ls -la docs'], opts, noopRunner)
     expect(ls.exitCode).toBe(0)
@@ -62,6 +63,10 @@ describe('serenity_bash 异步 fs 执行路径（真实工具路径）', () => {
     expect((await runSerenityBashAsync(['test -f docs'], opts, noopRunner)).exitCode).toBe(1)
     const fi = await runSerenityBashAsync(["find docs -iname '*.txt' -maxdepth 1"], opts, noopRunner)
     expect(fi.stdout).toContain('docs/A.TXT')
+    const dirsOnly = await runSerenityBashAsync(['find docs -maxdepth 2 -type d'], opts, noopRunner)
+    expect(dirsOnly.exitCode).toBe(0)
+    expect(dirsOnly.stdout).toContain('docs/sub')
+    expect(dirsOnly.stdout).not.toContain('docs/A.TXT')
   })
 })
 
