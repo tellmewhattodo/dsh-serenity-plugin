@@ -447,7 +447,7 @@ cccLifecycle:
 
 - **会话挂在轨迹上**：同一条轨迹固定同一个会话，重启后历史还在。
 - **路由 = 渠道对端 id → 轨迹编码**（微信形如 `xxx@im.wechat`，QQ 为 `c2c:<openid>` 或 `group:<group_openid>`；精确匹配优先，`*` 兜底）。QQ 的用法详见工具手册 `admin config docs im-bridge`。
-- **QQ 出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（`msg_type=2`，官方 2026-04 起对所有机器人开放）——`text` 按 Markdown 直接渲染；发送前自动补齐 QQ 的「列表前空行 / 嵌套 4 空格缩进」；平台以无效 Markdown 拒绝时报 `INVALID_MARKDOWN` 要求改写（或加 `--plain` 发纯文本），权限/能力类拒绝仍回落纯文本；微信仍把 Markdown 转纯文本。细节见 `admin config docs im-bridge`。
+- **QQ 出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（`msg_type=2`，官方 2026-04 起对所有机器人开放）——`text` 按 Markdown 直接渲染；发送前自动补齐 QQ 的「列表前空行 / 嵌套 4 空格缩进」；平台以无效 Markdown 拒绝时报 `INVALID_MARKDOWN` 要求改写（或加 `--plain` 发纯文本），权限/能力类拒绝仍回落纯文本。**渠道形态分流**：微信不渲染 Markdown 也不渲染换行——出站把 Markdown 转纯文本、换行压成空格，回复写单行纯文本；每轮入站标记按该轨迹绑定的渠道附 `Reply form (WeChat|QQ)` 形态要求。细节见 `admin config docs im-bridge`。
 - **给某个 CCC 新建一条专门接 IM 的轨迹**：完整配方在容器内手册 `admin config docs im-bridge` 第 4 节（`trajectory create` → 写 `PROMPT.md` 回复纪律 → 轨迹目录写 `im-account` 绑定文件 → `im-bridge status` 验证）。
 - **给某个 CCC 新建一条专门接邮件的轨迹**：完整配方在容器内手册 `admin config docs email-bridge` 第 5 节（`trajectory create` → 写 `PROMPT.md` 回复纪律 → 轨迹目录写 `email-account` 绑定文件 → `email-bridge status` 验证）。
 - 默认只监听 `127.0.0.1`；要暴露到公网由你决定方式（隧道／反代／端口映射都行），插件不绑定任何一种。

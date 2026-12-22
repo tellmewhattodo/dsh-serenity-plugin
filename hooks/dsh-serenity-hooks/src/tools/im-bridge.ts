@@ -23,10 +23,12 @@ export const IM_BRIDGE_CAPABILITY: SerenityCapability = {
         + 'Not every channel supports every action (e.g. send-file may return ACTION_UNSUPPORTED). '
         + 'user accepts a configured alias or a raw channel user id. '
         + 'For send, text accepts a string; text-file (path inside this container, UTF-8) is mutually exclusive with text '
-        + 'and avoids shell quoting for long or multi-line Markdown. '
-        + 'QQ renders Markdown: headings, bold/italic/underline/strikethrough, links, images, ordered/unordered lists '
-        + '(blank line before a list after plain text; 4-space nested indent), blockquotes, horizontal rules; '
-        + 'pass --plain to force plain text. If QQ rejects invalid Markdown, rewrite it or use --plain. '
+        + 'and avoids shell quoting for long or multi-line text. '
+        + 'Reply form is channel-specific: WeChat renders neither Markdown nor line breaks — the bridge strips Markdown '
+        + 'and joins line breaks with spaces, so reply in one line of plain text; '
+        + 'QQ renders Markdown and line breaks: headings, bold/italic/underline/strikethrough, links, images, '
+        + 'ordered/unordered lists (blank line before a list after plain text; 4-space nested indent), blockquotes, '
+        + 'horizontal rules; pass --plain to force plain text. If QQ rejects invalid Markdown, rewrite it or use --plain. '
         + 'Only trajectories listed in the IM routes are allowed to run this command. '
         + 'Docs: admin config docs im-bridge (how to add a route, where the other party\'s id comes from). '
         + 'Failures return a stable code plus a remediation hint.',
@@ -34,7 +36,7 @@ export const IM_BRIDGE_CAPABILITY: SerenityCapability = {
         channel: { type: 'string', required: true, description: `IM channel id (e.g. "weixin" / "qq"); available: ${imChannelIds().join(', ') || '(none)'}` },
         action: { type: 'string', enum: [...IM_BRIDGE_ACTIONS], required: true, description: 'send / send-file / users / status / contacts' },
         user: { type: 'string', description: 'Recipient: configured alias (user-a, user-b) or raw channel user id (send / send-file)' },
-        text: { type: 'string', description: 'Message text (send). QQ renders Markdown as-is; WeChat converts Markdown to plain text. For long/multiline text use textFile' },
+        text: { type: 'string', description: 'Message text (send). Per-channel form: WeChat takes plain text only (one line; Markdown stripped and line breaks joined with spaces); QQ renders Markdown and line breaks as-is. For long/multiline text use textFile' },
         textFile: { type: 'string', description: 'Path inside this container to a UTF-8 file whose contents are the message text (send; mutually exclusive with text)' },
         plain: { type: 'boolean', description: 'Force plain text (send; QQ skips Markdown rendering)' },
         file: { type: 'string', description: 'File path inside this container, relative to the container root (send-file)' },

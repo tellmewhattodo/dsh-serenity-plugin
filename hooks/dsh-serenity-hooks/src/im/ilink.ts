@@ -16,6 +16,7 @@
  */
 
 import { randomBytes, createDecipheriv, createCipheriv, createHash } from 'node:crypto'
+import { flattenLineBreaks } from './text-form.js'
 
 /** iLink API Base URL（腾讯官方） */
 const ILINK_DEFAULT_BASE_URL = 'https://ilinkai.weixin.qq.com'
@@ -348,7 +349,7 @@ export async function sendTextMessage(params: {
         client_id: clientId,
         message_type: MessageType.BOT,
         message_state: MessageState.FINISH,
-        item_list: [{ type: MessageItemType.TEXT, text_item: { text: markdownToPlainText(params.text) } }],
+        item_list: [{ type: MessageItemType.TEXT, text_item: { text: weixinOutboundText(params.text) } }],
         ...(params.contextToken ? { context_token: params.contextToken } : {}),
         // 🔴 2026-10-22 补齐（对齐官方 `send.ts`）：官方每条出站消息都带 `run_id`，
         //    它把「同一次回复」产生的多条消息归为一组。我们此前完全没有这个字段。
@@ -682,4 +683,9 @@ export function markdownToPlainText(text: string): string {
   result = result.replace(/`([^`]+)`/g, '$1')
   result = result.replace(/~~([^~]+)~~/g, '$1')
   return result.trim()
+}
+
+/** 微信出站形态：去 Markdown 再压成单行（微信不渲染换行——owner 2026-12-22 令） */
+export function weixinOutboundText(text: string): string {
+  return flattenLineBreaks(markdownToPlainText(text))
 }

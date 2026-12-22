@@ -5,6 +5,7 @@
  * 看起来像渠道名。标记只表示「本轮须经 im-bridge 出站」，真正走哪条渠道写在载荷里
  * （channel=… / account=…），故改为渠道中立名。
  */
+
 export const IM_MANUAL_OUTPUT_MARKER = '[serenity:im-manual-output]'
 
 /**

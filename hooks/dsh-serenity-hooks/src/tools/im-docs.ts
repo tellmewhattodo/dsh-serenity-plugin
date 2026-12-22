@@ -124,7 +124,8 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ## 三·补、QQ 渠道（官方 QQ 机器人）
 
 - 发送时渠道填 \`qq\`：\`im-bridge qq send --user "c2c:<openid>" --text "…"\`；长文本或多行 Markdown 用 \`--text-file <容器内路径>\`（与 \`--text\` 二选一，避免 shell 引号与换行转义）；\`--plain\` 强制按纯文本发送。\`send-file\` 同样支持（官方 SDK \`sendFile\`）：\`im-bridge qq send-file --user "c2c:<openid>" --file "docs/a.txt"\`。
-- **出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（\`msg_type=2\`，官方 2026-04 起对所有机器人开放，无需申请模板）——\`text\` 直接按 Markdown 发送（标题 / 加粗 / 斜体 / 删除线 / 链接 / 图片 / 有序无序列表 / 引用 / 分割线都能渲染；列表前是普通文本时要有空行，嵌套列表缩进 4 个空格——工具发送前会自动补齐这两处；图片只支持公网 URL 或 \`qqbot-media://\`，本地图片走 \`send-file\`；官方支持清单不含表格/代码块/原始 HTML）。平台以「无效 Markdown」拒绝时不再静默回落：工具报 \`INVALID_MARKDOWN\`，要求改写为合法 QQ Markdown 重试，或加 \`--plain\` 发纯文本；权限/能力类拒绝仍自动回落纯文本（日志一行 \`[serenity-hooks] qq markdown 被平台拒绝\`）。微信渠道仍把 markdown 转纯文本。
+- **出站 Markdown**：QQ 单聊/群聊支持原生 Markdown（\`msg_type=2\`，官方 2026-04 起对所有机器人开放，无需申请模板）——\`text\` 直接按 Markdown 发送（标题 / 加粗 / 斜体 / 删除线 / 链接 / 图片 / 有序无序列表 / 引用 / 分割线都能渲染；列表前是普通文本时要有空行，嵌套列表缩进 4 个空格——工具发送前会自动补齐这两处；图片只支持公网 URL 或 \`qqbot-media://\`，本地图片走 \`send-file\`；官方支持清单不含表格/代码块/原始 HTML）。平台以「无效 Markdown」拒绝时不再静默回落：工具报 \`INVALID_MARKDOWN\`，要求改写为合法 QQ Markdown 重试，或加 \`--plain\` 发纯文本；权限/能力类拒绝仍自动回落纯文本（日志一行 \`[serenity-hooks] qq markdown 被平台拒绝\`）。
+- **两种渠道的文本形态不同（按轨迹绑定的渠道）**：微信不渲染 Markdown 也不渲染换行——出站把 Markdown 转成纯文本并把换行压成空格，回复必须写**单行纯文本**；QQ 支持原生 Markdown 与换行（标题/列表/加粗/链接等，见上场）。每轮入站消息末尾的机制标记会按该轨迹绑定的渠道附一行 \`Reply form (...)\` 形态要求，照它写即可；\`im-bridge\` 执行时若微信端仍有换行会自动压平。
 - \`user\` 的形状：
   · 单聊 \`c2c:<openid>\`
   · 群聊 \`group:<group_openid>\`

@@ -35,6 +35,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { appendHumanChannelAudit, planInboundRoute, type InboundRoutePlan } from './inbound.js'
 import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint } from './marker.js'
+import { imReplyFormHint } from './text-form.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { readWeixinSettings, weixinSessionIdForTrajectory, resolveImInboundTrajectory, sanitizeFileName, weixinInboundDir } from './route.js'
 import { sniffImageExt, sniffVideoExt, markdownToPlainText } from './ilink.js'
@@ -644,6 +645,7 @@ export async function handleInboundEvent(
  */
 export function manualOutputMarker(accountId: string, userId: string, channel = 'weixin'): string {
   return [
+    imReplyFormHint(channel),
     IM_MANUAL_OUTPUT_MARKER,
     imBridgeCommandHint(channel, accountId, userId),
   ].join('\n')

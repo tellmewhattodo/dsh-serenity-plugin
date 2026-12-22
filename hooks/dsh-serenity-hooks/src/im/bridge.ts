@@ -37,7 +37,7 @@ import {
 // 机器级配置的**唯一读取入口**（P0-1 起 `humanChannel` 随它一起出）⇒ 天然热生效（方案 Q8）
 import { readSimpleSettings, type HumanChannelSettings } from '../surface/settings.js'
 import { readWeixinSettings, readWeixinCredential, readQqCredential, weixinSessionIdForTrajectory, imTrajectoryForOutbound, extractWeixinText, hasVoiceItem, extractWeixinMedia, sanitizeFileName, type WeixinAccountCredential } from './route.js'
-import { getUpdates, sendTextMessage, getConfig, sendTyping, TypingStatus, downloadMedia, sniffImageExt, markdownToPlainText, type WeixinMessage } from './ilink.js'
+import { getUpdates, sendTextMessage, getConfig, sendTyping, TypingStatus, downloadMedia, sniffImageExt, weixinOutboundText, type WeixinMessage } from './ilink.js'
 import { getTrajectoryAgent, askTrajectory, workspaceCognitiveTrajectoryLine, ensureWorkspacePromptSection, trajectoryWorkspaceMdPath } from '../trajectory/session.js'
 import { noteManualOutputSession, forgetManualOutputSession, clearSentThisTurn, hasSentThisTurn, isWeixinOutputGuardActive } from './guard.js'
 import { getActiveSessionInfo } from '../trajectory/core.js'
@@ -717,7 +717,7 @@ export async function sendProactiveText(input: ProactiveSendInput): Promise<Proa
       userId: toUserId,
       sessionId,
       role: trajectory,
-      reply: markdownToPlainText(input.text),
+      reply: weixinOutboundText(input.text),
       source: 'proactive',
     })).catch((err) => {
       console.log(`[serenity-hooks] weixin hook outgoing(proactive) error: ${err instanceof Error ? err.message : String(err)}`)

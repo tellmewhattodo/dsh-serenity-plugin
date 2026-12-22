@@ -38,6 +38,7 @@ import type { Context } from 'cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { deliver, makeInjection } from '../kernel/injection.js'
 import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint } from './marker.js'
+import { imReplyFormHint } from './text-form.js'
 // 🔴 D234 修法（2026-10-24）：打回前先判「这条轨迹有没有 im-bridge 发送权」。
 // 两个都是**判据函数**（不是 UI 逻辑）：可见性判据与打回判据必须**同源**。
 import { isImWiredTrajectory } from './channels.js'
@@ -255,6 +256,7 @@ export function buildManualOutputRebuke(session: ManualOutputSession): string {
     `${IM_MANUAL_OUTPUT_MARKER} no send detected in this turn — the user has received NOTHING.`,
     `ccc=${session.root} account=${session.accountId} user=${session.userId} channel=${channel}`,
     imBridgeCommandHint(channel, session.accountId, session.userId),
+    imReplyFormHint(channel),
   ].join('\n')
 }
 
