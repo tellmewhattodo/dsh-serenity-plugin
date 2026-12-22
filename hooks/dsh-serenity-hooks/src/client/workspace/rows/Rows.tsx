@@ -614,6 +614,7 @@ export function SessionNodeItem({
         css.sessionRow, selected && css.selected, menuOpen && css.menuOpen,
         row.archived && css.archived,
         subtitle !== null && css.sessionRowTwoLine,
+        trajectory !== undefined && css.trajectoryRow,
         drag?.marker === 'before' && css.dropBefore, drag?.marker === 'after' && css.dropAfter,
       )}
       role="treeitem"
