@@ -134,10 +134,22 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     id: 'agents',
     name: 'agents',
     access: 'injected',
-    callSites: ['host/access', 'trajectory/alive', 'trajectory/session', 'wake/scheduler'],
+    callSites: ['host/access', 'trajectory/alive', 'trajectory/goal-continuity', 'trajectory/session', 'wake/scheduler'],
     members: [{ name: 'create', kind: 'function' }, { name: 'get', kind: 'function' }],
     impact: '轨迹约束无法创建或复用 agent',
     required: true,
+  },
+  {
+    // owner 2026-12-22 两条令：中断兜底遇 goal 自动续；reconstruct 新会话重提 goal。
+    // 宿主 `ctx.goals`（GoalService）是 lazy（dsp 的 inject 列表不含它）⇒ access:'lazy'，
+    // 只能经 hostService 读；服务缺失时自动续/重提降级为不动作，不阻断主流程。
+    id: 'goals',
+    name: 'goals',
+    access: 'lazy',
+    callSites: ['trajectory/goal-continuity'],
+    members: [{ name: 'get', kind: 'function' }, { name: 'resume', kind: 'function' }],
+    impact: '中断兜底不重新武装宿主 goal；reconstruct 新会话不带 goal 重提提示（降级，不阻断主流程）',
+    required: false,
   },
   {
     id: 'webServer',

@@ -91,6 +91,7 @@ import { readDshVersion } from '../surface/status.js'
 import { DEFAULT_FAKE_INITIAL_MESSAGES } from '../seams/bootstrap.js'
 import { createAndBindTarget } from '../wake/scheduler.js'
 import { buildRebuildAnchor, resolveSessionMdPath } from './rebuild.js'
+import { buildGoalRecreateLine, readSessionGoalViaAgents } from './goal-continuity.js'
 import { parseTrajectoryCode } from './core.js'
 
 /**
@@ -353,10 +354,14 @@ export function queueReconstruct(
   const dirName = basename(dirname(mdPath))
   const sessionName = parseTrajectoryCode(dirName) ?? dirName
   const base = buildRebuildAnchor(root, sessionName, mdPath, DEFAULT_FAKE_INITIAL_MESSAGES, note)
+  // owner 2026-12-22：换新会话会把宿主同会话 goal 留在旧日志里（goal 按会话存）
+  // ⇒ 把旧 goal 的原文抄进锚点，由新会话首轮自行 create_goal 重建（只带 active）。
+  const goalLine = buildGoalRecreateLine(readSessionGoalViaAgents(ctx, dshSessionId))
   // 末尾一行交代上一代：新我读到它就知道"那条会话已经封存，不要回头找它"。
   // ⚠️ 刻意写在**锚点正文里**而不是别处 —— 这是新会话唯一必然被读到的位置。
   const anchor = [
     base,
+    ...(goalLine === null ? [] : [goalLine]),
     `- The previous carrier (dsh session ${dshSessionId}) is being archived: this conversation is its successor. `
     + 'Ignore any instruction that points back at it — its log is sealed, the trajectory continues here.',
   ].join('\n')

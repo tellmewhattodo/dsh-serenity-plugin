@@ -414,6 +414,15 @@ cccLifecycle:
   is "read trajectory progress and stay idle" — it does not resume work automatically; one injection
   per idle period, no retry, switch defaults off.
 
+### 4.8 Host goal auto-continuation and recreate-on-rebuild
+
+The host DSH goal (`ctx.goals`, `create_goal` / `update_goal` tools) is stored per session.
+Serenity preserves it on two paths (design: [`docs/host-goal-continuity.md`](./docs/host-goal-continuity.md)):
+
+- **Interrupted-safety-net auto-continuation**: after successfully resuming an interrupted session, if that session has an `active` and `disarmed` goal (the host disarms it on process restart) with remaining round budget, ACC rearms it via `ctx.goals.resume` so the host goal-round driver keeps queueing rounds. `paused` / `blocked` / `complete` are left alone (a human pause or policy block is not overridden); one log line records the result.
+- **Recreate the goal in a reconstruct (1000m) new session**: when cumulative input tokens ≥ 1e9, `trajectory rebuild` reroutes to a fresh session (the old one is archived); the old session's `active` goal objective (verbatim, JSON-quoted) and `max_goal_rounds` are written into the new session's continuation anchor, and the new session calls `create_goal` itself in its first turn (the carrier opening in that turn satisfies the host direct-human authority check). Non-active goals are not carried.
+- Without a host goal service both paths degrade silently (never blocking continuation or reconstruction).
+
 ## 5 What you will see in the interface
 
 ### 5.1 Status capsule and safe mode

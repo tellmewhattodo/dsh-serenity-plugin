@@ -59,6 +59,7 @@
 "所有读数器过时类缺陷，形态都是同一个"＋ 九次折叠台账）
 
 `skiff-design` / `skiff-followup-design` / `skiff-bound-trajectory-design` / `skiff-trajectory-bound-mode-design` /
+[`host-goal-continuity.md`](./host-goal-continuity.md)（**v1.166.1-dev.10 宿主 goal 自动续跑与重建重提**）｜
 `skiff-type-and-injection-design` ｜ `weixin-bridge-design` / `weixin-media-design` / `weixin-as-acc-tool-design` /
 `weixin-acc-layer-design` / `acp-wecom-design` ｜ `cognitive-trajectory-identity-design` / `trajectory-identity-deep-insights` /
 `cognitive-trajectory-merge-naming` / `container-trajectory-rename` / `cognitive-trajectory-wake-registry-design` /

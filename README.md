@@ -332,6 +332,14 @@ cccLifecycle:
   （按最近活跃优先，缓存最热的先清）。重建后**仍会 steer 一句**，但内容是「读轨迹进度并保持不动作」，
   不会自动继续工作；同一空闲期只注入一次、不重试、开关默认关。
 
+### 4.8 宿主 goal 的自动续跑与换代重提
+
+宿主 DSH 的 goal（`ctx.goals`，`create_goal` / `update_goal` 工具）按会话存储。宁静号在两条路径上保住它（设计见 [`docs/host-goal-continuity.md`](./docs/host-goal-continuity.md)）：
+
+- **中断兜底遇 goal 自动续**：续跑一条被打断的会话成功后，若该会话有 `active` 且 `disarmed` 的 goal（进程重启后宿主会 disarm）且轮次未用尽，经 `ctx.goals.resume` 重新武装，宿主的 goal 续跑驱动会接着排轮次。`paused` / `blocked` / `complete` 不碰（不推翻人的暂停与策略阻塞）；日志写一行结果。
+- **重建（1000m → reconstruct）新会话重提 goal**：累计输入 token ≥ 10 亿时 `trajectory rebuild` 改道新建会话（旧会话归档）；旧会话 `active` goal 的 objective 原文与 `max_goal_rounds` 写进新会话的继续锚点，由新会话首轮自行调 `create_goal` 重建（首轮的载体开场白满足宿主的直人授权门）；非 active 不写。
+- 宿主没有 goal 服务时两条都静默降级（不阻断续跑与重建）。
+
 ## 5 你会在界面上看到什么
 
 ### 5.1 状态胶囊与安全模式

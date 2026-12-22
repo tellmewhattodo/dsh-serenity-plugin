@@ -1726,6 +1726,11 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     opts: {
       agentHeader?: Record<string, unknown>
       loadedSessionHeader?: Record<string, unknown>
+      /** 宿主 goals 服务替身（owner 2026-12-22：续跑后重新武装 goal 的集成判据用） */
+      goals?: {
+        view?: unknown
+        calls?: Array<{ agent: unknown; ref: unknown }>
+      }
       subagentDelivery?: {
         rootId: string
         resolveCalls?: string[]
@@ -1824,6 +1829,15 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
             },
           }
         }
+        if (name === 'goals' && opts.goals !== undefined) {
+          return {
+            get: () => opts.goals?.view,
+            resume: (agent: unknown, ref: unknown) => {
+              opts.goals?.calls?.push({ agent, ref })
+              return { revision: 4 }
+            },
+          }
+        }
         return undefined
       },
       on: () => undefined,
@@ -1849,6 +1863,59 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     // tick 日志里也要能看见（否则"它到底动没动"又只能靠猜）
     await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('中断兜底')), 20_000)
   }, 30_000)
+
+  it('🔴 owner 2026-12-22：续跑成功且会话有 active+disarmed goal ⇒ 重新武装（goals.resume 精确 ref）', async () => {
+    writeFileSync(join(root, '.serenity'), '')
+    writeSessionDir()
+    writeBinding('sess-live')
+    writeCroHostBinding()
+    writeInterruptedLog(INTERRUPTED_ID)
+    const sent: string[] = []
+    const calls: Array<{ agent: unknown; ref: unknown }> = []
+    __resetWakeSchedulerStateForTest()
+    __resetCroTurnsForTest()
+    __resetSafetyNetDedupeForTest()
+    registerWakeScheduler(safetyCtx(sent, [], null, {
+      goals: {
+        view: {
+          id: 'goal-1', revision: 3, objective: 'x', phase: 'active',
+          maxGoalRounds: 8, roundsStarted: 1, activation: 'disarmed',
+        },
+        calls,
+      },
+    }) as never)
+    await waitFor(() => sent.length > 0, 20_000)
+    await waitFor(() => calls.length > 0, 20_000)
+    expect(sent, '续跑注入照旧').toHaveLength(1)
+    expect(calls, 'goal 必须被重新武装一次').toHaveLength(1)
+    expect(calls[0]!.ref).toEqual({ id: 'goal-1', revision: 3 })
+    await waitFor(
+      () => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('goal → 已重新武装')),
+      20_000,
+    )
+  }, 30_000)
+
+  it('🔴 反向控：goal 是 paused 或缺席 ⇒ 不调 resume（⛔ 不推翻人的暂停 / 不凭空造 goal）', async () => {
+    for (const view of [
+      { id: 'goal-2', revision: 1, objective: 'x', phase: 'paused', maxGoalRounds: 8, roundsStarted: 1, activation: 'disarmed' },
+      undefined,
+    ]) {
+      writeFileSync(join(root, '.serenity'), '')
+      writeSessionDir()
+      writeBinding('sess-live')
+      writeCroHostBinding()
+      writeInterruptedLog(INTERRUPTED_ID)
+      const sent: string[] = []
+      const calls: Array<{ agent: unknown; ref: unknown }> = []
+      __resetWakeSchedulerStateForTest()
+      __resetCroTurnsForTest()
+      __resetSafetyNetDedupeForTest()
+      registerWakeScheduler(safetyCtx(sent, [], null, { goals: { view, calls } }) as never)
+      await waitFor(() => sent.length > 0, 20_000)
+      expect(sent, '续跑注入照旧').toHaveLength(1)
+      expect(calls, 'paused / 无 goal 都不得 resume').toHaveLength(0)
+    }
+  }, 60_000)
 
   it('🔴 反向钉：**此刻在跑轮次**的会话不碰（否则同一会话会被重复注入）', async () => {
     writeFileSync(join(root, '.serenity'), '')
@@ -2020,7 +2087,9 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     expect(sent[0], 'subagent 没有轨迹，不得出现 SESSION.md').not.toContain('SESSION.md')
     expect(sent[0]).not.toContain('interrupted-continuation')
     await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('中断兜底')), 20_000)
-    const line = (wakeSchedulerState().lastTickLog ?? []).find((l) => l.includes(INTERRUPTED_ID))
+    const line = (wakeSchedulerState().lastTickLog ?? []).find(
+      (l) => l.includes(INTERRUPTED_ID) && l.includes('已注入'),
+    )
     expect(line).toContain('（subagent 会话）')
   }, 30_000)
 
@@ -2075,7 +2144,9 @@ describe('🔴 A104-C′ 容器级中断兜底（每 tick 自带「发现 ＋ �
     await waitFor(() => sent.length > 0, 20_000)
     expect(sent[0]).toContain('interrupted-continuation')
     await waitFor(() => (wakeSchedulerState().lastTickLog ?? []).some((l) => l.includes('中断兜底')), 20_000)
-    const line = (wakeSchedulerState().lastTickLog ?? []).find((l) => l.includes(INTERRUPTED_ID))
+    const line = (wakeSchedulerState().lastTickLog ?? []).find(
+      (l) => l.includes(INTERRUPTED_ID) && l.includes('已注入'),
+    )
     expect(line).toContain('（subagent 判定不可得）')
   }, 30_000)
 

@@ -52,6 +52,7 @@ import {
 } from '../trajectory/interrupted.js'
 import { isSubagentSession } from '../trajectory/user-quotes.js'
 import { resolveSubagentRootId } from '../trajectory/subagent-recovery.js'
+import { describeGoalRearm, rearmActiveGoal } from '../trajectory/goal-continuity.js'
 import { hostAgents, hostService, hostSessions } from '../host/access.js'
 import { registerDisposer } from '../host/effect.js'
 import { readSimpleSettings, resolveQuietRebuild, QUIET_REBUILD_IDLE_MINUTES } from '../surface/settings.js'
@@ -1695,6 +1696,26 @@ async function runInterruptedSafetyNet(ctx: unknown, root: string, log: string[]
         if (out.ok) {
           safetyNetLastInject.set(hit.sessionId, { at: Date.now(), turn: hit.turn })
           injected.add(hit.sessionId)
+        }
+        /**
+         * owner 2026-12-22：「轨迹异常自动恢复遇到 goal 要自动续」。
+         * 续跑注入成功后，若这条会话的宿主 goal 是 active 且 disarmed（重启后 agent 新建
+         * 即 disarmed）⇒ 调解决服务 `goals.resume` 重新武装，让 goal-round-driver 接着跑。
+         * 只对非 subagent 的续跑路径（goal 只挂在顶层会话上）；rearm 失败不反噬注入结果。
+         */
+        if (out.ok && subagentRootId === null) {
+          try {
+            const goalNote = describeGoalRearm(
+              rearmActiveGoal(ctx, (out as { agent?: unknown }).agent),
+            )
+            if (goalNote !== null) {
+              log.push(`· ${root}: 中断兜底 ${hit.sessionId} goal → ${goalNote}`)
+            }
+          } catch (err) {
+            log.push(
+              `· ${root}: 中断兜底 ${hit.sessionId} goal 处置抛错（已忽略）：${String((err as Error)?.message ?? err)}`,
+            )
+          }
         }
         const kind: SubagentVerdict = subagentRootId !== null ? 'subagent' : (kindByHit.get(hit.sessionId) ?? 'unknown')
         const kindNote =

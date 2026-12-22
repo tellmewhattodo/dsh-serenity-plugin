@@ -938,6 +938,12 @@ export interface ResumeOutcome {
   how?: string
   /** 失败原因 */
   error?: string
+  /**
+   * 拿到并投递的那条活 agent（成功时才有）。
+   * 供调用方对同一 agent 做续跑后的附加处置（如重新武装宿主 goal）——
+   * 比再查一次 `agents.get` 更稳：就是刚投递的那个对象。
+   */
+  agent?: unknown
 }
 
 /**
@@ -1053,15 +1059,15 @@ export function createResumeOne(deps: {
     try {
       if (typeof a.steer === 'function' && a.status === 'running') {
         a.steer(deps.makeMessage(text))
-        return { sessionId, ok: true, how: `${how}+steer` }
+        return { sessionId, ok: true, how: `${how}+steer`, agent }
       }
       if (typeof a.followup === 'function') {
         a.followup(deps.makeMessage(text))
-        return { sessionId, ok: true, how: `${how}+followup` }
+        return { sessionId, ok: true, how: `${how}+followup`, agent }
       }
       if (typeof a.steer === 'function') {
         a.steer(deps.makeMessage(text))
-        return { sessionId, ok: true, how: `${how}+steer` }
+        return { sessionId, ok: true, how: `${how}+steer`, agent }
       }
       return { sessionId, ok: false, how, error: 'agent 既无 steer 也无 followup（宿主契约漂移）' }
     } catch (err) {
@@ -1069,7 +1075,7 @@ export function createResumeOne(deps: {
       if (typeof a.followup === 'function') {
         try {
           a.followup(deps.makeMessage(text))
-          return { sessionId, ok: true, how: `${how}+followup(steer 失败后退回)` }
+          return { sessionId, ok: true, how: `${how}+followup(steer 失败后退回)`, agent }
         } catch (err2) {
           return { sessionId, ok: false, error: `steer 与 followup 均失败: ${String((err2 as Error)?.message ?? err2)}` }
         }
