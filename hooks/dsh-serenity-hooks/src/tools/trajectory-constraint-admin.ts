@@ -103,10 +103,9 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   🔴 判据是**字段在不在**，不是**数组空不空**（D181）。旧版把两者混成"空 = 全拒"，
      于是「只想声明常驻」的人被静默锁死 —— 那是本仓实测踩过的坑（D179(b)）。
 
-  🔴🔴 **管辖范围（2026-11-17 限定，此前这句话说得太满）**：
-     \`tools\` 只管辖**本插件（ACC）贡献的工具**（当前注册面 = \`serenity_bash\` 常驻（唯一 ACC
-     操作入口；diagram／browser 等都是它的原生命令，命令粒度归 \`commands\`）＋ \`im-bridge\`
-     按条件出现）。
+  🔴🔴 **管辖范围（2026-11-17 限定；2026-12-21 收敛为 1 个注册工具）**：
+     \`tools\` 只管辖**本插件（ACC）贡献的工具**（当前注册面 = 常驻的唯一工具 \`serenity_bash\`；
+     diagram／browser／im-bridge／email-bridge 等都是它的原生命令，命令粒度归 \`commands\`）。
      **宿主平台自带的工具恒可用、不受这份声明约束** —— 例：\`read\`/\`write\`/\`grep\`/\`glob\` 这类基础工具、
      \`todo_write\`、目标类（\`create_goal\`/\`get_goal\`/\`update_goal\`）、\`present\`、
      子代理类（\`subagent\`/\`subagent_fork\`/\`list_agents\`/\`interrupt_agent\`/\`send_message\`）、
@@ -154,11 +153,13 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   its own body, so \`session\`/\`keeper\`/\`rebuild\` all default to true. Set false explicitly only
   when you deliberately want that participation off.
 
-── IM routing: user → trajectory code（微信 / QQ 同一张表）──
-  \`im.routes\`: \`[{ "user": "<channel user id or *>", "trajectory": "<code>" }]\`
-  A route pointing at a code with no such trajectory is a hard error (the message is NOT delivered).
+── IM routing: user → trajectory code（微信 / QQ 同一张表；旧表）+ 新形态绑定文件 ──
+  **新形态（推荐，2026-12-22，文件即配置）**：轨迹目录绑定文件优先——\`im-account\`（一行账号 id，如 \`qq-1\`）
+  为 IM；\`email-account\` 同构为邮箱。账号与轨迹 1:1；绑定优先于旧表；多轨迹绑同一账号 ⇒ 冲突不投递。
+  旧表（向前兼容）：\`im.routes\` = \`[{ "user": "<channel user id or *>", "trajectory": "<code>" }]\`（微信 / QQ 同一张表）；
+  \`email.routes\` 同族。旧表里指向不存在轨迹码的 route is a hard error (the message is NOT delivered).
   A trajectory WITHOUT \`${TRAJECTORY_CONSTRAINT_FILENAME}\` is still a legal target — it is just an ordinary trajectory.
-  Full recipe for creating a new trajectory that serves the IM bridge ⇒ \`admin config docs im-bridge\` §四.
+  Full recipes ⇒ \`admin config docs im-bridge\` §四 / \`admin config docs email-bridge\` §五.
 
 ── Operating it ──
   Everything is read live: saving \`${TRAJECTORY_CONSTRAINT_FILENAME}\` takes effect on the next turn, no restart.

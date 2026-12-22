@@ -146,17 +146,24 @@ Directory of ACC capabilities — each area lists where to go for details (guide
   ② 认知质量框架      → praxis（eap/neat/cce/ontology 四合一——可实践理论注入，section 渐进披露，无参即目录）
                           ontology（v1.52 D121：本体工程**引擎**——init/check/explain/verify/review/compliance；
                           与 praxis ontology 的分工 = 那个是**方法文本**、这个是**能跑的那个**）
-  ③ 工具与执行        → 内建文件命令（pwd/ls/tree/info/find/mkdir/rm/mv/cp/touch/...）
-                         ／ git（git）／ dashboard（health 含注册表检查/time/diag）
-                         acc_msm 已并入 msm（执行+发现）与 admin（管理）——msm <name> <args>；msm --help <name> 查用法
-                         （v1.106.0 已删 exclusiveTools 机制：原专属工具 acc-diag **已并入 dashboard diag**）
+  ③ 工具与执行        → 唯一注册工具 serenity_bash（全部能力是它的原生命令；help / help <command> 查用法）：
+                         文件命令（pwd/ls/tree/info/find/mkdir/rm/mv/cp/touch/relpath/reveal）
+                         ／ 收编宿主只读命令（read/grep/glob/read_image/web_fetch/web_search）
+                         ／ 原生命令（dashboard/praxis/ontology/container_git/browser/diagram/msm/localstore/skill/
+                            trajectory/admin/im-bridge/email-bridge）；msm --help <name> 查 MSM 用法
+                         （v1.106.0 已删 exclusiveTools：原专属工具 acc-diag **已并入 dashboard diag**；
+                          2026-12-21 起 im-bridge 也并入原生命令；原生 git 已按 owner 裁 B 删除，只留 container_git）
   ④ 轨迹约束与对外面  → admin config（轨迹约束四动作 guide/validate/apply/list——**原 role 域已并入 config**；说明类配置走**两层菜单** admin config docs 目录 ／ admin config docs <章节> 详情）
                           （2026-11-15 owner 令：**ACP 面已整条下架** —— 代码 / 端口 / 配置校验 / 会话前缀全部清除。
                            本插件**不提供**任何 ACP 接入面；外部程序化接入口径由宿主侧自行决定，与本插件无关。）
   ⑤ 自主与接入        → trajectory send-now（跨轨迹的**即时**递送，**不排队**：live 目标在跑就当场注入当前轮、空闲则立即起轮；非 live 冷载入——等效于直接 wake；**有同步回执**）
                          trajectory send-later（跨轨迹的"未来时刻 + 一条 message"；fire-and-forget，无回执无回收）
+                         IM 桥 / 邮箱桥（im-bridge / email-bridge 原生命令；收件路由 = 轨迹目录 im-account / email-account
+                           绑定文件，账号与轨迹 1:1；旧 im.routes / email.routes 向前兼容）
                          weixin 微信桥（配置/扫码/路由/消息 hook——CCC 侧 weixin-doctor MSM：msm weixin-doctor guide）
-  ⑥ CCC 配置总览      → admin config docs config（按章详情——8 段全表）
+  ⑥ CCC 配置总览      → admin config docs config（按章详情——当前全部配置段：sessionKeeper / localstore / hooks /
+                           safeMode / 轨迹约束 / cognitive_trajectory / im / email / userQuotes / toolAllocation /
+                           cccLifecycle / containerGit）
                            或 admin msm ccc-config（同一份正文的旧入口，保留）
   ⑦ 注册表与安全      → mech-registry.json 由 admin msm register/deregister 管理（写保护——不可直接编辑）
                          dashboard health 输出 registry 完整性检查；损坏恢复指引见 health registry.issues
@@ -311,7 +318,7 @@ CCC 的一条 cognitive trajectory = 持久身体（SESSION.md）+ 时间轴（A
 它现由 **CCC 侧脚本**读取，ACC 不再消费该段。
 唤醒注册表（trajectory send-later）：唤醒 = 未来时刻 + 一条 message，可唤醒自己或别的 cognitive trajectory；
 落点 AGENT_SESSIONS/wake-registry.json，中心调度器到点投递（fire-and-forget；无回执、无回收）。
-运行态诊断（ACC 负责人专用）：acc-diag（① live 运行态 / ①b 唤醒时钟 / ③ 唤醒注册表）。
+运行态诊断：\`dashboard diag\`（① live 运行态 / ①b 唤醒时钟 / ③ 唤醒注册表；原 \`acc-diag\` 已并入）。
 
 ▸ cognitiveTrajectory.skills（v1.44.0，**CCC 级 skill 供给**；owner 令 2026-09-20「要求实现我的诉求……
   注入是动态注入就行；create 先不触发吧；**轨迹约束也支持**」）：

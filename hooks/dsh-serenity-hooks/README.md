@@ -168,10 +168,10 @@ my-container/
 
 ### 4.1 一个工具
 
-注册面只有 **1 个工具**：常驻的 `serenity_bash`（2026-12-21 起 `im-bridge` 也并入为原生命令）。
+注册面只有 **1 个工具**：常驻的 `serenity_bash`（2026-12-21 起 `im-bridge` 也并入为原生命令；邮箱桥是 `email-bridge` 原生命令）。
 
 ACC 的能力**全部是 `serenity_bash` 的原生命令**——文件操作、仪表、git、MSM、凭据、技能、轨迹、容器管理、浏览器
-以及收编的宿主工具（`read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`）与 `im-bridge`
+以及收编的宿主工具（`read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`）与 `im-bridge`、`email-bridge`
 都经同一个命令入口调用（§4.3）。没有「被隐藏的旧工具」这回事：不存在另外注册、模型侧藏起来、
 再由 `serenity_bash` 代理调用的一层；每条命令的完整说明就是 `help <command>` 打出来的那份。
 
@@ -210,6 +210,9 @@ type: file
 - 数组里任一条是 `praxis` 这类不截断命令 ⇒ 整条回执都不被宿主按 token 折叠；多条命令都出图时按顺序附 `images[]`（一次最多 8 张）
 
 两层 help：`help` 列全表，`help <command>` 给单条命令的用法、读写属性与完整说明。
+
+系统提示词里同时注入由 registry 派生的 `=== Serenity Core Tools ===` 块（每条命令一行 usage ＋ summary），
+不依赖模型是否记得去调 `help`。
 
 ### 4.3 命令表
 
@@ -322,7 +325,7 @@ cccLifecycle:
 ```
 
 - **CCC 覆盖 > 全局兜底**：某 CCC 设了 `rebuildThresholdK` 就只用它；没设则用面板上的全局重建阈值。
-- **quiet rebuild（实验性）**：某 CCC 的绑定轨迹**空闲 27 分钟**（实测最短提示词缓存 TTL 约 30 分钟的 90%）
+- **quiet rebuild（实验性）**：某 CCC 的绑定轨迹**空闲 10 分钟**（实测请求缓存命中 20–30 分钟仍约 86%，30–60 分钟掉到约 26%；旧值 27 分钟距失效墙只剩 3 分钟余量）
   且上下文投影 ≥ 该 CCC 的 quiet 阈值（默认 200k）时，调度器注入一次提示，让模型补记账后调用
   `trajectory rebuild --quiet`。**未加载（冷）会话也纳入**：从会话日志尾部读空闲时长与最近一次 usage
   的 prompt 压力作估算，命中后经宿主载入该会话再复核精确上下文；每 60 秒 tick 最多注入 1 条

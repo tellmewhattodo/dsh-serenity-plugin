@@ -425,7 +425,7 @@ function preflight(
             kind: 'result',
             command,
             outcome: indexed(fail(
-              'COMMAND_DENIED: im-bridge is only available to IM-wired trajectories (add this trajectory to im.routes)',
+              'COMMAND_DENIED: im-bridge is only available to IM-wired trajectories (write an im-account binding file in the trajectory directory, or add this trajectory to legacy im.routes)',
               126,
             )),
           })
@@ -440,7 +440,7 @@ function preflight(
             kind: 'result',
             command,
             outcome: indexed(fail(
-              'COMMAND_DENIED: email-bridge is only available to email-wired trajectories (enable email.routes and add this trajectory in .opencode/serenity.json)',
+              'COMMAND_DENIED: email-bridge is only available to email-wired trajectories (write an email-account binding file in the trajectory directory, or add this trajectory to legacy email.routes)',
               126,
             )),
           })

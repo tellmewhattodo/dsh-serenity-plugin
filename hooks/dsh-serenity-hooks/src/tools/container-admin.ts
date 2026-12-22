@@ -161,7 +161,9 @@ export const ADMIN_CAPABILITY: SerenityCapability = {
       //    ⇒ 两端都要有指针；只从一端发，从另一端进来的人照样看不到。
       'IM BRIDGE: how to send / configure routes / look up the other party\'s channel user id — ' +
       'send / send-file / users / status / contacts + the three-step route recipe + how to create a new ' +
-      'IM-bridge trajectory (create → PROMPT.md → im.routes → verify) ⇒ config docs im-bridge. ' +
+      'IM-bridge trajectory (create → PROMPT.md → im-account binding file → verify) ⇒ config docs im-bridge. ' +
+      'EMAIL BRIDGE: standard IMAP/SMTP for this container through ACC-global accounts — ' +
+      'send / list / read / search / folders / status / contacts ⇒ config docs email-bridge. ' +
       'Execution of registered MSMs belongs to `msm <name> [args...]`; this command manages the container.',
     parameters: {
       domain: {

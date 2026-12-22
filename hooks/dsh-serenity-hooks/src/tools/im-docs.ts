@@ -24,11 +24,12 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 ## 一、它是什么
 
-一个 CCC 通过 IM 渠道（微信 / QQ）跟家人收发消息的能力。
+一个 CCC 通过 IM 渠道（微信 / QQ）跟家人收发消息的能力（\`serenity_bash\` 原生命令 \`im-bridge\`）。
 **只作用于本容器**——没有"目标容器"参数（跨 CCC 发送不在能力面）。
 
-工具在**未配置任何 IM 渠道时根本不可见**（不是"看得到但被拒"）。
-⇒ 你看到这个工具，说明本 CCC 已配了至少一个渠道。
+命令在 \`serenity_bash\` 里**恒可见**（列在 \`help\` 与系统提示词的 Core Tools 块中）；
+只有接线轨迹（轨迹目录有 \`im-account\` 绑定文件，或旧 \`im.routes\` 点名）可运行它，
+否则预检返回 \`COMMAND_DENIED\`（126）。
 
 ## 二、五个动作
 
@@ -54,7 +55,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 - 空行与 \`#\` 开头的行跳过；第一条有效行 = 账号 id；多写有效行会被告警（只认第一条）。
 - 一个账号至多绑一条轨迹（1:1）；多条轨迹写同一账号 ⇒ 冲突：响亮报错、**不投递**。
-- 生效后：该账号收到的消息投给这条轨迹；这条轨迹也能运行 \`im-bridge\`（不再需要写任何路由表）。
+- 生效后：该账号收到的消息投给这条轨迹；这条轨迹也能运行 \`im-bridge\`（不再需要写任何路由表）。有绑定文件时不再看旧 \`routes\`（避免两套判据打架）；没有绑定才回退旧表。
 - 改完无需重启（每轮重读）。
 
 **旧形态（向前兼容）**：\`.opencode/serenity.json\` 的 \`im.routes\`（user → trajectory）在没有账号绑定文件时仍然生效：
@@ -128,7 +129,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
   · 单聊 \`c2c:<openid>\`
   · 群聊 \`group:<group_openid>\`
   openid 是 QQ 开放平台给机器人的标识，**不是 QQ 号**。裸十六进制 openid 会被当成单聊 \`c2c:\`；微信 id（\`…@im.wechat\`）或飞书式 id 会被判 \`ALIAS_UNKNOWN\`。
-- **对方 id 从哪来**：\`im-bridge qq contacts\` 的 \`userId\` 就是上面形状；记录在 \`AGENT_SESSIONS/_im-logs/qq/\`。
+- **对方 id 从哪来**：\`im-bridge qq contacts\` 的 \`userId\` 就是上面形状；记录在 \`AGENT_SESSIONS/_im-logs/qq/\`（需配 \`im.hook\`；未配时 contacts 无来源）。
 - **出站是主动消息**：agent 主动运行 \`im-bridge\` 命令不在入站上下文里。用户在 QQ 客户端须允许「主动发送」；群里须群主允许「机器人主动在群聊内发言」，否则服务端拒绝（命令返 \`SEND_FAILED\`）。单聊 60 分钟窗口内的被动回复由系统处理，不需要 agent 操心。
 - **账号怎么配**（人做，agent 不改凭据）：设置面板「IM 桥 → 添加账号 → QQ」填 AppID + AppSecret（存 localstore \`QQ_<ID>_APPID|SECRET\`）。个人主体还要在开放平台把对方 QQ 号加为「开发体验用户」；群里要群主把机器人拉进群。
 - **入站范围**：单聊消息、群里 @机器人消息（\`c2c\` / \`group\`）；按 message id 去重；频道（guild）本期不接。
@@ -267,6 +268,6 @@ AGENT_SESSIONS/_im-logs/<channel>/<YYYY-MM-DD>.jsonl
 ## 八、边界（明确不做）
 
 - ⛔ 跨 CCC 发送（只作用于本容器）
-- ⛔ 修改配置（\`contacts\` 只读；加路由要人/CCC 自己写 \`serenity.json\`）
+- ⛔ 修改配置（\`contacts\` 只读；加路由 = 轨迹目录写 \`im-account\` 绑定文件，或旧 \`im.routes\`；账号与凭据由人在面板配）
 - ⛔ 判断"对方读没读"——记录只证明**已发出**
 `

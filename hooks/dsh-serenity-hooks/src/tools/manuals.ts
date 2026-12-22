@@ -120,7 +120,7 @@ export const MANUALS: readonly ManualEntry[] = [
     title: 'IM 桥：怎么用、怎么配路由',
     audience: '要让某条轨迹收发微信／QQ 消息的 agent',
     when: '要给某个家庭成员接一条消息路由、要给本容器新建一条 IM 桥集成轨迹、或消息"发不出去／收不到"要排查时',
-    summary: 'send/send-file/users/status/contacts 五个动作 ＋ 路由三步法（contacts → 写 → status 自检）＋ 新建 IM 桥集成轨迹完整配方（trajectory create → PROMPT.md → im.routes → 验证）',
+    summary: 'send/send-file/users/status/contacts 五个动作 ＋ 路由三步法（contacts → 写 → status 自检）＋ 新建 IM 桥集成轨迹完整配方（trajectory create → PROMPT.md → im-account 绑定文件 → 验证）',
     carrier: { kind: 'local', render: () => IM_BRIDGE_GUIDE },
   },
   {

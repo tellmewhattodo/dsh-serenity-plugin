@@ -225,7 +225,7 @@ native command of it).
 
 Every ACC capability is a **native command of `serenity_bash`** — file operations, instruments, git,
 MSMs, credentials, skills, trajectories, container administration, the browser, and the absorbed host
-tools (`read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`) plus `im-bridge` all go through one command entry
+tools (`read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`) plus `im-bridge`/`email-bridge` all go through one command entry
 (§4.3). There is no layer of "hidden old tools": nothing else is registered, hidden from the model and
 then proxied by `serenity_bash`. Each command's full documentation is exactly what
 `help <command>` prints.
@@ -277,7 +277,9 @@ type: file
   token folding; image-producing commands attach their images in order as `images[]` (up to 8 per call)
 
 Two-layer help: `help` lists the full table, `help <command>` gives one
-command's usage, read/write status and full documentation.
+command's usage, read/write status and full documentation. The system prompt also carries a
+`=== Serenity Core Tools ===` block derived from the registry (one line of usage + summary per
+`serenity_bash` command), so discovery does not depend on the model remembering to call `help`.
 
 ### 4.3 Command table
 
@@ -304,7 +306,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `diagram '<source>' [--width N] [--name X]` | tag source → diagram, rasterized in-process and shown in the conversation (no browser, no file) |
 | `browser <action> [--slot b1] [--flag value]` | browser slot manager (up to 20 independent Chromes) + page control + extensions: slot actions (`acquire`/`release`/`list`…) and page actions (`open`/`goto`/`ax`/`shot`/`click`…); `help browser` lists all 30 actions. Slots carry ownership and state; if you forget to release one, the watchman nudges the session holding it |
 | `read <path> [--offset N] [--limit N]` | read a text file with line numbers (default 2000 lines; binary refused) — the former host `read` tool |
-| `grep <pattern> [path] [--include <glob>] [--ignore-case] [--max <n>] [--all]` | search file contents with a regex (`path:line: text`; skips `.git`/`node_modules`/`coverage`/`dist` and binary by default) — the former host `grep` tool |
+| `grep [OPTIONS] <pattern> [path...]` | search file contents with a regex (GNU grep style: `-i -v -c -l -L -o -w -x -F -E -e PAT -m N -A/-B/-C N -h -q -r -n --include G --exclude G --exclude-dir D --max N --all`; `path:line:text`; exit 1 on no match) — the former host `grep` tool |
 | `read_image <path>` | read an image (PNG/JPEG/WebP/GIF) and attach it to the conversation — the former host `read_image` tool |
 | `web_fetch <url> [--max-time N]` | fetch a http(s) URL and return its text (up to 100k chars) — the former host `web_fetch` tool |
 | `glob <pattern> [path]` | find files whose paths match a glob pattern (`**`/`*`/`?`): mtime order, up to 100 results, skips VCS metadata dirs, includes hidden/ignored files — the former host `glob` tool |
@@ -337,10 +339,80 @@ Out-of-bounds calls ⇒ `COMMAND_DENIED` (exit code 126); `help` is always avail
 `admin config validate` checks unknown command names, and
 `admin config list` includes a `commands` column in its summary.
 
+### 4.5.1 Per-trajectory tool allocation (toolAllocation, CCC level)
+
+Some tools should be available only to specific trajectories (for example desktop control tools only
+to the desktop-operator trajectory). This is **not** in `trajectory.json` (which can only narrow a
+trajectory's own tool surface); allocation is a container-level decision in `.opencode/serenity.json`'s
+`toolAllocation`:
+
+```json
+{
+  "toolAllocation": {
+    "desktop-operator": ["computer_screenshot", "computer_windows", "computer_click"]
+  }
+}
+```
+
+Allocation = exclusive: tools listed there are visible and callable only by the trajectories listed;
+all other trajectories (and sessions not bound to a trajectory) cannot see or call them; tools not in
+the table are unaffected. Several trajectories listing the same tool share it. Keys may be a
+trajectory code or directory name; any tool name works (including host or third-party tools such as
+`computer_*`). Changes take effect immediately (read on every step), no restart. `admin config validate`
+validates the shape and whether keys match an active trajectory (fail-closed: a typo hides the tool
+from everyone); `admin config view` shows the current table.
+
+### 4.5.2 Host-level allocation (hostToolAllocation, plugin config)
+
+CCC-level `toolAllocation` only governs **this CCC**: another CCC has no such table and tools
+registered by third-party plugins (e.g. `computer_*`) stay visible there. To manage "a tool is only for
+these trajectories" once for the whole dsh host, put `hostToolAllocation` in the plugin config
+(profile `cordis.patch.yml` → `serenity-hooks` entry `config`):
+
+```yaml
+hostToolAllocation:
+  "home-serenity/desktop-operator": ["computer_screenshot", "computer_windows", "computer_click"]
+```
+
+Same semantics as CCC-level (allocation = exclusive: only matching sessions see and call the listed
+tools; everything else is hidden and refused; tools not listed are unaffected). Keys are
+`"<cccName>/<trajectory code or dir>"` (recommended) or a bare `"<trajectory>"` (any CCC); the CCC
+name is the first line of `.serenity`. Non-CCC sessions, unbound sessions and other CCCs are hidden
+and refused too (fail-closed). It is **machine-level** (one per dsh process, not per CCC) and applies
+when the process restarts. When both levels exist, visibility is the intersection (both must allow).
+
 ### 4.6 Runtime diagnosis
 
 `dashboard diag` (always visible, no declaration needed): live sessions / wake
 scheduler clock / CRO-enabled trajectories / wake registry (future vs overdue).
+
+### 4.7 Trajectory lifecycle settings (per-CCC rebuild threshold and quiet rebuild)
+
+The Settings "Trajectory Lifecycle" block is set per **CCC** (key = CCC name, the first line of
+`.serenity`), in the plugin config (profile `cordis.patch.yml` → `serenity-hooks` entry `config`)
+under `cccLifecycle`:
+
+```yaml
+cccLifecycle:
+  home-serenity:
+    rebuildThresholdK: 400      # advisory rebuild threshold for this CCC (K tokens); falls back to global rebuildThresholdK
+    quietRebuild:
+      enabled: true             # quiet rebuild switch (default off, experimental)
+      thresholdK: 200           # trigger only when projected context reaches this (K tokens)
+```
+
+- **CCC override > global fallback**: if a CCC sets `rebuildThresholdK`, only its value is used;
+  otherwise the global rebuild threshold from the Settings panel applies.
+- **quiet rebuild (experimental)**: when a bound trajectory in a CCC has been **idle for 10 minutes**
+  (measured: request cache hit stays ~86% at 20-30m but drops to ~26% at 30-60m; the old 27m window
+  left only 3 minutes of margin before the ~30m cache wall) and projected context is ≥ that CCC's
+  quiet threshold (default 200k), the scheduler injects one hint telling the model to record progress
+  and call `trajectory rebuild --quiet`. **Not-loaded (cold) sessions are included too**: idle time
+  and prompt pressure are estimated from the session-log tail; when matching, the session is loaded
+  through the host and re-checked with exact context; at most 1 injection per 60s tick (most recently
+  active first, hottest cache cleared first). After rebuild **one steer is still sent**, but its text
+  is "read trajectory progress and stay idle" — it does not resume work automatically; one injection
+  per idle period, no retry, switch defaults off.
 
 ## 5 What you will see in the interface
 

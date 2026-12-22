@@ -238,6 +238,8 @@ describe('config docs：两层说明菜单（P3）', () => {
     expect(res.docs).toContain('CCC Configuration Reference')
     // 关键段落必须在（证明是真全文，不是摘要）
     expect(res.docs).toContain('exclusiveTools')
+    expect(res.docs).toContain('dashboard diag')
+    expect(res.docs).not.toContain('ACC 负责人专用')
   })
 
   it('第二层：trajectory-constraint 章 = 限制面全文（并指路自述章，不复制）', async () => {
@@ -295,6 +297,9 @@ describe('config docs：两层说明菜单（P3）', () => {
     expect(res.docs).toContain('admin config')
     expect(res.docs).toContain('trajectory（list/show/create/use')
     expect(res.docs).toContain('weixin-doctor')
+    expect(res.docs).toContain('serenity_bash')
+    expect(res.docs).toContain('email-bridge')
+    expect(res.docs).not.toContain('git（git）')
     // 🔴 2026-10-28：cheap-worker 下线后目录里不得再出现它
     expect(res.docs).not.toContain('cheap-worker')
     // 单一真相源声明

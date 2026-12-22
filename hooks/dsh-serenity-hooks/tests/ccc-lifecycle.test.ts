@@ -7,6 +7,7 @@
  * ③ 坏条目跳过不抛（配置写坏不该让整个面板/读取炸）。
  */
 import { describe, it, expect, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
 import {
   __setSimpleSourceForTest,
   cccLifecycleSettingsFromConfig,
@@ -121,5 +122,14 @@ describe('owner 裁决常量（改动须同步改测试）', () => {
   it('空闲窗口 10 分钟（owner 2026-12-21 令，原 27）与 quiet 缺省阈值 200k', () => {
     expect(QUIET_REBUILD_IDLE_MINUTES).toBe(10)
     expect(DEFAULT_QUIET_REBUILD_THRESHOLD_K).toBe(200)
+  })
+
+  it('README 中英同步写明 quiet rebuild 空闲 10 分钟（防文档停回 27）', () => {
+    const zh = readFileSync(new URL('../../../README.md', import.meta.url), 'utf-8')
+    const en = readFileSync(new URL('../../../README.en.md', import.meta.url), 'utf-8')
+    expect(zh).toContain('空闲 10 分钟')
+    expect(zh).not.toContain('空闲 27 分钟')
+    expect(en).toContain('idle for 10 minutes')
+    expect(en).not.toContain('idle for 27 minutes')
   })
 })
