@@ -202,10 +202,45 @@ describe('QQ 出站通道：发送', () => {
       routes: [{ user: 'c2c:OPENID_A', trajectory: 'probe' }],
       hook: 'scripts/hook.ts',
     })
-    fakeState.markdownError = Object.assign(new Error('invalid markdown'), { bizCode: 40034011 })
+    fakeState.markdownError = Object.assign(new Error('不允许发送原生 markdown'), { bizCode: 40034012 })
     const { qqChannel } = await import('../src/im/qq-channel.js')
     await qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '**答案**是 42' })
     expect(buildOutgoingHookEvent).toHaveBeenCalledWith(expect.objectContaining({ reply: '答案是 42' }))
+  })
+
+  it('平台判内容无效 Markdown（err_code 40034011）⇒ 不回落，报 INVALID_MARKDOWN 要求改写', async () => {
+    await readyEnv()
+    fakeState.markdownError = Object.assign(new Error('invalid markdown content'), { bizCode: 40034011 })
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    await expect(qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '# 标题\n- 没有空行' }))
+      .rejects.toThrow(/INVALID_MARKDOWN.*--text-file.*--plain/)
+    expect(fakeState.sentMarkdown).toHaveLength(0)
+    expect(fakeState.sent).toHaveLength(0)
+  })
+
+  it('平台判无效 Markdown（err_code 50055）⇒ 同样不回落纯文本', async () => {
+    await readyEnv()
+    fakeState.markdownError = Object.assign(new Error('无效的 markdown content'), { bizCode: 50055 })
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    await expect(qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '**hi**' }))
+      .rejects.toThrow(/INVALID_MARKDOWN/)
+    expect(fakeState.sent).toHaveLength(0)
+  })
+
+  it('发送前自动补齐 QQ 列表空行：普通文本后紧跟列表 ⇒ 空行隔开', async () => {
+    await readyEnv()
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    await qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '说明：\n- 第一条\n- 第二条' })
+    expect(fakeState.sentMarkdown).toHaveLength(1)
+    expect(fakeState.sentMarkdown[0]!.content).toBe('说明：\n\n- 第一条\n- 第二条')
+  })
+
+  it('plain: true ⇒ 不发 Markdown，直接发纯文本', async () => {
+    await readyEnv()
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    await qqChannel.send({ root: dir, userId: 'c2c:OPENID_A', text: '**答案**是 42', plain: true })
+    expect(fakeState.sentMarkdown).toHaveLength(0)
+    expect(fakeState.sent[0]!.text).toBe('答案是 42')
   })
 
   it('非 markdown 类错误（如 40034105 群主动消息开关未开）⇒ 不回落，原样 SEND_FAILED', async () => {

@@ -209,6 +209,33 @@ describe('im-bridge: runImBridge 参数与错误码矩阵', () => {
     }
   })
 
+  it('send 支持 textFile（CCC 内 UTF-8 文件）与 plain 透传；两来源互斥、越界/缺失各自拒绝', async () => {
+    writeFileSync(join(dir, 'msg.md'), '说明：\n- 一')
+    const captured: Array<{ text: string; plain?: boolean }> = []
+    registerImChannel(fakeChannel({
+      send: async (input) => {
+        captured.push({ text: input.text, ...(input.plain === true ? { plain: true } : {}) })
+        return { accountId: 'acc-1', userId: input.userId, sessionId: 's', role: 'tester' }
+      },
+    }))
+
+    const ok = await runImBridge(dir, { channel: 'fake', action: 'send', user: 'user-b', textFile: 'msg.md', plain: true })
+    expect(ok.ok).toBe(true)
+    expect(captured).toEqual([{ text: '说明：\n- 一', plain: true }])
+
+    const both = await runImBridge(dir, { channel: 'fake', action: 'send', user: 'user-b', text: 'hi', textFile: 'msg.md' })
+    expect(both.ok).toBe(false)
+    if (!both.ok) expect(both.code).toBe('TEXT_SOURCE_CONFLICT')
+
+    const missing = await runImBridge(dir, { channel: 'fake', action: 'send', user: 'user-b', textFile: 'nope.md' })
+    expect(missing.ok).toBe(false)
+    if (!missing.ok) expect(missing.code).toBe('FILE_NOT_FOUND')
+
+    const escape = await runImBridge(dir, { channel: 'fake', action: 'send', user: 'user-b', textFile: '../outside.md' })
+    expect(escape.ok).toBe(false)
+    if (!escape.ok) expect(escape.code).toBe('FILE_ESCAPE')
+  })
+
   it('send-file 未实现 → ACTION_UNSUPPORTED；缺 user/file → 各自稳定码', async () => {
     registerImChannel(fakeChannel({ sendFile: undefined }))
     const unsupported = await runImBridge(dir, { channel: 'fake', action: 'send-file', user: 'user-b', file: 'a.txt' })

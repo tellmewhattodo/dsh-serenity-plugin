@@ -47,6 +47,8 @@ interface ImSendInput {
   userId: string
   text: string
   accountId?: string
+  /** 强制按纯文本发送（QQ：跳过 Markdown，避免格式约束） */
+  plain?: boolean
 }
 
 /** 文本发送结果（与既有主动发送返回一致，便于记录/诊断） */
@@ -266,6 +268,10 @@ interface ImToolRequest {
   action?: string
   user?: string
   text?: string
+  /** `send`：从 CCC 内 UTF-8 文件读正文（与 `text` 二选一） */
+  textFile?: string
+  /** `send`：强制纯文本（QQ 默认按 Markdown 发送） */
+  plain?: boolean
   file?: string
   caption?: string
   account?: string
@@ -292,7 +298,8 @@ function remediationFor(code: string, channelHint?: string): string | undefined 
     case 'ACTION_UNKNOWN': return 'Use send / send-file / users / status'
     case 'ACTION_UNSUPPORTED': return 'This channel does not support that action'
     case 'ALIAS_UNKNOWN': return 'Use a configured alias (see action=users) or a raw channel user id'
-    case 'TEXT_REQUIRED': return 'Provide text'
+    case 'TEXT_REQUIRED': return 'Provide text (or textFile: a path inside this CCC)'
+    case 'TEXT_SOURCE_CONFLICT': return 'Provide only one of text or text-file'
     case 'TEXT_TOO_LONG': return `Shorten the text to <= ${IM_SEND_MAX_TEXT} characters`
     case 'USER_REQUIRED': return 'Provide user'
     case 'FILE_REQUIRED': return 'Provide file (a path inside this CCC)'
@@ -452,13 +459,29 @@ export async function runImBridge(root: string, req: ImToolRequest): Promise<ImT
   if (action === 'send') {
     const rawUser = (req.user ?? '').trim()
     if (rawUser === '') return fail('USER_REQUIRED', 'user is required')
-    const text = req.text ?? ''
+    const rawText = req.text ?? ''
+    const textFile = typeof req.textFile === 'string' ? req.textFile.trim() : ''
+    if (rawText !== '' && textFile !== '') {
+      return fail('TEXT_SOURCE_CONFLICT', 'provide only one of text / textFile')
+    }
+    let text = rawText
+    if (textFile !== '') {
+      const file = await readCccFile(root, textFile)
+      if (!file.ok) return fail(file.code, file.error)
+      text = file.data.toString('utf8')
+    }
     if (text === '') return fail('TEXT_REQUIRED', 'text is required')
     if (text.length > IM_SEND_MAX_TEXT) return fail('TEXT_TOO_LONG', `text is ${text.length} characters (> ${IM_SEND_MAX_TEXT})`)
     const resolved = channel.resolveUser(root, rawUser)
     if (!resolved) return fail('ALIAS_UNKNOWN', `unknown user "${rawUser}"`)
     try {
-      const sent = await channel.send({ root, userId: resolved.id, text, accountId: req.account })
+      const sent = await channel.send({
+        root,
+        userId: resolved.id,
+        text,
+        accountId: req.account,
+        ...(req.plain === true ? { plain: true } : {}),
+      })
       return { ok: true, channel: channelId, action, detail: { ...sent, user: resolved.alias ?? resolved.id } }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

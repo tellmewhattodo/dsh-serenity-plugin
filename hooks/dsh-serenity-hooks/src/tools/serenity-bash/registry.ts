@@ -62,7 +62,7 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'web_fetch', usage: 'web_fetch <url> [--max-time N]', summary: 'fetch a http(s) URL and return its text (max 100k chars)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'glob', usage: 'glob \'<pattern>\' [path]', summary: 'find files whose paths match a glob pattern (mtime order, max 100; skips VCS dirs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'web_search', usage: 'web_search <query>', summary: 'search the web via the host web provider (answer + source URLs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
-  { name: 'im-bridge', usage: 'im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]', summary: 'send IM messages for this container (IM-wired trajectories only)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'acc-tool' },
+  { name: 'im-bridge', usage: 'im-bridge <channel> <action> [--user U] [--text T] [--text-file F] [--file F] [--caption C] [--account A] [--plain]', summary: 'send IM messages for this container (IM-wired trajectories only; QQ renders Markdown — use --text-file for long/multiline text, --plain to force plain text)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'acc-tool' },
   { name: 'email-bridge', usage: 'email-bridge <send|list|read|search|folders|status|contacts> [--account A] [flags...]', summary: 'standard email for this container via ACC global accounts (email-wired trajectories only)', write: false, pathArgs: [], kind: 'native' },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]

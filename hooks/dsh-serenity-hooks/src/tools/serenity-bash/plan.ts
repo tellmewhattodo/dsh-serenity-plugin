@@ -828,25 +828,34 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       return { ok: true, plan: { command: 'web_search', args: { query: p.positional[0]! }, guardPaths: [], subcommand: '(web_search)' } }
     }
     case 'im-bridge': {
-      const p = parseArgs(args, { value: ['--user', '--text', '--file', '--caption', '--account'] })
+      const p = parseArgs(args, {
+        bool: ['--plain'],
+        value: ['--user', '--text', '--text-file', '--file', '--caption', '--account'],
+      })
       if (typeof p === 'string') return invalid(`im-bridge: ${p}`)
       const [channel, action, ...extra] = p.positional
       if (channel === undefined || action === undefined) {
-        return invalid('im-bridge: usage: im-bridge <channel> <action> [--user U] [--text T] [--file F] [--caption C] [--account A]')
+        return invalid(`im-bridge: usage: ${usageOf('im-bridge')}`)
       }
       if (!(IM_BRIDGE_ACTIONS as readonly string[]).includes(action)) {
         return invalid(`im-bridge: unknown action: ${action} (${IM_BRIDGE_ACTIONS.join('|')})`)
       }
       if (extra.length > 0) return invalid(`im-bridge ${action}: unexpected extra argument: ${extra[0]!}`)
       const a: Record<string, unknown> = { channel, action }
-      for (const [key, flag] of [['user', '--user'], ['text', '--text'], ['file', '--file'], ['caption', '--caption'], ['account', '--account']] as const) {
+      for (const [key, flag] of [
+        ['user', '--user'], ['text', '--text'], ['textFile', '--text-file'],
+        ['file', '--file'], ['caption', '--caption'], ['account', '--account'],
+      ] as const) {
         const v = strFlag(p.flags, flag)
         if (v !== undefined) a[key] = v
       }
+      if (p.flags.has('--plain')) a.plain = true
       const file = typeof a.file === 'string' ? a.file : undefined
+      const textFile = typeof a.textFile === 'string' ? a.textFile : undefined
+      const guardPaths = [file, textFile].filter((p): p is string => p !== undefined)
       return {
         ok: true,
-        plan: { command: 'im-bridge', args: a, guardPaths: file === undefined ? [] : [file], subcommand: action },
+        plan: { command: 'im-bridge', args: a, guardPaths, subcommand: action },
       }
     }
     case 'email-bridge': {

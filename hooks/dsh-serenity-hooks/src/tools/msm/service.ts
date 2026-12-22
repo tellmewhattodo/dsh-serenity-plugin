@@ -363,7 +363,9 @@ CCC 级 IM 接入：dsh 一进程多 CCC，每 CCC 独立对接。**统一配置
 msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
 **给本容器新建一条 IM 桥集成轨迹的完整配方 → admin config docs im-bridge（唯一正文入口，不在此复制）。**
   ▸ 主动发送（v1.31.0 工具 im-bridge → 2026-12-21 起为 serenity_bash 原生命令）：运行
-    im-bridge <weixin|qq> send --user "<别名|id>" --text "<文本>" 给用户发消息——
+    im-bridge <weixin|qq> send --user "<别名|id>" --text "<文本>" 给用户发消息
+    （长文本/多行 Markdown 用 --text-file "<CCC 内路径>"，避免 shell 引号与换行转义；
+     QQ 默认按 Markdown 发，发前自动补列表空行/缩进，--plain 强制纯文本，无效 Markdown 会报 INVALID_MARKDOWN）——
     **命令只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText（微信）
     或官方 QQ SDK sendText（QQ）→ 成功后触发 outgoing hook（source="proactive"）。
     文件用 im-bridge <渠道> send-file --user "<别名|id>" --file "<CCC 内路径>"（逃逸/缺失/超 20MB 拒绝）+ 可选 --caption。

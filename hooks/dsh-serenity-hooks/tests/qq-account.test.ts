@@ -200,6 +200,29 @@ describe('QQ 账号：文本发送（原生 markdown 优先，被拒回落纯文
     expect(await sendQqText(deniedBot, target, '**hi**')).toEqual({ markdown: false })
     expect(calls).toEqual(['md:**hi**', 'text:hi'])
   })
+
+  it('sendQqText：平台判内容无效 Markdown（40034011/50055）⇒ 抛 INVALID_MARKDOWN（不回落纯文本）', async () => {
+    const { sendQqText } = await import('../src/im/qq-account.js')
+    const calls: string[] = []
+    const invalid = {
+      sendText: async (_t: unknown, text: string) => { calls.push(`text:${text}`) },
+      sendMarkdown: async () => { throw Object.assign(new Error('invalid markdown content'), { bizCode: 40034011 }) },
+    } as never
+    await expect(sendQqText(invalid, { scope: 'c2c', targetId: 'U' }, '**hi**')).rejects.toThrow(/INVALID_MARKDOWN.*--text-file.*--plain/)
+    expect(calls).toEqual([])
+  })
+
+  it('sendQqText：{ plain: true } ⇒ 直接走纯文本，不调用 sendMarkdown', async () => {
+    const { sendQqText } = await import('../src/im/qq-account.js')
+    const calls: string[] = []
+    const bot = {
+      sendText: async (_t: unknown, text: string) => { calls.push(`text:${text}`) },
+      sendMarkdown: async (_t: unknown, text: string) => { calls.push(`md:${text}`) },
+    } as never
+    expect(await sendQqText(bot, { scope: 'c2c', targetId: 'U' }, '**hi**', { plain: true }))
+      .toEqual({ markdown: false })
+    expect(calls).toEqual(['text:hi'])
+  })
 })
 
 describe('QQ 账号：消息 → 中立入站事件', () => {

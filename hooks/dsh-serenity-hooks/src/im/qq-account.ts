@@ -26,6 +26,7 @@ import { registerImAccountImpl } from './accounts.js'
 import type { ImInboundEvent, ImAccountIo, ImMediaItem } from './inbound-event.js'
 import { handleInboundEvent, resolveInboundTarget } from './inbound-event.js'
 import { markdownToPlainText } from './ilink.js'
+import { normalizeQqMarkdown, QQ_MARKDOWN_RULES } from './qq-markdown.js'
 
 /** 去重集合上限（防内存无界增长） */
 const SEEN_LIMIT = 2000
@@ -95,10 +96,13 @@ export interface QqBotLike {
  * 其它错误（如用户拒收、主动消息开关未开）原样上抛——换纯文本也救不了。
  */
 const QQ_MARKDOWN_FALLBACK_CODES = new Set<number>([
-  50037, 50041, 50042, 50055, 50056, 50057,
+  50037, 50041, 50042, 50056, 50057,
   304014, 304036,
-  40034011, 40034012, 40034013, 40034124, 40034127,
+  40034012, 40034013, 40034124, 40034127,
 ])
+
+/** 平台明确说「内容不是合法 Markdown」的错误码：不再静默回落纯文本，必须让 LLM 改写。 */
+export const QQ_INVALID_MARKDOWN_CODES = new Set<number>([40034011, 50055])
 
 /** 从 SDK 抛出的 ApiError 里取业务错误码（`bizCode` ／ 旧字段 `code` / `err_code`） */
 export function qqErrorBizCode(err: unknown): number | undefined {
@@ -111,18 +115,33 @@ export function qqErrorBizCode(err: unknown): number | undefined {
 /**
  * 发一条文本给 QQ：优先**原生 markdown（`msg_type=2`）**，平台拒绝 markdown 时回落纯文本。
  * 返回实际走的方式（hook 记录「真正发出去的那份」要用）。
+ * 平台判定内容为无效 Markdown 时抛错回给 LLM（要求改写为合法 QQ Markdown），
+ * 不再静默降级；`plain: true` 则明确走纯文本。
  */
 export async function sendQqText(
   bot: QqBotLike,
   target: QqReplyTarget,
   text: string,
+  opts?: { plain?: boolean },
 ): Promise<{ markdown: boolean }> {
+  if (opts?.plain === true) {
+    await bot.sendText(target, markdownToPlainText(text))
+    return { markdown: false }
+  }
   if (typeof bot.sendMarkdown === 'function') {
     try {
       await bot.sendMarkdown(target, text)
       return { markdown: true }
     } catch (err) {
       const code = qqErrorBizCode(err)
+      if (code !== undefined && QQ_INVALID_MARKDOWN_CODES.has(code)) {
+        const detail = err instanceof Error ? err.message : String(err)
+        throw new Error(
+          `INVALID_MARKDOWN: QQ rejected the message as invalid Markdown (err_code=${code}: ${detail}). `
+          + `${QQ_MARKDOWN_RULES} Rewrite the text as valid QQ Markdown and retry `
+          + '(for long or multi-line Markdown use --text-file <path>), or pass --plain to send plain text.',
+        )
+      }
       if (code === undefined || !QQ_MARKDOWN_FALLBACK_CODES.has(code)) throw err
       console.log(
         `[serenity-hooks] qq markdown 被平台拒绝（err_code=${code}）→ 回落纯文本：${err instanceof Error ? err.message : String(err)}`,
@@ -300,7 +319,7 @@ export function qqTargetFromUserId(userId: string, msgId?: string): QqReplyTarge
 function qqIo(bot: QqBotLike, target: QqReplyTarget): ImAccountIo {
   return {
     sendText: async ({ text }) => {
-      await sendQqText(bot, target, text)
+      await sendQqText(bot, target, normalizeQqMarkdown(text))
     },
     // QQ 打字态只在单聊可用；中立层是可选调用 ⇒ 本期不提供（不实现就是正确用法）
   }

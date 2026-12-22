@@ -28,6 +28,7 @@ import { weixinBridgeStatus } from './bridge.js'
 import { markdownToPlainText } from './ilink.js'
 import { invokeWeixinHook, buildOutgoingHookEvent } from './hook.js'
 import { loadQqSdk, qqTargetFromUserId, sendQqText } from './qq-account.js'
+import { normalizeQqMarkdown } from './qq-markdown.js'
 import type { ImChannel, ImUserEntry, ImJson } from './channels.js'
 import { findDirNameByCode } from '../trajectory/policy/profile.js'
 
@@ -195,10 +196,11 @@ export const qqChannel: ImChannel = {
     if (!target.targetId) throw channelError('SEND_FAILED', `QQ 用户标识为空: ${input.userId}`)
 
     let deliveredAsMarkdown = false
+    const content = input.plain === true ? input.text : normalizeQqMarkdown(input.text)
     try {
       // 不带 msgId ⇒ 主动消息（用户/群主开关关闭时服务端会拒绝，错误码原样上抛）；
-      // 优先原生 markdown，平台拒绝 markdown 时自动回落纯文本。
-      deliveredAsMarkdown = (await sendQqText(bot, target, input.text)).markdown
+      // 优先原生 markdown（先补齐 QQ 的列表空行/缩进约束）；无效 markdown 报错回给 LLM。
+      deliveredAsMarkdown = (await sendQqText(bot, target, content, input.plain === true ? { plain: true } : undefined)).markdown
     } catch (err) {
       throw channelError('SEND_FAILED', err instanceof Error ? err.message : String(err))
     }
@@ -218,7 +220,7 @@ export const qqChannel: ImChannel = {
         userId: input.userId,
         sessionId,
         role: trajectory,
-        reply: deliveredAsMarkdown ? input.text : markdownToPlainText(input.text),
+        reply: deliveredAsMarkdown ? content : markdownToPlainText(input.text),
         source: 'proactive',
       })).catch((err) => {
         console.log(`[serenity-hooks] im hook outgoing(qq) error: ${err instanceof Error ? err.message : String(err)}`)

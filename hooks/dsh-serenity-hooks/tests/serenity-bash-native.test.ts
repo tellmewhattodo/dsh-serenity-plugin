@@ -564,6 +564,15 @@ describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge �
       ok: true,
       plan: { command: 'im-bridge', args: { channel: 'weixin', action: 'send-file', file: 'docs/a.md', user: 'u1' }, guardPaths: ['docs/a.md'], subcommand: 'send-file' },
     })
+    expect(plan('im-bridge qq send --user u1 --text-file docs/msg.md --plain')).toEqual({
+      ok: true,
+      plan: {
+        command: 'im-bridge',
+        args: { channel: 'qq', action: 'send', user: 'u1', textFile: 'docs/msg.md', plain: true },
+        guardPaths: ['docs/msg.md'],
+        subcommand: 'send',
+      },
+    })
     expect(plan('im-bridge weixin nope')).toEqual({ ok: false, message: expect.stringContaining('unknown action') })
     expect(plan('read')).toEqual({ ok: false, message: expect.stringContaining('usage: read') })
   })
