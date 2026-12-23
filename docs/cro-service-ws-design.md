@@ -1,7 +1,7 @@
 # CRO 常驻 WebSocket 客户端（cro-service-ws）
 
 - 发起：owner 2026-12-23 ——「CRO 脚本目前是轮询执行，如果这个 CRO 不停止，是不是就能充当 websocket 客户端来和绑定的轨迹互动（轨迹可以发消息给 CRO，CRO 可以注入消息到轨迹）」，并要求**向前兼容**。
-- 状态：**设计草案（未实现）**。
+- 状态：**已作废（未实现）**—— owner 2026-12-23 有疑虑，改为新机制 Sidecar（`sidecar-design.md`，明确定义为机械的）。本文只留作被否方案记录。
 - 相关代码：`src/cro/{core,runner,rule-entry,rule-run,rule-contract}.ts` · `src/wake/scheduler.ts`（`runCroPhase` / `deliverCroWake`）· `src/kernel/injection.ts`（`deliver`）· `src/surface/http.ts`（路由注册）· `src/host/contract.ts`。
 - 宿主依据：`@deepseek-ai/dsh-host-webserver/lib/types/index.d.ts`（`registerUpgrade(route: WebUpgradeRoute)` / `auth: WebAuthenticationRule`）· `@deepseek-ai/dsh-subagent` 无关。
 
