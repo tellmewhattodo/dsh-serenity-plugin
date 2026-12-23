@@ -2,7 +2,7 @@
 
 - 发起：owner 2026-12-23 原令「CRO 脚本目前是轮询执行，如果这个 CRO 不停止，是不是就能充当 websocket 客户端来和绑定的轨迹互动（轨迹可以发消息给 CRO，CRO 可以注入消息到轨迹），要求向前兼容」；`cro-service-ws-design.md` 方案 owner 有疑虑 ⇒ 另立新机制。
 - 裁决：owner 2026-12-23 定名 **Sidecar**，并「明确定义为机械的」；同日确认 §8 默认（第 3 条改为缺省 wake-now：在跑 steer 插入、空闲立即起轮）。
-- 状态：**设计草案（未实现）**。取代 `cro-service-ws-design.md`（该稿作废，未实现，不留任何 WS 面）。
+- 状态：**已实现**（dev 1.166.2-dev.3，commit `d443550`；使用指南见 ACC 内建 `sidecar guide`，手册目录 `admin config docs sidecar`）。取代 `cro-service-ws-design.md`（该稿作废，未实现，不留任何 WS 面）。
 - 相关代码：`src/cro/{core,runner,lib,log,turns}.ts`（对照面，逐字不变）· `src/wake/scheduler.ts`（投递面）· `src/kernel/injection.ts`（`deliver` / `makeInjection`）· `src/tools/serenity-bash/{registry,native,plan}.ts`（命令面）· `src/index.ts`（装配）· `tsdown.config.ts`（runner 产物）。
 
 ## 0 定义（先定本体，再谈实现）

@@ -313,7 +313,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find
 | `web_search <query>` | search the web via the host web provider: optional summary answer plus a list of source URLs (with snippet/date) — the former host `web_search` tool |
 | `im-bridge <channel> <action> [--user U] [--text T] [--text-file F] [--file F] [--caption C] [--account A] [--plain]` | send messages to contacts (WeChat / QQ): `send`/`send-file`/`users`/`status`/`contacts`; use `--text-file <path inside this CCC>` for long or multi-line Markdown (mutually exclusive with `--text`), and `--plain` to force plain text on QQ; only trajectories with an `im-account` binding file (or named in legacy `im.routes`) may run it (the former standalone `im-bridge` tool) |
 | `email-bridge <send\|list\|read\|search\|folders\|status\|contacts> [--account A] [flags...]` | standard email (IMAP/SMTP) via ACC-global accounts: `send`/`list`/`read`/`search`/`folders`/`status`/`contacts`; only trajectories with an `email-account` binding file (or named in legacy `email.routes`) may run it; see `admin config docs email-bridge` |
-| `sidecar status \| sidecar send <text>` | mechanical sidecar (opt-in: `sidecar.ts` in the trajectory directory enables it; the machine binding must allow this host; no port, no token, no LLM): a resident child talks both ways with the trajectory over stdin/stdout NDJSON; `status` reports file/host/running/pid/restarts/lastError; `send` writes one message frame (no connection ⇒ `SIDECAR_NOT_CONNECTED`); Sidecar injections default to wake-now (steer into the running turn, start a turn at once when idle); design: `docs/sidecar-design.md` in the plugin repo |
+| `sidecar status \| sidecar send <text> \| sidecar guide` | mechanical sidecar (opt-in: `sidecar.ts` in the trajectory directory enables it; the machine binding must allow this host; no port, no token, no LLM): a resident child talks both ways with the trajectory over stdin/stdout NDJSON; `status` reports file/host/running/pid/restarts/lastError; `send` writes one message frame (no connection ⇒ `SIDECAR_NOT_CONNECTED`); `guide` prints the authoring guide (also `admin config docs sidecar`); Sidecar injections default to wake-now (steer into the running turn, start a turn at once when idle); design: `docs/sidecar-design.md` in the plugin repo |
 
 **Read-only note**: `sort`/`awk` do not exist; `grep` / `glob` are now native commands, and `find` still finds files by name.
 
@@ -614,7 +614,8 @@ it back by hand).
 Each lives where it belongs: the declaration surface (what `trajectory.json` accepts and what the
 defaults are) is §3.0.1 of the standard; the tool's own manual is
 `admin config docs trajectory-self` and `admin config docs
-trajectory-constraint`; the CRO authoring guide is `trajectory cro-guide`.
+trajectory-constraint`; the CRO authoring guide is `trajectory cro-guide`; the Sidecar authoring
+guide is `sidecar guide` (manual index: `admin config docs sidecar`).
 
 ## 10 Further reading and for developers
 

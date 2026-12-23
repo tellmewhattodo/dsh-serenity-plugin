@@ -63,6 +63,7 @@ describe('统一手册体系：登记表自身的完整性', () => {
     const KNOWN_ENTRIES = [
       'admin msm guide',
       'trajectory cro-guide',
+      'sidecar guide',
       'skill guide',
     ]
     const natives = MANUALS.filter((m) => m.carrier.kind === 'native')
@@ -119,5 +120,13 @@ describe('统一手册体系：查找与边界', () => {
     expect(cfg).not.toBeNull()
     const text = renderManual(cfg!)
     expect(text.length).toBeGreaterThan(500) // 真全文，不是一句话
+  })
+
+  it('sidecar 章存在且是 native 指针（正文唯一入口 = sidecar guide）', () => {
+    const sc = findManual('sidecar')
+    expect(sc).not.toBeNull()
+    expect(sc!.carrier.kind).toBe('native')
+    expect((sc!.carrier as { entry: string }).entry).toBe('sidecar guide')
+    expect(renderManual(sc!)).toContain('sidecar guide')
   })
 })

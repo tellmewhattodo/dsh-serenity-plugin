@@ -148,6 +148,14 @@ export const MANUALS: readonly ManualEntry[] = [
     carrier: { kind: 'native', entry: 'trajectory cro-guide' },
   },
   {
+    id: 'sidecar',
+    title: 'Sidecar 机械边舱编写指南',
+    audience: '要在自己轨迹旁挂一个常驻机械子进程（`sidecar.ts`）的轨迹',
+    when: '要让一条轨迹与常驻程序双向收发消息（不是定时判据，也不是 agent）时',
+    summary: '启用与文件位置 ／ channel API（onMessage / inject / note）／ 投递语义（缺省 wake-now）／ sidecar 命令 ／ 失败面 ／ 最小自测闭环',
+    carrier: { kind: 'native', entry: 'sidecar guide' },
+  },
+  {
     id: 'skill-authoring',
     title: 'serenity-skill 编写与优化方法',
     audience: '要新建或重构一个 skill 的 agent',

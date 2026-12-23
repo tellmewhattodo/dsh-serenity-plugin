@@ -44,7 +44,7 @@
 
 [`bindings-json-retirement-reconciliation.md`](./bindings-json-retirement-reconciliation.md)（**A7** 三形态待裁）·
 [`reconstruct-subagent-guard-design.md`](./reconstruct-subagent-guard-design.md)（**已实现** v1.166.2-dev.2：1000m 交接遇未完成 subagent ⇒ 不硬性重建，running/unknown 退回原地 rebuild，诊断 deferred-subagents / guard-unknown）·
-[`sidecar-design.md`](./sidecar-design.md)（**设计草案，未实现**：Sidecar 机械边舱——常驻双向信道，stdin/stdout NDJSON，无网络面；替 `cro-service-ws-design`）·
+[`sidecar-design.md`](./sidecar-design.md)（**已实现** dev 1.166.2-dev.3：Sidecar 机械边舱——常驻双向信道，stdin/stdout NDJSON，无网络面；替 `cro-service-ws-design`；用法见 `sidecar guide`）·
 [`cro-service-ws-design.md`](./cro-service-ws-design.md)（**已作废，未实现**：CRO 常驻 WebSocket 客户端方案，owner 2026-12-23 有疑虑 ⇒ 由 sidecar-design 取代）·
 [`email-bridge-design.md`](./email-bridge-design.md)（**已实现，现状见文首状态与 §十四**：ACC 全局邮箱账号 ＋ CCC `email-bridge` 协议 ＋ 收件路由走轨迹目录 `email-account` 绑定文件 + hook 到轨迹）·
 [`deadcode-batch2-ruling.md`](./deadcode-batch2-ruling.md)（**②第 2 批**逐条裁决清单）·

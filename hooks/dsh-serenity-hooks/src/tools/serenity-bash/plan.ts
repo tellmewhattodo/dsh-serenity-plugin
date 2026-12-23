@@ -935,6 +935,10 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         if (extra.length > 0) return invalid('sidecar status: takes no positional arguments')
         return { ok: true, plan: { command: 'sidecar', args: { action }, guardPaths: [], subcommand: action } }
       }
+      if (action === 'guide') {
+        if (extra.length > 0) return invalid('sidecar guide: takes no positional arguments')
+        return { ok: true, plan: { command: 'sidecar', args: { action }, guardPaths: [], subcommand: action } }
+      }
       const text = extra.join(' ').trim()
       if (text === '') return invalid('sidecar send: usage: sidecar send "<text>"')
       return { ok: true, plan: { command: 'sidecar', args: { action, text }, guardPaths: [], subcommand: action } }

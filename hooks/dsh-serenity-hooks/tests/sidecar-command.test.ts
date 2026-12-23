@@ -36,9 +36,31 @@ describe('sidecar 命令规划', () => {
     expect(planSerenityCommand('sidecar', ['send']).ok).toBe(false)
   })
 
+  test('guide 规划成功；guide 多余参数失败；guide 不需要轨迹绑定', async () => {
+    const g = planSerenityCommand('sidecar', ['guide'])
+    expect(g.ok).toBe(true)
+    if (g.ok) expect(g.plan).toMatchObject({ command: 'sidecar', args: { action: 'guide' }, subcommand: 'guide' })
+    expect(planSerenityCommand('sidecar', ['guide', 'x']).ok).toBe(false)
+    await withTempCcc(async (t) => {
+      const out = (await SIDECAR_CAPABILITY.run(
+        { action: 'guide' },
+        { root: t.path, exec: execFor(t.path, 'unbound') as never, ctx: {} as never },
+      )) as { ok: boolean; guide: string }
+      expect(out.ok).toBe(true)
+      expect(out.guide).toContain('Sidecar 机械边舱编写指南')
+      expect(out.guide).toContain('channel.onMessage')
+      expect(out.guide).toContain('channel.inject')
+      expect(out.guide).toContain('channel.note')
+      expect(out.guide).toContain('SIDECAR_NOT_CONNECTED')
+      expect(out.guide).toContain('wake-now')
+      expect(out.guide).toContain('sidecar.ts')
+    })
+  })
+
   test('白名单条目：sidecar status/send 合法，sidecar bogus 非法', () => {
     expect(checkCommandWhitelistEntry('sidecar status')).toBeNull()
     expect(checkCommandWhitelistEntry('sidecar send')).toBeNull()
+    expect(checkCommandWhitelistEntry('sidecar guide')).toBeNull()
     expect(checkCommandWhitelistEntry('sidecar bogus')).not.toBeNull()
   })
 })

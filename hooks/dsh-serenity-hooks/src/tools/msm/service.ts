@@ -150,7 +150,8 @@ Directory of ACC capabilities — each area lists where to go for details (guide
                          文件命令（pwd/ls/tree/info/find/mkdir/rm/mv/cp/touch/relpath/reveal）
                          ／ 收编宿主只读命令（read/grep/glob/read_image/web_fetch/web_search）
                          ／ 原生命令（dashboard/praxis/ontology/container_git/browser/diagram/msm/localstore/skill/
-                            trajectory/admin/im-bridge/email-bridge）；msm --help <name> 查 MSM 用法
+                            trajectory/admin/im-bridge/email-bridge/sidecar）；
+                            msm --help <name> 查 MSM 用法；sidecar guide 是机械边舱编写指南
                          （v1.106.0 已删 exclusiveTools：原专属工具 acc-diag **已并入 dashboard diag**；
                           2026-12-21 起 im-bridge 也并入原生命令；原生 git 已按 owner 裁 B 删除，只留 container_git）
   ④ 轨迹约束与对外面  → admin config（轨迹约束四动作 guide/validate/apply/list——**原 role 域已并入 config**；说明类配置走**两层菜单** admin config docs 目录 ／ admin config docs <章节> 详情）

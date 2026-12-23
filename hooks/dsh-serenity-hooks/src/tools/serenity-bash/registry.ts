@@ -64,7 +64,7 @@ export const SERENITY_BASH_COMMANDS: readonly SerenityBashCommandSpec[] = [
   { name: 'web_search', usage: 'web_search <query>', summary: 'search the web via the host web provider (answer + source URLs)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'host' },
   { name: 'im-bridge', usage: 'im-bridge <channel> <action> [--user U] [--text T] [--text-file F] [--file F] [--caption C] [--account A] [--plain]', summary: 'send IM messages for this container (IM-wired trajectories only; per-channel form: WeChat plain single line, QQ Markdown with line breaks — --text-file for long/multiline text, --plain to force plain text)', write: false, pathArgs: [], kind: 'native', absorbedFrom: 'acc-tool' },
   { name: 'email-bridge', usage: 'email-bridge <send|list|read|search|folders|status|contacts> [--account A] [flags...]', summary: 'standard email for this container via ACC global accounts (email-wired trajectories only)', write: false, pathArgs: [], kind: 'native' },
-  { name: 'sidecar', usage: 'sidecar status | sidecar send <text>', summary: 'mechanical sidecar for THIS trajectory (resident bidirectional channel over stdin/stdout NDJSON; opt-in via sidecar.ts in the trajectory directory)', write: false, pathArgs: [], kind: 'native' },
+  { name: 'sidecar', usage: 'sidecar status | sidecar send <text> | sidecar guide', summary: 'mechanical sidecar for THIS trajectory (resident bidirectional channel over stdin/stdout NDJSON; opt-in via sidecar.ts in the trajectory directory; `sidecar guide` prints the authoring guide)', write: false, pathArgs: [], kind: 'native' },
   { name: 'help', usage: 'help [command]', summary: 'list the supported commands, or show one command', write: false, pathArgs: [] },
 ]
 
