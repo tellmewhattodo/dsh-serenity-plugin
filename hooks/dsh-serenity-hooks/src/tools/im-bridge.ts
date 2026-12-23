@@ -12,7 +12,7 @@ export const IM_BRIDGE_CAPABILITY: SerenityCapability = {
     return {
       details:
         'Send messages to family members through an IM channel configured for THIS container. '
-        + 'Usage: `im-bridge <channel> <action> [--user U] [--text T] [--text-file F] [--file F] [--caption C] [--account A] [--plain]`. '
+        + 'Usage: `im-bridge <channel> <action> [--user U] [--text T] [--text-file F] [--file F] [--caption C] [--account A] [--plain] [--limit N]`. '
         + 'This command only acts on the current container (no target container parameter). '
         + `Channels: ${imChannelIds().join(', ') || '(none registered)'}. `
         + `Actions: ${IM_BRIDGE_ACTIONS.join(' / ')}. `

@@ -101,7 +101,10 @@ export async function runGrep(
   const fixed = args.fixed === true
   const word = args.word === true
   const lineRegexp = args.lineRegexp === true
-  const sourceParts = rawPatterns.map((raw) => {
+  // GNU grep 习惯写 `a\|b` 表示或；JS 正则语义会把 `\|` 当字面竖线导致恒不命中。
+  // 非 -F 时把 `\|` 归一成 `|`，两条引擎一致。
+  const normalizedPatterns = rawPatterns.map((raw) => (fixed ? raw : raw.replace(/\\\|/g, '|')))
+  const sourceParts = normalizedPatterns.map((raw) => {
     let src = fixed ? escapeRegExp(raw) : raw
     if (word) src = `(?<![A-Za-z0-9_])(?:${src})(?![A-Za-z0-9_])`
     if (lineRegexp) src = `^(?:${src})$`
@@ -149,7 +152,7 @@ export async function runGrep(
   const excludeRaw = globListArg(args.exclude)
   const excludeDirRaw = globListArg(args.excludeDir)
   const q: GrepQuery = {
-    patterns: rawPatterns,
+    patterns: normalizedPatterns,
     ignoreCase,
     fixed,
     word,
@@ -208,6 +211,7 @@ export const GREP_CAPABILITY: SerenityCapability = {
       + '-A/-B/-C N (context), -h/--no-filename, -H/--with-filename, -q/--quiet, -n/-r/-R/-I/-a/-s/-y accepted, '
       + '--include G, --exclude G, --exclude-dir D (repeatable), --binary-files=binary|text|without-match, '
       + '--max N (output cap, default 200), --all (also search .git/node_modules/coverage/dist). '
+      + 'A GNU-grep-style `\\|` in a non-fixed pattern means alternation (same as `|`). '
       + 'Exit code: 0 when matched, 1 when no match. Skips .git/node_modules/coverage/dist and binary files by default. '
       + 'Quote patterns/globs that contain shell glob characters.',
     parameters: {

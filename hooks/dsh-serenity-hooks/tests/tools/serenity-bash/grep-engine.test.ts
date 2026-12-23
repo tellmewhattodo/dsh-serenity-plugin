@@ -41,6 +41,7 @@ const rgPath = existsSync('/usr/bin/rg') ? '/usr/bin/rg' : null
 
 const cases: Array<[string, Record<string, unknown>]> = [
   ['basic dir', { pattern: 'alpha', path: 'docs' }],
+  ['bre pipe alternation', { pattern: 'alpha\\|Beta', path: 'docs/a.ts' }],
   ['root', { pattern: 'alpha' }],
   ['all', { pattern: 'alpha', path: 'docs', all: true }],
   ['include', { pattern: 'alpha', path: 'docs', include: '*.ts' }],
@@ -163,6 +164,15 @@ describe('grep 回退路径', () => {
     const r = await runGrep({ pattern: 'a(?=lpha)', path: 'docs/lines.txt' }, env(), { rgPath: rgPath ?? undefined })
     expect(r.__exit).toBe(0)
     expect(r.text).toContain('docs/lines.txt:2: alpha two')
+  })
+
+  it('GNU 习惯的 `\\|` 当作或（与 JS 的 `|` 等价，rg 与 JS 两条路都命中）', async () => {
+    const viaPipe = await runGrep({ pattern: 'alpha\\|Beta', path: 'docs/a.ts' }, env())
+    const viaJs = await runGrep({ pattern: 'alpha\\|Beta', path: 'docs/a.ts' }, env(), { rgPath: null })
+    expect(viaPipe).toEqual(viaJs)
+    expect(viaPipe.__exit).toBe(0)
+    expect(viaPipe.text).toContain('alpha')
+    expect(viaPipe.text).toContain('Beta')
   })
 
   it('--max 到数后给截断提示（不再靠 --sort path 逐文件早停，改为并行扫完本进程内按路径排序截断）', async () => {
