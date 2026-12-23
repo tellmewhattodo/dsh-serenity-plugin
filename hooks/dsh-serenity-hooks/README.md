@@ -234,7 +234,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find [path] -
 | `msm [--help <name>] [name] [args...]` | 跑一个已注册的小工具（无参 = 目录，`--help` = 用法） |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | 凭据与本地偏好（`localstore.json`） |
 | `skill <guide\|create\|check\|review\|index\|status>` | 增强型技能的创建器 |
-| `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | 认知轨迹：建／看／切换／原地重建（`rebuild --quiet` = 空闲静默重建：重建后读进度待命，不自动续工）／归档／**未来某刻唤醒**（`send-later`）／**即时递话**（`send-now`） |
+| `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|send-now\|send-later\|cro-guide\|resident>` | 认知轨迹：建／看／切换／原地重建（`rebuild` 默认自动续工；空闲 quiet 重建由 ACC 调度器自行判定，重建后读进度待命，模型不传 flag）／归档／**未来某刻唤醒**（`send-later`）／**即时递话**（`send-now`） |
 | `admin <config\|msm> <action>` | 机务舱：`config`（说明目录／轨迹约束／当前配置）＋ `msm`（注册表管理） |
 | `diagram '<source>' [--width N] [--name X]` | 标签源码 → 图，进程内光栅化并贴进对话（不起浏览器、不落文件） |
 | `browser <action> [--slot b1] [--flag value]` | 浏览器槽位管理器（最多 20 个独立 Chrome）＋ 页面操作＋扩展：`acquire`/`release`/`list` 等槽位动作与 `open`/`goto`/`ax`/`shot`/`click` 等页面动作；`help browser` 列全 30 个动作。槽位有归属、有状态；忘了归还时看守会提醒占用它的会话 |
@@ -327,7 +327,7 @@ cccLifecycle:
 - **CCC 覆盖 > 全局兜底**：某 CCC 设了 `rebuildThresholdK` 就只用它；没设则用面板上的全局重建阈值。
 - **quiet rebuild（实验性）**：某 CCC 的绑定轨迹**空闲 10 分钟**（实测请求缓存命中 20–30 分钟仍约 86%，30–60 分钟掉到约 26%；旧值 27 分钟距失效墙只剩 3 分钟余量）
   且上下文投影 ≥ 该 CCC 的 quiet 阈值（默认 200k）时，调度器注入一次提示，让模型补记账后调用
-  `trajectory rebuild --quiet`。**未加载（冷）会话也纳入**：从会话日志尾部读空闲时长与最近一次 usage
+  `trajectory rebuild`；调度器在注入成功时给该会话武装 quiet 意图，只有这一次 rebuild 读成 quiet 并消费掉武装（模型传什么 flag 都不改变它；主动 rebuild 永远走续工）。**未加载（冷）会话也纳入**：从会话日志尾部读空闲时长与最近一次 usage
   的 prompt 压力作估算，命中后经宿主载入该会话再复核精确上下文；每 60 秒 tick 最多注入 1 条
   （按最近活跃优先，缓存最热的先清）。重建后**仍会 steer 一句**，但内容是「读轨迹进度并保持不动作」，
   不会自动继续工作；同一空闲期只注入一次、不重试、开关默认关。

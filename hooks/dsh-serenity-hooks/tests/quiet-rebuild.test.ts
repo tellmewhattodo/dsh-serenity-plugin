@@ -2,8 +2,9 @@
  * quiet-rebuild.test.ts — 轨迹空闲 quiet rebuild（owner 2026-12-19；A156）
  *
  * 靶：① 触发判据的 AND 条件与「一次空闲期只注入一次」latch（`wake/scheduler.ts`）；
- * ② `trajectory rebuild --quiet` 的锚点 / steer 文案（`重建后仍 steer，但改为读进度待命`）；
- * ③ `--quiet` 参数规划（`serenity-bash/plan.ts`）。
+ * ② 空闲提示注入后 arm quiet 意图、`trajectory rebuild` 消费它（`trajectory/quiet-intent.ts`）；
+ * ③ quiet 锚点 / steer 文案（`重建后仍 steer，但改为读进度待命`）；
+ * ④ `--quiet` 模型参数已删除（quiet 是 ACC 机械判据，主动 rebuild 永不读成 quiet）。
  *
  * 🔴 关键反向断言：quiet 的锚点与 steer **不得**出现「continue the work」——
  *    否则就退回了普通 rebuild 的自动续工语义（owner 01:5x 收紧点）。
@@ -51,6 +52,13 @@ import {
 } from '../src/trajectory/rebuild.js'
 import { resetActiveSessionStore } from '../src/trajectory/core.js'
 import { appendBound } from '../src/trajectory/bound.js'
+import {
+  armQuietRebuildIntent,
+  takeQuietRebuildIntent,
+  isQuietRebuildIntentArmed,
+  __resetQuietRebuildIntentsForTest,
+  QUIET_INTENT_TTL_MS,
+} from '../src/trajectory/quiet-intent.js'
 import { __setSimpleSourceForTest, defaultSimpleSettings, cccLifecycleSettingsFromConfig } from '../src/surface/settings.js'
 import { planSerenityCommand } from '../src/tools/serenity-bash/plan.js'
 import { projectDirNameForCwd, readSessionLogTailInfo } from '../src/trajectory/interrupted.js'
@@ -68,6 +76,7 @@ beforeEach(() => {
   root = t.path
   resetActiveSessionStore()
   __resetQuietRebuildLatchForTest()
+  __resetQuietRebuildIntentsForTest()
   __resetWakeSchedulerStateForTest()
   __setSimpleSourceForTest(() => defaultSimpleSettings())
 })
@@ -75,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   __setSimpleSourceForTest(null)
   __resetQuietRebuildLatchForTest()
+  __resetQuietRebuildIntentsForTest()
   __resetWakeSchedulerStateForTest()
   vi.restoreAllMocks()
   t.cleanup()
@@ -83,13 +93,14 @@ afterEach(() => {
 // ── 1. 提示正文 ────────────────────────────────────────────────────────────────
 
 describe('buildQuietRebuildPrompt', () => {
-  it('给出空闲分钟 / 上下文估算 / 阈值，并点名 `trajectory rebuild --quiet`', () => {
+  it('给出空闲分钟 / 上下文估算 / 阈值，并点名 `trajectory rebuild`（不再带 --quiet）', () => {
     const text = buildQuietRebuildPrompt(28, 250_400, 200)
     expect(text).toContain('idle quiet rebuild')
     expect(text).toContain('idle for 28 minutes')
     expect(text).toContain('250k tokens')
     expect(text).toContain('threshold 200k')
-    expect(text).toContain('trajectory rebuild --quiet')
+    expect(text).toContain('trajectory rebuild`')
+    expect(text).not.toContain('--quiet')
     expect(text).toContain('Do not start other work')
   })
 })
@@ -210,29 +221,54 @@ describe('queueRebuild / turn hook：quiet 标记与 steer 文案', () => {
   })
 })
 
-// ── 4. 参数规划 `--quiet` ──────────────────────────────────────────────────────
+// ── 4. 参数规划：`--quiet` 已删除 ────────────────────────────────────────────────
 
-describe('planSerenityCommand：trajectory rebuild --quiet', () => {
+describe('planSerenityCommand：trajectory rebuild（--quiet 已删）', () => {
   function plan(args: string[]) {
     return planSerenityCommand('trajectory', args)
   }
 
-  it('rebuild --quiet ⇒ args.quiet = true（可与 --note 同用）', () => {
-    const r = plan(['rebuild', '--quiet'])
+  it('rebuild --note 仍可用，且不再产出 quiet 字段', () => {
+    const r = plan(['rebuild', '--note', '交接'])
     expect(r.ok).toBe(true)
     if (r.ok) {
-      expect(r.plan.args).toEqual({ action: 'rebuild', quiet: true })
+      expect(r.plan.args).toEqual({ action: 'rebuild', note: '交接' })
       expect(r.plan.subcommand).toBe('rebuild')
     }
-    const r2 = plan(['rebuild', '--quiet', '--note', '交接'])
-    expect(r2.ok).toBe(true)
-    if (r2.ok) expect(r2.plan.args).toEqual({ action: 'rebuild', quiet: true, note: '交接' })
   })
 
-  it('🔴 非 rebuild 子命令带 --quiet ⇒ 拒绝（不能静默接受）', () => {
-    const r = plan(['list', '--quiet'])
+  it('🔴 rebuild --quiet ⇒ 拒绝（选项不存在；quiet 由 ACC 空闲调度器机械判定）', () => {
+    const r = plan(['rebuild', '--quiet'])
     expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.message).toContain('--quiet is only supported by rebuild')
+    if (!r.ok) expect(r.message).toContain('--quiet')
+  })
+})
+
+// ── 4b. quiet 意图（ACC 机械判据；owner 2026-12-23 令）────────────────────────────
+
+describe('quiet 意图：只有空闲调度器 arm 的那次 rebuild 才是 quiet', () => {
+  it('未 arm ⇒ take=false（主动 rebuild 永远续工）', () => {
+    expect(takeQuietRebuildIntent('sess-active-1')).toBe(false)
+  })
+
+  it('arm 后一次性消费：第一次 true，第二次 false', () => {
+    armQuietRebuildIntent('sess-idle-1')
+    expect(isQuietRebuildIntentArmed('sess-idle-1')).toBe(true)
+    expect(takeQuietRebuildIntent('sess-idle-1')).toBe(true)
+    expect(takeQuietRebuildIntent('sess-idle-1')).toBe(false)
+    expect(isQuietRebuildIntentArmed('sess-idle-1')).toBe(false)
+  })
+
+  it('过期 arm 无效（TTL 兜底：模型卡住时不会无限期污染未来调用）', () => {
+    armQuietRebuildIntent('sess-expired-1', 1_000)
+    expect(takeQuietRebuildIntent('sess-expired-1', 1_000 + QUIET_INTENT_TTL_MS + 1)).toBe(false)
+  })
+
+  it('turn-stopping 时无 pending rebuild ⇒ 清掉该会话的 arm（空闲提示那轮没调 rebuild 即作废）', () => {
+    armQuietRebuildIntent('sess-stale-1')
+    const agent = fakeAgent('sess-stale-1', fakeSession())
+    hookWith()({ agent, turn: 1 })
+    expect(isQuietRebuildIntentArmed('sess-stale-1')).toBe(false)
   })
 })
 
@@ -313,7 +349,7 @@ describe('调度器 quiet rebuild 阶段', () => {
     return wakeSchedulerState().lastTickLog
   }
 
-  it('🔴 全部 AND 成立 ⇒ 注入一次，文案点名 `--quiet` 且不提继续工作', async () => {
+  it('🔴 全部 AND 成立 ⇒ 注入一次，文案点名 `trajectory rebuild`（不带 flag）且 arm quiet 意图', async () => {
     writeSessionDir()
     enableQuiet()
     const session = idleSession(BOUND_ID, 28)
@@ -321,7 +357,9 @@ describe('调度器 quiet rebuild 阶段', () => {
     const log = await runTick(makeCtx(session, agent, 250_000))
     expect(msgs).toHaveLength(1)
     expect(textOfSteer(msgs[0])).toContain('quiet rebuild')
-    expect(textOfSteer(msgs[0])).toContain('trajectory rebuild --quiet')
+    expect(textOfSteer(msgs[0])).toContain('trajectory rebuild`')
+    expect(textOfSteer(msgs[0])).not.toContain('--quiet')
+    expect(isQuietRebuildIntentArmed(BOUND_ID)).toBe(true)
     expect(textOfSteer(msgs[0])).not.toContain('continue the work')
     expect(log.join('\n')).toContain('quiet rebuild')
     expect(log.join('\n')).toContain('注入 1')
@@ -574,7 +612,9 @@ describe('调度器 quiet rebuild 阶段：冷会话（未加载）', () => {
     const log = await runTick(coldCtx())
     expect(resolveSpy).toHaveBeenCalledWith(BOUND_ID)
     expect(followup).toHaveBeenCalledTimes(1)
-    expect(textOfSteer(followup.mock.calls[0]![0])).toContain('trajectory rebuild --quiet')
+    expect(textOfSteer(followup.mock.calls[0]![0])).toContain('trajectory rebuild`')
+    expect(textOfSteer(followup.mock.calls[0]![0])).not.toContain('--quiet')
+    expect(isQuietRebuildIntentArmed(BOUND_ID)).toBe(true)
     expect(log.join('\n')).toContain('冷会话已载入')
     expect(log.join('\n')).toContain('注入 1')
 

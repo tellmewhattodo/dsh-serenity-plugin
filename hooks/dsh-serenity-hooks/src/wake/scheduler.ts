@@ -53,6 +53,7 @@ import {
 import { isSubagentSession } from '../trajectory/user-quotes.js'
 import { resolveSubagentRootId } from '../trajectory/subagent-recovery.js'
 import { describeGoalRearm, rearmActiveGoal } from '../trajectory/goal-continuity.js'
+import { armQuietRebuildIntent } from '../trajectory/quiet-intent.js'
 import { hostAgents, hostService, hostSessions } from '../host/access.js'
 import { registerDisposer } from '../host/effect.js'
 import { readSimpleSettings, resolveQuietRebuild, QUIET_REBUILD_IDLE_MINUTES } from '../surface/settings.js'
@@ -1760,7 +1761,8 @@ export function buildQuietRebuildPrompt(idleMinutes: number, projectedTokens: nu
   const tokensK = Math.round(projectedTokens / 1000)
   return [
     `[ACC automatic · idle quiet rebuild] this trajectory has been idle for ${idleMinutes} minutes and its context is about ${tokensK}k tokens (quiet rebuild threshold ${thresholdK}k).`,
-    'Write any progress not yet recorded into SESSION.md / LOG handover note, then call `trajectory rebuild --quiet` (serenity_bash) and stop.',
+    'Write any progress not yet recorded into SESSION.md / LOG handover note, then call `trajectory rebuild` (serenity_bash) and stop. '
+      + 'ACC knows this is the idle quiet rebuild from this notice — no flag is needed.',
     'Do not start other work.',
   ].join('\n')
 }
@@ -1822,7 +1824,8 @@ interface QuietCandidate {
  * 命中后经 `sessionController.resolveAgent` 冷载入、用 live session 复核精确 pressure 再注入。
  * 每 tick 最多注入 {@link QUIET_REBUILD_MAX_PER_TICK} 条（按最近活跃优先，缓存最热的先清）。
  *
- * 命中 ⇒ 以 ACC origin 的 followup 消息注入提示（模型据此补记账 + `trajectory rebuild --quiet`）。
+ * 命中 ⇒ 以 ACC origin 的 followup 消息注入提示（模型据此补记账 + `trajectory rebuild`；
+ * 注入成功即 armQuietRebuildIntent，由 ACC 机械决定这次 rebuild 是 quiet —— 模型不再传 flag）。
  * 一次空闲期只注入一次；不重试（出现新事件后 latch 自然失效）。观测：每拍一行摘要 + 跳过原因分布。
  */
 async function runQuietRebuildPhase(
@@ -2037,6 +2040,7 @@ async function runQuietRebuildPhase(
         continue
       }
       quietRebuildLatch.set(cand.sessionId, lastAtForLatch)
+      armQuietRebuildIntent(cand.sessionId)
       injected += 1
       log.push(
         `· ${root}: quiet rebuild ${cand.sessionId}（${cand.dirName}）→ 已注入（空闲 ${Math.round(cand.idleFor / 60_000)}m · 上下文 ${Math.round(projected / 1000)}k${cand.cold ? ' · 冷会话已载入' : ''}）`,

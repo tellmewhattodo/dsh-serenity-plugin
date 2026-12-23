@@ -43,6 +43,7 @@ vi.mock('../src/trajectory/cleanup.js', async (importOriginal) => {
 import { TRAJECTORY_CAPABILITY } from '../src/tools/cognitive-trajectory.js'
 import { hasSessionLogById } from '../src/trajectory/cleanup.js'
 import { pendingRebuildSnapshot } from '../src/trajectory/rebuild.js'
+import { armQuietRebuildIntent, __resetQuietRebuildIntentsForTest } from '../src/trajectory/quiet-intent.js'
 import { resetActiveSessionStore, COGNITIVE_TRAJECTORY_ACTIONS } from '../src/trajectory/core.js'
 import { BIND_FILENAME, appendBound } from '../src/trajectory/bound.js'
 import { cccRootForExec, NO_CCC_FROM_AGENT_CWD } from '../src/kernel/ccc-roots.js'
@@ -206,12 +207,14 @@ beforeEach(() => {
   writeFileSync(join(ccc, '.serenity'), 'trajtest\n')
   mkdirSync(join(ccc, 'AGENT_SESSIONS'), { recursive: true })
   resetActiveSessionStore()
+  __resetQuietRebuildIntentsForTest()
   mockHasLog.mockReturnValue(true)
 })
 
 afterEach(() => {
   rmSync(ccc, { recursive: true, force: true })
   resetActiveSessionStore()
+  __resetQuietRebuildIntentsForTest()
 })
 
 describe('trajectory：能力面（v1.158.0 起是 serenity_bash 的原生命令）', () => {
@@ -721,13 +724,24 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
       expect(String(out.instruction)).toContain('Queued clear-and-rebuild')
     })
 
-    it('🔴 quiet=true ⇒ 回执 instruction 改为「读进度待命」，锚点含 quiet rebuild，pending 带 quiet 标记', async () => {
+    it('🔴 空闲调度器 arm 之后 rebuild ⇒ 读成 quiet：instruction「读进度待命」、锚点含 quiet rebuild、pending 带 quiet 标记', async () => {
       const { ctx, exec } = pair('dsh-quiet-1', null)
-      const out = (await toolWith(ctx).execute({ action: 'rebuild', quiet: true }, exec)) as Record<string, unknown>
+      armQuietRebuildIntent('dsh-quiet-1')
+      const out = (await toolWith(ctx).execute({ action: 'rebuild' }, exec)) as Record<string, unknown>
       expect(String(out.instruction)).toContain('Queued idle quiet rebuild')
       expect(String(out.instruction)).toContain('stay idle')
       expect(String(out.anchor)).toContain('quiet rebuild')
       expect(pendingRebuildSnapshot().get('dsh-quiet-1')?.quiet).toBe(true)
+    })
+
+    it('🔴 回归：模型仍传 quiet=true 但 ACC 未 arm（主动 rebuild）⇒ 仍是续工锚点，不得注入 idle 内容', async () => {
+      const { ctx, exec } = pair('dsh-active-1', null)
+      const out = (await toolWith(ctx).execute({ action: 'rebuild', quiet: true }, exec)) as Record<string, unknown>
+      expect(String(out.instruction)).toContain('Queued clear-and-rebuild')
+      expect(String(out.instruction)).not.toContain('stay idle')
+      expect(String(out.anchor)).toContain('Continue the work')
+      expect(String(out.anchor)).not.toContain('quiet rebuild')
+      expect(pendingRebuildSnapshot().get('dsh-active-1')?.quiet).toBeUndefined()
     })
   })
 

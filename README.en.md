@@ -407,7 +407,9 @@ cccLifecycle:
   (measured: request cache hit stays ~86% at 20-30m but drops to ~26% at 30-60m; the old 27m window
   left only 3 minutes of margin before the ~30m cache wall) and projected context is ≥ that CCC's
   quiet threshold (default 200k), the scheduler injects one hint telling the model to record progress
-  and call `trajectory rebuild --quiet`. **Not-loaded (cold) sessions are included too**: idle time
+  and call `trajectory rebuild`. On successful injection the scheduler arms a quiet intent for that
+  session; the next rebuild consumes it as quiet, and no flag from the model can change that — an
+  active rebuild always resumes work. **Not-loaded (cold) sessions are included too**: idle time
   and prompt pressure are estimated from the session-log tail; when matching, the session is loaded
   through the host and re-checked with exact context; at most 1 injection per 60s tick (most recently
   active first, hottest cache cleared first). After rebuild **one steer is still sent**, but its text

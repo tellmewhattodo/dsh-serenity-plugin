@@ -532,7 +532,9 @@ serenity-hooks.config）里，键 = CCC 名（.serenity 首行）：
       "quietRebuild": { "enabled": true, "thresholdK": 200 } } } }
 面板「轨迹生命周期」区块按 CCC 分别设定；CCC 的 rebuildThresholdK 覆盖全局兜底。
 quiet rebuild 默认关（实验性）：空闲 10 分钟且上下文投影 ≥ 阈值时注入一次
-\`trajectory rebuild --quiet\` 提示（重建后仍 steer 一句「读进度待命」），同一空闲期只注入一次；
+提示让模型补记账后调用 \`trajectory rebuild\`；调度器注入成功即武装该会话的 quiet 意图，
+下一次 rebuild 读成 quiet（模型不传 flag；主动 rebuild 永远续工），重建后仍 steer 一句
+「读进度待命」；同一空闲期只注入一次；
 未加载的冷会话同样纳入（日志尾部读空闲与最近 usage 估算，命中后先载入再复核）；每 tick 最多 1 条。
 
 ── 12. containerGit.preCommitHook（container_git 提交前挂接点，owner 2026-12-21）──

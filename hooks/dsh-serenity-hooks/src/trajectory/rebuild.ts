@@ -61,6 +61,7 @@ import { eventToken, HANDOVER_NOTE_HEADING } from './assistant.js'
 import { appendBound, readLastBound } from './bound.js'
 import { isoLocal } from '../kernel/time.js'
 import { rotateCarrierLog } from './carrier-log.js'
+import { clearQuietRebuildIntent } from './quiet-intent.js'
 
 /** acknowledge 尾句（fake-initial-turns 的确认要求——rebuild 重建后不重走确认轮，直接继续） */
 const ACK_SUFFIX_RE = /Please simply reply "acknowledge" — no action needed\.\s*$/
@@ -553,7 +554,11 @@ export function registerRebuildTurnHook(ctx: Context): void {
     if (!agent) return
     const id = agent.id
     const pending = pendingRebuilds.get(id)
-    if (pending === undefined) return
+    if (pending === undefined) {
+      // 空闲提示给的 quiet 武装只服务紧接那一轮；这轮没调 rebuild ⇒ 到期作废
+      clearQuietRebuildIntent(id)
+      return
+    }
     // 陈旧队列丢弃（turn 异常结束/agent 崩溃后残留不应误清空）
     if (Date.now() - pending.queuedAt > PENDING_TTL_MS) {
       pendingRebuilds.delete(id)
