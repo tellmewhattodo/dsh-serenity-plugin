@@ -9,7 +9,7 @@
  * `sidebar.workspaces.session.row.action` list. Session and Workspace
  * hover cards are suppressed while their menu is open.
  */
-import { useCallback, useEffect, useId, useRef, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -26,6 +26,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
 import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
 import { trajectorySubtitleOf } from '../../trajectory-row-text.ts'
+import { copyTextToClipboard } from '../trajectory-actions.ts'
 import css from './Rows.module.css'
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
@@ -491,6 +492,46 @@ export function SearchResultItem({
   )
 }
 
+/** 复制成功反馈的显示时长（ms）。 */
+const CODE_COPY_FEEDBACK_MS = 1000
+
+/**
+ * 轨迹档号章（`.rowSubtitleCode`）：点击把轨迹编号复制到剪贴板，约 1 秒内显示「已复制」。
+ * 点击不透传到行（⛔ 不打开会话）；复制失败不改文案（不假装成功）。
+ */
+function TrajectoryCodeBadge({ code, t }: { code: string; t: RowTranslate }) {
+  const [copied, setCopied] = useState(false)
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => () => {
+    mounted.current = false
+    if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+  }, [])
+  const onCopy = useCallback((e: MouseEvent<HTMLButtonElement>): void => {
+    e.stopPropagation()
+    void copyTextToClipboard(code).then((ok) => {
+      if (!ok || !mounted.current) return
+      setCopied(true)
+      if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+      resetTimer.current = setTimeout(() => {
+        resetTimer.current = null
+        setCopied(false)
+      }, CODE_COPY_FEEDBACK_MS)
+    })
+  }, [code])
+  return (
+    <button
+      type="button"
+      className={clsx(css.rowSubtitleCode, copied && css.rowSubtitleCodeCopied)}
+      title={t('menu.copyTrajectoryId')}
+      aria-label={`${t('menu.copyTrajectoryId')} ${code}`}
+      onClick={onCopy}
+    >
+      {copied ? t('hover.copied') : code}
+    </button>
+  )
+}
+
 /**
  * One top-level 32px session row: leading 16px cell (status dot, or the
  * leading seat while the row's primary state is idle), title, relative time or
@@ -692,7 +733,7 @@ export function SessionNodeItem({
               {title}
             </MarqueeText>
             <span className={css.rowSubtitle}>
-              {subtitle.code !== null && <span className={css.rowSubtitleCode}>{subtitle.code}</span>}
+              {subtitle.code !== null && <TrajectoryCodeBadge code={subtitle.code} t={t} />}
               {subtitle.code !== null && subtitle.text !== null && <span aria-hidden="true"> · </span>}
               {subtitle.text !== null && <span>{subtitle.text}</span>}
             </span>
