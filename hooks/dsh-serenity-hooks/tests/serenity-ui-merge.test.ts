@@ -56,6 +56,11 @@ describe('环境卡片接线（宿主已有槽位，直接注册）', () => {
     expect(adapter).toContain('carrierSessionId === sessionId')
   })
 
+  it('环境卡片与面板的轨迹显示名走服务端 name（name.md 优先）', () => {
+    expect(adapter).toContain('entry.name ?? displayNameOf(entry.dirName)')
+    expect(wrapper).toContain('t.name ?? displayNameOf(t.dirName, code)')
+  })
+
   it('服务端路由由 http.ts 注册，且带 WebUI 闸门', () => {
     const http = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'surface', 'http.ts'), 'utf8')
     expect(http).toContain('environmentRoute(')

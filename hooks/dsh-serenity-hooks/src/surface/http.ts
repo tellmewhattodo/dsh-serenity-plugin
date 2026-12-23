@@ -23,9 +23,9 @@ import { getStatus, setSafeMode } from './status.js'
 import { environmentRoute } from './session-worktrees/route.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
 import {
-  parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryDisplayName,
+  parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories,
   writeTrajectoryName, archiveSession, activeTrajectoryDirPath, createSession, sessionsRoot,
-  listActiveTrajectoriesAsync, trajectoryDisplayNameAsync, type TrajectorySummary,
+  listActiveTrajectoriesAsync, type TrajectorySummary,
 } from '../trajectory/core.js'
 import { readTrajectoryPins, readTrajectoryPinsAsync, setTrajectoryPinned } from '../trajectory/pins.js'
 import { croRulePath, isCroEnabled } from '../cro/core.js'
@@ -428,7 +428,7 @@ export function describeActiveTrajectories(root: string, ctx: Context): Trajecto
       /* 约束文件读不到 ⇒ 两项按"没有"报 */
     }
     return buildCatalogEntry(t, {
-      name: trajectoryDisplayName(root, t.dirName),
+      name: t.name,
       cro: isCroEnabled(root, t.dirName),
       hasPrompt: hasTrajectoryPrompt(root, t.dirName),
       resident,
@@ -457,7 +457,7 @@ export async function describeActiveTrajectoriesAsync(
       /* 约束文件读不到 ⇒ 两项按"没有"报 */
     }
     out.push(buildCatalogEntry(t, {
-      name: await trajectoryDisplayNameAsync(root, t.dirName),
+      name: t.name,
       cro: await isCroEnabledAsync(root, t.dirName),
       hasPrompt: await hasTrajectoryPromptAsync(root, t.dirName),
       resident,

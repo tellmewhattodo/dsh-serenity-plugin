@@ -113,6 +113,18 @@ describe('async 版轨迹扫描（HTTP 只读路由使用）与同步版一致',
     })
   })
 
+  it('listActiveTrajectories 摘要带 name：name.md 优先，无则目录名 desc', async () => {
+    await withTempCcc(async (t) => {
+      t.write('AGENT_SESSIONS/2026-12-14--S001--旧描述/SESSION.md', '# SESSION\n')
+      t.write('AGENT_SESSIONS/2026-12-14--S001--旧描述/name.md', '# 新名字\n')
+      t.write('AGENT_SESSIONS/2026-12-15--S002--目录描述/SESSION.md', '# SESSION\n')
+      const byDir = new Map((await listActiveTrajectoriesAsync(t.path)).map((x) => [x.dirName, x.name]))
+      expect(byDir.get('2026-12-14--S001--旧描述')).toBe('新名字')
+      expect(byDir.get('2026-12-15--S002--目录描述')).toBe('目录描述')
+      expect(new Map(listActiveTrajectories(t.path).map((x) => [x.dirName, x.name])).get('2026-12-14--S001--旧描述')).toBe('新名字')
+    })
+  })
+
   it('activeTrajectoryDirPathAsync 同闸门（拒绝穿越与隐藏/下划线目录）', async () => {
     await withTempCcc(async (t) => {
       t.write('AGENT_SESSIONS/2026-12-14--ok/name.md', 'x')

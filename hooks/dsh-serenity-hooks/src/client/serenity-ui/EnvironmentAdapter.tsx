@@ -17,6 +17,8 @@ import { worktreesOf } from './worktree-projection.js'
 interface StatusTrajectory {
   dirName: string
   sessionId: string
+  /** 服务端计算的显示名（`name.md` 优先，否则目录名 desc／编码）。 */
+  name?: string
   uid: string | null
   ageDays: number
   hasSessionMd: boolean
@@ -51,7 +53,7 @@ function trajectoryOf(entry: StatusTrajectory): Trajectory {
   const code = entry.uid ?? (entry.sessionId || entry.dirName)
   return {
     code,
-    name: displayNameOf(entry.dirName),
+    name: entry.name ?? displayNameOf(entry.dirName),
     dirName: entry.dirName,
     ageDays: entry.ageDays,
     hasSessionMd: entry.hasSessionMd,

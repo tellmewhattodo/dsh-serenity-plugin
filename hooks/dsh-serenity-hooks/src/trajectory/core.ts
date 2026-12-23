@@ -1108,6 +1108,8 @@ export function summarize(root: string): string {
 export interface TrajectorySummary {
   dirName: string
   sessionId: string
+  /** 显示名：`name.md` 优先，否则目录名 desc／编码（真相源 = trajectoryDisplayName）。 */
+  name: string
   /**
    * 唯一标识符（未设定 ⇒ `null`）。面板与 `list` 同源显示 ——
    * 它是"用于交流"的标识，人类在面板上看到它才能直接拿去用。
@@ -1164,6 +1166,7 @@ export function listActiveTrajectories(
     return {
       dirName: s.dirName,
       sessionId: extractSessionId(s.dirName),
+      name: trajectoryDisplayName(root, s.dirName),
       uid: readTrajectoryUid(s.path),
       ageDays: ageDaysOf(s.dirName, s.mtime, now),
       hasSessionMd: s.status.hasSessionMd,
@@ -1189,6 +1192,7 @@ export async function listActiveTrajectoriesAsync(
     out.push({
       dirName: s.dirName,
       sessionId: extractSessionId(s.dirName),
+      name: await trajectoryDisplayNameAsync(root, s.dirName),
       uid: await readTrajectoryUidAsync(s.path),
       ageDays: ageDaysOf(s.dirName, s.mtime, now),
       hasSessionMd: s.status.hasSessionMd,

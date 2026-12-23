@@ -37,6 +37,8 @@ interface TrajectorySummary {
   dirName: string
   /** 轨迹编码（parser 产物），不是宿主会话 id；载体会话 id 见 carrierSessionId。 */
   sessionId: string
+  /** 服务端计算的显示名（`name.md` 优先，否则目录名 desc／编码）。 */
+  name?: string
   uid: string | null
   ageDays: number
   hasSessionMd: boolean
@@ -210,7 +212,7 @@ export function SafeModePanel(props: SafeModePanelProps): React.JSX.Element {
     const code = t.uid ?? (t.sessionId || '—')
     return {
       code,
-      name: displayNameOf(t.dirName, code),
+      name: t.name ?? displayNameOf(t.dirName, code),
       dirName: t.dirName,
       ageDays: t.ageDays,
       hasSessionMd: t.hasSessionMd,

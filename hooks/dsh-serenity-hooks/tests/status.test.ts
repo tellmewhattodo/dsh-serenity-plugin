@@ -61,6 +61,15 @@ describe('status: getStatus', () => {
     // dshVersion 依赖本机 npm 全局安装；两者之一成立即可（CI/无安装场景为 null）
     expect(s.dshVersion === null || typeof s.dshVersion === 'string').toBe(true)
   })
+
+  it('trajectories 摘要带 name：取 name.md 显示名（侧边栏/环境卡片同源）', () => {
+    const trajectoryDir = join(dir, 'AGENT_SESSIONS', '2026-12-14--S001--旧描述')
+    mkdirSync(trajectoryDir, { recursive: true })
+    writeFileSync(join(trajectoryDir, 'SESSION.md'), '# SESSION\n')
+    writeFileSync(join(trajectoryDir, 'name.md'), '# 新名字\n')
+    const s = getStatus(dir)
+    expect(s.trajectories[0]?.name).toBe('新名字')
+  })
 })
 
 describe('status: setSafeMode（WebUI 开关通道）', () => {
