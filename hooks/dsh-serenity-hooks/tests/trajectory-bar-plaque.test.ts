@@ -48,6 +48,7 @@ describe('轨迹行铭牌：Rows.module.css 形态判据', () => {
     expect(b).toContain('border-radius: 2px')
     expect(b).toContain('font-size: 10px')
     expect(b).toContain('line-height: 14px')
+    expect(b).toContain('color: var(--dsw-alias-state-business-primary)')
   })
 
   it('④ hover 只提亮边框：不改底色（保持 layer-1）、不浮起（无 transform）、不变圆', () => {

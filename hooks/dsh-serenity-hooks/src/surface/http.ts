@@ -20,6 +20,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { hostService, hostSessions } from '../host/access.js'
 import { withRouteDisposal } from '../host/effect.js'
 import { getStatus, setSafeMode } from './status.js'
+import { environmentRoute } from './session-worktrees/route.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
 import {
   parseTrajectoryCode, trajectoryDescOf, listActiveTrajectories, trajectoryDisplayName,
@@ -550,6 +551,16 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
   //    ⇒ 插件卸下时无人摘除，同进程再装配即撞宿主那条 duplicate route throw（整份插件判失败）。
   //    修法 = 经 withRouteDisposal 转发，路由定义一字未改。见 host/effect.ts 的成因全文。
   const webServer = withRouteDisposal(ctx, 'serenity status api routes', ctx.webServer)
+
+  // /serenity/session-worktrees：会话环境卡片（轨迹/容器/工作树/工单/时间线）的只读采集路由。
+  webServer.register(environmentRoute({
+    service: <T>(name: string) => hostService<T>(ctx, name),
+    sessions: () => hostSessions(ctx),
+    rootFor: (cwd: string) => cccRootForCwd(cwd),
+    workspacePath: (workspaceId: string) => pathOfWorkspaceId(ctx, workspaceId),
+    webUiAllowed: (req: IncomingMessage, res: ServerResponse) =>
+      requireWebUi(req, res, '环境信息仅限 WebUI（client 专用）'),
+  }, () => ({})))
 
   // 🔴 2026-10-14：`GET /serenity/cheap-workers` 已随 background 模式一并退场 ——
   // 它是**进度文件**的读口，而进度文件只由 background 写；该模式删除后永不会有生产者。

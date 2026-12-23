@@ -75,6 +75,7 @@
       "@deepseek-ai/dsh-llm/brand": ["../node_modules/@deepseek-ai/dsh-llm/lib/types/brand.d.ts"],
       // v1.31.6 适配 0.1.5-rc.1：session 作用域类型面抽到新包（sessionId / Context.sessions）
       "@deepseek-ai/dsh-client-ui-session": ["../node_modules/@deepseek-ai/dsh-client-ui-session/lib/types/client/index.d.ts"],
+      "@deepseek-ai/dsh-client-ui-session-panel/client": ["../node_modules/@deepseek-ai/dsh-client-ui-session-panel/lib/types/client/index.d.ts"],
       // `Context.sessions` 的声明合并源（ui-session 只 import，不重复声明）——不映射则合并进不了 program
       "@deepseek-ai/dsh-api-session-controller/client": ["../node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/index.d.ts"],
       // ── 2026-12-16 vendored ui-workspace 引入的宿主类型面 ─────────────────────────

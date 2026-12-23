@@ -42,7 +42,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 //    SettingsSchemaService / SettingsDescribe*）⇒ 设置页数据改走 `ctx.configForms`
 //    （按 profile 条目 Config 投影的表单），注册面改走 `configForms.whileServed`。
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { SafeModePanel } from './SafeModePanel.js'
+import { SafeModePanel, type SerenityHeaderInjected } from './SafeModePanel.js'
+import { EnvironmentAdapter } from './serenity-ui/EnvironmentAdapter.js'
+import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { FileFallbackDock, FileFallbackInjected } from './FileFallbackDock.js'
 import { uploadFile } from './file-fallback-api.js'
 import { SettingsSection, SettingsSectionInjected, SerenitySimpleWire } from './SettingsSection.js'
@@ -89,10 +91,32 @@ export function apply(ctx: ClientContext): void {
     scope.effect(
       () =>
         scope.slots.register(
-          { name: 'conversation.session.header.actions', id: 'serenity-safe', order: 10 },
+          {
+            name: 'conversation.session.header.actions',
+            id: 'serenity-safe',
+            order: 10,
+            inject: (): SerenityHeaderInjected => ({
+              openSession: (sessionId: string) => {
+                const uiWorkspace = scope.get('uiWorkspace') as
+                  { openSession?: (target: unknown) => void } | undefined
+                uiWorkspace?.openSession?.(sessionId)
+              },
+            }),
+          },
           SafeModePanel,
         ),
       'serenity: header status badge',
+    )
+
+    // Session 面板 Environment 段：轨迹/容器/工作树/时间线（宿主 ui-session-panel 槽位）。
+    scope.effect(
+      () =>
+        scope.slots.inject('conversation.session.panel.environment.row', () =>
+          scope.slots.register(
+            { name: 'conversation.session.panel.environment.row', id: 'serenity-environment', order: 10 },
+            EnvironmentAdapter,
+          )),
+      'serenity: session environment row',
     )
 
     // 任意文件粘贴自动落盘（v1.24.1）：input.dock 条目——非图片文件粘贴 →
