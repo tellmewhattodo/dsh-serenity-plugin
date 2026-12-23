@@ -82,6 +82,7 @@ function buildMsmIndex(root: string): string {
     .join('\n')
   return (
     `${entries.length} MSMs registered (by skill):\n${groups}\n\n` +
+    `Load the owning skill for its MSM list and guidance: skill <skill-name>\n` +
     `Execute: msm <name> [args...] — e.g. msm ssh-connect status\n` +
     `Inspect: msm --help <name> — view usage/flags\n` +
     `Partial name returns matching candidates.\n` +

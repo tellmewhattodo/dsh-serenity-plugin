@@ -151,7 +151,7 @@ describe('msm：无 name ⇒ 精简目录（buildMsmIndex）', () => {
     expect(mockRunMsmAsync).not.toHaveBeenCalled()
   })
 
-  it('有注册表 ⇒ 总数 + 按 skill 分组计数（降序）+ 四条用法指引', async () => {
+  it('有注册表 ⇒ 总数 + 按 skill 分组计数（降序）+ 五条用法指引', async () => {
     writeRegistry(THREE)
     const text = (await exec({})) as string
     expect(text).toContain('3 MSMs registered (by skill):')
@@ -160,6 +160,8 @@ describe('msm：无 name ⇒ 精简目录（buildMsmIndex）', () => {
     // 降序：2 条的分组排在 1 条之前
     expect(text.indexOf('home-a: 2')).toBeLessThan(text.indexOf('home-b: 1'))
     for (const line of [
+      // owner 2026-12-23 截图令：目录要提示「加载 skill 才有 MSM 列表说明」
+      'Load the owning skill for its MSM list and guidance: skill <skill-name>',
       'Execute: msm <name> [args...]',
       'Inspect: msm --help <name>',
       'Partial name returns matching candidates.',
