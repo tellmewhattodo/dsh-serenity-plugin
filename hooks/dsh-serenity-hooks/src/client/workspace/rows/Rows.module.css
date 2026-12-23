@@ -532,11 +532,11 @@
   }
 }
 
-/* 轨迹行 = 铭牌（Plaque，owner 2026-12-22 裁）：方角细框＋极浅底＋档号章＋选中反白。
-   与会话行（圆角/无框/灰填充）的几何差异是"轨迹 vs 会话"的第一眼区分；
-   hover 只提亮边框，不浮起、不变圆 —— 固定安装物，不是可替换的软色块。 */
+/* 轨迹行 = 铭牌（Plaque，owner 2026-12-22 裁）：细框＋极浅底＋档号章＋选中反白。
+   圆角按 owner 2026-12-23「加个圆角 看着舒服些」取宿主行同款 radius-md（12px），
+   区分靠边框/底色/档号章/反白；hover 只提亮边框，不浮起、不变圆。 */
 .sessionRow.trajectoryRow {
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-md);
   background-color: var(--dsw-alias-bg-layer-1);
   box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);
 }
@@ -552,7 +552,7 @@
 }
 
 .sessionRow.trajectoryRow.archived {
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-md);
   background-color: transparent;
   box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
 }

@@ -3,7 +3,7 @@
  *
  * 判据（不渲染 DOM，读源码/样式）：
  *  ① Rows.tsx 给带 trajectory 的行加显式类 `.trajectoryRow`，且**只**对轨迹行加（不是所有会话行）。
- *  ② `.sessionRow.trajectoryRow` 是方角细框＋浅底（圆角 4px vs 会话行 12px、有框 vs 无框）。
+ *  ② `.sessionRow.trajectoryRow` 是圆角细框＋浅底（圆角 radius-md=12px，有框 vs 无框）。
  *  ③ 档号章 `.trajectoryRow .rowSubtitleCode` 是 1px 方框小印（等宽 10px）。
  *  ④ hover 只改边框色，不浮起/不变圆/不改底色。
  *  ⑤ 选中态整行反白：background=label-primary / color=bg-base，子文字同步反白。
@@ -35,9 +35,9 @@ describe('轨迹行铭牌：Rows.tsx 类名判据', () => {
 })
 
 describe('轨迹行铭牌：Rows.module.css 形态判据', () => {
-  it('② 铭牌基础：4px 方角 + 1px 细框（inset shadow 不占盒模型）+ 浅底 token', () => {
+  it('② 铭牌基础：圆角 radius-md（12px）+ 1px 细框（inset shadow 不占盒模型）+ 浅底 token', () => {
     const b = block(/\.sessionRow\.trajectoryRow\s*\{[^}]*\}/)
-    expect(b).toContain('border-radius: 4px')
+    expect(b).toContain('border-radius: var(--dsw-radius-md)')
     expect(b).toContain('var(--dsw-alias-bg-layer-1)')
     expect(b).toContain('inset 0 0 0 1px var(--dsw-alias-border-l1)')
   })
@@ -70,9 +70,9 @@ describe('轨迹行铭牌：Rows.module.css 形态判据', () => {
     }
   })
 
-  it('⑥ archived 态保留铭牌（4px 角）但描边降一档、透明底', () => {
+  it('⑥ archived 态保留铭牌（radius-md 角）但描边降一档、透明底', () => {
     const b = block(/\.sessionRow\.trajectoryRow\.archived\s*\{[^}]*\}/)
-    expect(b).toContain('border-radius: 4px')
+    expect(b).toContain('border-radius: var(--dsw-radius-md)')
     expect(b).toContain('background-color: transparent')
     expect(b).toContain('var(--dsw-alias-border-l2)')
   })
