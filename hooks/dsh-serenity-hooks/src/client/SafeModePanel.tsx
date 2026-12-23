@@ -88,8 +88,9 @@ function displayNameOf(dirName: string, code: string): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(parts[0] ?? '')) {
     const desc = parts.slice(2).join(' · ').trim()
     if (desc !== '') return desc
+    // issue-only dirs (YYYY-MM-DD--<ticket>) have no desc; show the ticket, never the raw date.
     const part1 = parts[1] ?? ''
-    return part1 !== '' && part1 !== code ? part1 : dirName
+    return part1 !== '' ? part1 : code
   }
   return dirName
 }

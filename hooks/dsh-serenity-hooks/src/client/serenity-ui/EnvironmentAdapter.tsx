@@ -40,8 +40,8 @@ type ProjectionReader = (key: string) => unknown
 
 function displayNameOf(dirName: string): string {
   const parts = dirName.split('--')
-  if (/^\d{4}-\d{2}-\d{2}$/.test(parts[0] ?? '') && parts.length >= 3) {
-    return parts.slice(2).join(' · ').trim() || dirName
+  if (/^\d{4}-\d{2}-\d{2}$/.test(parts[0] ?? '')) {
+    return parts.slice(2).join(' · ').trim() || parts[1] || dirName
   }
   return dirName
 }
