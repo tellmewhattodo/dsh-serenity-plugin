@@ -12,6 +12,7 @@ import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/c
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { EnvironmentRows } from './EnvironmentRows.js'
 import type { Issue, Repository, Trajectory } from './types.js'
+import { worktreesOf } from './worktree-projection.js'
 
 interface StatusTrajectory {
   dirName: string
@@ -66,6 +67,7 @@ export function EnvironmentAdapter(props: PropsRuntime<'conversation.session.pan
   const readProjection = props.useProjection as unknown as ProjectionReader
   const workingDirectory = readProjection('workingDirectory')
   const timeline = readProjection('timeline')
+  const worktrees = worktreesOf(readProjection('worktree'))
   const sessionCwd = props.useSessions((snapshot: SessionListState) => snapshot.byId[sessionId]?.cwd)
   const sessionTitle = props.useSessions((snapshot: SessionListState) => snapshot.byId[sessionId]?.displayTitle ?? '')
   const workspace = props.useWorkspaces((snapshot: WorkspaceSnapshot) =>
@@ -148,6 +150,7 @@ export function EnvironmentAdapter(props: PropsRuntime<'conversation.session.pan
       sessionTitle={sessionTitle}
       issues={snapshot?.issues}
       repositories={snapshot?.repositories}
+      worktrees={worktrees}
       timeline={timeline}
       onRefreshIssue={canQuery ? (number) => void refreshIssue(number) : undefined}
       refreshingIssue={refreshingIssue}

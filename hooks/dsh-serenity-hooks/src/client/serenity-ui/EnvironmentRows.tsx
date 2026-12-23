@@ -6,7 +6,7 @@ import { EnvironmentExtras } from './EnvironmentExtras'
 const shield = 'M12 2 20 5V11C20 16.6 15.2 20.2 12 22 8.8 20.2 4 16.4 4 11V5Z M8.5 11.5l2.5 2.4 4.5-4.7'
 
 export function EnvironmentRows({ trajectory, sessionTitle, project, version, safeModeOn, active = true,
-  issues, repositories, timeline, onRefreshIssue, refreshingIssue }: EnvironmentRowsProps) {
+  issues, repositories, worktrees, timeline, onRefreshIssue, refreshingIssue }: EnvironmentRowsProps) {
   const [current, setCurrent] = React.useState<string>()
   const bound = active ? trajectory : undefined
   const status = !active ? '未激活' : safeModeOn ? '安全模式开启' : '安全模式关闭'
@@ -49,7 +49,7 @@ export function EnvironmentRows({ trajectory, sessionTitle, project, version, sa
         <div>{status}</div>
       </>)}
       <EnvironmentExtras key={JSON.stringify([project, bound?.code, bound?.sessionId])}
-        issues={issues} repositories={repositories} timeline={timeline}
+        issues={issues} repositories={repositories} worktrees={worktrees} timeline={timeline}
         onRefreshIssue={onRefreshIssue} refreshingIssue={refreshingIssue} />
     </div>
   )

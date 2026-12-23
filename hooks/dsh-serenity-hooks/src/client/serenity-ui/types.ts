@@ -70,11 +70,20 @@ export interface Repository {
   status?: 'ok' | 'mismatch' | 'missing' | 'unavailable' | 'detached'
 }
 
+/** One checkout recorded in the Session log by the host worktree projection. */
+export interface HostWorktree {
+  path: string
+  branch: string | null
+  repositoryRoot?: string
+  owned?: boolean
+}
+
 export interface EnvironmentRowsProps {
   issues?: readonly Issue[]
   onRefreshIssue?: (number: string) => void
   refreshingIssue?: boolean
   repositories?: readonly Repository[]
+  worktrees?: readonly HostWorktree[]
   /** Native timeline projection. Only valid task trees are shown. */
   timeline?: unknown
   trajectory?: Trajectory | null

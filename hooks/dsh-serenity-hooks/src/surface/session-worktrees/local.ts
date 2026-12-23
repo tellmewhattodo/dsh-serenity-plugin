@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setImmediate as yieldToHost } from 'node:timers/promises'
 import type { Scope } from './types.js'
 
@@ -93,14 +93,23 @@ export interface Entry {
   main_repo_relpath: string
 }
 
-export async function metadata(scope: Scope, registryName: string, signal: AbortSignal) {
+const WORKTREE_POOLS = ['worktrees', '.agents/worktrees']
+
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path)
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
+}
+
+/** The registry is the authoritative list: when it exists, disk worktrees it does not name stay hidden. */
+async function readRegistry(scope: Scope, dir: string, registryName: string, signal: AbortSignal) {
+  let file
+  try {
+    file = await localFile(join(dir, registryName), 64 * 1024)
+  } catch (error) {
+    if (missing(error)) return null
+    throw error
+  }
   signal.throwIfAborted()
-  await withinRoot(scope)
-  check(typeof registryName === 'string' && /^\.?[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(registryName))
-  const marker = await binding(scope, signal)
-  const dir = join(scope.root, 'AGENT_SESSIONS', scope.dirName)
-  await directory(dir)
-  const file = await localFile(join(dir, registryName), 64 * 1024)
   const data = JSON.parse(file.text)
   check(data?.version === 1 && Array.isArray(data.worktrees))
   const active = new Map<string, Entry>()
@@ -116,5 +125,70 @@ export async function metadata(scope: Scope, registryName: string, signal: Abort
     active.set(repo, { repo, branch, worktree_path, main_repo_relpath })
   }
   check(active.size > 0 && active.size <= 16)
-  return { dir, entries: [...active.values()], signature: JSON.stringify([marker, file]) }
+  return { entries: [...active.values()], signature: file }
+}
+
+/** One linked checkout found on disk: its .git pointer names a `.git/worktrees/<name>` of a main repo. */
+async function discovered(scope: Scope, cwd: string, name: string): Promise<Entry | null> {
+  const pointer = await localFile(join(cwd, '.git'), 4096)
+  const line = pointer.text.trim()
+  check(/^gitdir: [^\r\n]+$/.test(line))
+  const gitDir = resolve(cwd, line.slice(8))
+  if (basename(dirname(gitDir)) !== 'worktrees' || basename(dirname(dirname(gitDir))) !== '.git') return null
+  const main = dirname(dirname(dirname(gitDir)))
+  if (!inside(scope.root, main) || !inside(scope.root, cwd)) return null
+  await directory(main)
+  const head = await localFile(join(gitDir, 'HEAD'), 4096)
+  const text = head.text.trim()
+  if (!text.startsWith('ref: refs/heads/')) return null
+  const branch = text.slice('ref: refs/heads/'.length)
+  if (!validRef(branch)) return null
+  return {
+    repo: name, branch,
+    worktree_path: relative(scope.root, cwd).split(sep).join('/'),
+    main_repo_relpath: relative(scope.root, main).split(sep).join('/'),
+  }
+}
+
+/** Without a registry, linked checkouts under the trajectory directory are shown as found on disk. */
+async function discover(scope: Scope, dir: string, signal: AbortSignal): Promise<Entry[]> {
+  const entries: Entry[] = []
+  const names = new Set<string>()
+  for (const poolRel of WORKTREE_POOLS) {
+    signal.throwIfAborted()
+    const pool = join(dir, ...poolRel.split('/'))
+    let stat
+    try {
+      stat = await lstat(pool)
+    } catch (error) {
+      if (missing(error)) continue
+      throw error
+    }
+    if (!stat.isDirectory() || await realpath(pool) !== pool) continue
+    for (const child of await readdir(pool, { withFileTypes: true })) {
+      if (!child.isDirectory() || !validName(child.name) || names.has(child.name)) continue
+      try {
+        const entry = await discovered(scope, join(pool, child.name), child.name)
+        if (!entry) continue
+        entries.push(entry)
+        names.add(child.name)
+      } catch {
+        signal.throwIfAborted()
+      }
+    }
+  }
+  return entries
+}
+
+export async function metadata(scope: Scope, registryName: string, signal: AbortSignal) {
+  signal.throwIfAborted()
+  await withinRoot(scope)
+  check(typeof registryName === 'string' && /^\.?[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(registryName))
+  const marker = await binding(scope, signal)
+  const dir = join(scope.root, 'AGENT_SESSIONS', scope.dirName)
+  await directory(dir)
+  const registry = await readRegistry(scope, dir, registryName, signal)
+  const entries = registry ? registry.entries : await discover(scope, dir, signal)
+  check(entries.length > 0 && entries.length <= 16)
+  return { dir, entries, signature: JSON.stringify([marker, registry?.signature ?? null, entries]) }
 }

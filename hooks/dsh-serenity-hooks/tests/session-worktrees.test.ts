@@ -107,7 +107,8 @@ describe('session-worktrees readers', () => {
     a.git('commit', '--allow-empty', '-m', 'update')
     write(join(a.worktree, 'pending.txt'), 'untracked')
 
-    expect(await read()).toBeNull()
+    // 无登记 ⇒ 发现轨迹目录里的 linked worktree；一写登记就以登记为准（全 closed ⇒ 无内容）
+    expect((await read())?.repositories.map(r => r.repo).sort()).toEqual(['index', 'web'])
     register({ ...a.row, status: 'closed' })
     expect(await read()).toBeNull()
     write(registry, { version: 2, worktrees: [a.row] })

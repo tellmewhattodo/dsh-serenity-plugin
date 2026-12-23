@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { EnvironmentRowsProps, Issue, Repository } from './types'
+import type { EnvironmentRowsProps, HostWorktree, Issue, Repository } from './types'
 import { recentTimeline, timelineLabels, type TimelineTask } from './timeline'
 
 const icons = {
@@ -98,23 +98,54 @@ function RepositoryRow({ entry }: { entry: Repository }) {
   </>
 }
 
-function Repositories({ entries }: { entries: readonly Repository[] }) {
+function WorktreeRow({ entry }: { entry: HostWorktree }) {
+  const [open, setOpen] = React.useState(false)
+  const branch = text(entry.branch)
+  const name = entry.path.split(/[\\/]/).filter(Boolean).pop() ?? entry.path
+  return <>
+    <button type="button" data-worktree={name} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons.repository} /></svg>
+      <span className="sui-env-body">
+        <span className="sui-env-line">
+          <b title={name}>{name}</b>
+          {entry.owned === true && <small>本会话创建</small>}
+        </span>
+        <span className="sui-env-sub" title={branch}>{branch}</span>
+      </span>
+      <Arrow />
+    </button>
+    {open && <div className="sui-env-detail">
+      <b>{name}</b>
+      {branch && <div>分支　{branch}</div>}
+      <div>路径　{entry.path}</div>
+      {entry.repositoryRoot && <div>主仓　{entry.repositoryRoot}</div>}
+    </div>}
+  </>
+}
+
+function Worktrees({ worktrees, repositories }: {
+  worktrees: readonly HostWorktree[]; repositories: readonly Repository[]
+}) {
   const [all, setAll] = React.useState(false)
-  return <section data-environment="repositories" aria-label="Git 分支">
-    <div className="sui-env-heading"><b>Git 分支</b><span>{entries.length} 个仓库</span></div>
-    {entries.slice(0, all ? entries.length : 2).map((entry, index) =>
+  const total = worktrees.length + repositories.length
+  return <section data-environment="worktrees" aria-label="Git worktree">
+    <div className="sui-env-heading"><b>Git worktree</b><span>{total} 个</span></div>
+    {(all ? worktrees : worktrees.slice(0, 2)).map((entry, index) =>
+      <WorktreeRow entry={entry} key={JSON.stringify([entry.path, entry.branch, index])} />)}
+    {(all ? repositories : repositories.slice(0, 2)).map((entry, index) =>
       <RepositoryRow entry={entry} key={JSON.stringify([entry.repo, entry.branch, index])} />)}
-    {entries.length > 2 && <button type="button" data-more-repositories="" aria-expanded={all}
-      onClick={() => setAll(!all)}>{all ? '收起' : '查看全部仓库'}</button>}
+    {total > 4 && <button type="button" data-more-worktrees="" aria-expanded={all}
+      onClick={() => setAll(!all)}>{all ? '收起' : '查看全部 worktree'}</button>}
   </section>
 }
 
-type ExtrasProps = Pick<EnvironmentRowsProps, 'issues' | 'repositories' | 'timeline'> & RefreshProps
-export function EnvironmentExtras({ issues, repositories, timeline, onRefreshIssue, refreshingIssue }: ExtrasProps) {
+type ExtrasProps = Pick<EnvironmentRowsProps, 'issues' | 'repositories' | 'worktrees' | 'timeline'> & RefreshProps
+export function EnvironmentExtras({ issues, repositories, worktrees, timeline, onRefreshIssue, refreshingIssue }: ExtrasProps) {
   const tickets = Array.isArray(issues) ? issues.filter(issue => text(issue?.number)) : []
   const repos = Array.isArray(repositories)
     ? repositories.filter(r => text(r?.repo) && text(r?.branch) &&
       (r.status == null || r.status === 'ok' || r.status === 'mismatch')) : []
+  const trees = Array.isArray(worktrees) ? worktrees.filter(tree => text(tree?.path)) : []
   const rows = React.useMemo(() => recentTimeline(timeline), [timeline])
   return <>
     {tickets.length > 0 && <section data-environment="issues" aria-label="猪齿鱼">
@@ -122,7 +153,7 @@ export function EnvironmentExtras({ issues, repositories, timeline, onRefreshIss
       {tickets.map((issue, index) => <IssueRow key={issue.number + ':' + index} issue={issue}
         onRefreshIssue={tickets.length === 1 ? onRefreshIssue : undefined} refreshingIssue={refreshingIssue} />)}
     </section>}
-    {repos.length > 0 && <Repositories entries={repos} />}
+    {(trees.length > 0 || repos.length > 0) && <Worktrees worktrees={trees} repositories={repos} />}
     {rows.length > 0 && <TimelineRows rows={rows} />}
   </>
 }
