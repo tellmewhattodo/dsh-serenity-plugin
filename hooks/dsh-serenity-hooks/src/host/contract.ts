@@ -306,12 +306,16 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
   {
     // 🆕 2026-12-20（owner 令「重启自动恢复要照顾到别的会话的 subagent」）：
     //    sessionController 对 origin=subagent 冷会话直接拒绝，只能经树根调 sendMessage 恢复投递。
+    // 🆕 2026-12-23：`listDescendants` 供 reconstruct 守卫判「载体会话下是否还有 running 后代」。
     id: 'subagents',
     name: 'subagents',
     access: 'lazy',
-    callSites: ['wake/scheduler'],
-    members: [{ name: 'sendMessage', kind: 'function' }],
-    impact: '被打断的 subagent 会话无法自动续跑（重启后停住的子智能体只能人工恢复）',
+    callSites: ['wake/scheduler', 'trajectory/reconstruct-guard'],
+    members: [
+      { name: 'sendMessage', kind: 'function' },
+      { name: 'listDescendants', kind: 'function' },
+    ],
+    impact: '被打断的 subagent 会话无法自动续跑 ＋ reconstruct 守卫判不明（fail-safe 退回原地清空）',
     required: false,
   },
   {

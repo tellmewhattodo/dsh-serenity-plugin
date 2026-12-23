@@ -93,6 +93,7 @@ import { createAndBindTarget } from '../wake/scheduler.js'
 import { buildRebuildAnchor, resolveSessionMdPath } from './rebuild.js'
 import { buildGoalRecreateLine, readSessionGoalViaAgents } from './goal-continuity.js'
 import { parseTrajectoryCode } from './core.js'
+import { hasRunningSubagentDescendants } from './reconstruct-guard.js'
 
 /**
  * 触发阈值：**10 亿**累计 token（owner 2026-11-06 裁「我这有好几个十亿的」＋ 截图 1372M）。
@@ -275,6 +276,29 @@ export function writeReconstructDiagForRoute(
   })
 }
 
+/**
+ * 守卫改道诊断：`deferred-subagents`（有 running 后代）/ `guard-unknown`（判不明）。
+ * detail 带 cumulative 与在跑列表（owner 2026-12-23 设计 §3）。
+ */
+export function writeReconstructGuardDiag(
+  root: string,
+  input: {
+    sessionId: string
+    state: 'running' | 'unknown'
+    cumulative: number
+    running: readonly string[]
+    detail?: string
+  },
+): void {
+  writeReconstructDiag(root, {
+    sessionId: input.sessionId,
+    event: input.state === 'running' ? 'deferred-subagents' : 'guard-unknown',
+    detail:
+      `cumulative=${input.cumulative} running=${input.running.join(',') || 'none'}`
+      + (input.detail ? ` detail=${input.detail}` : ''),
+  })
+}
+
 /** 测试/调试：清空诊断状态（跨用例隔离） */
 export function __resetReconstructDiagForTest(): void {
   diagState = {
@@ -396,8 +420,23 @@ export async function performReconstruct(
   root: string,
   oldSessionId: string,
   pending: PendingReconstruct,
-): Promise<string> {
+): Promise<string | null> {
   const dirName = basename(dirname(pending.mdPath))
+  // 落点二：排队到 turn 结束之间可能新起子会话 ⇒ 执行前再判一次（fail-safe：running/unknown 都不换）
+  const guard = await hasRunningSubagentDescendants(ctx, oldSessionId)
+  if (guard.state !== 'none') {
+    writeReconstructDiag(root, {
+      sessionId: oldSessionId,
+      event: guard.state === 'running' ? 'aborted-subagents' : 'aborted-guard-unknown',
+      detail:
+        `dir=${dirName} running=${guard.running.join(',') || 'none'}`
+        + (guard.detail ? ` detail=${guard.detail}` : ''),
+    })
+    console.warn(
+      `[serenity-hooks] reconstruct aborted: subagent guard ${guard.state} (${guard.running.join(',') || guard.detail}) — old session kept`,
+    )
+    return null
+  }
   /**
    * 🔴 **2026-11-10（owner 报障「这个东西不应当排队，应当直接进」）：锚点必须在开场白之前入队。**
    *

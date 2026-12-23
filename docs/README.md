@@ -43,6 +43,8 @@
 ## ② 在办 / 待裁决的依据件（活着，但不是契约）
 
 [`bindings-json-retirement-reconciliation.md`](./bindings-json-retirement-reconciliation.md)（**A7** 三形态待裁）·
+[`reconstruct-subagent-guard-design.md`](./reconstruct-subagent-guard-design.md)（**已实现** v1.166.2-dev.2：1000m 交接遇未完成 subagent ⇒ 不硬性重建，running/unknown 退回原地 rebuild，诊断 deferred-subagents / guard-unknown）·
+[`cro-service-ws-design.md`](./cro-service-ws-design.md)（**设计草案，未实现**：CRO 常驻 WebSocket 客户端；向前兼容六条硬约束）·
 [`email-bridge-design.md`](./email-bridge-design.md)（**已实现，现状见文首状态与 §十四**：ACC 全局邮箱账号 ＋ CCC `email-bridge` 协议 ＋ 收件路由走轨迹目录 `email-account` 绑定文件 + hook 到轨迹）·
 [`deadcode-batch2-ruling.md`](./deadcode-batch2-ruling.md)（**②第 2 批**逐条裁决清单）·
 [`cro-wake-log-design.md`](./cro-wake-log-design.md)（**CRO 流水**；🔴 **v1.75.0 形态已变**：JSON → 纯文本 `.log`，见文首告示）·

@@ -69,6 +69,7 @@ import { listResident } from '../trajectory/resident.js'
 import { listRunningSessionIds } from '../cro/turns.js'
 import { sessionsRootDir } from '../trajectory/cleanup.js'
 import { hostAgents } from '../host/access.js'
+import { hasRunningSubagentDescendants, type SubagentGuardResult } from '../trajectory/reconstruct-guard.js'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { toMessage, makeInjection } from '../kernel/injection.js'
 import {
@@ -661,6 +662,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         //   读 `tokenUsage.totals` 四桶；**读不到 ⇒ 不路由**（fail-open 到 rebuild）。
         //   ⚠️ fail-open 的理由：路由失败若退化成"什么都不做"，一次超限会话会**彻底卡住**；
         //      而退回 rebuild 至少完成"清空"这件它就请求了的事。
+        let subagentGuard: SubagentGuardResult | null = null
         {
           // ⚠️ 类型用 `number | null`：`cumulativeTokens` 不在本文件的作用域里（它是动态 import 的），
           //    写成 `ReturnType<typeof …>` 会在**类型层**引用一个运行时才存在的绑定 ⇒ TS2304。
@@ -673,26 +675,38 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
             const read = session ? mod.readTokenTotals(ctx, session) : null
             totals = read ? mod.cumulativeTokens(read) : null
             if (totals !== null && totals >= mod.RECONSTRUCT_TOKEN_THRESHOLD) {
-              const rerouted = mod.queueReconstruct(ctx, {
-                root,
-                note: args.note as string | undefined,
-                dshSessionId,
-              })
-              return {
-                ok: true,
-                queued: rerouted.queued,
-                rerouted: 'reconstruct',
-                cumulativeTokens: rerouted.cumulative,
-                threshold: mod.RECONSTRUCT_TOKEN_THRESHOLD,
-                anchor: rerouted.anchor,
-                sessionMdPath: rerouted.sessionMdPath,
-                instruction:
-                  `Rebuild was rerouted to reconstruct: this session's cumulative usage is ${rerouted.cumulative} `
-                  + `≥ threshold ${mod.RECONSTRUCT_TOKEN_THRESHOLD}, and clearing in place would NOT bring it down. `
-                  + 'When this turn ends: a NEW dsh session is created, this cognitive trajectory is bound to it, '
-                  + 'the continue anchor is injected there, and the current session is archived. '
-                  + 'Resume from SESSION.md in the new conversation — do not keep working in this one.',
+              // owner 2026-12-23：1000m 交接遇未完成 subagent 不硬性重建（docs/reconstruct-subagent-guard-design.md）
+              subagentGuard = await hasRunningSubagentDescendants(ctx, dshSessionId)
+              if (subagentGuard.state === 'none') {
+                const rerouted = mod.queueReconstruct(ctx, {
+                  root,
+                  note: args.note as string | undefined,
+                  dshSessionId,
+                })
+                return {
+                  ok: true,
+                  queued: rerouted.queued,
+                  rerouted: 'reconstruct',
+                  cumulativeTokens: rerouted.cumulative,
+                  threshold: mod.RECONSTRUCT_TOKEN_THRESHOLD,
+                  anchor: rerouted.anchor,
+                  sessionMdPath: rerouted.sessionMdPath,
+                  instruction:
+                    `Rebuild was rerouted to reconstruct: this session's cumulative usage is ${rerouted.cumulative} `
+                    + `≥ threshold ${mod.RECONSTRUCT_TOKEN_THRESHOLD}, and clearing in place would NOT bring it down. `
+                    + 'When this turn ends: a NEW dsh session is created, this cognitive trajectory is bound to it, '
+                    + 'the continue anchor is injected there, and the current session is archived. '
+                    + 'Resume from SESSION.md in the new conversation — do not keep working in this one.',
+                }
               }
+              // running / unknown ⇒ 退回原地清空（不建新载体、不归档、不 cancel 子会话），并落守卫诊断
+              mod.writeReconstructGuardDiag(root, {
+                sessionId: dshSessionId,
+                state: subagentGuard.state,
+                cumulative: totals,
+                running: subagentGuard.running,
+                detail: subagentGuard.detail,
+              })
             }
           } catch {
             /* 路由判据异常 ⇒ fail-open 到 rebuild（见上方理由），绝不因此阻断调用 */
@@ -711,7 +725,11 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
              *    ⇒ 若将来要看"这条会话当前累计多少"，改用 `readTokenTotals` 现读，⛔ 别指望这个文件是仪表盘。
              * ⚠️ `isOk()` 判空是**必须**的：`finally` 在 import 失败时同样会跑，而那时 `mod` 仍是 null。
              */
-            if (mod !== null && typeof mod.writeReconstructDiagForRoute === 'function') {
+            if (
+              mod !== null
+              && typeof mod.writeReconstructDiagForRoute === 'function'
+              && (subagentGuard === null || subagentGuard.state === 'none')
+            ) {
               try {
                 mod.writeReconstructDiagForRoute(root, {
                   sessionId: dshSessionId,
@@ -739,9 +757,20 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
           queued: result.queued,
           anchor: result.anchor,
           sessionMdPath: result.sessionMdPath,
-          instruction: quiet
-            ? 'Queued idle quiet rebuild: when this turn ends, the same conversation will be cleared and injected with the idle anchor; the steer will ask you to read the trajectory progress and stay idle — do not continue work.'
-            : 'Queued clear-and-rebuild: when this turn ends, the same conversation will be cleared and injected with the "continue the work" anchor (fake-initial-turns protocol body included), then auto-continue — no manual input needed; resume from SESSION.md at that point.',
+          instruction: subagentGuard !== null && subagentGuard.state !== 'none'
+            ? (subagentGuard.state === 'running'
+              ? `Rebuild was NOT rerouted to reconstruct: ${subagentGuard.running.length} subagent(s) are still running `
+                + `under this session (${subagentGuard.running.join(', ')}) — archiving this session would cancel them. `
+                + 'So this turn only clears the conversation in place (the subagents keep running). '
+                + 'Cumulative usage is still over the reconstruct threshold; a later rebuild will reroute to '
+                + 'reconstruct once the subagents finish.'
+              : `Rebuild was NOT rerouted to reconstruct: could not determine whether subagents are still running `
+                + `(${subagentGuard.detail}) — ACC will not hard-reconstruct without knowing. `
+                + 'So this turn only clears the conversation in place. '
+                + 'Cumulative usage is still over the reconstruct threshold; a later rebuild will re-check.')
+            : quiet
+              ? 'Queued idle quiet rebuild: when this turn ends, the same conversation will be cleared and injected with the idle anchor; the steer will ask you to read the trajectory progress and stay idle — do not continue work.'
+              : 'Queued clear-and-rebuild: when this turn ends, the same conversation will be cleared and injected with the "continue the work" anchor (fake-initial-turns protocol body included), then auto-continue — no manual input needed; resume from SESSION.md at that point.',
         }
       }
       case 'archive': {

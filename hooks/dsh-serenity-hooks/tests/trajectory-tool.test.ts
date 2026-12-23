@@ -669,7 +669,11 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
      *  · **exec** 只带 agent.session（工具从其取 `session.id`）。
      * ⚠️ 两个是**不同的入参**：ctx 在构造期注入，exec 在调用期传入 —— 混成一个必然定位不到会话。
      */
-    function pair(id: string, totals: Record<string, number> | null): { ctx: never; exec: never } {
+    function pair(
+      id: string,
+      totals: Record<string, number> | null,
+      descendants: unknown[] = [],
+    ): { ctx: never; exec: never } {
       const session: Record<string, unknown> = { id, header: { id, cwd: ccc }, append: () => {} }
       // 🔴 **必须显式绑定**（`appendBound` ⇒ 写 `current.dsh_session_bind` 权威声明）。
       //    不绑 ⇒ `resolveSessionMdPath` 四个候选（内存激活 / [SESSION CONTEXT] 事件 /
@@ -677,13 +681,16 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
       //    而 v1.30.13（D4）起不再有「全局最新会话」兜底 ⇒ 靠目录存在**不可能**被解析到。
       appendBound(session, 'activate', { dirName: '2026-09-25--S900--alpha', mdPath: writeSession('2026-09-25--S900--alpha') })
       const ctx = {
-        get: (n: string) =>
-          n === 'sessionProjections' && totals !== null
-            ? {
-                snapshot: (_s: unknown, keys?: readonly string[]) =>
-                  !keys?.includes('tokenUsage') ? { values: {} } : { values: { tokenUsage: totals } },
-              }
-            : undefined,
+        get: (n: string) => {
+          if (n === 'subagents') return { listDescendants: async () => descendants }
+          if (n === 'sessionProjections' && totals !== null) {
+            return {
+              snapshot: (_s: unknown, keys?: readonly string[]) =>
+                !keys?.includes('tokenUsage') ? { values: {} } : { values: { tokenUsage: totals } },
+            }
+          }
+          return undefined
+        },
         sessions: { get: (want: string) => (want === id ? session : undefined) },
       }
       return { ctx: ctx as never, exec: { agent: { session } } as never }
@@ -715,6 +722,36 @@ describe('cognitive_trajectory：其余动作的守卫与纯读面', () => {
       expect(String(out.instruction)).toContain('would NOT bring it down')
       // 换载体不换轨迹：改道后仍指向**同一条** SESSION.md
       expect(String(out.sessionMdPath)).toBe(join(ccc, 'AGENT_SESSIONS', '2026-09-25--S900--alpha', 'SESSION.md'))
+    })
+
+    it('🔴 ≥1000M ＋ 有 running 后代 ⇒ **不硬性 reconstruct**：退回原地清空，回执说清原因', async () => {
+      const { ctx, exec } = pair('dsh-1', {
+        uncachedInputTokens: 10_000_000,
+        outputTokens: 500_000,
+        cacheReadTokens: 1_000_000_000,
+        cacheWriteTokens: 0,
+      }, [{ kind: 'child', id: 'sub-1', activity: 'running' }])
+      const out = (await toolWith(ctx).execute({ action: 'rebuild' }, exec)) as Record<string, unknown>
+      expect(out.rerouted).toBeUndefined()
+      expect(String(out.instruction)).toContain('NOT rerouted to reconstruct')
+      expect(String(out.instruction)).toContain('sub-1')
+      const diag = JSON.parse(readFileSync(join(ccc, 'AGENT_SESSIONS', '.reconstruct-diag.json'), 'utf-8'))
+      expect(diag.lastEvent).toBe('deferred-subagents')
+      expect(String(diag.detail)).toContain('sub-1')
+    })
+
+    it('🔴 ≥1000M ＋ 守卫判不明（unknown）⇒ 同样退回原地清空（fail-safe）', async () => {
+      const { ctx, exec } = pair('dsh-1', {
+        uncachedInputTokens: 10_000_000,
+        outputTokens: 500_000,
+        cacheReadTokens: 1_000_000_000,
+        cacheWriteTokens: 0,
+      }, [{ kind: 'diagnostic', id: 'sub-x', reason: 'unavailable' }])
+      const out = (await toolWith(ctx).execute({ action: 'rebuild' }, exec)) as Record<string, unknown>
+      expect(out.rerouted).toBeUndefined()
+      expect(String(out.instruction)).toContain('could not determine')
+      const diag = JSON.parse(readFileSync(join(ccc, 'AGENT_SESSIONS', '.reconstruct-diag.json'), 'utf-8'))
+      expect(diag.lastEvent).toBe('guard-unknown')
     })
 
     it('🔴 读不到 tokenUsage ⇒ **fail-open 到 rebuild**（不因判据缺失卡住会话）', async () => {
