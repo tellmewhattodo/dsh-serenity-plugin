@@ -204,8 +204,10 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     // ⚠️ 2026-11-01（v1.107.0，轨迹消息订阅）：新增 `trajectory subscriptions`
     //    ——它持有一张进程级内存表（会话 → 上一次观察到的 agent 状态，用于判 running→idle）
     //    ＋ 投递计数表 ⇒ **必须在拆卸时清**，否则同属"只增不清"病族。⇒ **5 → 6**。
+    // ⚠️ 2026-12-23（Sidecar，docs/sidecar-design.md）：新增 `Sidecar 常驻进程`
+    //    —— 进程级 Map（dirName → 子进程），dispose 必须 kill 全部子进程并清表。⇒ **6 → 7**。
     const labels = effect.mock.calls.map((c) => String(c[1]))
-    expect(labels).toHaveLength(6)
+    expect(labels).toHaveLength(7)
     expect(labels.join('|')).not.toContain('autopilot')
     expect(labels.join('|')).toContain('认知轨迹唤醒调度器')
     expect(labels.join('|')).toContain('self-started resources')
@@ -213,6 +215,7 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     expect(labels.join('|')).toContain('deepseek vision patch retry timer')
     expect(labels.join('|')).toContain('cro turn tracking')
     expect(labels.join('|')).toContain('trajectory subscriptions')
+    expect(labels.join('|')).toContain('Sidecar 常驻进程')
     // 退役回归钉：无人值守代理缝不得再被装配（删了就不要再悄悄回来）
     expect(labels.join('|')).not.toContain('unattended proxy')
     // 退避重试定时器不得再出现（回归钉：删了就不要再悄悄回来）

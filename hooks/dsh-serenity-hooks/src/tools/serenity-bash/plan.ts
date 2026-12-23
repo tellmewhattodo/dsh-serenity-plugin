@@ -9,6 +9,7 @@ import { SERENITY_BASH_COMMAND_NAMES, serenityBashUsage } from './registry.js'
 import { SLOT_ACTIONS } from '../../browser/actions.js'
 import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
 import { EMAIL_BRIDGE_ACTIONS } from '../../email/bridge.js'
+import { SIDECAR_ACTIONS } from '../sidecar.js'
 import { isAbsolute } from 'node:path'
 
 export interface SerenityCommandPlan {
@@ -191,6 +192,7 @@ function knownSubcommandsOf(command: string): readonly string[] | null {
     case 'browser': return SLOT_ACTIONS
     case 'im-bridge': return IM_BRIDGE_ACTIONS
     case 'email-bridge': return EMAIL_BRIDGE_ACTIONS
+    case 'sidecar': return SIDECAR_ACTIONS
     case 'admin':
       return [
         ...ADMIN_CONFIG_ACTIONS.map((a) => `config ${a}`),
@@ -918,6 +920,24 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       if (Array.isArray(attach)) for (const f of attach) if (typeof f === 'string') guardPaths.push(f)
       if (typeof saveAttachments === 'string') guardPaths.push(saveAttachments)
       return { ok: true, plan: { command: 'email-bridge', args: a, guardPaths, subcommand: action } }
+    }
+    case 'sidecar': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`sidecar: ${p}`)
+      const [action, ...extra] = p.positional
+      if (action === undefined) {
+        return invalid(`sidecar: usage: ${usageOf('sidecar')}`)
+      }
+      if (!(SIDECAR_ACTIONS as readonly string[]).includes(action)) {
+        return invalid(`sidecar: unknown action: ${action} (${SIDECAR_ACTIONS.join('|')})`)
+      }
+      if (action === 'status') {
+        if (extra.length > 0) return invalid('sidecar status: takes no positional arguments')
+        return { ok: true, plan: { command: 'sidecar', args: { action }, guardPaths: [], subcommand: action } }
+      }
+      const text = extra.join(' ').trim()
+      if (text === '') return invalid('sidecar send: usage: sidecar send "<text>"')
+      return { ok: true, plan: { command: 'sidecar', args: { action, text }, guardPaths: [], subcommand: action } }
     }
     default:
       return invalid(`unknown native command: ${command}`)

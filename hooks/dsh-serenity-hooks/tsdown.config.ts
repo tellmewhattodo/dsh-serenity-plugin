@@ -123,6 +123,8 @@ export default [
       'cro-lib': 'src/cro/lib.ts',
       // runner 入口：ACC spawn 它、把轨迹的判据文件当参数传进去
       'cro-runner': 'src/cro/rule-entry.ts',
+      // Sidecar runner 入口：ACC spawn 它、把轨迹的 sidecar.ts 当参数传进去
+      'sidecar-runner': 'src/sidecar/runner-entry.ts',
     },
     outDir: 'lib',
     format: ['esm'],

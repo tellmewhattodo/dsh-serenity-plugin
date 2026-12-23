@@ -1,7 +1,7 @@
 # Sidecar（机械边舱）— 轨迹常驻双向信道
 
 - 发起：owner 2026-12-23 原令「CRO 脚本目前是轮询执行，如果这个 CRO 不停止，是不是就能充当 websocket 客户端来和绑定的轨迹互动（轨迹可以发消息给 CRO，CRO 可以注入消息到轨迹），要求向前兼容」；`cro-service-ws-design.md` 方案 owner 有疑虑 ⇒ 另立新机制。
-- 裁决：owner 2026-12-23 定名 **Sidecar**，并「明确定义为机械的」。
+- 裁决：owner 2026-12-23 定名 **Sidecar**，并「明确定义为机械的」；同日确认 §8 默认（第 3 条改为缺省 wake-now：在跑 steer 插入、空闲立即起轮）。
 - 状态：**设计草案（未实现）**。取代 `cro-service-ws-design.md`（该稿作废，未实现，不留任何 WS 面）。
 - 相关代码：`src/cro/{core,runner,lib,log,turns}.ts`（对照面，逐字不变）· `src/wake/scheduler.ts`（投递面）· `src/kernel/injection.ts`（`deliver` / `makeInjection`）· `src/tools/serenity-bash/{registry,native,plan}.ts`（命令面）· `src/index.ts`（装配）· `tsdown.config.ts`（runner 产物）。
 
@@ -51,7 +51,7 @@ export default ({ channel }: { channel: SidecarChannel }) => {
 ```
 
 - `channel.inject({ text, reason?, delivery? })` = Sidecar → 轨迹；`channel.onMessage(handler)` = 轨迹 → Sidecar。
-- `delivery` 缺省 `next-turn`（= CRO 现状）；可选 `wake-now`（同 IM 入站语义：活会话 steer，冷会话 followup）。
+- `delivery` 缺省 **`wake-now`**（owner 2026-12-23：在跑 ⇒ steer 插入当前轮；空闲 ⇒ followup 立即起轮；steer 失败退回 followup）；可选 `next-turn`（排队）。
 
 ## 2 进程模型（ACC 侧 `src/sidecar/`）
 
@@ -75,10 +75,10 @@ export default ({ channel }: { channel: SidecarChannel }) => {
 | ACC → Sidecar | `{ v:1, type:'hello', dirName, cccRoot, accVersion }` | 子进程起来后第一帧 |
 | ACC → Sidecar | `{ v:1, type:'message', id, text, ts }` | 轨迹发来的一条消息（来自 `sidecar send`） |
 | ACC → Sidecar | `{ v:1, type:'ack', id, ok, how?, detail? }` | 注入结果回执（`how`: steer / followup / none） |
-| Sidecar → ACC | `{ v:1, type:'inject', id, text, reason?, delivery? }` | 注入到绑定轨迹；`delivery` 缺省 `next-turn`，允许 `wake-now` |
+| Sidecar → ACC | `{ v:1, type:'inject', id, text, reason?, delivery? }` | 注入到绑定轨迹；`delivery` 缺省 `wake-now`（在跑 steer / 空闲起轮），可选 `next-turn` |
 | Sidecar → ACC | `{ v:1, type:'note', text }` | 一行日志 |
 
-- **注入映射**：`inject` → `deliver(makeInjection({ origin:'acc', form:'notice', summary:`Sidecar 注入（${dirName}）`, text, delivery }))`。`text` 非空必填；`wake:true` 语汇不借用（Sidecar 不是判据，只送消息）。`ok:false` 只回 `ack`，不抛。
+- **注入映射**：`inject` → `deliverSidecarInjection` → `makeInjection({ origin:'acc', form:'notice', summary:`Sidecar 消息（${dirName}）`, text: buildSidecarInjectText(...), delivery })`；正文带 `[Sidecar]` 标记（与真人发言/到点唤醒/CRO 唤起可辨）。`text` 非空必填；`wake:true` 语汇不借用（Sidecar 不是判据，只送消息）。`ok:false` 只回 `ack`，不抛。
 - **去重**：以 `id` 为键，ACC 内存表 + 短 TTL（5 分钟、有界）。重复 id ⇒ 直接回 ack，不重复投递。
 - **日志**：`<轨迹目录>/sidecar-log.log`，纯文本 tab 分隔（时间 / 结果 ok|fail|not-ready / 方式 / 理由 / 文本摘要），2 日窗、写入时裁剪、原子写（照 `cro/log.ts` 形态）；写日志失败绝不影响投递。
 
@@ -120,13 +120,13 @@ export default ({ channel }: { channel: SidecarChannel }) => {
 - **让 CRO 直接调宿主 /api/session 接口注入**：绕过 ACC 投递面、门禁与日志；CRO 没有合法 Peer 身份 ⇒ 否。
 - **文件信箱（inbox/outbox 目录轮询）**：延迟、竞态、清理都要另造；常驻进程 + 管道更直接 ⇒ 否（留作无子进程场景的备选）。
 
-## 8 待 owner 确认（默认已取，不阻塞开工）
+## 8 owner 已确认（2026-12-23）
 
-1. 文件名 `sidecar.ts`（默认）；CCC 程序形态 = `export default ({ channel }) => …`。
-2. 命令名 `sidecar status | sidecar send <text>`（默认）。
-3. `inject` 默认投递 `next-turn`，可选 `wake-now`（默认）。
-4. 无连接时 `sidecar send` 直接报错 `SIDECAR_NOT_CONNECTED`，不排队（默认）。
-5. 机器绑定沿用 `resolveCroHostBinding`（`cro.host` / `cro-host-binding`）；**不沿用 `croEnabled`**（默认，见 §2）。
+1. 文件名 `sidecar.ts`；CCC 程序形态 = `export default ({ channel }) => …`。（同意）
+2. 命令名 `sidecar status | sidecar send <text>`。（同意）
+3. `inject` 缺省 **`wake-now`** —— 在跑 steer 插入当前轮，空闲就立即起轮（followup）；可选 `next-turn`（排队）。（owner 改：原建议缺省 next-turn）
+4. 无连接时 `sidecar send` 直接报错 `SIDECAR_NOT_CONNECTED`，不排队。（同意）
+5. 机器绑定沿用 `resolveCroHostBinding`（`cro.host` / `cro-host-binding`）；**不沿用 `croEnabled`**。（同意）
 
 ## 9 验收判据（草案）
 

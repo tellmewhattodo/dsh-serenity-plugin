@@ -43,6 +43,11 @@ import type { NoticeKind } from '../cro/failure-notice.js'
 import { listRunningSessionIds, runningCarriersOf, runningSessionIdsWithHostStatus } from '../cro/turns.js'
 import { appendCroWakeLog } from '../cro/log.js'
 import {
+  reconcileSidecars,
+  type SidecarInjectInput,
+  type SidecarInjectResult,
+} from '../sidecar/manager.js'
+import {
   buildContinueText,
   buildSubagentContinueText,
   createResumeOne,
@@ -1065,6 +1070,124 @@ async function deliverCroWake(
 }
 
 /**
+ * Sidecar 注入的正文（与 CRO 唤起、到点唤醒三种来源各自可辨）。
+ *
+ * 🔴 保留 `[Sidecar]` 标记：与「真人发言」「到点唤醒」「CRO 唤起」区分开，
+ * 否则目标会把注入当成用户直说（同 `buildCroWakeText` 的标记理由）。
+ */
+export function buildSidecarInjectText(dirName: string, text: string, reason: string | null): string {
+  void dirName
+  return [
+    `[Sidecar] 本轨迹的 Sidecar 程序发来一条消息。当前时间：${localHuman()}（当地时区）。`,
+    '',
+    `理由：${reason ?? '（未提供）'}`,
+    '',
+    text,
+  ].join('\n')
+}
+
+/**
+ * 投递一条 Sidecar 注入（owner 2026-12-23 裁：缺省 wake-now —— 在跑 steer 插入当前轮，
+ * 空闲 followup 立即起轮；`next-turn` 则排队）。
+ *
+ * 复用 {@link acquireWakeAgent}（live 优先 → 冷载入）这一条取人通路；与 CRO 的 `next-turn`
+ * 固定口径不同，本路径按 `agent.status` 分流（与 `send-now` 同一判据）：
+ *   · 空闲 ⇒ followup（宿主同步置 running ⇒ 立即起轮）
+ *   · 在跑 ⇒ steer（当场插入当前轮）
+ *   · steer 抛错 ⇒ 退回 followup（宁可排队，不可静默丢消息）
+ * `notice:true`（Sidecar 连续早退的机械通知）原样发送正文，不套 `[Sidecar]` 消息模板。
+ */
+export async function deliverSidecarInjection(
+  ctx: unknown,
+  input: SidecarInjectInput,
+): Promise<SidecarInjectResult> {
+  let acquired: Awaited<ReturnType<typeof acquireWakeAgent>>
+  try {
+    acquired = await acquireWakeAgent(ctx, input.root, input.dirName)
+  } catch (err) {
+    return { ok: false, detail: `Sidecar 投递取人失败：${String((err as Error)?.message ?? err)}` }
+  }
+  if ('error' in acquired) return { ok: false, detail: acquired.error, notReady: acquired.notReady === true }
+  const text =
+    input.notice === true
+      ? input.text
+      : buildSidecarInjectText(input.dirName, input.text, input.reason)
+  const summary =
+    input.notice === true ? `Sidecar 待修（${input.dirName}）` : `Sidecar 消息（${input.dirName}）`
+  const make = (): UserMessage =>
+    toMessage(
+      makeInjection({
+        origin: 'acc',
+        form: 'notice',
+        summary,
+        text,
+        delivery: input.delivery,
+      }),
+    )
+  const agent = acquired.agent as Agent & {
+    status?: string
+    steer?: (msg: UserMessage) => void
+    followup?: (msg: UserMessage) => void
+  }
+  if (input.delivery === 'next-turn') {
+    try {
+      if (typeof agent.followup !== 'function') {
+        return { ok: false, detail: `投递失败（${acquired.how}）：目标没有 followup 方法` }
+      }
+      agent.followup(make())
+      return { ok: true, how: 'followup', detail: `已投递（${acquired.how}；next-turn ⇒ followup）` }
+    } catch (err) {
+      return { ok: false, detail: `投递失败（${acquired.how}）: ${String((err as Error)?.message ?? err)}` }
+    }
+  }
+  if (agent.status === 'idle') {
+    try {
+      if (typeof agent.followup !== 'function') {
+        return { ok: false, detail: `投递失败（${acquired.how}）：目标空闲但无 followup 方法` }
+      }
+      agent.followup(make())
+      return { ok: true, how: 'followup', detail: `已即时投递（${acquired.how}；目标空闲 ⇒ followup 立即起轮）` }
+    } catch (err) {
+      return { ok: false, detail: `投递失败（${acquired.how}）: ${String((err as Error)?.message ?? err)}` }
+    }
+  }
+  try {
+    if (typeof agent.steer !== 'function') throw new Error('目标没有 steer 方法')
+    agent.steer(make())
+    return { ok: true, how: 'steer', detail: `已即时注入（${acquired.how}；目标在跑 ⇒ steer 当场插入）` }
+  } catch (err) {
+    try {
+      if (typeof agent.followup !== 'function') throw err
+      agent.followup(make())
+      return {
+        ok: true,
+        how: 'followup',
+        detail: `已投递（${acquired.how}；steer 不可用 ⇒ 退回 followup）: ${String((err as Error)?.message ?? err)}`,
+      }
+    } catch (err2) {
+      return {
+        ok: false,
+        detail:
+          `投递失败（${acquired.how}）：steer 与 followup 均失败: ` +
+          `${String((err as Error)?.message ?? err)} / ${String((err2 as Error)?.message ?? err2)}`,
+      }
+    }
+  }
+}
+
+/**
+ * Sidecar 阶段（每 tick 一次）：对账常驻子进程（启动 / 停止 / 文件变化重启）。
+ * 机械旁路容忍：整体 try/catch，失败只记一行 tick 日志。
+ */
+async function runSidecarPhase(ctx: unknown, root: string, log: string[]): Promise<void> {
+  try {
+    await reconcileSidecars(root, (input) => deliverSidecarInjection(ctx, input), log)
+  } catch (err) {
+    log.push(`· ${root}: Sidecar 阶段整体失败（已忽略，不影响既有链路）：${String((err as Error)?.message ?? err)}`)
+  }
+}
+
+/**
  * CRO 阶段**受控并发**上限（2026-11-02 owner 令「整体节律 60 秒」的准入条件）。
  *
  * 🔴 为什么必须并发：CRO 每条 **spawn 一个子进程**，单条硬超时 60s（`cro/core.ts:68`）。
@@ -1373,6 +1496,7 @@ async function runWakeTick(ctx: unknown): Promise<string[]> {
       // 🔴 注册表读坏**不连带停掉 CRO**（两者是**并列**的唤起来源，设计 §6.2）：
       //   以空表（= "无在办条目"）继续 CRO 阶段，否则一个坏 JSON 会让 CRO 也一起静默。
       await runCroPhase(ctx, root, [], log)
+      await runSidecarPhase(ctx, root, log)
       await runQuietRebuildPhase(ctx, root, log, new Set())
       continue
     }
@@ -1410,6 +1534,8 @@ async function runWakeTick(ctx: unknown): Promise<string[]> {
     }
     // CRO 阶段（设计 §6.1：执行者 = 本调度器）：既有投递**之后**（见 `runCroPhase` 的排序理由）
     await runCroPhase(ctx, root, registry.entries, log)
+    // Sidecar 阶段（docs/sidecar-design.md）：常驻子进程的机械对账（启动 / 停止 / 变化重启）
+    await runSidecarPhase(ctx, root, log)
     // 🔴 A104-C′：容器级中断兜底（**在所有轨迹级唤起来源之后**跑）
     //    —— 这样"某条轨迹已经叫过并恢复了"的会话，在扫描时已带 `turn/start` ⇒ 天然不重复。
     const safetyInjected = await runInterruptedSafetyNet(ctx, root, log)

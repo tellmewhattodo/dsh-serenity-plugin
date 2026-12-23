@@ -45,6 +45,8 @@ import { registerRebuildTurnHook } from './trajectory/rebuild.js'
 import { registerReconstructTurnHook } from './trajectory/reconstruct.js'
 import { migrateLegacyLocalstore, globalConfigPath } from './kernel/config.js'
 import { registerWakeScheduler } from './wake/scheduler.js'
+import { disposeSidecars } from './sidecar/manager.js'
+import { registerDisposer } from './host/effect.js'
 import { registerCroTurnTracking } from './cro/turns.js'
 import { registerTrajectorySubscriptions, defaultSubscriptionDeps } from './trajectory/subscriptions.js'
 import { registerWeixinBridge } from './im/bridge.js'
@@ -616,6 +618,8 @@ export function apply(ctx: Context, config: Config): void {
   // 永不因闸跳过；tick 内**另一层**总闸是 CRO 阶段的 `croEnabled`（只停 CRO，**不影响**本注册表
   // 投递）。这是 ACC 唯一的轨迹调度机制。
   registerWakeScheduler(ctx)
+  // Sidecar 常驻子进程（docs/sidecar-design.md）：插件的装卸点统一收口 —— dispose 时全部 kill
+  registerDisposer(ctx, 'Sidecar 常驻进程', () => disposeSidecars())
   // 🆕 v1.107.0 轨迹消息订阅（owner 2026-11-01 令）：观察者盯一组轨迹，
   // **任一成员「一轮结束」就通知观察者**。⚠️ 它是**通知不是控制** —— 不带"它做了什么"，
   // 也不赋予指挥权。判据复用 `agent/status` running→idle（D244 已定死：turn-stopping 不是轮结束），
