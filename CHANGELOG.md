@@ -14,6 +14,26 @@
 
 ---
 
+## v1.166.1 — 2026-12-23（**系统提示词「核心工具」块＋quiet rebuild 空闲窗口 27→10 分钟与 `--quiet` 判据收回 ACC＋`container_git` 选择性提交/预览/受管合并（advanced-ccc-git 收归 ACC 原生）＋ACC 级邮箱客户端 `email-bridge` 与面板全局账号配置＋IM/邮箱路由改走轨迹目录绑定文件 `im-account`/`email-account`＋QQ `im-bridge` Markdown 友好化＋宿主 goal 自动续与重建重提＋IM 渠道文本形态分流＋左侧轨迹栏铭牌圆角与档号章点击复制**）
+
+> **一句话**：owner 2026-12-21~23 多条令合并入版 —— 「核心工具的使用说明还是要在系统提示词有个块」「27 分钟对 opencode 太久了，调到 10 分钟左右」「转给 S142 增强下 ACC 能力（advanced-ccc-git）」「ACC 级邮箱客户端」「全局账号直接在面板配置」「IM/邮箱路由走轨迹目录绑定文件」「QQ 发送优化」「轨迹异常自动恢复遇 goal 自动继续／1000m 重建到新会话重提 goal」「左侧轨迹栏铭牌／加个圆角／档号章点击复制」「微信不支持 Markdown、QQ 支持 ⇒ 按渠道呈现不同形态」；「这个版本已经很稳定了；发布个正式版吧」。
+
+- **系统提示词「核心工具」块**（`src/tools/serenity-bash/registry.ts` `coreToolsPromptBlock`）：标题 `=== Serenity Core Tools ===`，由注册表派生全部命令的 `usage — summary` 一行＋调用约定；取代旧的 `Absorbed commands` 块（`seams/system-prompt.ts` 主/子代理两处）；补全 `trajectory`（含 `send-now --target`/`send-later --at`）、`admin`、`container_git`、`msm` usage；`plan.ts` 用法报错改读注册表。同批同步点异步化：IM 附件读、联系人日志扫描、browser 域技能/扩展清单。
+- **quiet rebuild 窗口 27→10 分钟**（`src/surface/settings.ts` `QUIET_REBUILD_IDLE_MINUTES`）：面板/注释/msm 文案同步 `空闲 ≥ 10 分钟`；依据 = 今日账本 token/请求缓存命中在 20-30m 仍 86%/90%，30-60m 掉到 26%/85%（27m 紧贴失效墙）。
+- **quiet rebuild 判据收回 ACC（删除模型可见 `--quiet`）**（新 `src/trajectory/quiet-intent.ts`）：空闲调度器注入成功即 arm(sessionId)，只对下一次 `trajectory rebuild` 一次性生效（turn-stopping 未消费即清、TTL 10 分钟）；主动调用的 rebuild 永远续工、不再被模型自加 `--quiet` 误标为 idle；`trajectory rebuild --quiet` 报 unsupported option。
+- **`container_git` 收归 ACC 原生**（新 `src/tools/git/{run,remote,porcelain,selective,gates,hook,managed,merge}.ts`；容器侧 `advanced-ccc-git` 三项能力）：`commit --files <list>`（`check-ignore` 分流 addable/ignored、路径逃逸 exit 3、空提交拒绝＋`--allow-empty`、`--force-ignored`、pom 版本行闸、`serenity.json containerGit.preCommitHook` warn-only 挂接、默认随后 push/`--no-push` 关）；`preview --files` 只读预览；`merge [--source] [--pick file:ours|theirs] [--dry-run] [--no-managed-fix] [--json]`（受管 `mech-registry.json` 冲突按 name JSON 并集＋自检＋落 `acc-managed-recover/`，M-C 双侧改动告警）；未知 flag 与 `--worktree` 拒绝、`--json` 结构化输出。
+- **ACC 级邮箱客户端 `email-bridge`**（`src/email/{types,accounts,mime,oauth2,imap,smtp,state,route,hook,marker,bridge,poller,inbound}.ts`、`src/tools/email-docs.ts`）：标准 IMAP/SMTP、MIME/RFC2047、每账号 poller＋UIDVALIDITY/UID 游标（投递成功才推进、去重后置、自回环过滤）、机器级订阅优先→CCC 路由特异度打分、冲突/目标缺失响亮报错；`email-bridge` 为 `serenity_bash` 原生命令（send/list/read/search/folders/status/contacts，仅 email 接线轨迹可运行）；`/serenity/email` 面板 + `EmailBridgeEditor`；ACC 全局 `email` 配置 schema 与手册 `email-docs`。
+- **面板配置 ACC 全局邮箱账号**（`src/client/EmailAccountsEditor.tsx`、`email-accounts-model.ts`、`email/config-types.ts`）：设置面板「全局设置 → 邮箱桥（ACC 全局）」可增删改账号（password/oauth2 认证、草稿校验、`.volatile()` 写回 plugin Config）；CCC 区改名「邮箱桥（本 CCC）」。
+- **IM/邮箱路由 = 轨迹目录绑定文件**（新 `src/trajectory/account-binding.ts`；owner 令「文件即配置」）：轨迹目录下 `im-account` / `email-account` 单行账号 id（`#` 注释/空行可跳），账号↔轨迹 1:1；绑定优先、旧 `im.routes`/`email.subscriptions`/`email.routes` 向前兼容；多轨迹绑同一账号 ⇒ 冲突响亮不投递；接线判据（`isImWiredTrajectory` / `isEmailWiredTrajectory`）、status/contacts/`GET /serenity/weixin` 同源；两面板删除路由表编辑器（改只读绑定列表）。
+- **QQ `im-bridge` Markdown 友好化**（新 `src/im/qq-markdown.ts`、`src/tools/im-bridge.ts`）：`normalizeQqMarkdown` 自动补列表前空行/嵌套 4 空格缩进/围栏保护；平台判无效 Markdown（40034011 / 50055）时抛 `INVALID_MARKDOWN` 并附规则摘要（不再静默回落纯文本）；新增 `--text-file <CCC 内路径>`（与 `--text` 互斥、走路径守卫）与 `--plain`。
+- **IM 渠道文本形态分流**（新 `src/im/text-form.ts`、`src/im/ilink.ts` `weixinOutboundText`）：回复形态提示按渠道给出——WeChat 单行纯文本无 Markdown 无换行（出站换行压成空格）、QQ 支持 Markdown＋换行；`im-bridge` 说明/手册同步。
+- **宿主 goal 自动续与重建重提**（新 `src/trajectory/goal-continuity.ts`、`src/wake/scheduler.ts`、`src/trajectory/reconstruct.ts`、`src/host/contract.ts`）：中断兜底续跑成功后对 active+disarmed+有余轮的 goal 调 `ctx.goals.resume` 重新武装（paused/blocked/complete/armed/exhausted 不动，写日志行）；reconstruct 队列把旧会话 active goal 的 objective 原文＋max_goal_rounds 插进新会话锚点（首轮 `create_goal`）；`goals` 登记 lazy/optional 契约；`docs/host-goal-continuity.md`。
+- **左侧轨迹栏铭牌＋圆角＋档号章点击复制**（`src/client/workspace/rows/Rows.tsx`、`Rows.module.css`）：轨迹行显式 `.trajectoryRow` 铭牌（细框、浅底、档号章、hover 提框、选中反白、archived 降边界），圆角取宿主 `--dsw-radius-md` 12px；新 `TrajectoryCodeBadge`（button，点击 `stopPropagation` 不打开会话 → `copyTextToClipboard(code)` → 约 1 秒「已复制」反馈，`CODE_COPY_FEEDBACK_MS`）。
+- **guide 面同步**（`src/tools/im-docs.ts`、`src/tools/email-docs.ts`、`src/tools/msm/service.ts`、README 中英、维护 skill）：IM/邮箱手册与拒绝文案统一绑定文件优先；`trajectory-constraint` 注册面、msm catalog、config §6、README §4.5/§4.7/§4.8 等 9 处过期点。
+- **测试**：全量 **320 files / 4870 tests** 绿；各批变异靶（quiet-intent 三靶、goal-continuity 三靶、account-binding 两靶、email-bridge 三靶、container_git 三靶、QQ markdown 两靶、text-form 两靶、铭牌/复制四靶等）均精确红并还原。门禁读数与真机验收见 S142 LOG。
+
+---
+
 ## v1.166.0 — 2026-12-21（**`serenity_bash` 收编宿主只读工具与 im-bridge 为原生命令（`read`/`grep`/`read_image`/`web_fetch`/`glob`/`web_search`/`im-bridge`，注册面只剩 `serenity_bash`）＋多命令逐条失败互不影响＋`grep`/`ls`/`find`/`test` 对齐原生用法＋全链路异步化消除事件循环阻塞＋按 owner 裁 B 删除原生 `git` 只留 `container_git`＋工具卡折叠摘要/逐条折叠/终端图标/命令名标签**）
 
 > **一句话**：owner 2026-12-21 多条令合并入版 —— 「你讲的能收的我们都收，做一版验证试用」「prompt 不能省」；「多 commands，单个失败了应该只单个失败，不能影响整体执行」；「glob web_search 这种只读的也收进来呗」；「commands 改回 JSON 数组；换行字符串让 LLM 并行积极性下降」；「重写 GUI 里 serenity_bash 工具调用的显示，让用户明确看明白调用了啥返回了啥」「外层标题行图标或亮色」「分别各自折叠」「不展开的时候只显示首行，并行是否也能显示，相当于是个 summary」「首个命令高亮」「配色和字体小优化，可试 tag/图标/颜色」；「grep 等命令要尽量和原生 bash 一致」「git 也优化，但我们的 git 不是干这个的，可更名 container_git」「修正异步阻塞，不能卡住整个 dsh」；「原生 git 是否越过很多边界」→「B，删掉吧，边界比较重要」；「满意了，发一个正式版本吧」。
@@ -7101,6 +7121,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.1 | 2026-12-23 | **系统提示词核心工具块＋quiet rebuild 窗口 27→10 分钟与 `--quiet` 判据收回 ACC＋`container_git` 选择性提交/预览/受管合并＋ACC 级邮箱 `email-bridge` 与面板全局账号＋IM/邮箱账号绑定文件 `im-account`/`email-account`＋QQ `im-bridge` Markdown 友好化＋宿主 goal 自动续与重建重提＋IM 渠道文本形态分流＋左侧轨迹栏铭牌圆角与档号章点击复制；test **4870**。门禁见正文条目 |
 | v1.166.0 | 2026-12-21 | **`serenity_bash` 收编宿主只读工具与 im-bridge 为原生命令（注册面只剩 `serenity_bash`）＋多命令逐条失败互不影响＋`grep`/`ls`/`find`/`test` 对齐原生用法＋全链路异步化＋按 owner 裁 B 删除原生 `git` 只留 `container_git`＋工具卡折叠摘要/逐条折叠/终端图标/命令名 pill；test **4661**。门禁见正文条目 |
 | v1.165.1 | 2026-12-20 | **QQ 出站原生 Markdown（`msg_type=2`，被平台拒绝回落纯文本）＋IM 出站提示标记去微信化（`[serenity:im-manual-output]`）＋轨迹详情支持查看 PROMPT.md 并补足详情（`GET /serenity/trajectory-detail`）＋重启自动恢复覆盖 subagent（树根 `subagents.sendMessage`）；test **4566**。门禁见正文条目 |
 | v1.165.0 | 2026-12-19 | **A156 轨迹空闲 quiet rebuild（按 CCC 可配阈值/开关；冷会话纳入；每拍 1 条；跳过已归档/缺 SESSION.md）＋设置面板按作用域重排（CRO→全局调度器、超限重建→交接式会话重建）与 EAP 文案重做＋IM 桥新增 QQ 渠道（官方 QQ Bot SDK，飞书渠道移除）＋QQ 使用说明与新建 IM 桥集成轨迹配方＋全仓旧 MSM 调用提示清理；test **4541**。门禁见正文条目 |
