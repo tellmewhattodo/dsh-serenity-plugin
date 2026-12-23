@@ -1,0 +1,219 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { makeTempCcc, type TempDir } from '../../helpers/temp-dir.js'
+import { runGrep } from '../../../src/tools/serenity-bash/grep-command.js'
+import { grepOneFileJs } from '../../../src/tools/serenity-bash/grep-js.js'
+import { resolveRipgrepPath } from '../../../src/tools/serenity-bash/grep-rg.js'
+import { GREP_LINE_MAX, clipGrepLine } from '../../../src/tools/serenity-bash/grep-types.js'
+
+let tc: TempDir
+let root: string
+
+beforeEach(() => {
+  tc = makeTempCcc('grep-engine-', 'home-serenity\n')
+  root = tc.path
+  tc.write('docs/a.ts', 'const alpha = 1\nconst Beta = 2\n')
+  tc.write('docs/b.md', 'alpha in md\n')
+  tc.write('docs/nomatch.txt', 'nothing here\n')
+  tc.write('docs/lines.txt', 'one\nalpha two\nthree alpha four\nfive alpha six\nend\n')
+  tc.write('docs/crlf.txt', 'alpha one\r\nbeta\r\n')
+  tc.write('docs/uni.txt', '中文 alpha\n')
+  tc.write('docs/fixed.txt', 'a.b here\naxb here\n')
+  tc.write('docs/with space.txt', 'alpha spaced\n')
+  tc.write('docs/dash.txt', '-alpha leading dash\n')
+  tc.write('docs/long.txt', `${'x'.repeat(GREP_LINE_MAX + 50)} alpha tail\n`)
+  tc.write('docs/skip/x.ts', 'alpha skip dir\n')
+  tc.write('node_modules/x.ts', 'alpha dep\n')
+  tc.write('.git/HEAD', 'ref: alpha\n')
+  tc.write('docs/.hidden/h.ts', 'alpha hidden\n')
+  writeFileSync(join(root, 'docs', 'bin.dat'), Buffer.from('alpha\u0000binary', 'utf-8'))
+})
+afterEach(() => {
+  tc.cleanup()
+})
+
+function env(extra: Record<string, unknown> = {}) {
+  return { root, exec: {}, ctx: {}, ...extra } as never
+}
+
+const rgPath = existsSync('/usr/bin/rg') ? '/usr/bin/rg' : null
+
+const cases: Array<[string, Record<string, unknown>]> = [
+  ['basic dir', { pattern: 'alpha', path: 'docs' }],
+  ['root', { pattern: 'alpha' }],
+  ['all', { pattern: 'alpha', path: 'docs', all: true }],
+  ['include', { pattern: 'alpha', path: 'docs', include: '*.ts' }],
+  ['exclude', { pattern: 'alpha', path: 'docs', exclude: ['b.md'] }],
+  ['excludeDir', { pattern: 'alpha', path: 'docs', excludeDir: ['skip'] }],
+  ['ignore case', { pattern: 'ALPHA', path: 'docs', ignoreCase: true }],
+  ['invert', { pattern: 'alpha', path: 'docs/lines.txt', invertMatch: true }],
+  ['count file', { pattern: 'alpha', path: 'docs/lines.txt', count: true }],
+  ['count dir', { pattern: 'alpha', path: 'docs', count: true }],
+  ['count noFilename', { pattern: 'alpha', path: 'docs', count: true, noFilename: true }],
+  ['filesWith', { pattern: 'Beta', path: 'docs', filesWithMatches: true }],
+  ['filesWithout', { pattern: 'Beta', path: 'docs', filesWithoutMatch: true }],
+  ['onlyMatching', { pattern: 'al\\w+', path: 'docs/lines.txt', onlyMatching: true }],
+  ['word', { pattern: 'alph', path: 'docs/lines.txt', word: true }],
+  ['lineRegexp', { pattern: 'one', path: 'docs/lines.txt', lineRegexp: true }],
+  ['multi patterns', { patterns: ['one', 'five'], path: 'docs/lines.txt' }],
+  ['maxCount', { pattern: 'alpha', path: 'docs/lines.txt', maxCount: 1 }],
+  ['context', { pattern: 'five', path: 'docs/lines.txt', beforeContext: 1, afterContext: 1 }],
+  ['context + count', { pattern: 'alpha', path: 'docs/lines.txt', beforeContext: 1, afterContext: 1, count: true }],
+  ['noFilename', { pattern: 'alpha', path: 'docs/lines.txt', noFilename: true }],
+  ['quiet hit', { pattern: 'alpha', path: 'docs/lines.txt', quiet: true }],
+  ['quiet miss', { pattern: 'zzz', path: 'docs', quiet: true }],
+  ['max', { pattern: 'alpha', path: 'docs', max: 1 }],
+  ['fixed', { pattern: 'a.b', path: 'docs/fixed.txt', fixed: true }],
+  ['binary skipped', { pattern: 'alpha', path: 'docs/bin.dat' }],
+  ['binary text', { pattern: 'alpha', path: 'docs', text: true }],
+  ['crlf', { pattern: 'one$', path: 'docs/crlf.txt' }],
+  ['unicode', { pattern: 'alpha', path: 'docs/uni.txt', onlyMatching: true }],
+  ['multi paths', { pattern: 'alpha', paths: ['docs/a.ts', 'docs/b.md'] }],
+  ['context ignored by onlyMatching', { pattern: 'alpha', path: 'docs/lines.txt', onlyMatching: true, beforeContext: 1 }],
+  ['invert + onlyMatching', { pattern: 'alpha', path: 'docs/lines.txt', invertMatch: true, onlyMatching: true }],
+  ['empty-capable pattern', { pattern: 'x*', path: 'docs/lines.txt' }],
+  ['lookahead', { pattern: 'a(?=lpha)', path: 'docs/lines.txt' }],
+  ['binaryFiles binary', { pattern: 'alpha', path: 'docs', binaryFiles: 'binary' }],
+  ['maxCount 0', { pattern: 'alpha', path: 'docs/lines.txt', maxCount: 0 }],
+  ['filesWithout bad glob fallback', { pattern: 'alpha', path: 'docs', include: '[ab].ts' }],
+  ['invert + count', { pattern: 'alpha', path: 'docs/lines.txt', invertMatch: true, count: true }],
+  ['invert + filesWith', { pattern: 'alpha', path: 'docs', invertMatch: true, filesWithMatches: true }],
+  ['invert + filesWithout', { pattern: 'alpha', path: 'docs', invertMatch: true, filesWithoutMatch: true }],
+  ['maxCount + context', { pattern: 'alpha', path: 'docs/lines.txt', maxCount: 1, beforeContext: 1, afterContext: 1 }],
+  ['word + fixed multi', { patterns: ['alpha', 'a.b'], path: 'docs', word: true, fixed: true }],
+  ['excludeDir wildcard', { pattern: 'alpha', path: 'docs', excludeDir: ['sk?p'] }],
+  ['include wildcard', { pattern: 'alpha', path: 'docs', include: '?i*.txt' }],
+  ['leading dash pattern', { pattern: '-alpha', path: 'docs/dash.txt' }],
+  ['explicit file + include mismatch', { pattern: 'alpha', path: 'docs/a.ts', include: '*.md' }],
+  ['explicit file + exclude match', { pattern: 'alpha', path: 'docs/a.ts', exclude: ['a.ts'] }],
+  ['space path', { pattern: 'alpha', path: 'docs/with space.txt' }],
+  ['word pattern unicode', { pattern: '\\w+', path: 'docs/uni.txt', onlyMatching: true }],
+  ['context noFilename', { pattern: 'five', path: 'docs/lines.txt', beforeContext: 1, afterContext: 1, noFilename: true }],
+  ['onlyMatching multiple per line', { pattern: 'a', path: 'docs/lines.txt', onlyMatching: true }],
+  ['filesWithout + include', { pattern: 'alpha', path: 'docs', filesWithoutMatch: true, include: '*.txt' }],
+  ['maxCount + onlyMatching', { pattern: 'a', path: 'docs/lines.txt', maxCount: 2, onlyMatching: true }],
+  ['maxCount + count', { pattern: 'alpha', path: 'docs/lines.txt', maxCount: 1, count: true }],
+  ['long line clipped', { pattern: 'alpha', path: 'docs/long.txt' }],
+  ['long line onlyMatching', { pattern: 'alpha', path: 'docs/long.txt', onlyMatching: true }],
+]
+
+describe.skipIf(rgPath === null)('grep ripgrep 引擎与 JS 扫描器逐字一致', () => {
+  for (const [name, args] of cases) {
+    it(name, async () => {
+      const viaRg = await runGrep(args, env(), { rgPath: rgPath! })
+      const viaJs = await runGrep(args, env(), { rgPath: null })
+      expect(viaRg).toEqual(viaJs)
+    })
+  }
+})
+
+describe('grep 回退路径', () => {
+  it('JS 单文件实现与 clipGrepLine：超过行上限截断并以省略号收尾', async () => {
+    const outcome = await grepOneFileJs(join(root, 'docs', 'lines.txt'), 'docs/lines.txt', {
+      patterns: ['alpha'], ignoreCase: false, fixed: false, word: false, lineRegexp: false,
+      invert: false, count: false, filesWithMatches: false, filesWithoutMatch: false,
+      onlyMatching: false, quiet: false, noFilename: false, maxCount: undefined,
+      before: 0, after: 0, max: 200, text: false, binaryFiles: 'without-match', all: false,
+      noMessages: false, includeRaw: [], excludeRaw: [], excludeDirRaw: [],
+      include: [], exclude: [], excludeDir: [],
+      testRegex: /alpha/, matchRegex: /alpha/g,
+    })
+    expect(outcome.matched).toBe(true)
+    expect(outcome.lines.length).toBe(3)
+    expect(clipGrepLine('a'.repeat(GREP_LINE_MAX))).toBe('a'.repeat(GREP_LINE_MAX))
+    expect(clipGrepLine('a'.repeat(GREP_LINE_MAX + 1))).toBe(`${'a'.repeat(GREP_LINE_MAX)}…`)
+  })
+
+  it('无 rg（rgPath null）走 JS 扫描器', async () => {
+    const r = await runGrep({ pattern: 'alpha', path: 'docs' }, env(), { rgPath: null })
+    expect(r.__exit).toBe(0)
+    expect(r.text).toContain('docs/a.ts:1: const alpha = 1')
+  })
+
+  it('PATH 里没有 rg 时回落 JS 扫描器', async () => {
+    const oldPath = process.env.PATH
+    process.env.PATH = join(root, 'empty-path')
+    mkdirSync(join(root, 'empty-path'), { recursive: true })
+    try {
+      expect(await resolveRipgrepPath()).toBeNull()
+      const r = await runGrep({ pattern: 'alpha', path: 'docs' }, env())
+      expect(r.__exit).toBe(0)
+      expect(r.text).toContain('docs/a.ts:1: const alpha = 1')
+    } finally {
+      process.env.PATH = oldPath
+    }
+  })
+
+  it('rg 不可执行/不存在 ⇒ 回落 JS 扫描器', async () => {
+    const r = await runGrep({ pattern: 'alpha', path: 'docs' }, env(), { rgPath: join(root, 'no-such-rg') })
+    expect(r.__exit).toBe(0)
+    expect(r.text).toContain('docs/a.ts:1: const alpha = 1')
+  })
+
+  it('rg 非零退出（2）⇒ 回落 JS 扫描器而不是当成无命中', async () => {
+    const fake = join(root, 'fake-rg-exit2.sh')
+    writeFileSync(fake, '#!/bin/sh\nexit 2\n', { mode: 0o755 })
+    const r = await runGrep({ pattern: 'alpha', path: 'docs' }, env(), { rgPath: fake })
+    expect(r.__exit).toBe(0)
+    expect(r.text).toContain('docs/a.ts:1: const alpha = 1')
+  })
+
+  it('rg 拒绝 JS 正则（lookaround）⇒ 回落 JS 仍给出正确结果', async () => {
+    const r = await runGrep({ pattern: 'a(?=lpha)', path: 'docs/lines.txt' }, env(), { rgPath: rgPath ?? undefined })
+    expect(r.__exit).toBe(0)
+    expect(r.text).toContain('docs/lines.txt:2: alpha two')
+  })
+
+  it('--max 到数后立即停子进程并给截断提示', async () => {
+    const fake = join(root, 'fake-rg-stream.sh')
+    const lines = [
+      '{"type":"begin","data":{"path":{"text":"docs/lines.txt"}}}',
+      '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"alpha two\\n"},"line_number":2,"submatches":[]}}',
+      '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"three alpha four\\n"},"line_number":3,"submatches":[]}}',
+      '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"five alpha six\\n"},"line_number":4,"submatches":[]}}',
+    ]
+    const script = `#!/bin/sh\nprintf '%s\\n' '${lines[0]}' '${lines[1]}' '${lines[2]}' '${lines[3]}'\nexec sleep 5\n`
+    writeFileSync(fake, script, { mode: 0o755 })
+    const started = Date.now()
+    const r = await runGrep({ pattern: 'alpha', path: 'docs/lines.txt', max: 2 }, env(), { rgPath: fake })
+    const elapsed = Date.now() - started
+    expect(elapsed).toBeLessThan(2000)
+    expect(r.__exit).toBe(0)
+    expect(r.text).toContain('stopped at --max 2')
+  })
+
+  it('取消信号会杀掉 rg 子进程并抛 aborted', async () => {
+    const pidFile = join(root, 'rg.pid')
+    const fake = join(root, 'fake-rg-sleep.sh')
+    writeFileSync(fake, `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 5\n`, { mode: 0o755 })
+    const controller = new AbortController()
+    const running = runGrep(
+      { pattern: 'alpha', path: 'docs' },
+      { root, exec: { signal: controller.signal }, ctx: {} } as never,
+      { rgPath: fake },
+    )
+    // wait for the child to record its pid
+    for (let i = 0; i < 100; i += 1) {
+      if (await import('node:fs/promises').then((m) => m.stat(pidFile).catch(() => null))) break
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    controller.abort()
+    await expect(running).rejects.toThrow(/aborted/)
+    const pidText = await import('node:fs/promises').then((m) => m.readFile(pidFile, 'utf8')).catch(() => '0')
+    const pid = Number(pidText)
+    if (Number.isFinite(pid) && pid > 0) {
+      let alive = true
+      for (let i = 0; i < 50; i += 1) {
+        try {
+          process.kill(pid, 0)
+          await new Promise((resolve) => setTimeout(resolve, 10))
+        } catch {
+          alive = false
+          break
+        }
+      }
+      expect(alive).toBe(false)
+    }
+  })
+})
