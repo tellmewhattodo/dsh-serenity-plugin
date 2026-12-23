@@ -48,10 +48,10 @@ describe('im-docs：IM 桥手册（手册描述的必须是已建成的东西，
     const phantom = real.filter((a) => !IM_BRIDGE_GUIDE.includes(a))
     expect(phantom, `手册漏讲了这些真动作：${phantom.join(', ')}`).toEqual([])
 
-    // 反向：手册"五个动作"这一节的表格行必须与枚举**等数**
+    // 反向：手册"六个动作"这一节的表格行必须与枚举**等数**
     //    （只数该节内的表格行，不扫全文 —— 全文里 `send` 出现在别处是正常的）
     const section = IM_BRIDGE_GUIDE.slice(
-      IM_BRIDGE_GUIDE.indexOf('## 二、五个动作'),
+      IM_BRIDGE_GUIDE.indexOf('## 二、六个动作'),
       IM_BRIDGE_GUIDE.indexOf('## 三、'),
     )
     const rows = [...section.matchAll(/^\| `([a-z-]+)`/gm)].map((x) => x[1]!)

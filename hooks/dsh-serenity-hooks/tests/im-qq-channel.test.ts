@@ -88,6 +88,8 @@ beforeEach(async () => {
 afterEach(async () => {
   const { installQqSdk } = await import('../src/im/qq-account.js')
   installQqSdk(null)
+  const { __resetQqGroupRecentForTest } = await import('../src/im/qq-group-recent.js')
+  __resetQqGroupRecentForTest()
   channels.__resetImChannelsForTest()
   tcc.cleanup()
   vi.restoreAllMocks()
@@ -387,5 +389,57 @@ describe('QQ 出站通道：status 的 targetExists 自检列', () => {
       { user: 'c2c:OPENID_A', role: 'probe-code', targetExists: true },
       { user: 'group:GROUP_1', role: 'no-such-code', targetExists: false },
     ])
+  })
+})
+
+describe('QQ 通道：recent（最近群消息）', () => {
+  it('群消息缓冲 → runImBridge recent 返回最近 N 条 + total + 官方来源说明', async () => {
+    await readyEnv()
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    const { recordQqGroupMessage } = await import('../src/im/qq-group-recent.js')
+    const base = { ts: 1, senderId: 'S', senderName: '甲', role: 'member', event: 'GROUP_MESSAGE_CREATE' }
+    recordQqGroupMessage(dir, 'qq-1', 'GROUP_1', { ...base, messageId: 'm1', ts: 1, text: '第一句' })
+    recordQqGroupMessage(dir, 'qq-1', 'GROUP_1', { ...base, messageId: 'm2', ts: 2, text: '第二句' })
+    channels.registerImChannel(qqChannel)
+    const r = await channels.runImBridge(dir, { channel: 'qq', action: 'recent', user: 'group:GROUP_1', limit: 1 })
+    expect(r.ok).toBe(true)
+    if (!r.ok) throw new Error('unexpected')
+    const d = r.detail as {
+      user: string; accountId: string; limit: number; total: number
+      messages: Array<{ text: string }>; source: string
+    }
+    expect(d.user).toBe('group:GROUP_1')
+    expect(d.accountId).toBe('qq-1')
+    expect(d.total).toBe(2)
+    expect(d.limit).toBe(1)
+    expect(d.messages.map((m) => m.text)).toEqual(['第二句'])
+    expect(d.source).toContain('GROUP_MESSAGE_CREATE')
+    expect(d.source).toContain('官方平台没有历史消息查询接口')
+  })
+
+  it('limit 缺省 20；user 是单聊 c2c ⇒ RECENT_FAILED（不返回空数组假装没有消息）', async () => {
+    await readyEnv()
+    const { qqChannel } = await import('../src/im/qq-channel.js')
+    channels.registerImChannel(qqChannel)
+    const ok = await channels.runImBridge(dir, { channel: 'qq', action: 'recent', user: 'group:GROUP_1' })
+    expect(ok.ok).toBe(true)
+    if (ok.ok) expect((ok.detail as { limit: number }).limit).toBe(20)
+    const c2c = await channels.runImBridge(dir, { channel: 'qq', action: 'recent', user: 'c2c:OPENID_A' })
+    expect(c2c).toMatchObject({ ok: false, code: 'RECENT_FAILED' })
+    if (!c2c.ok) expect(c2c.error).toContain('NOT_A_GROUP')
+  })
+
+  it('未实现 recent 的通道 ⇒ ACTION_UNSUPPORTED', async () => {
+    await readyEnv()
+    channels.registerImChannel({
+      id: 'fake-no-recent',
+      isEnabled: () => true,
+      resolveUser: (_r, input) => ({ alias: input, id: input }),
+      listUsers: () => [],
+      send: async () => ({ accountId: 'a', userId: 'u', sessionId: 's', role: 'r' }),
+      status: () => ({}),
+    })
+    const r = await channels.runImBridge(dir, { channel: 'fake-no-recent', action: 'recent', user: 'u' })
+    expect(r).toMatchObject({ ok: false, code: 'ACTION_UNSUPPORTED' })
   })
 })

@@ -20,6 +20,9 @@ export const IM_BRIDGE_CAPABILITY: SerenityCapability = {
         + 'status (channel health, accounts + current routes) / '
         + 'contacts (people this container has exchanged messages with — use this to find the '
         + '`user` id when adding a route, since that id exists only in the chat logs). '
+        + 'recent (QQ group conversations only: recent group messages captured from the official QQ gateway event stream; '
+        + 'official platform has no history API. Requires the group to allow receiving all messages for non-@ messages; '
+        + 'pass user "group:<group_openid>" and optional limit (default 20, 1..100)). '
         + 'Not every channel supports every action (e.g. send-file may return ACTION_UNSUPPORTED). '
         + 'user accepts a configured alias or a raw channel user id. '
         + 'For send, text accepts a string; text-file (path inside this container, UTF-8) is mutually exclusive with text '
@@ -34,7 +37,7 @@ export const IM_BRIDGE_CAPABILITY: SerenityCapability = {
         + 'Failures return a stable code plus a remediation hint.',
       parameters: {
         channel: { type: 'string', required: true, description: `IM channel id (e.g. "weixin" / "qq"); available: ${imChannelIds().join(', ') || '(none)'}` },
-        action: { type: 'string', enum: [...IM_BRIDGE_ACTIONS], required: true, description: 'send / send-file / users / status / contacts' },
+        action: { type: 'string', enum: [...IM_BRIDGE_ACTIONS], required: true, description: 'send / send-file / users / status / contacts / recent' },
         user: { type: 'string', description: 'Recipient: configured alias (user-a, user-b) or raw channel user id (send / send-file)' },
         text: { type: 'string', description: 'Message text (send). Per-channel form: WeChat takes plain text only (one line; Markdown stripped and line breaks joined with spaces); QQ renders Markdown and line breaks as-is. For long/multiline text use textFile' },
         textFile: { type: 'string', description: 'Path inside this container to a UTF-8 file whose contents are the message text (send; mutually exclusive with text)' },
@@ -42,6 +45,7 @@ export const IM_BRIDGE_CAPABILITY: SerenityCapability = {
         file: { type: 'string', description: 'File path inside this container, relative to the container root (send-file)' },
         caption: { type: 'string', description: 'Optional caption sent as a separate message (send-file)' },
         account: { type: 'string', description: 'Channel account id (default: the first enabled, bound account)' },
+        limit: { type: 'number', description: 'recent: maximum number of recent messages to return (default 20, 1..100)' },
       },
     }
   },

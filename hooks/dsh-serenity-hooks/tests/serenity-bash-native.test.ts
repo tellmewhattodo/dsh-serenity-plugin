@@ -573,6 +573,19 @@ describe('2026-12-21 收编命令：规划器 + 只读路径守卫 + im-bridge �
         subcommand: 'send',
       },
     })
+    expect(plan('im-bridge qq recent --user group:G --limit 10')).toEqual({
+      ok: true,
+      plan: {
+        command: 'im-bridge',
+        args: { channel: 'qq', action: 'recent', user: 'group:G', limit: 10 },
+        guardPaths: [],
+        subcommand: 'recent',
+      },
+    })
+    expect(plan('im-bridge qq recent --user group:G --limit 0')).toEqual({
+      ok: false,
+      message: expect.stringContaining('--limit'),
+    })
     expect(plan('im-bridge weixin nope')).toEqual({ ok: false, message: expect.stringContaining('unknown action') })
     expect(plan('read')).toEqual({ ok: false, message: expect.stringContaining('usage: read') })
   })

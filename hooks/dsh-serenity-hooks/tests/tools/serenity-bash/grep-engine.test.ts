@@ -165,7 +165,7 @@ describe('grep 回退路径', () => {
     expect(r.text).toContain('docs/lines.txt:2: alpha two')
   })
 
-  it('--max 到数后立即停子进程并给截断提示', async () => {
+  it('--max 到数后给截断提示（不再靠 --sort path 逐文件早停，改为并行扫完本进程内按路径排序截断）', async () => {
     const fake = join(root, 'fake-rg-stream.sh')
     const lines = [
       '{"type":"begin","data":{"path":{"text":"docs/lines.txt"}}}',
@@ -173,12 +173,9 @@ describe('grep 回退路径', () => {
       '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"three alpha four\\n"},"line_number":3,"submatches":[]}}',
       '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"five alpha six\\n"},"line_number":4,"submatches":[]}}',
     ]
-    const script = `#!/bin/sh\nprintf '%s\\n' '${lines[0]}' '${lines[1]}' '${lines[2]}' '${lines[3]}'\nexec sleep 5\n`
+    const script = `#!/bin/sh\nprintf '%s\\n' '${lines[0]}' '${lines[1]}' '${lines[2]}' '${lines[3]}'\n`
     writeFileSync(fake, script, { mode: 0o755 })
-    const started = Date.now()
     const r = await runGrep({ pattern: 'alpha', path: 'docs/lines.txt', max: 2 }, env(), { rgPath: fake })
-    const elapsed = Date.now() - started
-    expect(elapsed).toBeLessThan(2000)
     expect(r.__exit).toBe(0)
     expect(r.text).toContain('stopped at --max 2')
   })

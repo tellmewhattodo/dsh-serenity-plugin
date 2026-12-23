@@ -44,7 +44,9 @@ export async function resolveRipgrepPath(): Promise<string | null> {
 }
 
 function baseArgs(q: GrepQuery): string[] {
-  const args = ['--no-config', '--no-ignore', '--hidden', '--sort', 'path', '--color', 'never', '--no-unicode', '--crlf']
+  // 不给 `--sort path`：它会让 rg 退化成单线程，冷盘遍历 1 万+ 文件时慢一个量级。
+  // 并行产出后，由本文件按 rel 码元序排序再提交（输出契约仍与 JS 引擎逐字一致）。
+  const args = ['--no-config', '--no-ignore', '--hidden', '--color', 'never', '--no-unicode', '--crlf']
   if (!q.all) {
     for (const dir of GREP_SKIP_DIRS) args.push('--glob', `!${dir}/`)
   }
@@ -198,17 +200,15 @@ interface FileBuf {
   readonly rel: string
   readonly buf: string[]
   hadMatch: boolean
-  done: boolean
-  binary: boolean
+  /** true = 提交时改用 JS 单文件实现（二进制文件，或单文件命中行数超过 --max） */
+  recompute: boolean
   lastLine: number | undefined
 }
 
 async function runJsonTarget(rgPath: string, state: GrepState, target: GrepTarget, env: GrepEnv): Promise<boolean> {
   const q = state.q
   const args = [...baseArgs(q), ...patternArgs(q), '--json', '--', target.rel === '.' ? '.' : target.rel]
-  const order: string[] = []
   const files = new Map<string, FileBuf>()
-  const resolved = new Set<string>()
   const useContext = !q.quiet && !q.onlyMatching && !q.count && !q.filesWithMatches && !q.filesWithoutMatch
     && (q.before > 0 || q.after > 0)
 
@@ -221,12 +221,10 @@ async function runJsonTarget(rgPath: string, state: GrepState, target: GrepTarge
         rel: relOf(env.root, abs),
         buf: [],
         hadMatch: false,
-        done: false,
-        binary: false,
+        recompute: false,
         lastLine: undefined,
       }
       files.set(raw, entry)
-      order.push(raw)
     }
     return entry
   }
@@ -238,7 +236,7 @@ async function runJsonTarget(rgPath: string, state: GrepState, target: GrepTarge
   }
 
   const commit = async (file: FileBuf): Promise<void> => {
-    if (file.binary) {
+    if (file.recompute) {
       const outcome = await grepOneFileJs(file.abs, file.rel, q)
       if (outcome.skipped) state.skippedUnreadable += 1
       if (outcome.matched) state.matchedAny = true
@@ -266,22 +264,6 @@ async function runJsonTarget(rgPath: string, state: GrepState, target: GrepTarge
     }
   }
 
-  const flush = async (): Promise<void> => {
-    while (order.length > 0 && !state.stop) {
-      const head = order[0]!
-      const file = files.get(head)!
-      if (!file.done) return
-      order.shift()
-      files.delete(head)
-      await commit(file)
-    }
-    // 停止后剩余条目不再需要
-    if (state.stop) {
-      order.length = 0
-      files.clear()
-    }
-  }
-
   const onLine = async (line: string): Promise<boolean> => {
     if (line === '') return true
     let event: { type?: unknown; data?: Record<string, unknown> }
@@ -295,13 +277,16 @@ async function runJsonTarget(rgPath: string, state: GrepState, target: GrepTarge
     const pathText = typeof (data.path as { text?: unknown } | undefined)?.text === 'string'
       ? (data.path as { text: string }).text
       : ''
-    if (type === 'begin') {
-      if (pathText !== '' && !resolved.has(pathText)) ensure(pathText)
-      return true
-    }
+    if (type === 'begin') return true
     if (type === 'match' || type === 'context') {
-      if (pathText === '' || resolved.has(pathText)) return true
+      if (pathText === '') return true
       const file = ensure(pathText)
+      if (type === 'match' && q.quiet) {
+        state.matchedAny = true
+        state.stop = true
+        return false
+      }
+      if (file.recompute) return true
       const lineNo = Number(data.line_number)
       const rawText = typeof (data.lines as { text?: unknown } | undefined)?.text === 'string'
         ? (data.lines as { text: string }).text
@@ -326,29 +311,22 @@ async function runJsonTarget(rgPath: string, state: GrepState, target: GrepTarge
       } else if (!q.onlyMatching) {
         append(file, lineNo, `${grepContextPrefix(q, file.rel, lineNo)}${clipGrepLine(text)}`)
       }
-      // 单个文件输出超过 --max：用 JS 单文件实现精确裁决（含二进制/空匹配等细节），并立即停子进程。
-      if (!q.quiet && state.lines.length + file.buf.length > q.max) {
+      // 单文件命中行数超过 --max：改用 JS 单文件实现精确裁决（含二进制/空匹配等细节）。
+      if (!q.quiet && file.buf.length > q.max) {
         file.buf.length = 0
-        file.binary = true
-        file.done = true
-        resolved.add(pathText)
-        await flush()
-        return !state.stop
+        file.recompute = true
       }
-      return true
+      return !state.stop
     }
     if (type === 'end') {
-      if (pathText === '' || resolved.has(pathText)) return !state.stop
+      if (pathText === '') return !state.stop
       const file = files.get(pathText)
       if (file !== undefined) {
         const binaryOffset = data.binary_offset
         if (binaryOffset !== null && binaryOffset !== undefined && !q.text) {
-          file.binary = true
+          file.recompute = true
           file.buf.length = 0
         }
-        file.done = true
-        resolved.add(pathText)
-        await flush()
       }
       return !state.stop
     }
@@ -356,7 +334,13 @@ async function runJsonTarget(rgPath: string, state: GrepState, target: GrepTarge
   }
 
   const outcome = await runChild(rgPath, args, env.root, env.signal, onLine)
-  return acceptOutcome(outcome, env.signal)
+  if (!acceptOutcome(outcome, env.signal)) return false
+  const sorted = [...files.values()].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
+  for (const file of sorted) {
+    if (state.stop) break
+    await commit(file)
+  }
+  return true
 }
 
 type PlainMode = 'count' | 'list' | 'listWithout'
@@ -373,6 +357,8 @@ async function runPlainTarget(
     ? ['-c', '-H', '--include-zero']
     : mode === 'list' ? ['-l'] : ['--files-without-match']
   const args = [...baseArgs(q), ...patternArgs(q), ...modeArgs, '--', target.rel === '.' ? '.' : target.rel]
+  interface Row { rel: string; line: string; count: number; matched: boolean; listed: boolean }
+  const rows: Row[] = []
   const onLine = (line: string): boolean => {
     if (line === '') return true
     if (mode === 'count') {
@@ -381,18 +367,23 @@ async function runPlainTarget(
       const count = Number(line.slice(colon + 1))
       if (!Number.isInteger(count) || count < 0) throw new Error('grep: unreadable ripgrep count output')
       const rel = relOf(env.root, resolve(env.root, line.slice(0, colon)))
-      if (count > 0) state.matchedAny = true
-      pushGrepLine(state, q.noFilename ? String(count) : `${rel}:${count}`)
-      return !state.stop
+      rows.push({ rel, line: q.noFilename ? String(count) : `${rel}:${count}`, count, matched: count > 0, listed: false })
+      return true
     }
     const rel = relOf(env.root, resolve(env.root, line))
-    if (mode === 'list') state.matchedAny = true
-    else state.listedAny = true
-    pushGrepLine(state, rel)
-    return !state.stop
+    rows.push({ rel, line: rel, count: 0, matched: mode === 'list', listed: mode !== 'list' })
+    return true
   }
   const outcome = await runChild(rgPath, args, env.root, env.signal, onLine)
-  return acceptOutcome(outcome, env.signal)
+  if (!acceptOutcome(outcome, env.signal)) return false
+  rows.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
+  for (const row of rows) {
+    if (row.matched) state.matchedAny = true
+    if (row.listed) state.listedAny = true
+    pushGrepLine(state, row.line)
+    if (state.stop) break
+  }
+  return true
 }
 
 /** 返回 true 表示已用 ripgrep 完成；返回 false 表示需要回退 JS 扫描器（state 里已有半成品则丢弃）。 */

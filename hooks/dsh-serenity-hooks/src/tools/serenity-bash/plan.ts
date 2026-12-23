@@ -828,7 +828,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
     case 'im-bridge': {
       const p = parseArgs(args, {
         bool: ['--plain'],
-        value: ['--user', '--text', '--text-file', '--file', '--caption', '--account'],
+        value: ['--user', '--text', '--text-file', '--file', '--caption', '--account', '--limit'],
       })
       if (typeof p === 'string') return invalid(`im-bridge: ${p}`)
       const [channel, action, ...extra] = p.positional
@@ -848,6 +848,12 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         if (v !== undefined) a[key] = v
       }
       if (p.flags.has('--plain')) a.plain = true
+      const rawLimit = strFlag(p.flags, '--limit')
+      if (rawLimit !== undefined) {
+        const n = parseIntStrict(rawLimit)
+        if (n === null || n < 1 || n > 100) return invalid(`im-bridge: --limit must be an integer between 1 and 100 (got: ${rawLimit})`)
+        a.limit = n
+      }
       const file = typeof a.file === 'string' ? a.file : undefined
       const textFile = typeof a.textFile === 'string' ? a.textFile : undefined
       const guardPaths = [file, textFile].filter((p): p is string => p !== undefined)

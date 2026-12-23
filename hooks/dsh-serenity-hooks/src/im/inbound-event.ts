@@ -34,7 +34,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { appendHumanChannelAudit, planInboundRoute, type InboundRoutePlan } from './inbound.js'
-import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint } from './marker.js'
+import { IM_MANUAL_OUTPUT_MARKER, imBridgeCommandHint, imGroupContextHint } from './marker.js'
 import { imReplyFormHint } from './text-form.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { readWeixinSettings, weixinSessionIdForTrajectory, resolveImInboundTrajectory, sanitizeFileName, weixinInboundDir } from './route.js'
@@ -526,6 +526,10 @@ export async function handleInboundEvent(
       }
       if (text) parts.push(text)
       parts.push(...mediaNotes, ...degradedNotes)
+      // QQ 群消息：提示轨迹可查看本群最近消息（官方网关事件流缓冲），了解上下文后再决定怎么回
+      if (channel === 'qq' && fromUserId.startsWith('group:')) {
+        parts.push(imGroupContextHint(channel, accountId, fromUserId))
+      }
       /**
        * 🔴🔴 **2026-10-24（owner 令，D238）：出站只有一条路 —— agent 自己调 `im-bridge`。**
        *

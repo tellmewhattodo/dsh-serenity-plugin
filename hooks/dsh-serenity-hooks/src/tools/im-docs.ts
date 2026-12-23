@@ -31,7 +31,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 只有接线轨迹（轨迹目录有 \`im-account\` 绑定文件，或旧 \`im.routes\` 点名）可运行它，
 否则预检返回 \`COMMAND_DENIED\`（126）。
 
-## 二、五个动作
+## 二、六个动作
 
 | 动作 | 用途 | 关键参数 |
 |---|---|---|
@@ -40,6 +40,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 | \`users\` | 已配的**别名**表 | — |
 | \`status\` | 渠道健康 ＋ **账号** ＋ **当前路由**（含每条路由的目标是否存在） | — |
 | \`contacts\` | **跟本容器有过往来的人**（含对方 id）＋ 未配路由的 ／ 配了却没往来的 | — |
+| \`recent\` | **QQ 群最近消息**（看群上下文） | \`user\`（\`group:<group_openid>\`）＋ 可选 \`limit\`（默认 20，1~100） |
 
 ⚠️ 渠道不一定支持全部动作（未实现的动作会如实返回 \`ACTION_UNSUPPORTED\`）。
 **如实返回"不支持"比假装支持好**——后者会得到一条"发出去但对方收不到"的静默故障。
@@ -137,6 +138,8 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 - **群发言人归属**：群消息正文首行会带 \`（QQ 群成员：<群昵称> · member_openid=<id> · <群内角色>）\`；昵称缺失时只给 member_openid。机器人的消息一律丢弃（全量模式下不自激）。
 - **入站附件**：图片/文件/视频会下载落盘成媒体项；语音用 QQ 服务端 ASR 转写（\`asr_refer_text\`）并进正文，无转写时走降级提示。
 - **群全量消息**：官方另有 \`GROUP_MESSAGE_CREATE\`（与 @ 事件同一个 intent，已订阅）——群主在手机 QQ 机器人资料页开启「接收所有消息」后，群里**每条**消息都会进来并各自触发一轮，噪音与成本会显著上升；不开则只有 @机器人 的消息进来。
+- **查看最近群消息（\`recent\`）**：\`im-bridge qq recent --user "group:<group_openid>" [--limit N]\`（默认 20 条，1~100）。数据源 = 官方网关事件流（\`GROUP_AT_MESSAGE_CREATE\` 与全量模式 \`GROUP_MESSAGE_CREATE\`），按账号＋群记在 \`_tmp/qq-group-recent/\`（重启不丢）。⚠️ 官方平台**没有**历史消息查询接口——只有机器人连接期间收到的消息；群里未开启「接收所有消息」时只会出现 @机器人 的消息。单聊不支持（报 \`RECENT_FAILED\`，不返回空数组假装没有消息）。
+- **群上下文提示**：来自 QQ 群的每条入站消息末尾会附一行 \`im-bridge qq recent …\` 命令提示（\`serenity_bash commands: [...]\`），让轨迹先看本群最近消息再决定怎么回。
 - **群成员列表**：官方 \`GET /v2/groups/{group_openid}/members\` 当前标注「内邀接入中」，未对普通机器人开放；机器人只能从消息里看到发言人的 member_openid/群昵称，拿不到完整名单，也没有 QQ 号。
 
 ## 四、🆕 给本容器新建一条「IM 桥集成」轨迹（完整配方）
@@ -264,6 +267,7 @@ AGENT_SESSIONS/_im-logs/<channel>/<YYYY-MM-DD>.jsonl
 | \`CHANNEL_NOT_CONFIGURED\` | 本 CCC 没启用该渠道 | 看提示里的**那一半**（总开关 vs 缺账号，两者改法不同） |
 | \`ALIAS_UNKNOWN\` | \`user\` 既不是已配别名、也不是合法的裸 id | 先 \`action=users\` 看别名，或用 \`contacts\` 拿裸 id |
 | \`ACTION_UNSUPPORTED\` | 该渠道没实现这个动作 | 换动作；⛔ 不要重试 |
+| \`RECENT_FAILED\` | \`recent\` 失败（不是 QQ 群 / 账号解析失败） | 用 \`group:<group_openid>\`；单聊没有历史接口 |
 | \`FILE_ESCAPE\` | \`file\` 跑出了 CCC 根 | 用容器内相对路径 |
 
 ## 八、边界（明确不做）

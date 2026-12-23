@@ -157,6 +157,8 @@ afterEach(async () => {
   __resetQqSeenForTest()
   __closeAllQqConnectionsForTest()
   installQqSdk(null)
+  const { __resetQqGroupRecentForTest } = await import('../src/im/qq-group-recent.js')
+  __resetQqGroupRecentForTest()
   const { unregisterTrajectorySession, trajectorySessionSnapshot } = await import('../src/trajectory/session.js')
   for (const [id] of trajectorySessionSnapshot()) unregisterTrajectorySession(id)
   const { __resetWeixinOutputGuardForTest } = await import('../src/im/guard.js')
@@ -363,6 +365,7 @@ describe('QQ 账号：长连接行为（建连 / 注入 / 去重 / 回复目标 
     })
     await waitFor(() => questions.length === 1)
     expect(questions.join('\n')).toContain('来自 QQ 的消息')
+    expect(questions.join('\n')).not.toContain('im-bridge qq recent')
     // 新的对话提示走 io（被动回复：目标带 msgId；原生 markdown 发出）
     await waitFor(() => fakeState.sentMarkdown.length >= 1)
     const first = fakeState.sentMarkdown[0]!
@@ -414,6 +417,40 @@ describe('QQ 账号：长连接行为（建连 / 注入 / 去重 / 回复目标 
     })
     await waitFor(() => questions.length === 1)
     expect(questions.join('\n')).toContain('机器级消息')
+  })
+
+  it('QQ 群消息 ⇒ 注入带群上下文提示（im-bridge qq recent），并进最近群消息缓冲', async () => {
+    makeTrajectory('probe-code')
+    writeCccIm({
+      enabled: true,
+      accounts: [{ accountId: 'qq-1', channel: 'qq', enabled: true }],
+      routes: [{ user: 'group:GROUP_1', trajectory: 'probe-code' }],
+    })
+    const { qqAccountImpl } = await import('../src/im/qq-account.js')
+    const { ctx, questions } = fakeCtx()
+    const loop = qqAccountImpl.startLoop({
+      ctx, root: dir, accountId: 'qq-1',
+      cred: { appId: 'APP_1', token: 'SEC_1' }, machine: false,
+    })
+    loops.push(loop)
+    await waitFor(() => fakeState.started === 1)
+
+    emitMessage({
+      kind: 'group', author: { id: 'SENDER', name: '小明' }, groupOpenid: 'GROUP_1', content: '群里讨论',
+      messageId: 'mg-1', timestamp: '2026-12-23T22:00:00.000Z',
+      replyTarget: { scope: 'group', targetId: 'GROUP_1', msgId: 'mg-1' },
+      raw: { author: { member_openid: 'SENDER', username: '小明', member_nickname: '明明', member_role: 'member' } },
+    })
+    await waitFor(() => questions.length === 1)
+    const q = questions.join('\n')
+    expect(q).toContain('im-bridge qq recent')
+    expect(q).toContain('group:GROUP_1')
+    const { readQqGroupRecent } = await import('../src/im/qq-group-recent.js')
+    const r = readQqGroupRecent(dir, 'qq-1', 'GROUP_1', 20)
+    expect(r.total).toBe(1)
+    expect(r.messages[0]).toMatchObject({
+      messageId: 'mg-1', senderName: '明明', senderId: 'SENDER', role: 'member', text: '群里讨论',
+    })
   })
 
   it('凭据不全 ⇒ lastError 说明缺什么，且不建 QQBot', async () => {

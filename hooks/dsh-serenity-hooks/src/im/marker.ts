@@ -20,3 +20,16 @@ export function imBridgeSendCommand(channel: string, accountId: string, userId: 
 export function imBridgeCommandHint(channel: string, accountId: string, userId: string): string {
   return `serenity_bash commands: [${JSON.stringify(imBridgeSendCommand(channel, accountId, userId))}]`
 }
+
+/** 查看最近群消息的命令（已填好渠道 / 账号 / 群 id，可直接放进 `serenity_bash.commands`） */
+export function imRecentCommand(channel: string, accountId: string, userId: string, limit = 20): string {
+  return `im-bridge ${channel} recent --account ${JSON.stringify(accountId)} --user ${JSON.stringify(userId)} --limit ${limit}`
+}
+
+/**
+ * QQ 群消息注入时附带的群上下文提示：告诉轨迹可以先看本群最近消息再回复。
+ * 只在 `channel === 'qq'` 且 `userId` 是 `group:<group_openid>` 时由调用方插入。
+ */
+export function imGroupContextHint(channel: string, accountId: string, userId: string): string {
+  return `（这条消息来自 QQ 群。可先查看本群最近消息了解上下文：serenity_bash commands: [${JSON.stringify(imRecentCommand(channel, accountId, userId))}]）`
+}

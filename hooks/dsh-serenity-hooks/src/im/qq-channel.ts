@@ -31,6 +31,7 @@ import { loadQqSdk, qqTargetFromUserId, sendQqText } from './qq-account.js'
 import { normalizeQqMarkdown } from './qq-markdown.js'
 import type { ImChannel, ImUserEntry, ImJson } from './channels.js'
 import { findDirNameByCode } from '../trajectory/policy/profile.js'
+import { readQqGroupRecent } from './qq-group-recent.js'
 
 /** 带作用域前缀的 QQ 用户标识：`c2c:<openid>` / `group:<group_openid>` */
 const QQ_PREFIXED_ID = /^(?:c2c|group):\S+$/
@@ -252,6 +253,32 @@ export const qqChannel: ImChannel = {
       throw channelError('SEND_FAILED', err instanceof Error ? err.message : String(err))
     }
     return { fileName: input.fileName, size: input.data.length }
+  },
+
+  /**
+   * 最近群消息（`recent` 动作）——只有 QQ 群有数据源（官方网关事件流缓冲）。
+   * 单聊没有官方历史接口 ⇒ 明确报错，不返回空数组假装"没有消息"。
+   */
+  recent(input) {
+    const account = resolveQqAccount(input.root, input.accountId)
+    if (!account.ok) throw channelError(account.code, account.error, account.remediation)
+    const target = qqTargetFromUserId(input.userId)
+    if (target.scope !== 'group') {
+      throw channelError(
+        'NOT_A_GROUP',
+        `recent 只支持 QQ 群会话（user 须是 group:<group_openid>，收到的是 ${input.userId}）`,
+        'QQ 官方平台没有单聊历史消息接口，只能看群聊最近消息',
+      )
+    }
+    const { messages, total } = readQqGroupRecent(input.root, account.accountId, target.targetId, input.limit)
+    return {
+      user: input.userId,
+      accountId: account.accountId,
+      limit: input.limit,
+      total,
+      messages,
+      source: 'QQ 官方网关事件流（GROUP_AT_MESSAGE_CREATE / GROUP_MESSAGE_CREATE）；官方平台没有历史消息查询接口，只有机器人连接期间收到的消息；群里未开启「接收所有消息」时只会出现 @机器人 的消息',
+    }
   },
 
   /** 通道健康快照（与微信通道同一数据源；长连接生命周期归账号实现） */

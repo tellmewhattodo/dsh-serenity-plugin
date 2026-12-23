@@ -69,6 +69,14 @@ interface ImSendFileInput {
   accountId?: string
 }
 
+/** 最近消息查询输入（`recent` 动作；目前仅 QQ 群实现） */
+export interface ImRecentInput {
+  root: string
+  userId: string
+  limit: number
+  accountId?: string
+}
+
 /**
  * 一个 IM 通道（机制插槽）。
  * `isEnabled` 是**可见性判据**：该 CCC 是否配置了这个通道。
@@ -96,6 +104,11 @@ export interface ImChannel {
   send(input: ImSendInput): Promise<ImSendResult>
   /** 发文件（可选——未实现则工具返回 `ACTION_UNSUPPORTED`） */
   sendFile?(input: ImSendFileInput): Promise<{ fileName: string; size: number }>
+  /**
+   * 查看最近消息（可选；`recent` 动作）。
+   * QQ 群：官方网关事件流缓冲（官方平台没有历史消息查询接口）；其它渠道不实现即如实返回 `ACTION_UNSUPPORTED`。
+   */
+  recent?(input: ImRecentInput): ImJson
   /** 通道健康快照（`status` 动作）——必须可 JSON 化（工具返回值契约） */
   status(root: string): ImJson
   /**
@@ -275,10 +288,12 @@ interface ImToolRequest {
   file?: string
   caption?: string
   account?: string
+  /** `recent`：返回最近多少条（缺省 20，1..100） */
+  limit?: number
 }
 
 /** im-bridge 动作全集（工具参数 enum、`plan.ts` 校验与 im-docs 测试共用这一份） */
-export const IM_BRIDGE_ACTIONS = ['send', 'send-file', 'users', 'status', 'contacts'] as const
+export const IM_BRIDGE_ACTIONS = ['send', 'send-file', 'users', 'status', 'contacts', 'recent'] as const
 
 /**
  * 错误码 → 可行动提示（模型视角：说清怎么改）。
@@ -295,7 +310,7 @@ function remediationFor(code: string, channelHint?: string): string | undefined 
     case 'CHANNEL_NOT_CONFIGURED':
       return channelHint
         ?? 'This CCC has not configured that channel — check .opencode/serenity.json (the channel\'s own enabled flag / accounts) or the settings panel'
-    case 'ACTION_UNKNOWN': return 'Use send / send-file / users / status'
+    case 'ACTION_UNKNOWN': return 'Use send / send-file / users / status / contacts / recent'
     case 'ACTION_UNSUPPORTED': return 'This channel does not support that action'
     case 'ALIAS_UNKNOWN': return 'Use a configured alias (see action=users) or a raw channel user id'
     case 'TEXT_REQUIRED': return 'Provide text (or textFile: a path inside this CCC)'
@@ -306,6 +321,7 @@ function remediationFor(code: string, channelHint?: string): string | undefined 
     case 'FILE_ESCAPE': return 'Use a path inside this CCC'
     case 'FILE_NOT_FOUND': return 'Check the path exists inside this CCC'
     case 'FILE_TOO_LARGE': return `Use a file <= ${Math.round(IM_FILE_MAX_BYTES / (1024 * 1024))} MB`
+    case 'RECENT_FAILED': return 'Check that user is a QQ group id (group:<group_openid>); recent only reads messages captured from the official QQ gateway event stream'
     default: return undefined
   }
 }
@@ -455,6 +471,24 @@ export async function runImBridge(root: string, req: ImToolRequest): Promise<ImT
   }
   if (action === 'status') {
     return { ok: true, channel: channelId, action, detail: channel.status(root) }
+  }
+  if (action === 'recent') {
+    if (!channel.recent) return fail('ACTION_UNSUPPORTED', `channel "${channelId}" does not support recent`)
+    const rawUser = (req.user ?? '').trim()
+    if (rawUser === '') return fail('USER_REQUIRED', 'user is required')
+    const resolved = channel.resolveUser(root, rawUser)
+    if (!resolved) return fail('ALIAS_UNKNOWN', `unknown user "${rawUser}"`)
+    try {
+      const detail = channel.recent({
+        root,
+        userId: resolved.id,
+        limit: req.limit ?? 20,
+        accountId: req.account,
+      })
+      return { ok: true, channel: channelId, action, detail }
+    } catch (err) {
+      return fail('RECENT_FAILED', err instanceof Error ? err.message : String(err))
+    }
   }
   if (action === 'send') {
     const rawUser = (req.user ?? '').trim()

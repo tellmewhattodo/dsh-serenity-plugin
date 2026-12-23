@@ -27,6 +27,7 @@ import type { ImInboundEvent, ImAccountIo, ImMediaItem } from './inbound-event.j
 import { handleInboundEvent, resolveInboundTarget } from './inbound-event.js'
 import { markdownToPlainText } from './ilink.js'
 import { normalizeQqMarkdown, QQ_MARKDOWN_RULES } from './qq-markdown.js'
+import { recordQqGroupMessage, type QqGroupRecentMessage } from './qq-group-recent.js'
 
 /** 去重集合上限（防内存无界增长） */
 const SEEN_LIMIT = 2000
@@ -63,6 +64,7 @@ export interface QqInboundMessageLike {
   senderId?: string
   content?: string
   messageId?: string
+  timestamp?: string
   groupOpenid?: string
   attachments?: QqInboundAttachmentLike[]
   mentions?: Array<{ is_you?: boolean; bot?: boolean; username?: string; member_nickname?: string; member_openid?: string }>
@@ -305,6 +307,48 @@ export function qqMessageToInbound(msg: QqInboundMessageLike): ImInboundEvent | 
   }
 }
 
+/**
+ * 把 SDK 的群消息压成一条可存入最近群消息缓冲的记录。
+ * 非群聊 / 机器人自己 / 取不出群 openid ⇒ null。
+ */
+export function qqGroupMessageRecord(msg: QqInboundMessageLike): { groupOpenid: string; record: QqGroupRecentMessage } | null {
+  if (msg.kind !== 'group') return null
+  if (msg.author?.isBot === true || msg.raw?.author?.bot === true) return null
+  const groupOpenid = msg.groupOpenid ?? (msg.replyTarget?.scope === 'group' ? msg.replyTarget.targetId : '') ?? ''
+  if (!groupOpenid) return null
+  const senderId = (msg.author?.id ?? msg.raw?.author?.member_openid ?? '').trim()
+  const senderName = (
+    msg.raw?.author?.member_nickname
+    ?? msg.author?.name
+    ?? msg.raw?.author?.username
+    ?? senderId
+  ).trim()
+  const role = (msg.raw?.author?.member_role ?? '').trim()
+  const voiceTexts: string[] = []
+  for (const att of Array.isArray(msg.attachments) ? msg.attachments : []) {
+    const ct = typeof att.content_type === 'string' ? att.content_type.trim().toLowerCase() : ''
+    if (ct === 'voice' || ct.startsWith('audio/')) {
+      const asr = typeof att.asr_refer_text === 'string' ? att.asr_refer_text.trim() : ''
+      if (asr !== '') voiceTexts.push(asr)
+    }
+  }
+  const raw = typeof msg.content === 'string' ? msg.content.trim() : ''
+  const text = [raw, ...voiceTexts].filter((s) => s !== '').join('\n')
+  const parsedTs = typeof msg.timestamp === 'string' ? Date.parse(msg.timestamp) : NaN
+  return {
+    groupOpenid,
+    record: {
+      ts: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
+      messageId: msg.messageId ?? '',
+      senderName,
+      senderId,
+      role,
+      text,
+      event: msg.rawEventType ?? '',
+    },
+  }
+}
+
 /** 从 `userId` 拆出出站目标（`c2c:x` / `group:x`；不带前缀按 c2c） */
 export function qqTargetFromUserId(userId: string, msgId?: string): QqReplyTarget {
   const raw = userId.trim()
@@ -370,6 +414,7 @@ async function runQqAccountLoop(input: ImAccountLoopInput, loop: ImAccountLoop):
           const ctx = input.ctx as never
           const target = msg.replyTarget ?? qqTargetFromUserId(event.userId, msgId)
           const io = qqIo(bot, target)
+          const groupRec = qqGroupMessageRecord(msg)
           if (input.machine) {
             const resolved = await resolveInboundTarget(ctx, {
               account: input.accountId,
@@ -377,8 +422,10 @@ async function runQqAccountLoop(input: ImAccountLoopInput, loop: ImAccountLoop):
               cccFallback: null,
             })
             if (!resolved) continue // 未命中／目标不存在 ⇒ 中立层已留痕／已出声
+            if (groupRec) recordQqGroupMessage(resolved.root, input.accountId, groupRec.groupOpenid, groupRec.record)
             await handleInboundEvent(ctx, resolved.root, input.accountId, io, event, { target: resolved, channel: 'qq' })
           } else {
+            if (groupRec) recordQqGroupMessage(input.root, input.accountId, groupRec.groupOpenid, groupRec.record)
             await handleInboundEvent(ctx, input.root, input.accountId, io, event, { channel: 'qq' })
           }
         } catch (err) {
