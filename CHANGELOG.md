@@ -14,6 +14,20 @@
 
 ---
 
+## v1.166.2 — 2026-12-24（**`grep` 一档性能优化（纯文本输出/`-m` 限流/去单文件 JS 重扫）＋`find`/`tree`/`glob`/`grep-js` 不跟随符号链接/junction 修复 Windows 卡住＋Sidecar 机械边舱与 `sidecar guide`＋QQ `im-bridge` 最近群消息与群上下文提示＋Serenity-UI 合并与轨迹 worktree 自动发现＋DSH 0.3.0-rc.5 适配＋轨迹显示名取 `name.md`＋`reconstruct` 交接 subagent 守卫＋`msm` 无参目录提示加载 skill**）
+
+> **一句话**：owner 2026-12-23~24 多条令合并入版 —— 「msm 无参目录应该提示加载 skill 获取 MSM 列表说明」「sidecar 怎么用这个事情，guide 写了吗」「grep 性能好像明显改善了，还有进一步优化空间吗」→「一档都优化掉吧」「有用户反馈说上个正式版本在 windows 这个执行会卡住」「这个版本已经很稳定了，发个正式版吧」。
+
+- **grep 性能（一档）**（`src/tools/serenity-bash/grep-{types,command,rg,js}.ts`、`host-commands.ts`）：系统 rg 优先（无 rg / 不支持正则 / 二进制等自动回落并发 JS 扫描器）；去掉 `--sort path` 改并行 + 进程内按 rel 码元序排序，`--max` 到数截断；非 quiet 匹配查询改纯文本 `--null` 输出（解析失败回落 JS），按 `min(maxCount, max+1)` 传 `-m`；单文件超 `--max` 改为保留前 `max+1` 行、不再整文件 JS 重扫（二进制仍 recompute）；`runChild` 行处理同步化；GNU `\|` 归一成或；修 JS 旧虚拟末尾空行；`grep` 对齐 GNU 选项与退出码。探针 src `a` 默认 79.1→25.8ms、`const` 22.4→11.6ms；`AGENT_SESSIONS` 36,344 文件/5.49GB 热缓存 rg 311ms vs JS 1,884ms。
+- **Windows 卡住修复**（`tools/fs/service.ts`、`host-commands.ts`、`grep-js.ts`）：`find`/`tree`（同步+异步）递归改 `lstat` 不跟随 symlink/junction；`glob`/`grep-js` 目录项加 `lstat` 兜底（Windows 联接在 Dirent 上可能仍报目录，pnpm 链接图/循环可指数遍历或死循环）；symlink 归 symlink 类型不下钻，`find -type f|d` 不命中链接。
+- **Sidecar 机械边舱**（`src/sidecar/*`、`sidecar status|send|guide`、调度 tick 对账、`docs/sidecar-design.md` 取代 `cro-service-ws-design.md`）：常驻双向 NDJSON 信道；缺省 `wake-now`（在跑 steer、空闲起轮）；ACC 内置 `sidecar guide` 与手册 `sidecar` 章。
+- **IM/QQ**（`src/im/qq-group-recent.ts`、`qq-account.ts`、`inbound-event.ts`、`marker.ts`、`im-docs.ts`）：`im-bridge` 新增 `recent` 动作（`--user group:<group_openid> --limit N`，落盘 `_tmp/qq-group-recent/<hash>.json`，官方无历史仅在线事件）；QQ 群入站附群上下文提示；`--text-file`（CCC 路径守卫）/`--plain`；QQ Markdown 规范化与 `INVALID_MARKDOWN` 响亮报错；`im-bridge` usage 补 `--limit`。
+- **UI/轨迹**（`src/client/serenity-ui/*`、`SerenityPanel`、`EnvironmentAdapter`、`surface/session-worktrees/*`、`workspace/rows/Rows.*`）：Serenity-UI 合并（状态面板 3 tab+搜索+跳会话、轨迹铭牌/圆角、蓝色档号章、订阅读取）；环境卡片接入宿主 `conversation.session.panel.environment.row` 与时间线投影；`/serenity/session-worktrees` 迁入并异步化；轨迹目录 `worktrees/<name>`/`.agents/worktrees/<name>` 自动发现；环境卡片 `Git worktree` 区块与折叠；面板轨迹条目展示名去日期前缀；环境卡片/面板轨迹显示名统一取 `name.md`（`TrajectorySummary.name`）。
+- **宿主与生命周期**：DSH 0.3.0-rc.5 适配（`typecheck-host` node+client 零错误，代码零改动；peer `^0.3.0-rc.2` + `VERIFIED_HOST_BANDS [0.3.0-rc.2, 0.4.0)` 覆盖 rc.5）；`reconstruct` 交接遇未完成 subagent 守卫（`hasRunningSubagentDescendants`/`listDescendants` 三态）；`msm` 无参目录提示 `Load the owning skill for its MSM list and guidance: skill <skill-name>`；`TrajectorySummary.name` 取 `name.md` 并同步客户端兜底；面板环境卡片轨迹展示名修复。
+- **测试/门禁**：全量 **334 files / 5044 tests** 绿；各批变异靶（grep 三靶、find/tree 三靶、sidecar 三靶、worktree 两靶、名称/QQ/UI 等）均精确红并还原；gate 10 步全绿（coverage 91.37%、pack-check 289、typecheck-host 0.3.0-rc.5）；docker 干净环境验收（0.3.0-rc.5＋本地 tarball 1.166.2）与真机验证见 S142 LOG。
+
+---
+
 ## v1.166.1 — 2026-12-23（**系统提示词「核心工具」块＋quiet rebuild 空闲窗口 27→10 分钟与 `--quiet` 判据收回 ACC＋`container_git` 选择性提交/预览/受管合并（advanced-ccc-git 收归 ACC 原生）＋ACC 级邮箱客户端 `email-bridge` 与面板全局账号配置＋IM/邮箱路由改走轨迹目录绑定文件 `im-account`/`email-account`＋QQ `im-bridge` Markdown 友好化＋宿主 goal 自动续与重建重提＋IM 渠道文本形态分流＋左侧轨迹栏铭牌圆角与档号章点击复制**）
 
 > **一句话**：owner 2026-12-21~23 多条令合并入版 —— 「核心工具的使用说明还是要在系统提示词有个块」「27 分钟对 opencode 太久了，调到 10 分钟左右」「转给 S142 增强下 ACC 能力（advanced-ccc-git）」「ACC 级邮箱客户端」「全局账号直接在面板配置」「IM/邮箱路由走轨迹目录绑定文件」「QQ 发送优化」「轨迹异常自动恢复遇 goal 自动继续／1000m 重建到新会话重提 goal」「左侧轨迹栏铭牌／加个圆角／档号章点击复制」「微信不支持 Markdown、QQ 支持 ⇒ 按渠道呈现不同形态」；「这个版本已经很稳定了；发布个正式版吧」。
@@ -7121,6 +7135,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.2 | 2026-12-24 | **grep 一档性能优化（纯文本输出/`-m` 限流/去单文件 JS 重扫）＋find/tree/glob Windows 符号链接/junction 卡住修复＋Sidecar 机械边舱与 guide＋QQ im-bridge recent/群上下文＋Serenity-UI 合并与 worktree 自动发现＋DSH 0.3.0-rc.5 适配＋轨迹显示名取 name.md＋reconstruct subagent 守卫＋msm 目录提示；test **5044**。门禁见正文条目 |
 | v1.166.1 | 2026-12-23 | **系统提示词核心工具块＋quiet rebuild 窗口 27→10 分钟与 `--quiet` 判据收回 ACC＋`container_git` 选择性提交/预览/受管合并＋ACC 级邮箱 `email-bridge` 与面板全局账号＋IM/邮箱账号绑定文件 `im-account`/`email-account`＋QQ `im-bridge` Markdown 友好化＋宿主 goal 自动续与重建重提＋IM 渠道文本形态分流＋左侧轨迹栏铭牌圆角与档号章点击复制；test **4870**。门禁见正文条目 |
 | v1.166.0 | 2026-12-21 | **`serenity_bash` 收编宿主只读工具与 im-bridge 为原生命令（注册面只剩 `serenity_bash`）＋多命令逐条失败互不影响＋`grep`/`ls`/`find`/`test` 对齐原生用法＋全链路异步化＋按 owner 裁 B 删除原生 `git` 只留 `container_git`＋工具卡折叠摘要/逐条折叠/终端图标/命令名 pill；test **4661**。门禁见正文条目 |
 | v1.165.1 | 2026-12-20 | **QQ 出站原生 Markdown（`msg_type=2`，被平台拒绝回落纯文本）＋IM 出站提示标记去微信化（`[serenity:im-manual-output]`）＋轨迹详情支持查看 PROMPT.md 并补足详情（`GET /serenity/trajectory-detail`）＋重启自动恢复覆盖 subagent（树根 `subagents.sendMessage`）；test **4566**。门禁见正文条目 |
