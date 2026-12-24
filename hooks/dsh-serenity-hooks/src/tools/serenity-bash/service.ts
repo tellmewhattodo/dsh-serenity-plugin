@@ -22,6 +22,7 @@ import { parseSerenityBash } from './parse.js'
 import { pathOperandsOf, translateCall, type SerenityBashIr } from './translate.js'
 import { planSerenityCommand, type SerenityCommandPlan } from './plan.js'
 import { isUncappedCommand, serenityBashHelpFor, serenityBashHelpText } from './registry.js'
+import { SEARCH_TIMEOUT_EXIT_CODE, SearchTimeoutError } from './search-timeout.js'
 import { capabilityHelpText } from './native.js'
 import type { AttachmentImage } from '../attachment-image.js'
 
@@ -102,6 +103,12 @@ export function renderSerenityBashOutcome(outcome: SerenityBashOutcome): string 
 
 function fail(message: string, exitCode = 2): SerenityBashOutcome {
   return { stdout: '', stderr: `serenity_bash: ${message}`, exitCode }
+}
+
+/** 文件命令失败 → 超时单独给 124 ＋ TIMEOUT 文案，其余保持 COMMAND_FAILED */
+function fsFailure(error: unknown): SerenityBashOutcome {
+  if (error instanceof SearchTimeoutError) return fail(error.message, SEARCH_TIMEOUT_EXIT_CODE)
+  return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
 }
 
 /** 目标（或最近已存在祖先）realpath 后必须仍在根内 —— 防 symlink 逃逸 */
@@ -574,7 +581,7 @@ function executeFs(run: PreparedRun): SerenityBashOutcome {
   try {
     value = runCcFs(p.root, p.ccfs)
   } catch (error) {
-    return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
+    return fsFailure(error)
   }
   return normaliseOutput(p.ir, value, p.root)
 }
@@ -587,7 +594,7 @@ async function executeFsAsync(run: PreparedRun): Promise<SerenityBashOutcome> {
   try {
     value = await runCcFsAsync(p.root, p.ccfs)
   } catch (error) {
-    return fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
+    return fsFailure(error)
   }
   return normaliseOutput(p.ir, value, p.root)
 }
@@ -713,7 +720,9 @@ export async function runSerenityBashAsync(
         ...(image === null ? {} : { image }),
       }
     } catch (error) {
-      outcome = fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
+      outcome = error instanceof SearchTimeoutError
+        ? fail(error.message, SEARCH_TIMEOUT_EXIT_CODE)
+        : fail(`COMMAND_FAILED: ${error instanceof Error ? error.message : String(error)}`, 1)
     }
     entries.push({ command: step.command, outcome })
   }

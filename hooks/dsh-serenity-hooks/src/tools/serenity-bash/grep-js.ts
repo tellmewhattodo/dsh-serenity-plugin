@@ -12,6 +12,7 @@ import {
   type GrepState,
   type GrepTarget,
 } from './grep-types.js'
+import { assertNotAborted, type StopCheck } from './search-timeout.js'
 
 export interface FileOutcome {
   readonly lines: readonly string[]
@@ -57,7 +58,12 @@ function emitContextGroups(q: GrepQuery, rel: string, lines: readonly string[], 
 }
 
 /** 与旧实现逐字一致的单文件扫描：返回该文件应产出的行与匹配标志。 */
-export async function grepOneFileJs(abs: string, rel: string, q: GrepQuery): Promise<FileOutcome> {
+export async function grepOneFileJs(
+  abs: string,
+  rel: string,
+  q: GrepQuery,
+  stop?: StopCheck,
+): Promise<FileOutcome> {
   let st
   try {
     st = await stat(abs)
@@ -88,6 +94,7 @@ export async function grepOneFileJs(abs: string, rel: string, q: GrepQuery): Pro
   const lines = text === '' ? [] : (text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n'))
   const selected: number[] = []
   for (let i = 0; i < lines.length; i += 1) {
+    if ((i & 511) === 0) assertNotAborted('grep', stop)
     const hit = q.testRegex.test(lines[i]!)
     if (hit !== q.invert) selected.push(i)
     if (q.filesWithMatches && selected.length > 0) break
@@ -127,7 +134,14 @@ interface FileRef {
   readonly rel: string
 }
 
-async function collectDir(dirAbs: string, dirRel: string, q: GrepQuery, state: GrepState, out: FileRef[]): Promise<void> {
+async function collectDir(
+  dirAbs: string,
+  dirRel: string,
+  q: GrepQuery,
+  state: GrepState,
+  out: FileRef[],
+  stop?: StopCheck,
+): Promise<void> {
   let entries
   try {
     entries = await readdir(dirAbs, { withFileTypes: true })
@@ -135,7 +149,9 @@ async function collectDir(dirAbs: string, dirRel: string, q: GrepQuery, state: G
     state.skippedUnreadable += 1
     return
   }
+  assertNotAborted('grep', stop)
   for (const e of entries) {
+    assertNotAborted('grep', stop)
     if (e.isSymbolicLink()) continue
     const childAbs = `${dirAbs}/${e.name}`
     const childRel = dirRel === '' ? e.name : `${dirRel}/${e.name}`
@@ -147,7 +163,7 @@ async function collectDir(dirAbs: string, dirRel: string, q: GrepQuery, state: G
       } catch {
         continue
       }
-      await collectDir(childAbs, childRel, q, state, out)
+      await collectDir(childAbs, childRel, q, state, out, stop)
       continue
     }
     if (!e.isFile()) continue
@@ -169,7 +185,7 @@ function applyOutcome(state: GrepState, outcome: FileOutcome): void {
 }
 
 /** 有序并发（4–8 并发；输出仍按文件顺序提交），到 --max / -q / -l 命中即停。 */
-async function processFiles(files: readonly FileRef[], state: GrepState): Promise<void> {
+async function processFiles(files: readonly FileRef[], state: GrepState, stop?: StopCheck): Promise<void> {
   const concurrency = 6
   let next = 0
   const inflight = new Map<number, Promise<FileOutcome>>()
@@ -178,35 +194,46 @@ async function processFiles(files: readonly FileRef[], state: GrepState): Promis
       const index = next
       next += 1
       const file = files[index]!
-      inflight.set(index, grepOneFileJs(file.abs, file.rel, state.q))
+      inflight.set(index, grepOneFileJs(file.abs, file.rel, state.q, stop))
     }
   }
-  startMore()
-  while (!state.stop && inflight.size > 0) {
-    const head = Math.min(...inflight.keys())
-    const outcome = await inflight.get(head)!
-    inflight.delete(head)
-    applyOutcome(state, outcome)
-    if (state.stop) break
+  try {
+    assertNotAborted('grep', stop)
     startMore()
+    while (!state.stop && inflight.size > 0) {
+      const head = Math.min(...inflight.keys())
+      const outcome = await inflight.get(head)!
+      inflight.delete(head)
+      applyOutcome(state, outcome)
+      if (state.stop) break
+      assertNotAborted('grep', stop)
+      startMore()
+    }
+  } finally {
+    // 提前抛错时仍有在途文件：等它们落地，避免无人接收的 rejection
+    if (inflight.size > 0) await Promise.allSettled([...inflight.values()])
   }
-  if (inflight.size > 0) await Promise.allSettled([...inflight.values()])
 }
 
-export async function runGrepJs(state: GrepState, targets: readonly GrepTarget[]): Promise<void> {
+export async function runGrepJs(
+  state: GrepState,
+  targets: readonly GrepTarget[],
+  stop?: StopCheck,
+): Promise<void> {
   for (const t of targets) {
+    assertNotAborted('grep', stop)
     if (state.stop) break
     if (t.isDir) {
       const files: FileRef[] = []
-      await collectDir(t.abs, t.rel === '.' ? '' : t.rel, state.q, state, files)
+      await collectDir(t.abs, t.rel === '.' ? '' : t.rel, state.q, state, files, stop)
       // 输出顺序对齐 ripgrep --sort path（逐码元比较；不用 localeCompare）。
       files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
-      await processFiles(files, state)
+      await processFiles(files, state, stop)
     } else {
       const base = basename(t.abs)
       if (state.q.include.length > 0 && !state.q.include.some((r) => r.test(base))) continue
       if (state.q.exclude.some((r) => r.test(base))) continue
-      await processFiles([{ abs: t.abs, rel: t.rel }], state)
+      await processFiles([{ abs: t.abs, rel: t.rel }], state, stop)
     }
   }
 }

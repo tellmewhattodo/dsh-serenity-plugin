@@ -11,8 +11,9 @@ import { basename, extname, relative } from 'node:path'
 import { resolveInside } from '../../kernel/ccc.js'
 import { hostWeb, type HostWebSearchResult } from '../../host/access.js'
 import { resolveAttachmentImage } from '../attachment-image.js'
-import type { CapabilityMedia, SerenityCapability } from './capability.js'
+import type { CapabilityMedia, SerenityCapability, SerenityCapabilityEnv } from './capability.js'
 import { GREP_CAPABILITY } from './grep-command.js'
+import { assertNotAborted, withSearchBudget, type StopCheck } from './search-timeout.js'
 
 export { GREP_CAPABILITY }
 
@@ -231,7 +232,13 @@ interface GlobState {
 }
 
 /** 递归收集文件（跳过符号链接与 VCS 元数据目录；隐藏/被忽略的文件照收，对齐宿主 glob 语义） */
-async function globWalk(dirAbs: string, rootRel: string, searchRel: string, state: GlobState): Promise<void> {
+async function globWalk(
+  dirAbs: string,
+  rootRel: string,
+  searchRel: string,
+  state: GlobState,
+  stop?: StopCheck,
+): Promise<void> {
   let entries
   try {
     entries = await readdir(dirAbs, { withFileTypes: true })
@@ -239,6 +246,7 @@ async function globWalk(dirAbs: string, rootRel: string, searchRel: string, stat
     return
   }
   for (const e of entries) {
+    assertNotAborted('glob', stop)
     if (e.isSymbolicLink()) continue
     const childAbs = `${dirAbs}/${e.name}`
     const childRootRel = rootRel === '' ? e.name : `${rootRel}/${e.name}`
@@ -251,7 +259,7 @@ async function globWalk(dirAbs: string, rootRel: string, searchRel: string, stat
       } catch {
         continue
       }
-      await globWalk(childAbs, childRootRel, childSearchRel, state)
+      await globWalk(childAbs, childRootRel, childSearchRel, state, stop)
       continue
     }
     if (!e.isFile()) continue
@@ -265,6 +273,51 @@ async function globWalk(dirAbs: string, rootRel: string, searchRel: string, stat
     }
     state.items.push({ rel: childRootRel, mtimeMs })
   }
+}
+
+export interface GlobRunOptions {
+  /** 超时毫秒覆盖（测试用）；缺省 SEARCH_TIMEOUT_MS */
+  readonly timeoutMs?: number
+}
+
+/** glob 实作：按 glob 模式找文件（mtime 倒序、上限 100、无目录条目） */
+export async function runGlob(
+  args: Record<string, unknown>,
+  env: SerenityCapabilityEnv,
+  options: GlobRunOptions = {},
+): Promise<string> {
+  const pattern = typeof args.pattern === 'string' ? args.pattern.trim() : ''
+  if (pattern === '') throw new Error('glob: <pattern> is required')
+  const targetRaw = typeof args.path === 'string' && args.path !== '' ? args.path : '.'
+  const targetAbs = resolveInside(env.root, targetRaw)
+  let st
+  try {
+    st = await stat(targetAbs)
+  } catch {
+    throw new Error(`glob: path not found: ${targetRaw}`)
+  }
+  if (!st.isDirectory()) throw new Error(`glob: ${targetRaw} is not a directory`)
+  const rootRel = relPath(env.root, targetAbs)
+  const state: GlobState = {
+    regex: globPatternRegExp(pattern.replaceAll('\\', '/')),
+    baseOnly: !pattern.includes('/'),
+    items: [],
+  }
+  await withSearchBudget(
+    'glob',
+    { caller: env.exec?.signal, timeoutMs: options.timeoutMs },
+    async (signal) => {
+      await globWalk(targetAbs, rootRel === '.' ? '' : rootRel, '', state, signal)
+    },
+  )
+  const all = [...state.items].sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel))
+  if (all.length === 0) return '(no matches)'
+  const shown = all.slice(0, GLOB_MAX_RESULTS)
+  const lines = shown.map((x) => x.rel)
+  if (all.length > shown.length) {
+    lines.push(`... (showing first ${GLOB_MAX_RESULTS} of ${all.length} matches; narrow the pattern or path)`)
+  }
+  return lines.join('\n')
 }
 
 /** glob：按 glob 模式找文件（mtime 倒序、上限 100、无目录条目） */
@@ -281,33 +334,8 @@ export const GLOB_CAPABILITY: SerenityCapability = {
       path: { type: 'string', description: 'Directory to search in (default: the CCC root)' },
     },
   },
-  async run(args, env) {
-    const pattern = typeof args.pattern === 'string' ? args.pattern.trim() : ''
-    if (pattern === '') throw new Error('glob: <pattern> is required')
-    const targetRaw = typeof args.path === 'string' && args.path !== '' ? args.path : '.'
-    const targetAbs = resolveInside(env.root, targetRaw)
-    let st
-    try {
-      st = await stat(targetAbs)
-    } catch {
-      throw new Error(`glob: path not found: ${targetRaw}`)
-    }
-    if (!st.isDirectory()) throw new Error(`glob: ${targetRaw} is not a directory`)
-    const rootRel = relPath(env.root, targetAbs)
-    const state: GlobState = {
-      regex: globPatternRegExp(pattern.replaceAll('\\', '/')),
-      baseOnly: !pattern.includes('/'),
-      items: [],
-    }
-    await globWalk(targetAbs, rootRel === '.' ? '' : rootRel, '', state)
-    const all = [...state.items].sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel))
-    if (all.length === 0) return '(no matches)'
-    const shown = all.slice(0, GLOB_MAX_RESULTS)
-    const lines = shown.map((x) => x.rel)
-    if (all.length > shown.length) {
-      lines.push(`... (showing first ${GLOB_MAX_RESULTS} of ${all.length} matches; narrow the pattern or path)`)
-    }
-    return lines.join('\n')
+  run(args, env) {
+    return runGlob(args, env)
   },
 }
 

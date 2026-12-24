@@ -50,6 +50,11 @@ import { platform } from 'node:os'
 import { resolveInside, pathInside, managedRegistryRelPath } from '../../kernel/ccc.js'
 import type { JsonValue } from '../../kernel/json.js'
 import { isoLocal } from '../../kernel/time.js'
+import {
+  assertNotAborted,
+  withSearchBudget,
+  withSearchDeadline,
+} from '../serenity-bash/search-timeout.js'
 
 type CcFsAction =
   | 'root'
@@ -95,6 +100,11 @@ export interface CcFsArgs {
   type?: 'file' | 'dir'
   /** find -iname：模式匹配大小写不敏感 */
   caseInsensitive?: boolean
+}
+
+/** tree / find 的超时覆盖（缺省 SEARCH_TIMEOUT_MS；仅测试需要改） */
+export interface CcFsStopOptions {
+  timeoutMs?: number
 }
 
 type CcFsResult = JsonValue
@@ -257,7 +267,7 @@ function assertNotProtected(root: string, absPath: string, targetLabel: string):
   }
 }
 
-export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
+export function runCcFs(root: string, args: CcFsArgs, options: CcFsStopOptions = {}): CcFsResult {
   const a = args.action
   switch (a) {
     case 'root':
@@ -297,23 +307,27 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
           }
           return false
         })
-      const walk = (dir: string, currentDepth: number): TreeEntry[] => {
-        if (currentDepth > maxDepth) return []
-        const names = readdirSync(dir).sort()
-        return names.map((name) => {
-          const full = join(dir, name)
-          const stat = lstatSync(full)
-          const entry: TreeEntry = {
-            name,
-            type: detectFileType(stat),
-            size: stat.size,
-            sizeHuman: humanSize(stat.size),
-          }
-          if (stat.isDirectory()) entry.children = walk(full, currentDepth + 1)
-          return entry
-        })
-      }
-      let entries = walk(absPath, 1)
+      let entries = withSearchDeadline('tree', options.timeoutMs, (stop) => {
+        const walk = (dir: string, currentDepth: number): TreeEntry[] => {
+          if (currentDepth > maxDepth) return []
+          assertNotAborted('tree', stop)
+          const names = readdirSync(dir).sort()
+          return names.map((name) => {
+            assertNotAborted('tree', stop)
+            const full = join(dir, name)
+            const stat = lstatSync(full)
+            const entry: TreeEntry = {
+              name,
+              type: detectFileType(stat),
+              size: stat.size,
+              sizeHuman: humanSize(stat.size),
+            }
+            if (stat.isDirectory()) entry.children = walk(full, currentDepth + 1)
+            return entry
+          })
+        }
+        return walk(absPath, 1)
+      })
       if (filesOnly) entries = filterTree(entries, 'file')
       if (dirsOnly) entries = filterTree(entries, 'dir')
       return { path: absPath, entries, maxDepth } as unknown as JsonValue
@@ -516,32 +530,37 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
       const absolutePaths = args.absolute ?? false
       const maxDepth = args.maxDepth ?? -1
       const matchFilename = findNameMatcher(pattern, args.caseInsensitive === true)
-      const matches: string[] = []
-      const walkFind = (dir: string, depth: number): void => {
-        if (maxDepth >= 0 && depth > maxDepth) return
-        let names: string[]
-        try {
-          names = readdirSync(dir)
-        } catch {
-          return
-        }
-        for (const name of names.sort()) {
-          const full = join(dir, name)
-          let stat: Stats
+      const matches = withSearchDeadline('find', options.timeoutMs, (stop) => {
+        const found: string[] = []
+        const walkFind = (dir: string, depth: number): void => {
+          if (maxDepth >= 0 && depth > maxDepth) return
+          assertNotAborted('find', stop)
+          let names: string[]
           try {
-            stat = lstatSync(full)
+            names = readdirSync(dir)
           } catch {
-            continue
+            return
           }
-          const kindOk = args.type === undefined
-            || (args.type === 'dir' ? stat.isDirectory() : stat.isFile())
-          if (kindOk && matchFilename(name)) {
-            matches.push(absolutePaths ? full : safeRel(root, full))
+          for (const name of names.sort()) {
+            assertNotAborted('find', stop)
+            const full = join(dir, name)
+            let stat: Stats
+            try {
+              stat = lstatSync(full)
+            } catch {
+              continue
+            }
+            const kindOk = args.type === undefined
+              || (args.type === 'dir' ? stat.isDirectory() : stat.isFile())
+            if (kindOk && matchFilename(name)) {
+              found.push(absolutePaths ? full : safeRel(root, full))
+            }
+            if (stat.isDirectory()) walkFind(full, depth + 1)
           }
-          if (stat.isDirectory()) walkFind(full, depth + 1)
         }
-      }
-      walkFind(absPath, 1)
+        walkFind(absPath, 1)
+        return found
+      })
       matches.sort()
       return { path: absPath, pattern, matches, count: matches.length }
     }
@@ -555,7 +574,7 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
   }
 }
 
-async function runTreeAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+async function runTreeAsync(root: string, args: CcFsArgs, options: CcFsStopOptions = {}): Promise<CcFsResult> {
   const relPath = args.path || '.'
   const absPath = relPath.startsWith('/') ? resolve(relPath) : resolveInside(root, relPath)
   if (!existsSync(absPath)) throw new Error(`tree: path "${absPath}" does not exist`)
@@ -573,31 +592,35 @@ async function runTreeAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
       }
       return false
     })
-  const walk = async (dir: string, currentDepth: number): Promise<TreeEntry[]> => {
-    if (currentDepth > maxDepth) return []
-    const names = (await readdirAsync(dir)).sort()
-    const entries: TreeEntry[] = []
-    for (const name of names) {
-      const full = join(dir, name)
-      const st = await lstatAsync(full)
-      const entry: TreeEntry = {
-        name,
-        type: detectFileType(st),
-        size: st.size,
-        sizeHuman: humanSize(st.size),
+  let entries = await withSearchBudget('tree', { timeoutMs: options.timeoutMs }, async (signal) => {
+    const walk = async (dir: string, currentDepth: number): Promise<TreeEntry[]> => {
+      if (currentDepth > maxDepth) return []
+      assertNotAborted('tree', signal)
+      const names = (await readdirAsync(dir)).sort()
+      const entries: TreeEntry[] = []
+      for (const name of names) {
+        assertNotAborted('tree', signal)
+        const full = join(dir, name)
+        const st = await lstatAsync(full)
+        const entry: TreeEntry = {
+          name,
+          type: detectFileType(st),
+          size: st.size,
+          sizeHuman: humanSize(st.size),
+        }
+        if (st.isDirectory()) entry.children = await walk(full, currentDepth + 1)
+        entries.push(entry)
       }
-      if (st.isDirectory()) entry.children = await walk(full, currentDepth + 1)
-      entries.push(entry)
+      return entries
     }
-    return entries
-  }
-  let entries = await walk(absPath, 1)
+    return await walk(absPath, 1)
+  })
   if (filesOnly) entries = filterTree(entries, 'file')
   if (dirsOnly) entries = filterTree(entries, 'dir')
   return { path: absPath, entries, maxDepth } as unknown as JsonValue
 }
 
-async function runFindAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+async function runFindAsync(root: string, args: CcFsArgs, options: CcFsStopOptions = {}): Promise<CcFsResult> {
   if (!args.pattern) throw new Error('find requires pattern')
   const relPath = args.path || '.'
   const absPath = relPath.startsWith('/') ? resolve(relPath) : resolveInside(root, relPath)
@@ -606,32 +629,37 @@ async function runFindAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
   const absolutePaths = args.absolute ?? false
   const maxDepth = args.maxDepth ?? -1
   const matchFilename = findNameMatcher(pattern, args.caseInsensitive === true)
-  const matches: string[] = []
-  const walkFind = async (dir: string, depth: number): Promise<void> => {
-    if (maxDepth >= 0 && depth > maxDepth) return
-    let names: string[]
-    try {
-      names = await readdirAsync(dir)
-    } catch {
-      return
-    }
-    for (const name of names.sort()) {
-      const full = join(dir, name)
-      let st: Stats
+  const matches = await withSearchBudget('find', { timeoutMs: options.timeoutMs }, async (signal) => {
+    const found: string[] = []
+    const walkFind = async (dir: string, depth: number): Promise<void> => {
+      if (maxDepth >= 0 && depth > maxDepth) return
+      assertNotAborted('find', signal)
+      let names: string[]
       try {
-        st = await lstatAsync(full)
+        names = await readdirAsync(dir)
       } catch {
-        continue
+        return
       }
-      const kindOk = args.type === undefined
-        || (args.type === 'dir' ? st.isDirectory() : st.isFile())
-      if (kindOk && matchFilename(name)) {
-        matches.push(absolutePaths ? full : safeRel(root, full))
+      for (const name of names.sort()) {
+        assertNotAborted('find', signal)
+        const full = join(dir, name)
+        let st: Stats
+        try {
+          st = await lstatAsync(full)
+        } catch {
+          continue
+        }
+        const kindOk = args.type === undefined
+          || (args.type === 'dir' ? st.isDirectory() : st.isFile())
+        if (kindOk && matchFilename(name)) {
+          found.push(absolutePaths ? full : safeRel(root, full))
+        }
+        if (st.isDirectory()) await walkFind(full, depth + 1)
       }
-      if (st.isDirectory()) await walkFind(full, depth + 1)
     }
-  }
-  await walkFind(absPath, 1)
+    await walkFind(absPath, 1)
+    return found
+  })
   matches.sort()
   return { path: absPath, pattern, matches, count: matches.length }
 }
@@ -758,10 +786,14 @@ async function runRevealAsync(root: string, args: CcFsArgs): Promise<CcFsResult>
  * 异步版 runCcFs（serenity_bash 工具路径用）：tree/find/rm/cp/reveal 走 fs/promises + 异步子进程，
  * 不阻塞宿主事件循环；其余轻量动作直接复用同步实现（单次 syscall，语义完全同源）。
  */
-export async function runCcFsAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
+export async function runCcFsAsync(
+  root: string,
+  args: CcFsArgs,
+  options: CcFsStopOptions = {},
+): Promise<CcFsResult> {
   switch (args.action) {
-    case 'tree': return runTreeAsync(root, args)
-    case 'find': return runFindAsync(root, args)
+    case 'tree': return runTreeAsync(root, args, options)
+    case 'find': return runFindAsync(root, args, options)
     case 'rm': return runRmAsync(root, args)
     case 'cp': return runCpAsync(root, args)
     case 'reveal': return runRevealAsync(root, args)

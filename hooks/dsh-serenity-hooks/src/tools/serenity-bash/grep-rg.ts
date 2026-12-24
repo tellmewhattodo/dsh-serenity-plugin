@@ -4,6 +4,7 @@ import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
 import { delimiter, relative, resolve } from 'node:path'
 import { grepOneFileJs } from './grep-js.js'
+import { assertNotAborted } from './search-timeout.js'
 import {
   GREP_MAX_FILE_BYTES,
   GREP_SKIP_DIRS,
@@ -246,7 +247,7 @@ function createMatchCollector(state: GrepState, env: GrepEnv, useContext: boolea
 
   const commit = async (file: FileBuf): Promise<void> => {
     if (file.recompute) {
-      const outcome = await grepOneFileJs(file.abs, file.rel, q)
+      const outcome = await grepOneFileJs(file.abs, file.rel, q, env.signal)
       if (outcome.skipped) state.skippedUnreadable += 1
       if (outcome.matched) state.matchedAny = true
       if (outcome.listed) state.listedAny = true
@@ -277,6 +278,7 @@ function createMatchCollector(state: GrepState, env: GrepEnv, useContext: boolea
     const sorted = [...files.values()].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
     for (const file of sorted) {
       if (state.stop) break
+      assertNotAborted('grep', env.signal)
       await commit(file)
     }
   }
@@ -473,6 +475,7 @@ export async function runRipgrep(
         : q.count ? 'count' : 'text'
   for (const target of targets) {
     if (state.stop) break
+    assertNotAborted('grep', env.signal)
     const ok = mode === 'json'
       ? await runJsonTarget(rgPath, state, target, env)
       : mode === 'text'

@@ -5,6 +5,7 @@ import { resolveInside } from '../../kernel/ccc.js'
 import type { SerenityCapability, SerenityCapabilityEnv } from './capability.js'
 import { runGrepJs } from './grep-js.js'
 import { resolveRipgrepPath, runRipgrep } from './grep-rg.js'
+import { withSearchBudget } from './search-timeout.js'
 import {
   GREP_DEFAULT_MAX,
   GREP_MAX_LIMIT,
@@ -86,6 +87,8 @@ function ripgrepEligible(q: GrepQuery): boolean {
 export interface GrepRunOptions {
   /** null = 强制 JS 扫描器；string = 指定 rg 可执行文件；缺省 = 按 PATH 查找。 */
   readonly rgPath?: string | null
+  /** 超时毫秒覆盖（测试用）；缺省 SEARCH_TIMEOUT_MS */
+  readonly timeoutMs?: number
 }
 
 export async function runGrep(
@@ -189,16 +192,22 @@ export async function runGrep(
       && !q.exclude.some((r) => r.test(basename(t.abs)))
     ),
   )
-  const rgPath = options?.rgPath === null
-    ? null
-    : options?.rgPath ?? await resolveRipgrepPath()
-  if (rgPath !== null && ripgrepEligible(q)) {
-    const handled = await runRipgrep(rgPath, state, effectiveTargets, { root: env.root, signal: env.exec?.signal })
-    if (handled) return finalize(state)
-  }
-  const jsState = makeState(q)
-  await runGrepJs(jsState, effectiveTargets)
-  return finalize(jsState)
+  return await withSearchBudget(
+    'grep',
+    { caller: env.exec?.signal, timeoutMs: options?.timeoutMs },
+    async (signal) => {
+      const rgPath = options?.rgPath === null
+        ? null
+        : options?.rgPath ?? await resolveRipgrepPath()
+      if (rgPath !== null && ripgrepEligible(q)) {
+        const handled = await runRipgrep(rgPath, state, effectiveTargets, { root: env.root, signal })
+        if (handled) return finalize(state)
+      }
+      const jsState = makeState(q)
+      await runGrepJs(jsState, effectiveTargets, signal)
+      return finalize(jsState)
+    },
+  )
 }
 
 export const GREP_CAPABILITY: SerenityCapability = {

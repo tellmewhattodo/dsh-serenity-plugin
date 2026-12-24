@@ -1,3 +1,5 @@
+import { isSearchCommand, searchTimeoutNote } from './search-timeout.js'
+
 /**
  * serenity-bash 命令元数据表 —— 单一真相源（v1.154.0 起带 `pathArgs`；v1.158.0 起 `native` 命令）。
  * 工具 description ／ `help` 输出 ／ 错误消息里的可支持命令列表 ／ 写守卫的 write 判定都从这张表生成，别处不再手写第二份。
@@ -126,7 +128,8 @@ export function serenityBashHelpFor(name: string): string | null {
         ? `write subcommands: ${spec.writeSubcommands.join(', ')}`
         : 'read-only command')
     : (spec.write ? 'write command (takes the write guard)' : 'read-only command')
-  return `${spec.usage} — ${spec.summary}\n${writeText}`
+  const timeout = isSearchCommand(name) ? `\n${searchTimeoutNote()}` : ''
+  return `${spec.usage} — ${spec.summary}\n${writeText}${timeout}`
 }
 
 /**
