@@ -14,6 +14,16 @@
 
 ---
 
+## v1.166.4 — 2026-12-24（**环境卡片 `Git worktree` 区块 ≤4 条时全部显示：新纯函数 `foldWorktrees`（`collapsible = total > 4`，仅折叠时各 `slice(0, 2)`）；修 `total` 为 3~4 时后几条被隐藏且无展开按钮**）
+
+> **一句话**：owner 截图注 —— 「环境卡片 Git worktree 说有 4 个为什么只显示两个」。
+
+- **根因**：`EnvironmentExtras.tsx` 的 `Worktrees` 对 `worktrees` / `repositories` 各自 `slice(0, 2)`，而「查看全部 worktree」按钮条件 `total > 4` ⇒ total 为 3~4 时后几条被隐藏且无展开入口。截图那两行带「干净」= `RepositoryRow`，4 条来自服务端发现的工作树 `repositories`（宿主 `worktree` 投影在本 profile 未挂）。
+- **修复**（新 `src/client/serenity-ui/worktree-fold.ts`）：纯函数 `foldWorktrees(worktrees, repositories, all)`（`collapsible = total > 4`，仅折叠时各 slice 2）；`Worktrees` 改用它。
+- **测试/验收**：`tests/environment-worktrees-ui.test.ts` 加 2 条（≤4 四种组成全显 / 6 条折叠各 2、展开还原）；变异（改回总是 slice）红 2 并还原；gate 绿（335 files / 5058 tests；coverage 91.34%；pack-check 290）；真机（b2 带 token 开 3080，S142 真目录放 4 个临时 linked worktree）`.sui-env` 显示「Git worktree 4 个」+ 4 行（`[data-repository]`=4、`[data-more-worktrees]`=0）；临时 worktree 已清。
+
+---
+
 ## v1.166.3 — 2026-12-24（**`serenity_bash` 文件系统查找命令 60 秒硬超时：`grep`/`glob`/`find`/`tree` 到点即停并报 `TIMEOUT` + 退出码 124；共享 `search-timeout` 预算（AbortSignal / 同步墙钟 deadline）＋ rg 子进程经 signal 杀 ＋ 各 walker 循环检查点 ＋ `help <command>` 附说明**）
 
 > **一句话**：owner 2026-12-24 令 —— 「serenty_bash 里面我们的各类文件系统查找工具做好超时吧，做成 60s」。
@@ -7148,6 +7158,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.4 | 2026-12-24 | **环境卡片 `Git worktree` 区块 ≤4 条时全部显示（`foldWorktrees` 纯函数：`collapsible = total > 4`，仅折叠时各 `slice(0, 2)`）；修 `total` 为 3~4 时后几条被隐藏且无展开按钮；test **5058**。门禁见正文条目 |
 | v1.166.3 | 2026-12-24 | **`serenity_bash` 文件系统查找命令（`grep`/`glob`/`find`/`tree`）60 秒硬超时：到点即停报 `TIMEOUT` + exit 124，共享 `search-timeout` 预算（AbortSignal / 同步墙钟 deadline）＋各 walker 循环检查点＋`help <command>` 说明；test **5056**。门禁见正文条目 |
 | v1.166.2 | 2026-12-24 | **grep 一档性能优化（纯文本输出/`-m` 限流/去单文件 JS 重扫）＋find/tree/glob Windows 符号链接/junction 卡住修复＋Sidecar 机械边舱与 guide＋QQ im-bridge recent/群上下文＋Serenity-UI 合并与 worktree 自动发现＋DSH 0.3.0-rc.5 适配＋轨迹显示名取 name.md＋reconstruct subagent 守卫＋msm 目录提示；test **5044**。门禁见正文条目 |
 | v1.166.1 | 2026-12-23 | **系统提示词核心工具块＋quiet rebuild 窗口 27→10 分钟与 `--quiet` 判据收回 ACC＋`container_git` 选择性提交/预览/受管合并＋ACC 级邮箱 `email-bridge` 与面板全局账号＋IM/邮箱账号绑定文件 `im-account`/`email-account`＋QQ `im-bridge` Markdown 友好化＋宿主 goal 自动续与重建重提＋IM 渠道文本形态分流＋左侧轨迹栏铭牌圆角与档号章点击复制；test **4870**。门禁见正文条目 |
