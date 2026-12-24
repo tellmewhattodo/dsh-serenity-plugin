@@ -1,5 +1,5 @@
 /** grep 的 JS 扫描引擎（无 ripgrep 时的兜底，也是二进制文件与真实行为的参照实现）。 */
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import {
   GREP_MAX_FILE_BYTES,
@@ -142,6 +142,11 @@ async function collectDir(dirAbs: string, dirRel: string, q: GrepQuery, state: G
     if (e.isDirectory()) {
       if (q.excludeDir.some((r) => r.test(e.name))) continue
       if (!q.all && (GREP_SKIP_DIRS as readonly string[]).includes(e.name)) continue
+      try {
+        if ((await lstat(childAbs)).isSymbolicLink()) continue
+      } catch {
+        continue
+      }
       await collectDir(childAbs, childRel, q, state, out)
       continue
     }

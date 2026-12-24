@@ -6,7 +6,7 @@
  * 由 `seams/guards.ts` 的 `absorbedHostTools` 源隐藏（不是禁用）。
  * 各条命令都走 `SerenityCapability`（`plan.ts` 标准化参数 → `native.ts` 直调 `run`）。
  */
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, extname, relative } from 'node:path'
 import { resolveInside } from '../../kernel/ccc.js'
 import { hostWeb, type HostWebSearchResult } from '../../host/access.js'
@@ -245,6 +245,12 @@ async function globWalk(dirAbs: string, rootRel: string, searchRel: string, stat
     const childSearchRel = searchRel === '' ? e.name : `${searchRel}/${e.name}`
     if (e.isDirectory()) {
       if (GLOB_VCS_DIRS.has(e.name)) continue
+      // Windows 的目录联接在 Dirent 上可能仍报目录；lstat 兜底避免递归进链接环。
+      try {
+        if ((await lstat(childAbs)).isSymbolicLink()) continue
+      } catch {
+        continue
+      }
       await globWalk(childAbs, childRootRel, childSearchRel, state)
       continue
     }

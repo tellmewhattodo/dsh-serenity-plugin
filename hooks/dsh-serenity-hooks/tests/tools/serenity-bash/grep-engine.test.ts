@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeTempCcc, type TempDir } from '../../helpers/temp-dir.js'
 import { runGrep } from '../../../src/tools/serenity-bash/grep-command.js'
@@ -60,6 +60,8 @@ const cases: Array<[string, Record<string, unknown>]> = [
   ['multi patterns', { patterns: ['one', 'five'], path: 'docs/lines.txt' }],
   ['maxCount', { pattern: 'alpha', path: 'docs/lines.txt', maxCount: 1 }],
   ['context', { pattern: 'five', path: 'docs/lines.txt', beforeContext: 1, afterContext: 1 }],
+  ['context dir', { pattern: 'alpha', path: 'docs', beforeContext: 1, afterContext: 1 }],
+  ['invert + context', { pattern: 'alpha', path: 'docs/lines.txt', invertMatch: true, beforeContext: 1, afterContext: 1 }],
   ['context + count', { pattern: 'alpha', path: 'docs/lines.txt', beforeContext: 1, afterContext: 1, count: true }],
   ['noFilename', { pattern: 'alpha', path: 'docs/lines.txt', noFilename: true }],
   ['quiet hit', { pattern: 'alpha', path: 'docs/lines.txt', quiet: true }],
@@ -107,6 +109,42 @@ describe.skipIf(rgPath === null)('grep ripgrep 引擎与 JS 扫描器逐字一�
       expect(viaRg).toEqual(viaJs)
     })
   }
+})
+
+describe.skipIf(rgPath === null)('grep ripgrep 边界行为（二进制 / 路径含换行）', () => {
+  it('NUL 在 8192 内外与多命中提前停：rg 文本模式与 JS 逐字一致', async () => {
+    writeFileSync(
+      join(root, 'docs', 'bin-near.dat'),
+      Buffer.concat([Buffer.from(`alpha\n${'x'.repeat(4000)}`, 'utf8'), Buffer.from([0]), Buffer.from('alpha tail\n', 'utf8')]),
+    )
+    writeFileSync(
+      join(root, 'docs', 'bin-far.dat'),
+      Buffer.concat([Buffer.from(`alpha\n${'x'.repeat(9000)}`, 'utf8'), Buffer.from([0]), Buffer.from('alpha tail\n', 'utf8')]),
+    )
+    const many = 'alpha line\n'.repeat(1400)
+    writeFileSync(
+      join(root, 'docs', 'bin-many.dat'),
+      Buffer.concat([Buffer.from(many.slice(0, 6000), 'utf8'), Buffer.from([0]), Buffer.from(many.slice(6000), 'utf8')]),
+    )
+    for (const path of ['docs/bin-near.dat', 'docs/bin-far.dat', 'docs/bin-many.dat']) {
+      const viaRg = await runGrep({ pattern: 'alpha', path }, env(), { rgPath: rgPath! })
+      const viaJs = await runGrep({ pattern: 'alpha', path }, env(), { rgPath: null })
+      expect(viaRg).toEqual(viaJs)
+    }
+    expect((await runGrep({ pattern: 'alpha', path: 'docs/bin-near.dat' }, env(), { rgPath: rgPath! })).__exit).toBe(1)
+    const far = await runGrep({ pattern: 'alpha', path: 'docs/bin-far.dat' }, env(), { rgPath: rgPath! })
+    expect(far.__exit).toBe(0)
+    expect(far.text).toContain('docs/bin-far.dat:1: alpha')
+  })
+
+  it('路径含换行：纯文本解析报错后回退 JS，结果仍逐字一致', async () => {
+    mkdirSync(join(root, 'docs', 'nl'), { recursive: true })
+    writeFileSync(join(root, 'docs', 'nl', 'a\nb.txt'), 'alpha here\n')
+    const viaRg = await runGrep({ pattern: 'alpha', path: 'docs/nl' }, env(), { rgPath: rgPath! })
+    const viaJs = await runGrep({ pattern: 'alpha', path: 'docs/nl' }, env(), { rgPath: null })
+    expect(viaRg).toEqual(viaJs)
+    expect(viaRg.__exit).toBe(0)
+  })
 })
 
 describe('grep 回退路径', () => {
@@ -177,17 +215,44 @@ describe('grep 回退路径', () => {
 
   it('--max 到数后给截断提示（不再靠 --sort path 逐文件早停，改为并行扫完本进程内按路径排序截断）', async () => {
     const fake = join(root, 'fake-rg-stream.sh')
-    const lines = [
-      '{"type":"begin","data":{"path":{"text":"docs/lines.txt"}}}',
-      '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"alpha two\\n"},"line_number":2,"submatches":[]}}',
-      '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"three alpha four\\n"},"line_number":3,"submatches":[]}}',
-      '{"type":"match","data":{"path":{"text":"docs/lines.txt"},"lines":{"text":"five alpha six\\n"},"line_number":4,"submatches":[]}}',
-    ]
-    const script = `#!/bin/sh\nprintf '%s\\n' '${lines[0]}' '${lines[1]}' '${lines[2]}' '${lines[3]}'\n`
+    const script = "#!/bin/sh\nprintf 'docs/lines.txt\\0002:alpha two\\n'\nprintf 'docs/lines.txt\\0003:three alpha four\\n'\nprintf 'docs/lines.txt\\0004:five alpha six\\n'\n"
     writeFileSync(fake, script, { mode: 0o755 })
     const r = await runGrep({ pattern: 'alpha', path: 'docs/lines.txt', max: 2 }, env(), { rgPath: fake })
     expect(r.__exit).toBe(0)
+    expect(r.text).toContain('docs/lines.txt:2: alpha two')
     expect(r.text).toContain('stopped at --max 2')
+  })
+
+  it('单文件命中超过 --max 时保留 rg 结果，不再触发 JS 整文件重扫', async () => {
+    // docs/nomatch.txt 实际不含 alpha：若回落 grepOneFileJs 重扫，结果会变成 (no matches)
+    const fake = join(root, 'fake-rg-overflow.sh')
+    const script = "#!/bin/sh\nprintf 'docs/nomatch.txt\\0001:alpha fake one\\n'\nprintf 'docs/nomatch.txt\\0002:alpha fake two\\n'\nprintf 'docs/nomatch.txt\\0003:alpha fake three\\n'\n"
+    writeFileSync(fake, script, { mode: 0o755 })
+    const r = await runGrep({ pattern: 'alpha', path: 'docs/nomatch.txt', max: 2 }, env(), { rgPath: fake })
+    expect(r.__exit).toBe(0)
+    expect(r.text).toContain('docs/nomatch.txt:1: alpha fake one')
+    expect(r.text).toContain('docs/nomatch.txt:2: alpha fake two')
+    expect(r.text).toContain('stopped at --max 2')
+    expect(r.text).not.toContain('no matches')
+  })
+
+  it('匹配模式把 -m 限为 min(maxCount, max+1) 传给 rg；count 模式不加假 -m', async () => {
+    const fake = join(root, 'fake-rg-argv.sh')
+    const argvFile = join(root, 'argv.txt')
+    writeFileSync(fake, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argvFile}'\nexit 1\n`, { mode: 0o755 })
+    await runGrep({ pattern: 'alpha', path: 'docs', max: 2 }, env(), { rgPath: fake })
+    const argv = readFileSync(argvFile, 'utf8').split('\n')
+    expect(argv).toContain('-m')
+    expect(argv[argv.indexOf('-m') + 1]).toBe('3')
+    await runGrep({ pattern: 'alpha', path: 'docs', max: 2, maxCount: 5 }, env(), { rgPath: fake })
+    const capped = readFileSync(argvFile, 'utf8').split('\n')
+    expect(capped[capped.indexOf('-m') + 1]).toBe('3')
+    await runGrep({ pattern: 'alpha', path: 'docs', max: 2, maxCount: 1 }, env(), { rgPath: fake })
+    const userLimit = readFileSync(argvFile, 'utf8').split('\n')
+    expect(userLimit[userLimit.indexOf('-m') + 1]).toBe('1')
+    await runGrep({ pattern: 'alpha', path: 'docs', count: true, max: 2 }, env(), { rgPath: fake })
+    const countArgv = readFileSync(argvFile, 'utf8').split('\n')
+    expect(countArgv).not.toContain('-m')
   })
 
   it('取消信号会杀掉 rg 子进程并抛 aborted', async () => {

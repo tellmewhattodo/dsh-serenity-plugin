@@ -18,6 +18,7 @@
 
 import {
   existsSync,
+  lstatSync,
   statSync,
   mkdirSync,
   rmSync,
@@ -35,6 +36,7 @@ import {
 import {
   chmod as chmodAsync,
   cp as cpAsync,
+  lstat as lstatAsync,
   mkdir as mkdirAsync,
   readdir as readdirAsync,
   rm as rmAsync,
@@ -300,7 +302,7 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
         const names = readdirSync(dir).sort()
         return names.map((name) => {
           const full = join(dir, name)
-          const stat = statSync(full)
+          const stat = lstatSync(full)
           const entry: TreeEntry = {
             name,
             type: detectFileType(stat),
@@ -527,7 +529,7 @@ export function runCcFs(root: string, args: CcFsArgs): CcFsResult {
           const full = join(dir, name)
           let stat: Stats
           try {
-            stat = statSync(full)
+            stat = lstatSync(full)
           } catch {
             continue
           }
@@ -577,7 +579,7 @@ async function runTreeAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
     const entries: TreeEntry[] = []
     for (const name of names) {
       const full = join(dir, name)
-      const st = await statAsync(full)
+      const st = await lstatAsync(full)
       const entry: TreeEntry = {
         name,
         type: detectFileType(st),
@@ -617,7 +619,7 @@ async function runFindAsync(root: string, args: CcFsArgs): Promise<CcFsResult> {
       const full = join(dir, name)
       let st: Stats
       try {
-        st = await statAsync(full)
+        st = await lstatAsync(full)
       } catch {
         continue
       }

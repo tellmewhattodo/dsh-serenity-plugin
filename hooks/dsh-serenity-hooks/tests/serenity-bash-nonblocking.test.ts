@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { symlinkSync } from 'node:fs'
+import { join } from 'node:path'
 import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 import { runSerenityBash, runSerenityBashAsync } from '../src/tools/serenity-bash/service.js'
 
@@ -63,5 +65,22 @@ describe('serenity_bash 异步 fs 执行路径（真实工具路径）', () => {
     expect(dirsOnly.exitCode).toBe(0)
     expect(dirsOnly.stdout).toContain('docs/sub')
     expect(dirsOnly.stdout).not.toContain('docs/A.TXT')
+  })
+
+  it('异步 find/tree 不跟随符号链接（Windows junction 同判）：循环链接不递归', async () => {
+    tc.write('docs/a.txt', 'x')
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+    symlinkSync(join(root, 'docs'), join(root, 'docs', 'loop'), linkType)
+    const opts = { root, safeModeOn: false, blacklist: [], trajectoryConstraint: null }
+    const f = await runSerenityBashAsync(["find docs -name '*.txt' -maxdepth 3"], opts, noopRunner)
+    expect(f.exitCode).toBe(0)
+    expect(f.stdout).toContain('docs/a.txt')
+    expect(f.stdout).not.toContain('loop')
+    const t = await runSerenityBashAsync(['tree docs'], opts, noopRunner)
+    expect(t.exitCode).toBe(0)
+    const lines = t.stdout.split('\n')
+    const idx = lines.findIndex((l) => l.trim() === 'loop')
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(lines.slice(idx + 1).some((l) => l.includes('a.txt'))).toBe(false)
   })
 })

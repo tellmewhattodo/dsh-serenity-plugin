@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { utimesSync, writeFileSync } from 'node:fs'
+import { symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeTempCcc, type TempDir } from '../../helpers/temp-dir.js'
 import {
@@ -291,6 +291,14 @@ describe('glob 原生命令（收编宿主 glob）', () => {
     tc.write('docs/file.txt', 'x')
     await expect(GLOB_CAPABILITY.run({ pattern: '*', path: 'docs/file.txt' }, env())).rejects.toThrow(/not a directory/)
     await expect(GLOB_CAPABILITY.run({ pattern: '*', path: '../outside' }, env())).rejects.toThrow(/Path escape blocked/)
+  })
+
+  it('不跟随符号链接目录（Windows junction 同判）：循环链接不会递归', async () => {
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+    symlinkSync(join(root, 'docs'), join(root, 'docs', 'loop'), linkType)
+    const out = await GLOB_CAPABILITY.run({ pattern: '**/*.ts' }, env()) as string
+    expect(out).toContain('docs/a.ts')
+    expect(out).not.toContain('loop')
   })
 })
 

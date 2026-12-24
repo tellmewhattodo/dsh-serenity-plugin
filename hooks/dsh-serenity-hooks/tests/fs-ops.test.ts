@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readFileSync, symlinkSync } from 'node:fs'
 import { execFileSync, spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { tmpdir, platform } from 'node:os'
@@ -79,6 +79,18 @@ describe('fs-ops: 读操作（对齐 osp spec）', () => {
     // 指定起点
     const sub = run('find', { pattern: 'a.md', path: 'docs/nested' }) as { matches: string[] }
     expect(sub.matches).toContain('docs/nested/a.md')
+  })
+
+  it('find/tree 不跟随符号链接（Windows junction 同判）：循环链接不递归', () => {
+    writeFileSync(join(dir, 'docs', 'direct.md'), 'x')
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+    symlinkSync(join(dir, 'docs'), join(dir, 'docs', 'loop'), linkType)
+    const found = run('find', { pattern: '*.md', maxDepth: 3 }) as { matches: string[] }
+    expect(found.matches).toEqual(['docs/direct.md', 'docs/nested/a.md'])
+    const tree = run('tree', { path: 'docs', depth: 3 }) as { entries: { name: string; type: string; children?: unknown[] }[] }
+    const loop = tree.entries.find((e) => e.name === 'loop')
+    expect(loop?.type).toBe('symlink')
+    expect(loop?.children).toBeUndefined()
   })
 
   it('info 返回多行元数据（type/size/mtime/mode/uid/gid）', () => {
