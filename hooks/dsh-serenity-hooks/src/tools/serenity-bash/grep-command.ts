@@ -5,6 +5,15 @@ import { resolveInside } from '../../kernel/ccc.js'
 import type { SerenityCapability, SerenityCapabilityEnv } from './capability.js'
 import { runGrepJs } from './grep-js.js'
 import { resolveRipgrepPath, runRipgrep } from './grep-rg.js'
+import {
+  GREP_SCOPE_EXIT_CODE,
+  GREP_SCOPE_MAX_BYTES,
+  GREP_SCOPE_MAX_FILES,
+  checkGrepScope,
+  formatBytes,
+  formatGrepScopeReport,
+  type GrepScopeLimits,
+} from './grep-scope.js'
 import { withSearchBudget } from './search-timeout.js'
 import {
   GREP_DEFAULT_MAX,
@@ -89,6 +98,8 @@ export interface GrepRunOptions {
   readonly rgPath?: string | null
   /** 超时毫秒覆盖（测试用）；缺省 SEARCH_TIMEOUT_MS */
   readonly timeoutMs?: number
+  /** 范围闸上限覆盖（测试用）；缺省 GREP_SCOPE_DEFAULT_LIMITS */
+  readonly scopeLimits?: Partial<GrepScopeLimits>
 }
 
 export async function runGrep(
@@ -196,6 +207,16 @@ export async function runGrep(
     'grep',
     { caller: env.exec?.signal, timeoutMs: options?.timeoutMs },
     async (signal) => {
+      const scope = await checkGrepScope({
+        root: env.root,
+        targets: effectiveTargets,
+        q,
+        stop: signal,
+        ...(options?.scopeLimits === undefined ? {} : { limits: options.scopeLimits }),
+      })
+      if (scope !== null) {
+        return { __exit: GREP_SCOPE_EXIT_CODE, text: formatGrepScopeReport(scope) }
+      }
       const rgPath = options?.rgPath === null
         ? null
         : options?.rgPath ?? await resolveRipgrepPath()
@@ -222,6 +243,9 @@ export const GREP_CAPABILITY: SerenityCapability = {
       + '--max N (output cap, default 200), --all (also search .git/node_modules/coverage/dist). '
       + 'A GNU-grep-style `\\|` in a non-fixed pattern means alternation (same as `|`). '
       + 'Exit code: 0 when matched, 1 when no match. Skips .git/node_modules/coverage/dist and binary files by default. '
+      + `Directory targets are counted before searching: if candidates exceed ${GREP_SCOPE_MAX_FILES} files or ${formatBytes(GREP_SCOPE_MAX_BYTES)}, `
+      + 'grep refuses without scanning — exit code 2 plus the candidate file distribution under the target, so you narrow the path '
+      + '(--include / --exclude also cut the candidate set). '
       + 'Quote patterns/globs that contain shell glob characters.',
     parameters: {
       pattern: { type: 'string', description: 'Regular expression (or list via -e)' },

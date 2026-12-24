@@ -239,7 +239,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find [path] -
 | `diagram '<source>' [--width N] [--name X]` | 标签源码 → 图，进程内光栅化并贴进对话（不起浏览器、不落文件） |
 | `browser <action> [--slot b1] [--flag value]` | 浏览器槽位管理器（最多 20 个独立 Chrome）＋ 页面操作＋扩展：`acquire`/`release`/`list` 等槽位动作与 `open`/`goto`/`ax`/`shot`/`click` 等页面动作；`help browser` 列全 30 个动作。槽位有归属、有状态；忘了归还时看守会提醒占用它的会话 |
 | `read <path> [--offset N] [--limit N]` | 读文本文件（带行号；默认 2000 行；二进制拒绝）——原宿主 `read` 工具 |
-| `grep [OPTIONS] <pattern> [path...]` | 按正则搜文件内容（GNU grep 用法：`-i -v -c -l -L -o -w -x -F -E -e PAT -m N -A/-B/-C N -h -q -r -n --include G --exclude G --exclude-dir D --max N --all`；`路径:行号: 行`；无命中退出码 1）——原宿主 `grep` 工具 |
+| `grep [OPTIONS] <pattern> [path...]` | 按正则搜文件内容（GNU grep 用法：`-i -v -c -l -L -o -w -x -F -E -e PAT -m N -A/-B/-C N -h -q -r -n --include G --exclude G --exclude-dir D --max N --all`；`路径:行号: 行`；无命中退出码 1；目录目标候选超 5000 文件 / 64 MB 时不扫、退出码 2 并给顶层入口的候选分布（先缩窄路径））——原宿主 `grep` 工具 |
 | `read_image <path>` | 读图片（PNG/JPEG/WebP/GIF）并附进对话——原宿主 `read_image` 工具 |
 | `web_fetch <url> [--max-time N]` | 抓取 http(s) URL 文本（最多 100k 字符）——原宿主 `web_fetch` 工具 |
 | `glob <pattern> [path]` | 按 glob 模式（`**`/`*`/`?`）找文件：mtime 倒序、最多 100 条、跳过 VCS 元数据目录、包含隐藏/被忽略文件——原宿主 `glob` 工具 |
