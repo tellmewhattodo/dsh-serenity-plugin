@@ -330,6 +330,15 @@ function makeQuietAgent(status = 'idle') {
   }
 }
 
+/** 等这一拍真正跑完（按 ticks 计数；固定 sleep 在并行覆盖率跑下可能不等够 ⇒ 假红） */
+async function waitWakeTick(beforeTicks: number, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (wakeSchedulerState().ticks <= beforeTicks) {
+    if (Date.now() > deadline) throw new Error(`wake tick 未在 ${timeoutMs}ms 内跑完`)
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
 describe('调度器 quiet rebuild 阶段', () => {
   let timer: { fn: () => void } | null
 
@@ -344,8 +353,9 @@ describe('调度器 quiet rebuild 阶段', () => {
   })
 
   async function runTick(ctx: unknown): Promise<string[]> {
+    const before = wakeSchedulerState().ticks
     registerWakeScheduler(ctx as never)
-    await new Promise((r) => setTimeout(r, 40))
+    await waitWakeTick(before)
     return wakeSchedulerState().lastTickLog
   }
 
@@ -383,8 +393,9 @@ describe('调度器 quiet rebuild 阶段', () => {
     await runTick(makeCtx(session, agent, 250_000))
     expect(msgs).toHaveLength(1)
     expect(timer).not.toBeNull()
+    const before = wakeSchedulerState().ticks
     timer!.fn()
-    await new Promise((r) => setTimeout(r, 40))
+    await waitWakeTick(before)
     const log2 = wakeSchedulerState().lastTickLog.join('\n')
     expect(msgs).toHaveLength(1)
     expect(log2).toContain('latched 1')
@@ -592,8 +603,9 @@ describe('调度器 quiet rebuild 阶段：冷会话（未加载）', () => {
   }
 
   async function runTick(ctx: unknown): Promise<string[]> {
+    const before = wakeSchedulerState().ticks
     registerWakeScheduler(ctx as never)
-    await new Promise((r) => setTimeout(r, 40))
+    await waitWakeTick(before)
     return wakeSchedulerState().lastTickLog
   }
 
@@ -619,8 +631,9 @@ describe('调度器 quiet rebuild 阶段：冷会话（未加载）', () => {
     expect(log.join('\n')).toContain('注入 1')
 
     expect(timer).not.toBeNull()
+    const before = wakeSchedulerState().ticks
     timer!.fn()
-    await new Promise((r) => setTimeout(r, 40))
+    await waitWakeTick(before)
     const log2 = wakeSchedulerState().lastTickLog.join('\n')
     expect(followup).toHaveBeenCalledTimes(1)
     expect(log2).toContain('latched 1')

@@ -14,6 +14,19 @@
 
 ---
 
+## v1.166.3 — 2026-12-24（**`serenity_bash` 文件系统查找命令 60 秒硬超时：`grep`/`glob`/`find`/`tree` 到点即停并报 `TIMEOUT` + 退出码 124；共享 `search-timeout` 预算（AbortSignal / 同步墙钟 deadline）＋ rg 子进程经 signal 杀 ＋ 各 walker 循环检查点 ＋ `help <command>` 附说明**）
+
+> **一句话**：owner 2026-12-24 令 —— 「serenty_bash 里面我们的各类文件系统查找工具做好超时吧，做成 60s」。
+
+- **60 秒硬超时（共享模块）**（新 `src/tools/serenity-bash/search-timeout.ts`）：`SEARCH_TIMEOUT_MS = 60_000`；受约束名单 = 文件系统查找四条（`grep` / `glob` / `find` / `tree`）；`SearchTimeoutError`（文案 `TIMEOUT: <cmd> exceeded 60s and was stopped (narrow the pattern or path)`）；`withSearchBudget`（AbortSignal 预算；外部 `exec.signal` 取消与超时分开——取消 ⇒ `<cmd>: aborted`，到点 ⇒ `SearchTimeoutError`）；`withSearchDeadline`（同步路径按墙钟判：同步循环占住事件循环，定时器不会触发）；`assertNotAborted` 循环检查点。**到点不返回残缺结果**。
+- **grep**（`grep-command.ts`、`grep-rg.ts`、`grep-js.ts`）：预算 signal 传给 `runRipgrep`（rg 子进程收到 abort 即 SIGKILL）；`runRipgrep` 每个 target 前与 `commitAll` 每文件前查检查点，`grepOneFileJs` 接 signal（二进制重算路径）；JS 引擎 `runGrepJs` / `collectDir` / `processFiles` / `grepOneFileJs`（每 512 行）逐层查检查点；提前中止时 `finally` 等在途文件落地（不留未处理 rejection）。
+- **glob**（`host-commands.ts`）：抽 `runGlob` 可测入口（`timeoutMs` 覆盖仅测试）；`globWalk` 每条目查检查点。
+- **find / tree**（`src/tools/fs/service.ts`）：同步 `runCcFs` 走 `withSearchDeadline`、异步 `runCcFsAsync` 走 `withSearchBudget`；walker 每层/每条目查检查点；`CcFsStopOptions.timeoutMs` 仅作测试覆盖（缺省 60 秒）。
+- **service 映射**（`serenity-bash/service.ts`、`registry.ts`）：`SearchTimeoutError` → stderr `TIMEOUT: …` ＋ `[exit code: 124]`（与 GNU timeout 同号；fs 同步/异步与原生命令同一判据）；`help <command>` 对四条查找命令附一行说明（`searchTimeoutNote()`，由同一份常数与名单生成）。
+- **测试/验收**：`tests/tools/serenity-bash/search-timeout.test.ts` 12 条（预算/名单/映射＋四条命令到点＋service 退出码 124＋help 说明）；全量 **335 files / 5056 tests** 绿；变异四靶（glob 检查点 / `withSearchBudget` 到点映射 / `fsFailure` 映射 / 原生 catch 映射）均精确红并还原；gate 9 步绿（coverage 91.34%、pack-check 290）；真机 `help grep` 带说明、正常 grep/glob/find/tree 正常，`grep 'zzz_no_such_pattern_20261224' . --exclude-dir 'no[dir]' --all`（JS 回退全仓扫描）60 秒后返回 `serenity_bash: TIMEOUT: grep exceeded 60s and was stopped (narrow the pattern or path)` ＋ `[exit code: 124]`。
+
+---
+
 ## v1.166.2 — 2026-12-24（**`grep` 一档性能优化（纯文本输出/`-m` 限流/去单文件 JS 重扫）＋`find`/`tree`/`glob`/`grep-js` 不跟随符号链接/junction 修复 Windows 卡住＋Sidecar 机械边舱与 `sidecar guide`＋QQ `im-bridge` 最近群消息与群上下文提示＋Serenity-UI 合并与轨迹 worktree 自动发现＋DSH 0.3.0-rc.5 适配＋轨迹显示名取 `name.md`＋`reconstruct` 交接 subagent 守卫＋`msm` 无参目录提示加载 skill**）
 
 > **一句话**：owner 2026-12-23~24 多条令合并入版 —— 「msm 无参目录应该提示加载 skill 获取 MSM 列表说明」「sidecar 怎么用这个事情，guide 写了吗」「grep 性能好像明显改善了，还有进一步优化空间吗」→「一档都优化掉吧」「有用户反馈说上个正式版本在 windows 这个执行会卡住」「这个版本已经很稳定了，发个正式版吧」。
@@ -7135,6 +7148,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.3 | 2026-12-24 | **`serenity_bash` 文件系统查找命令（`grep`/`glob`/`find`/`tree`）60 秒硬超时：到点即停报 `TIMEOUT` + exit 124，共享 `search-timeout` 预算（AbortSignal / 同步墙钟 deadline）＋各 walker 循环检查点＋`help <command>` 说明；test **5056**。门禁见正文条目 |
 | v1.166.2 | 2026-12-24 | **grep 一档性能优化（纯文本输出/`-m` 限流/去单文件 JS 重扫）＋find/tree/glob Windows 符号链接/junction 卡住修复＋Sidecar 机械边舱与 guide＋QQ im-bridge recent/群上下文＋Serenity-UI 合并与 worktree 自动发现＋DSH 0.3.0-rc.5 适配＋轨迹显示名取 name.md＋reconstruct subagent 守卫＋msm 目录提示；test **5044**。门禁见正文条目 |
 | v1.166.1 | 2026-12-23 | **系统提示词核心工具块＋quiet rebuild 窗口 27→10 分钟与 `--quiet` 判据收回 ACC＋`container_git` 选择性提交/预览/受管合并＋ACC 级邮箱 `email-bridge` 与面板全局账号＋IM/邮箱账号绑定文件 `im-account`/`email-account`＋QQ `im-bridge` Markdown 友好化＋宿主 goal 自动续与重建重提＋IM 渠道文本形态分流＋左侧轨迹栏铭牌圆角与档号章点击复制；test **4870**。门禁见正文条目 |
 | v1.166.0 | 2026-12-21 | **`serenity_bash` 收编宿主只读工具与 im-bridge 为原生命令（注册面只剩 `serenity_bash`）＋多命令逐条失败互不影响＋`grep`/`ls`/`find`/`test` 对齐原生用法＋全链路异步化＋按 owner 裁 B 删除原生 `git` 只留 `container_git`＋工具卡折叠摘要/逐条折叠/终端图标/命令名 pill；test **4661**。门禁见正文条目 |
