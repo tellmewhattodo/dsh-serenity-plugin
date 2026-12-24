@@ -1,6 +1,7 @@
 import * as React from 'react'
 import type { EnvironmentRowsProps, HostWorktree, Issue, Repository } from './types'
 import { recentTimeline, timelineLabels, type TimelineTask } from './timeline'
+import { foldWorktrees } from './worktree-fold'
 
 const icons = {
   issue: 'M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1ZM15 5v3m0 3v2m0 3v3',
@@ -127,14 +128,14 @@ function Worktrees({ worktrees, repositories }: {
   worktrees: readonly HostWorktree[]; repositories: readonly Repository[]
 }) {
   const [all, setAll] = React.useState(false)
-  const total = worktrees.length + repositories.length
+  const fold = foldWorktrees(worktrees, repositories, all)
   return <section data-environment="worktrees" aria-label="Git worktree">
-    <div className="sui-env-heading"><b>Git worktree</b><span>{total} 个</span></div>
-    {(all ? worktrees : worktrees.slice(0, 2)).map((entry, index) =>
+    <div className="sui-env-heading"><b>Git worktree</b><span>{fold.total} 个</span></div>
+    {fold.worktrees.map((entry, index) =>
       <WorktreeRow entry={entry} key={JSON.stringify([entry.path, entry.branch, index])} />)}
-    {(all ? repositories : repositories.slice(0, 2)).map((entry, index) =>
+    {fold.repositories.map((entry, index) =>
       <RepositoryRow entry={entry} key={JSON.stringify([entry.repo, entry.branch, index])} />)}
-    {total > 4 && <button type="button" data-more-worktrees="" aria-expanded={all}
+    {fold.collapsible && <button type="button" data-more-worktrees="" aria-expanded={all}
       onClick={() => setAll(!all)}>{all ? '收起' : '查看全部 worktree'}</button>}
   </section>
 }

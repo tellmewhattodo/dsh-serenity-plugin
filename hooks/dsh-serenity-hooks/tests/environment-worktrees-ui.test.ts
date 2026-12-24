@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { worktreesOf } from '../src/client/serenity-ui/worktree-projection.js'
+import { foldWorktrees } from '../src/client/serenity-ui/worktree-fold.js'
+import type { HostWorktree, Repository } from '../src/client/serenity-ui/types.js'
 
 const clientDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'serenity-ui')
 const read = (name: string) => readFileSync(join(clientDir, name), 'utf8')
@@ -38,5 +40,40 @@ describe('环境卡片的 Git worktree 区块', () => {
     expect(extras).toContain('data-more-worktrees')
     expect(extras).toContain('RepositoryRow')
     expect(read('EnvironmentRows.tsx')).toContain('worktrees={worktrees}')
+  })
+})
+
+const repo = (name: string): Repository => ({ repo: name, branch: 'feature-apaas-28056', status: 'ok' })
+const tree = (name: string): HostWorktree => ({
+  path: `/root/.agents/worktrees/${name}`, branch: 'feature-apaas-28056', owned: false,
+})
+
+describe('Git worktree 区块的折叠', () => {
+  it('四条以内全部显示，四种条目不互相挤掉', () => {
+    for (const [trees, repos] of [
+      [[], ['a', 'b', 'c', 'd']],
+      [['w1', 'w2', 'w3', 'w4'], []],
+      [['w1', 'w2'], ['a', 'b']],
+      [['w1'], ['a', 'b', 'c']],
+    ] as const) {
+      const fold = foldWorktrees(trees.map(tree), repos.map(repo), false)
+      expect(fold.collapsible).toBe(false)
+      expect(fold.total).toBe(4)
+      expect(fold.worktrees).toHaveLength(trees.length)
+      expect(fold.repositories).toHaveLength(repos.length)
+    }
+  })
+
+  it('超过四条时折叠到最多四条，查看全部后还原', () => {
+    const trees = ['w1', 'w2', 'w3'].map(tree)
+    const repos = ['a', 'b', 'c'].map(repo)
+    const collapsed = foldWorktrees(trees, repos, false)
+    expect(collapsed.collapsible).toBe(true)
+    expect(collapsed.total).toBe(6)
+    expect(collapsed.worktrees.map(row => row.path)).toEqual([trees[0].path, trees[1].path])
+    expect(collapsed.repositories.map(row => row.repo)).toEqual(['a', 'b'])
+    const expanded = foldWorktrees(trees, repos, true)
+    expect(expanded.worktrees).toHaveLength(3)
+    expect(expanded.repositories).toHaveLength(3)
   })
 })
