@@ -1074,11 +1074,13 @@ async function deliverCroWake(
  *
  * 🔴 保留 `[Sidecar]` 标记：与「真人发言」「到点唤醒」「CRO 唤起」区分开，
  * 否则目标会把注入当成用户直说（同 `buildCroWakeText` 的标记理由）。
+ * 头部只留标记（owner 2026-12-24 令「缩到只有 sidecar 这个东西，节省」）：
+ * 删去「本轨迹的 Sidecar 程序发来一条消息。当前时间：…（当地时区）。」整行。
  */
 export function buildSidecarInjectText(dirName: string, text: string, reason: string | null): string {
   void dirName
   return [
-    `[Sidecar] 本轨迹的 Sidecar 程序发来一条消息。当前时间：${localHuman()}（当地时区）。`,
+    '[Sidecar]',
     '',
     `理由：${reason ?? '（未提供）'}`,
     '',
