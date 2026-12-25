@@ -14,6 +14,16 @@
 
 ---
 
+## v1.166.6 — 2026-12-25（**修 `grep` JS 扫描器 6 路并发 in-flight promise 未接拒绝：abort 时非队首拒绝成为 `unhandledRejection`，被宿主 `installFailLoud()` 直接 `exit(1)`；`processFiles` 改为创建即 `settle` 包装、按序 await 后再抛**）
+
+> **一句话**：Windows 用户第三次 crash 根因（对方按源码确认）—— `withSearchBudget` 到点（60 秒硬超时）或调用方取消时，`processFiles` 里未轮到 await 的那条并发 promise 先拒绝且无人接收 ⇒ `unhandledRejection` ⇒ 宿主退出 1。
+
+- **根因**（`src/tools/serenity-bash/grep-js.ts` `processFiles`）：6 路并发 promise 只按序 await 队首，其余 promise 创建时没有挂 handler（`finally` 的 `allSettled` 要等队首落地才执行）。abort 时非队首先拒绝 ⇒ 原始 `SearchAbortedError: grep: aborted` 成为 `unhandledRejection` ⇒ 宿主 `dsh-app-boot` 的 `installFailLoud()` 打 `fatal load failure` 标签并 `exit(1)`（该标签只是固定文案，不代表插件加载失败）。栈里是原始 `SearchAbortedError` 而非 `withSearchBudget` 转换后的错误类型，正说明它来自没被 await 的那条。
+- **修复**（`grep-js.ts`）：每个 in-flight promise 创建即套 `settle()`（`p.then(v => ({ok:true,v}), e => ({ok:false,e}))`），按序 await 后 `if (!settled.ok) throw settled.error`；导出 `FileRef` / `processFiles` 并加 `ProcessFilesOptions.worker`（测试注入用）。同类排查：`grep-scope.ts` 与 `host-commands.ts` 的 `Promise.all(workers)` 已为每个 worker 挂 handler，无此问题；全 `src/` 无其他 `.map(async)` / `forEach(async)`。
+- **测试/验收**：新 `tests/tools/serenity-bash/grep-process-files.test.ts` 2 条（队首未落地时非队首先拒绝 ⇒ 无 unhandledRejection 且队首结果先提交、错误在其后抛出；队首先拒绝 ⇒ 其余拒绝被收口）；变异靶（去掉 `settle` 包装）精确红（真实 `unhandledRejection` 触发）并还原；全量 339 files / 5081 tests 绿；gate 10 步全绿（coverage 91.39%、pack-check 291、typecheck-host 0.3.0-rc.2，另 0.3.0-rc.5 零错误）；真文件 + 真超时探针（`tests/grep-abort-live-20261225.dev.test.ts`）经生产同一条链到点中止、`unhandled=0`；docker 干净环境与真机验收见 S142 LOG。
+
+---
+
 ## v1.166.5 — 2026-12-25（**`grep` 目录范围闸：候选 > 20000 文件或 > 64 MiB 时不扫、exit 2 并给顶层入口候选分布；`glob` 接回 ripgrep（`rg --files` 原生遍历，匹配与 mtime 排序仍 JS，无 rg 回落 JS walk）；Sidecar 注入头行精简为 `[Sidecar]`**）
 
 > **一句话**：owner 2026-12-24~25 令 —— grep 慢 → 做一版范围闸（先落 5000）；「测下表现，我考虑5000的限制要不要调整成两万」→「那就改成20000吧，然后发个正式版」；Sidecar 注入头行「缩到只有 sidecar 这个东西，节省」；glob「我们也用 ripgrep 是不是也行」→「那就干」。
@@ -7169,6 +7179,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.6 | 2026-12-25 | **`grep` JS 扫描器并发 in-flight promise 创建即 `settle` 包装——abort 时非队首拒绝不再成为 `unhandledRejection` 打挂宿主；test **5081**。门禁见正文条目 |
 | v1.166.5 | 2026-12-25 | **`grep` 目录范围闸（候选 > 20000 文件或 > 64 MiB 时 exit 2 并给候选分布）＋`glob` 接回 ripgrep（`rg --files` 候选、匹配与 mtime 排序仍 JS、无 rg 回落 JS walk）＋Sidecar 注入头行精简为 `[Sidecar]`；test **5079**。门禁见正文条目 |
 | v1.166.4 | 2026-12-24 | **环境卡片 `Git worktree` 区块 ≤4 条时全部显示（`foldWorktrees` 纯函数：`collapsible = total > 4`，仅折叠时各 `slice(0, 2)`）；修 `total` 为 3~4 时后几条被隐藏且无展开按钮；test **5058**。门禁见正文条目 |
 | v1.166.3 | 2026-12-24 | **`serenity_bash` 文件系统查找命令（`grep`/`glob`/`find`/`tree`）60 秒硬超时：到点即停报 `TIMEOUT` + exit 124，共享 `search-timeout` 预算（AbortSignal / 同步墙钟 deadline）＋各 walker 循环检查点＋`help <command>` 说明；test **5056**。门禁见正文条目 |
