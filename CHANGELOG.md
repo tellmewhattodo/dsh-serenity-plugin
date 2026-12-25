@@ -14,6 +14,17 @@
 
 ---
 
+## v1.166.5 — 2026-12-25（**`grep` 目录范围闸：候选 > 20000 文件或 > 64 MiB 时不扫、exit 2 并给顶层入口候选分布；`glob` 接回 ripgrep（`rg --files` 原生遍历，匹配与 mtime 排序仍 JS，无 rg 回落 JS walk）；Sidecar 注入头行精简为 `[Sidecar]`**）
+
+> **一句话**：owner 2026-12-24~25 令 —— grep 慢 → 做一版范围闸（先落 5000）；「测下表现，我考虑5000的限制要不要调整成两万」→「那就改成20000吧，然后发个正式版」；Sidecar 注入头行「缩到只有 sidecar 这个东西，节省」；glob「我们也用 ripgrep 是不是也行」→「那就干」。
+
+- **grep 范围闸**（新 `src/tools/serenity-bash/grep-scope.ts`、`grep-command.ts`）：目录目标先枚举候选（同 JS 选区：跳 symlink / skip 目录 / include / exclude / ≤2MB），候选超上限就不读内容直接拒绝——`grep: SCOPE_LIMIT: NOT searched …` ＋顶层入口候选分布 ＋ exit 2（提示缩窄路径 / `--include` / `--exclude`）；`GREP_CAPABILITY.doc.details` 与 README 中英同步。上限先落 5000 文件 / 64 MiB，同日按 owner 令改 20000 文件 / 64 MiB（实测全仓 pass@5000 26,212 目录 → pass@20000 26,224（+12，全是 vendor/快照树）；新放行目录闸 15–53ms、首扫 0.3–1.6s、热扫 30–73ms；`AGENT_SESSIONS` 36,657 / `AI_LAB` 103,084 / 整仓 182,120 仍拒；`.opencode` 13,416 改按字节拒）。
+- **glob 接回 ripgrep**（`host-commands.ts` `ripgrepGlobArgv` / `globViaRipgrep`、`GlobRunOptions.rgPath`、`runGlob`）：PATH 有 rg 时用 `rg --files --null --no-ignore --hidden` ＋逐 VCS 否定 glob 取候选，匹配（`globPatternRegExp`）与 mtime 排序仍走 JS（输出契约逐字不变）；无 rg / 起不来 / 非零退出回落 JS walk；到点/取消杀 rg 子进程。实测 `AGENT_SESSIONS` `*.ts` JS 0.38s → rg 0.06s（带排序）/0.016s（无排序）；整仓 `*.md` JS 2.4s → rg 0.36s。
+- **Sidecar 注入头行**（`src/wake/scheduler.ts` `buildSidecarInjectText`）：头行改为 `[Sidecar]`，删去说明句与当前时间行（`理由：` 行与正文不动）。
+- **测试/门禁**：全量 338 files / 5079 tests 绿；各批变异靶（grep-scope 两靶、glob-rg 四靶）均精确红并还原；gate 10 步全绿（coverage 91.39%、pack-check 291、typecheck-host 0.3.0-rc.2；另 0.3.0-rc.5 零错误）；docker 干净环境与真机验收见 S142 LOG。
+
+---
+
 ## v1.166.4 — 2026-12-24（**环境卡片 `Git worktree` 区块 ≤4 条时全部显示：新纯函数 `foldWorktrees`（`collapsible = total > 4`，仅折叠时各 `slice(0, 2)`）；修 `total` 为 3~4 时后几条被隐藏且无展开按钮**）
 
 > **一句话**：owner 截图注 —— 「环境卡片 Git worktree 说有 4 个为什么只显示两个」。
@@ -7158,6 +7169,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.5 | 2026-12-25 | **`grep` 目录范围闸（候选 > 20000 文件或 > 64 MiB 时 exit 2 并给候选分布）＋`glob` 接回 ripgrep（`rg --files` 候选、匹配与 mtime 排序仍 JS、无 rg 回落 JS walk）＋Sidecar 注入头行精简为 `[Sidecar]`；test **5079**。门禁见正文条目 |
 | v1.166.4 | 2026-12-24 | **环境卡片 `Git worktree` 区块 ≤4 条时全部显示（`foldWorktrees` 纯函数：`collapsible = total > 4`，仅折叠时各 `slice(0, 2)`）；修 `total` 为 3~4 时后几条被隐藏且无展开按钮；test **5058**。门禁见正文条目 |
 | v1.166.3 | 2026-12-24 | **`serenity_bash` 文件系统查找命令（`grep`/`glob`/`find`/`tree`）60 秒硬超时：到点即停报 `TIMEOUT` + exit 124，共享 `search-timeout` 预算（AbortSignal / 同步墙钟 deadline）＋各 walker 循环检查点＋`help <command>` 说明；test **5056**。门禁见正文条目 |
 | v1.166.2 | 2026-12-24 | **grep 一档性能优化（纯文本输出/`-m` 限流/去单文件 JS 重扫）＋find/tree/glob Windows 符号链接/junction 卡住修复＋Sidecar 机械边舱与 guide＋QQ im-bridge recent/群上下文＋Serenity-UI 合并与 worktree 自动发现＋DSH 0.3.0-rc.5 适配＋轨迹显示名取 name.md＋reconstruct subagent 守卫＋msm 目录提示；test **5044**。门禁见正文条目 |
