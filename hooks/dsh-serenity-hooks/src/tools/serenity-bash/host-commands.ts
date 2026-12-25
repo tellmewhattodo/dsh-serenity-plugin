@@ -6,6 +6,7 @@
  * 由 `seams/guards.ts` 的 `absorbedHostTools` 源隐藏（不是禁用）。
  * 各条命令都走 `SerenityCapability`（`plan.ts` 标准化参数 → `native.ts` 直调 `run`）。
  */
+import { spawn } from 'node:child_process'
 import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, extname, relative } from 'node:path'
 import { resolveInside } from '../../kernel/ccc.js'
@@ -13,7 +14,8 @@ import { hostWeb, type HostWebSearchResult } from '../../host/access.js'
 import { resolveAttachmentImage } from '../attachment-image.js'
 import type { CapabilityMedia, SerenityCapability, SerenityCapabilityEnv } from './capability.js'
 import { GREP_CAPABILITY } from './grep-command.js'
-import { assertNotAborted, withSearchBudget, type StopCheck } from './search-timeout.js'
+import { resolveRipgrepPath } from './grep-rg.js'
+import { SearchAbortedError, assertNotAborted, withSearchBudget, type StopCheck } from './search-timeout.js'
 
 export { GREP_CAPABILITY }
 
@@ -278,6 +280,128 @@ async function globWalk(
 export interface GlobRunOptions {
   /** 超时毫秒覆盖（测试用）；缺省 SEARCH_TIMEOUT_MS */
   readonly timeoutMs?: number
+  /** null = 强制 JS walk；string = 指定 rg 路径；缺省 = 按 PATH 查找 */
+  readonly rgPath?: string | null
+}
+
+const GLOB_STAT_CONCURRENCY = 64
+
+/** rg --files 只做目录遍历（原生并行）；模式匹配与 mtime 排序仍在本文件按同一 JS 规则做 */
+function ripgrepGlobArgv(targetRel: string): string[] {
+  const args = ['--no-config', '--files', '--null', '--no-ignore', '--hidden']
+  for (const name of GLOB_VCS_DIRS) args.push(`--glob=!**/${name}`, `--glob=!**/${name}/**`)
+  args.push('--', targetRel)
+  return args
+}
+
+interface GlobPathHit {
+  readonly rel: string
+  readonly abs: string
+}
+
+/**
+ * rg 路径候选枚举：rg 只负责快速走目录，候选是否命中仍由 JS 正则判、mtime 由 JS 侧 stat 取。
+ * rg 起不来 / 非零退出 ⇒ null（调用方回落 JS walk）；到点或外部取消 ⇒ SearchAbortedError。
+ */
+function globViaRipgrep(
+  rgPath: string,
+  root: string,
+  targetRel: string,
+  rootRel: string,
+  regex: RegExp,
+  baseOnly: boolean,
+  signal: AbortSignal,
+): Promise<GlobItem[] | null> {
+  const hits: GlobPathHit[] = []
+  const outcome = new Promise<{ code: number | null; error: boolean; aborted: boolean }>((resolvePromise) => {
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(rgPath, ripgrepGlobArgv(targetRel), {
+        cwd: root,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, LC_ALL: 'C' },
+      })
+    } catch {
+      resolvePromise({ code: null, error: true, aborted: false })
+      return
+    }
+    let settled = false
+    let aborted = false
+    let error = false
+    let pending = ''
+    const settle = (value: { code: number | null; error: boolean; aborted: boolean }): void => {
+      if (settled) return
+      settled = true
+      signal.removeEventListener('abort', onAbort)
+      resolvePromise(value)
+    }
+    const onAbort = (): void => {
+      aborted = true
+      try {
+        child.kill('SIGKILL')
+      } catch {
+        /* 已退出 */
+      }
+    }
+    const consume = (chunk: string): void => {
+      pending += chunk
+      let idx = pending.indexOf('\0')
+      while (idx >= 0) {
+        const raw = pending.slice(0, idx)
+        pending = pending.slice(idx + 1)
+        idx = pending.indexOf('\0')
+        if (raw === '') continue
+        const rel = raw.replaceAll('\\', '/').replace(/^\.\//, '')
+        const searchRel = rootRel === ''
+          ? rel
+          : (rel.startsWith(`${rootRel}/`) ? rel.slice(rootRel.length + 1) : '')
+        if (searchRel === '') continue
+        const target = baseOnly ? basename(rel) : searchRel
+        if (regex.test(target)) hits.push({ rel, abs: `${root}/${rel}` })
+      }
+    }
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', consume)
+    child.stderr?.on('data', () => {
+      /* 失败只体现在退出码上 */
+    })
+    child.on('error', () => {
+      error = true
+    })
+    child.on('close', (code) => {
+      if (pending !== '') {
+        const rest = pending
+        pending = ''
+        consume(`${rest}\0`)
+      }
+      settle({ code, error, aborted })
+    })
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  return (async () => {
+    const result = await outcome
+    if (result.aborted || signal.aborted) throw new SearchAbortedError('glob')
+    if (result.error || (result.code !== 0 && result.code !== 1)) return null
+    const items: GlobItem[] = new Array(hits.length)
+    let next = 0
+    const workers = Array.from({ length: Math.min(GLOB_STAT_CONCURRENCY, Math.max(1, hits.length)) }, async () => {
+      for (;;) {
+        const i = next++
+        if (i >= hits.length) return
+        assertNotAborted('glob', signal)
+        let mtimeMs = 0
+        try {
+          mtimeMs = (await stat(hits[i]!.abs)).mtimeMs
+        } catch {
+          /* 读不到 mtime 就按 0 排（与 JS walk 同口径） */
+        }
+        items[i] = { rel: hits[i]!.rel, mtimeMs }
+      }
+    })
+    await Promise.all(workers)
+    return items
+  })()
 }
 
 /** glob 实作：按 glob 模式找文件（mtime 倒序、上限 100、无目录条目） */
@@ -298,19 +422,37 @@ export async function runGlob(
   }
   if (!st.isDirectory()) throw new Error(`glob: ${targetRaw} is not a directory`)
   const rootRel = relPath(env.root, targetAbs)
-  const state: GlobState = {
-    regex: globPatternRegExp(pattern.replaceAll('\\', '/')),
-    baseOnly: !pattern.includes('/'),
-    items: [],
-  }
+  const rootRelNorm = rootRel === '.' ? '' : rootRel
+  const patternNorm = pattern.replaceAll('\\', '/')
+  const regex = globPatternRegExp(patternNorm)
+  const baseOnly = !patternNorm.includes('/')
+  let collected: GlobItem[] = []
   await withSearchBudget(
     'glob',
     { caller: env.exec?.signal, timeoutMs: options.timeoutMs },
     async (signal) => {
-      await globWalk(targetAbs, rootRel === '.' ? '' : rootRel, '', state, signal)
+      const rgPath = options.rgPath === null ? null : options.rgPath ?? await resolveRipgrepPath()
+      if (rgPath !== null) {
+        const viaRg = await globViaRipgrep(
+          rgPath,
+          env.root,
+          rootRelNorm === '' ? '.' : rootRelNorm,
+          rootRelNorm,
+          regex,
+          baseOnly,
+          signal,
+        )
+        if (viaRg !== null) {
+          collected = viaRg
+          return
+        }
+      }
+      const state: GlobState = { regex, baseOnly, items: [] }
+      await globWalk(targetAbs, rootRelNorm, '', state, signal)
+      collected = state.items
     },
   )
-  const all = [...state.items].sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel))
+  const all = [...collected].sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel))
   if (all.length === 0) return '(no matches)'
   const shown = all.slice(0, GLOB_MAX_RESULTS)
   const lines = shown.map((x) => x.rel)
