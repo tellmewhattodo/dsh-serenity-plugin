@@ -129,7 +129,7 @@ export async function grepOneFileJs(
   return { lines: out, matched, listed: false, skipped: false }
 }
 
-interface FileRef {
+export interface FileRef {
   readonly abs: string
   readonly rel: string
 }
@@ -184,17 +184,41 @@ function applyOutcome(state: GrepState, outcome: FileOutcome): void {
   if (state.q.quiet && outcome.matched) state.stop = true
 }
 
-/** 有序并发（4–8 并发；输出仍按文件顺序提交），到 --max / -q / -l 命中即停。 */
-async function processFiles(files: readonly FileRef[], state: GrepState, stop?: StopCheck): Promise<void> {
+/** 单个并发 promise 的结果快照：创建时即挂 handler，未轮到 await 时拒绝也不会成为 unhandledRejection。 */
+type Settled<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }
+
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(
+    (value): Settled<T> => ({ ok: true, value }),
+    (error: unknown): Settled<T> => ({ ok: false, error }),
+  )
+}
+
+export interface ProcessFilesOptions {
+  /** 测试用：替换单文件扫描器（缺省 grepOneFileJs） */
+  readonly worker?: (file: FileRef) => Promise<FileOutcome>
+}
+
+/**
+ * 有序并发（4–8 并发；输出仍按文件顺序提交），到 --max / -q / -l 命中即停。
+ * 🔴 每个 in-flight promise 从创建起就被 settle 包装：abort 时未轮到 await 的那条拒绝仍有人接——
+ *    裸 promise 只按序 await 会让非队首拒绝成为 unhandledRejection，宿主对 unhandledRejection 是退出 1。
+ */
+export async function processFiles(
+  files: readonly FileRef[],
+  state: GrepState,
+  stop?: StopCheck,
+  options?: ProcessFilesOptions,
+): Promise<void> {
   const concurrency = 6
+  const worker = options?.worker ?? ((file: FileRef) => grepOneFileJs(file.abs, file.rel, state.q, stop))
   let next = 0
-  const inflight = new Map<number, Promise<FileOutcome>>()
+  const inflight = new Map<number, Promise<Settled<FileOutcome>>>()
   const startMore = (): void => {
     while (!state.stop && inflight.size < concurrency && next < files.length) {
       const index = next
       next += 1
-      const file = files[index]!
-      inflight.set(index, grepOneFileJs(file.abs, file.rel, state.q, stop))
+      inflight.set(index, settle(worker(files[index]!)))
     }
   }
   try {
@@ -202,15 +226,16 @@ async function processFiles(files: readonly FileRef[], state: GrepState, stop?: 
     startMore()
     while (!state.stop && inflight.size > 0) {
       const head = Math.min(...inflight.keys())
-      const outcome = await inflight.get(head)!
+      const settled = await inflight.get(head)!
       inflight.delete(head)
-      applyOutcome(state, outcome)
+      if (!settled.ok) throw settled.error
+      applyOutcome(state, settled.value)
       if (state.stop) break
       assertNotAborted('grep', stop)
       startMore()
     }
   } finally {
-    // 提前抛错时仍有在途文件：等它们落地，避免无人接收的 rejection
+    // 提前抛错时仍有在途文件：等它们落地（它们已被 settle 接收，不会再产生拒绝）
     if (inflight.size > 0) await Promise.allSettled([...inflight.values()])
   }
 }
