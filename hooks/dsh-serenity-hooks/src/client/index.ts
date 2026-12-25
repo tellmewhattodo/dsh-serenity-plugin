@@ -53,6 +53,7 @@ import { SerenityBashToolView } from './SerenityBashToolView.js'
 import { SERENITY_BASH_TOOL_NAME } from './serenity-bash-result.js'
 import { DiagramImageTail, diagramTailInjected } from './DiagramImageTail.js'
 import { apply as applyWorkspace, inject as workspaceInject } from './workspace/index.ts'
+import { createReplaceReloader, isInitialBoot } from './hmr-reload.js'
 
 // v1.51.3 加 `uiConversation`：轮尾图行要用宿主的 Chat 快照（`binding().target('chat')`）
 // 与宿主的会话授权图片 URL 缓存（`imageUrl` / `peekImageUrl`）—— 两者都在这个服务上。
@@ -81,6 +82,17 @@ const WORKSPACE_CONFIG = {
 }
 
 export function apply(ctx: ClientContext): void {
+  // HMR 换入本插件新客户端包时会拆本插件 fiber；本插件提供 uiWorkspace（宿主 ui-conversation/ui-chat/ui-sidebar 注入它），
+  // 级联重启后 composer 解析不到 conversation 服务而崩（输入框消失）⇒ 非页面卸载时直接刷新整页。
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const win = window as Window & { __serenityReloadRequested?: boolean }
+    if (!isInitialBoot(document)) {
+      if (win.__serenityReloadRequested !== true) window.location.reload()
+      return
+    }
+    const reloadOnReplace = createReplaceReloader(window)
+    ctx.effect(() => () => { reloadOnReplace() }, 'serenity: full reload on client plugin replacement')
+  }
   // 左侧会话列表 / 工作区浏览：官方 ui-workspace 的 fork（官方行已在 cordis.patch.yml 里 disabled）。
   // 必须先于下面的嵌套 inject 调用：UiWorkspaceService 的构造就提供 `uiWorkspace` 服务，
   // 那是 ui-sidebar / ui-conversation 等插件等的东西（它们就绪后才会有 conversation / uiConversation）。
