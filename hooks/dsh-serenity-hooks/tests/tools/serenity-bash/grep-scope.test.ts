@@ -197,8 +197,8 @@ describe('grep 范围闸：格式化与默认上限', () => {
     expect(formatBytes(1024 ** 3 * 3)).toBe('3.00 GB')
   })
 
-  it('默认上限：5000 文件 / 64 MiB，最多列 12 条', () => {
-    expect(GREP_SCOPE_MAX_FILES).toBe(5000)
+  it('默认上限：20000 文件 / 64 MiB，最多列 12 条', () => {
+    expect(GREP_SCOPE_MAX_FILES).toBe(20000)
     expect(GREP_SCOPE_MAX_BYTES).toBe(64 * 1024 * 1024)
     expect(GREP_SCOPE_DEFAULT_LIMITS).toEqual({
       maxFiles: GREP_SCOPE_MAX_FILES,

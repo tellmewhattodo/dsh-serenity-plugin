@@ -9,8 +9,8 @@ import { relative } from 'node:path'
 import { GREP_MAX_FILE_BYTES, GREP_SKIP_DIRS, type GrepQuery, type GrepTarget } from './grep-types.js'
 import { assertNotAborted, type StopCheck } from './search-timeout.js'
 
-/** 候选文件数上限（枚举到的、过 skip / include / exclude 的文件条数） */
-export const GREP_SCOPE_MAX_FILES = 5000
+/** 候选文件数上限（枚举到的、过 skip / include / exclude 的文件条数；2026-12-25 owner 裁 5000→20000） */
+export const GREP_SCOPE_MAX_FILES = 20000
 /** 候选字节上限（只计 ≤ GREP_MAX_FILE_BYTES 的文件，即扫描器真正会读的那些） */
 export const GREP_SCOPE_MAX_BYTES = 64 * 1024 * 1024
 /** 范围闸拒绝时的退出码（与 GNU grep 的错误码同号 2；区别于 0 命中 / 1 无命中） */
