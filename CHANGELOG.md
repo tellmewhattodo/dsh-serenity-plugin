@@ -14,6 +14,18 @@
 
 ---
 
+## v1.166.7 — 2026-12-26（**修 client 半 HMR 换包时输入框消失（非初次启动整页刷新）；Sidecar 流式文本增量（`channel.onDelta` ＋ `delta` 帧 ＋ 同 id 终帧 message ＋ `subscribe` 订阅闸）；`grep` 无命中 / `test` 假不再显示为错误（`sectionFailed`）；`trajectory rebuild` 子代理存活探测改走进程内 live 会话表快路径（`liveSubagentDescendants`）**）
+
+> **一句话**：owner 报「每次发布 deploy 或升级都会消失输入框，刷新页面又好」→ 修；esp32 请求「助手回复的流式文本传给 sidecar」→ 实现；owner 报「没找到算不上错误吧」→ 修；owner 截图报 reconstruct 守卫 3000ms 超时误判 → 修。
+
+- **输入框消失修复**（dev.1）：本插件 client 半提供宿主 `uiWorkspace` 服务；HMR 换入本插件新客户端包时先拆本插件 fiber → `ui-conversation`/`ui-chat`/`ui-sidebar` 级联重启 → `conversation.composer.bar` 的 inject 解析不到 `conversation` 服务而崩 → 输入框消失（整页刷新即恢复）。修：新 `src/client/hmr-reload.ts`（`isInitialBoot` 看 `[data-dsh-boot]` 加载屏；`createReplaceReloader` 非卸载时 `location.reload()`）＋ `src/client/index.ts` apply 开头判非初次启动即整页刷新、初次启动则注册拆 fiber 刷新 effect。测试 `tests/client-replace-reload.test.ts` 5 条。限制：从 v1.166.6 旧页面首次升级到含修复包仍需手动刷新一次，此后自动整页刷新。
+- **Sidecar 流式文本增量**（dev.2）：`protocol.ts` 加 ACC→sidecar `delta` 帧 `{id,delta,done,finish?}` ＋ sidecar→ACC `subscribe` 帧；`runner-core.ts` 加 `channel.onDelta(handler)`（注册即写 subscribe）；`manager.ts` 加 `deltaSubscribed`/`deltaEpoch` 与 `sidecarDeltaEpoch`/`sendSidecarStreamDelta`/`sendSidecarStreamMessage`；新 `src/sidecar/stream.ts` 监听宿主 `agent/assistant-stream`，按 `agent.session→readLastBound` 路由，只转 `text-delta`，结束补 `done`（带 `finish`）＋同 id 终帧 `message`，空文本 attempt 不发帧、新 start 防御性收旧流；delta 不逐帧写 sidecar-log；`host/contract.ts`/`host/type-contract.ts` 补事件闸门；guide/docs/README 同步。测试 `tests/sidecar-stream.test.ts` 8 条 ＋ 协议/runner/manager 5 条。
+- **`grep` 无命中 / `test` 假不标红**（dev.3）：工具卡原把「退出码非 0」一律当失败，而 `grep` 无命中（1）、`test` 为假（1）是正常答案；退出码本身不动（`grep -q` 靠 1 当信号）。新 `src/client/serenity-bash-result.ts` `sectionFailed(section)`：退出 1 且命令名 ∈ {grep, test} 时只有输出以 `[stderr]` 开头（COMMAND_FAILED 也是 1）才算失败；`firstFailureExit` 与 `SerenityBashToolView.tsx` 改用。测试 `tests/serenity-bash-toolview.test.ts` 加 5 条。
+- **reconstruct 子代理存活探测快路径**（dev.4）：`reconstruct-guard.ts` 原只走宿主 `subagents.listDescendants`（逐后代目录读盘投影），89 个后代时超 `SUBAGENT_GUARD_TIMEOUT_MS=3000` ⇒ `unknown` ⇒ 退回原地清空；新 `liveSubagentDescendants(ctx, sessionId)` 读 `ctx.sessions.list()` live 表沿 `header.parentSession` 爬链（`origin === 'subagent'` 才续爬，≤64 跳；链断 ⇒ `unknown` 不误判 `none`），sessions 不可用/抛错才回落慢路径；`host/contract.ts` sessions callSites 加该模块；`docs/reconstruct-subagent-guard-design.md` 记修订与取舍（被否：`agents.list()`+`status==='running'` 漏 idle 仍驻留的后代）。测试 `tests/trajectory/reconstruct-guard.test.ts` 加 7 条。
+- **测试/验收**：全量 341 files / 5111 tests 绿；各批变异靶均精确红并还原（输入框 reload 1 靶 / sidecar 2 靶 / 无命中标红 2 靶 / reconstruct 3 靶）；gate 10 步全绿（coverage 91.41%、pack-check 292、typecheck-host 0.3.0-rc.2，另 0.3.0-rc.5 零错误）；docker 干净环境与真机验收见 S142 LOG 续 723/725/727/729。
+
+---
+
 ## v1.166.6 — 2026-12-25（**修 `grep` JS 扫描器 6 路并发 in-flight promise 未接拒绝：abort 时非队首拒绝成为 `unhandledRejection`，被宿主 `installFailLoud()` 直接 `exit(1)`；`processFiles` 改为创建即 `settle` 包装、按序 await 后再抛**）
 
 > **一句话**：Windows 用户第三次 crash 根因（对方按源码确认）—— `withSearchBudget` 到点（60 秒硬超时）或调用方取消时，`processFiles` 里未轮到 await 的那条并发 promise 先拒绝且无人接收 ⇒ `unhandledRejection` ⇒ 宿主退出 1。
@@ -7179,6 +7191,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.7 | 2026-12-26 | **client HMR 换包整页刷新修输入框消失＋Sidecar 流式文本增量（`onDelta`/`delta` 帧/同 id 终帧 `message`/`subscribe` 订阅闸）＋`grep` 无命中与 `test` 假不标红（`sectionFailed`）＋reconstruct 子代理存活探测走 live 会话表快路径（`liveSubagentDescendants`）；test **5111**。门禁见正文条目 |
 | v1.166.6 | 2026-12-25 | **`grep` JS 扫描器并发 in-flight promise 创建即 `settle` 包装——abort 时非队首拒绝不再成为 `unhandledRejection` 打挂宿主；test **5081**。门禁见正文条目 |
 | v1.166.5 | 2026-12-25 | **`grep` 目录范围闸（候选 > 20000 文件或 > 64 MiB 时 exit 2 并给候选分布）＋`glob` 接回 ripgrep（`rg --files` 候选、匹配与 mtime 排序仍 JS、无 rg 回落 JS walk）＋Sidecar 注入头行精简为 `[Sidecar]`；test **5079**。门禁见正文条目 |
 | v1.166.4 | 2026-12-24 | **环境卡片 `Git worktree` 区块 ≤4 条时全部显示（`foldWorktrees` 纯函数：`collapsible = total > 4`，仅折叠时各 `slice(0, 2)`）；修 `total` 为 3~4 时后几条被隐藏且无展开按钮；test **5058**。门禁见正文条目 |
