@@ -2,6 +2,10 @@
 
 - 发起：owner 2026-12-23（群聊截图：轨迹执行过程中到了 1000m，但还有 subagent 未完成，这种情况要考虑到）＋ 裁定「如果 subagent 未完成不硬性重建就行了」。
 - 状态：**已实现**（v1.166.2-dev.2；`src/trajectory/reconstruct-guard.ts`、`tools/cognitive-trajectory.ts` 改道分流、`trajectory/reconstruct.ts` `performReconstruct` 执行前再判；诊断 `deferred-subagents` / `guard-unknown` / `aborted-subagents` / `aborted-guard-unknown`；`host/contract.ts` `subagents` 登记 `listDescendants`）。
+- **2026-12-26 修订（v1.166.7-dev.4）**：判据来源改为**先走进程内快路径**——`ctx.sessions.list()`（活会话）＋ `header.parentSession` 沿 `origin === 'subagent'` 的链判血缘，零磁盘；`sessions` 服务不可用／形状不符才回退 `subagents.listDescendants` 慢路径（保留 3s 超时）。
+  - 触发：owner 截图（`2026-11-25--apaas-26930` 轨迹，89 个后代子代理全 `inactive`）——`trajectory rebuild` 走到 1000m 分流，守卫因 `listDescendants` 遍历 89 个后代目录（逐个 stat／读盘投影）超 3000ms 判 `unknown`，退回原地清空（`list_agents` 实测 `running=0`）。超时是判据来源的 I/O 形态，不是会话状态。
+  - 等价性：宿主 `listDescendants` 的 `activity` 即 `sessions.get(id) !== undefined`（live 会话）；快路径用同一张表按 header 血缘筛本会话后代，判据同义。血缘链断（父会话不在 live 表）仍归 `unknown`（不误判 `none`）。
+  - 反向取舍：`ctx.agents.list()` ＋ `agent.status === 'running'` 只覆盖「正在跑」，漏掉 idle 但仍驻留的后代会话（归档仍会经 `agent/pre-step` 拒绝其后继步骤）；`headers` 链把「驻留会话」也计入，与旧判据一致。
 - 相关代码：`src/trajectory/reconstruct.ts` · `src/tools/cognitive-trajectory.ts` · `src/seams/cognitive-trajectory-lifecycle.ts`。
 - 宿主依据：`@deepseek-ai/dsh-subagent/lib/types/archive-admission.js` · `.../types/list-children.d.ts` · `.../types/index.d.ts`（`listDescendants`）。
 

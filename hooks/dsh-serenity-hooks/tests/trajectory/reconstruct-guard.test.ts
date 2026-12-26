@@ -27,6 +27,32 @@ function ctxWith(impl: ((signal?: AbortSignal) => Promise<unknown>) | undefined)
   }
 }
 
+interface LiveRow {
+  id: string
+  header: { origin?: string; parentSession?: string }
+}
+
+/**
+ * 快路径（sessions.list + header.parentSession 链）。
+ * 传 `descendants` 时若快路径仍调到 listDescendants 就抛错——用来钉「快路径不落慢路径」。
+ */
+function ctxWithLive(
+  sessions: { list?: () => unknown } | undefined,
+  descendants?: () => Promise<unknown>,
+): unknown {
+  return {
+    get: (n: string) => {
+      if (n === 'sessions') return sessions
+      if (n === 'subagents' && descendants !== undefined) {
+        return { listDescendants: () => descendants() }
+      }
+      return undefined
+    },
+  }
+}
+
+const liveCtx = (rows: LiveRow[]): unknown => ctxWithLive({ list: () => rows })
+
 afterEach(() => {
   __resetPendingReconstructForTest()
   __resetReconstructDiagForTest()
@@ -150,5 +176,71 @@ describe('reconstruct-guard: 执行处再判一次', () => {
       const diag = JSON.parse(readFileSync(join(t.path, 'AGENT_SESSIONS', '.reconstruct-diag.json'), 'utf-8'))
       expect(diag.lastEvent).toBe('aborted-guard-unknown')
     })
+  })
+})
+
+describe('reconstruct-guard: live 会话快路径（零磁盘，2026-12-26）', () => {
+  it('直接 live 子会话（origin=subagent, parentSession=root）⇒ running，列其 id', async () => {
+    const r = await hasRunningSubagentDescendants(liveCtx([
+      { id: 's-parent', header: {} },
+      { id: 'sub-1', header: { origin: 'subagent', parentSession: 's-parent' } },
+    ]), 's-parent')
+    expect(r.state).toBe('running')
+    expect([...r.running]).toEqual(['sub-1'])
+  })
+
+  it('多级血缘链（root → mid → leaf）⇒ 两个都列出', async () => {
+    const r = await hasRunningSubagentDescendants(liveCtx([
+      { id: 's-parent', header: {} },
+      { id: 'sub-mid', header: { origin: 'subagent', parentSession: 's-parent' } },
+      { id: 'sub-leaf', header: { origin: 'subagent', parentSession: 'sub-mid' } },
+    ]), 's-parent')
+    expect(r.state).toBe('running')
+    expect([...r.running].sort()).toEqual(['sub-leaf', 'sub-mid'])
+  })
+
+  it('别的树的 subagent 与 side 会话都不算 ⇒ none', async () => {
+    const r = await hasRunningSubagentDescendants(liveCtx([
+      { id: 's-parent', header: {} },
+      { id: 's-other', header: {} },
+      { id: 'sub-other', header: { origin: 'subagent', parentSession: 's-other' } },
+      { id: 'side-1', header: { origin: 'side', parentSession: 's-parent' } },
+    ]), 's-parent')
+    expect(r.state).toBe('none')
+  })
+
+  it('血缘链断（父会话不在 live 表）⇒ unknown（不误判 none）', async () => {
+    const r = await hasRunningSubagentDescendants(liveCtx([
+      { id: 's-parent', header: {} },
+      { id: 'sub-orphan', header: { origin: 'subagent', parentSession: 'ghost-parent' } },
+    ]), 's-parent')
+    expect(r.state).toBe('unknown')
+    expect(r.detail).toContain('ancestry unresolved')
+    expect(r.detail).toContain('sub-orphan')
+  })
+
+  it('快路径能判（全 inactive / 无后代）就不调 listDescendants（大树的 3s 超时不再发生）', async () => {
+    const shouldNot = async (): Promise<never> => { throw new Error('slow path called') }
+    const r = await hasRunningSubagentDescendants(ctxWithLive({
+      list: () => [{ id: 's-parent', header: {} }],
+    }, shouldNot), 's-parent')
+    expect(r.state).toBe('none')
+  })
+
+  it('sessions 服务缺失 ⇒ 回退 listDescendants 慢路径', async () => {
+    const r = await hasRunningSubagentDescendants(
+      ctxWithLive(undefined, async () => [{ kind: 'child', id: 'sub-1', activity: 'running' }]),
+      's-parent',
+    )
+    expect(r.state).toBe('running')
+    expect([...r.running]).toEqual(['sub-1'])
+  })
+
+  it('sessions.list 抛错 ⇒ 回退 listDescendants 慢路径', async () => {
+    const r = await hasRunningSubagentDescendants(
+      ctxWithLive({ list: () => { throw new Error('list boom') } }, async () => [{ kind: 'child', id: 'sub-1', activity: 'running' }]),
+      's-parent',
+    )
+    expect(r.state).toBe('running')
   })
 })

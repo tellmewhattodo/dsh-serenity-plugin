@@ -108,6 +108,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
       'surface/http',
       'trajectory/live',
       'trajectory/rebuild',
+      'trajectory/reconstruct-guard',
     ],
     members: [
       { name: 'list', kind: 'function' },

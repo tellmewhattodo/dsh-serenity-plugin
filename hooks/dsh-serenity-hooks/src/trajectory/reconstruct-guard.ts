@@ -8,6 +8,11 @@
  *   none    无 running 后代 ⇒ 照旧
  *   running 有 running 后代 ⇒ 退回原地清空
  *   unknown 服务缺失 / 读失败 / 诊断项 / 超时 ⇒ 同样退回原地（不知道时只有原地不杀东西）
+ *
+ * 2026-12-26（owner 截图：89 个后代 ⇒ 守卫在 3000ms 内判不出，却 list_agents 全 inactive）：
+ *   `listDescendants` 对每个后代目录逐个 stat／读盘投影，树一大必超时。快路径改用宿主
+ *   进程内 live 会话表（`ctx.sessions.list()`；live 会话 ≡ 原判据 `activity: 'running'`），
+ *   沿 `header.parentSession` 链判血缘——零磁盘；sessions 服务不可用才退回目录遍历。
  */
 
 import { hostService } from '../host/access.js'
@@ -22,7 +27,7 @@ export interface SubagentGuardResult {
   detail: string
 }
 
-/** listDescendants 的等待上限（≤3s；卡住不能拖住 rebuild 调用） */
+/** listDescendants 慢路径的等待上限（≤3s；卡住不能拖住 rebuild 调用） */
 export const SUBAGENT_GUARD_TIMEOUT_MS = 3_000
 
 interface SubagentListRow {
@@ -35,6 +40,82 @@ interface HostSubagentsLike {
   listDescendants?: (rootSessionId: string, signal?: AbortSignal) => Promise<SubagentListRow[]>
 }
 
+interface LiveSessionRow {
+  id?: unknown
+  header?: { origin?: unknown; parentSession?: unknown }
+}
+
+interface HostSessionsLike {
+  list?: () => unknown
+}
+
+const MAX_ANCESTRY_HOPS = 64
+
+/**
+ * 快路径：只读宿主进程内 live 会话表 ＋ header 血缘链（零磁盘、不遍历后代目录）。
+ *
+ * 判据与 `listDescendants` 的 `activity` 同义：会话 live（`ctx.sessions.get(id)` 有）
+ * ⇒ running。返回 null 表示 sessions 服务不可用／形状不符，交由慢路径再判。
+ */
+export function liveSubagentDescendants(ctx: unknown, sessionId: string): SubagentGuardResult | null {
+  const sessions = hostService<HostSessionsLike>(ctx, 'sessions')
+  if (typeof sessions?.list !== 'function') return null
+  let rows: unknown
+  try {
+    rows = sessions.list()
+  } catch {
+    return null
+  }
+  if (!Array.isArray(rows)) return null
+  const byId = new Map<string, { origin?: unknown; parentSession?: unknown }>()
+  for (const row of rows) {
+    const s = row as LiveSessionRow | undefined
+    if (typeof s?.id !== 'string' || typeof s.header !== 'object' || s.header === null) continue
+    byId.set(s.id, s.header)
+  }
+  const running: string[] = []
+  const unresolved: string[] = []
+  for (const [id, header] of byId) {
+    if (id === sessionId || header.origin !== 'subagent') continue
+    let parentId = typeof header.parentSession === 'string' && header.parentSession !== ''
+      ? header.parentSession
+      : undefined
+    let hops = 0
+    let verdict: 'descendant' | 'unrelated' | 'unresolved' = parentId === undefined ? 'unrelated' : 'unresolved'
+    while (parentId !== undefined && hops < MAX_ANCESTRY_HOPS) {
+      if (parentId === sessionId) {
+        verdict = 'descendant'
+        break
+      }
+      const parentHeader = byId.get(parentId)
+      if (parentHeader === undefined) {
+        verdict = 'unresolved'
+        break
+      }
+      if (parentHeader.origin !== 'subagent') {
+        verdict = 'unrelated'
+        break
+      }
+      parentId = typeof parentHeader.parentSession === 'string' && parentHeader.parentSession !== ''
+        ? parentHeader.parentSession
+        : undefined
+      hops += 1
+      if (parentId === undefined) verdict = 'unrelated'
+    }
+    if (verdict === 'descendant') running.push(id)
+    else if (verdict === 'unresolved') unresolved.push(id)
+  }
+  if (running.length > 0) return { state: 'running', running, detail: '' }
+  if (unresolved.length > 0) {
+    return {
+      state: 'unknown',
+      running: [],
+      detail: `ancestry unresolved for live session(s): ${unresolved.join(', ')}`,
+    }
+  }
+  return { state: 'none', running: [], detail: '' }
+}
+
 export async function hasRunningSubagentDescendants(
   ctx: unknown,
   sessionId: string,
@@ -42,6 +123,8 @@ export async function hasRunningSubagentDescendants(
   if (typeof sessionId !== 'string' || sessionId === '') {
     return { state: 'unknown', running: [], detail: 'empty session id' }
   }
+  const fast = liveSubagentDescendants(ctx, sessionId)
+  if (fast !== null) return fast
   const subagents = hostService<HostSubagentsLike>(ctx, 'subagents')
   if (typeof subagents?.listDescendants !== 'function') {
     return { state: 'unknown', running: [], detail: 'subagents.listDescendants unavailable' }
