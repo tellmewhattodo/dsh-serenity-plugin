@@ -32,6 +32,7 @@ import {
   firstFailureExit,
   firstLine,
   serenityBashResultModel,
+  sectionFailed,
   splitCommandLine,
 } from './serenity-bash-result.js'
 import type { SerenityBashSection } from './serenity-bash-result.js'
@@ -113,7 +114,7 @@ function BashImage({
  */
 function CommandSection({ section }: { readonly section: SerenityBashSection }): ReactNode {
   const [open, setOpen] = useState(true)
-  const failed = section.exitCode !== 0
+  const failed = sectionFailed(section)
   const { copied, onCopy } = useClipboardCopy(section.output)
   const toggle = (): void => { setOpen((value) => !value) }
 

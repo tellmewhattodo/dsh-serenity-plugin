@@ -134,11 +134,25 @@ export function serenityBashResultModel(block: ToolResultNode): SerenityBashResu
   }
 }
 
-/** 首个非零退出码（header 的失败徽标用）；没有则 null。 */
+const PREDICATE_COMMANDS = new Set(['grep', 'test'])
+
+/**
+ * 非零退出码是否算失败。grep 无命中、test 为假按约定退出 1——命令做完了，答案是否；
+ * 带 [stderr] 的 1 才是真失败（COMMAND_FAILED 同样退出 1）。
+ */
+export function sectionFailed(section: SerenityBashSection): boolean {
+  if (section.exitCode === 0) return false
+  if (section.exitCode === 1 && PREDICATE_COMMANDS.has(splitCommandLine(section.command).name)) {
+    return section.output.startsWith('[stderr]')
+  }
+  return true
+}
+
+/** 首个真正失败的退出码（header 的失败徽标用）；没有则 null。 */
 export function firstFailureExit(sections: readonly SerenityBashSection[] | null): number | null {
   if (sections === null) return null
   for (const section of sections) {
-    if (section.exitCode !== 0) return section.exitCode
+    if (sectionFailed(section)) return section.exitCode
   }
   return null
 }

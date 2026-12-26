@@ -21,6 +21,7 @@ import {
   firstFailureExit,
   parseSerenityBashSections,
   serenityBashResultModel,
+  sectionFailed,
   splitCommandLine,
 } from '../src/client/serenity-bash-result.js'
 
@@ -222,6 +223,42 @@ describe('serenity-bash-result: firstFailureExit', () => {
     expect(firstFailureExit([{ command: 'a', output: '', exitCode: 0 }])).toBeNull()
     expect(firstFailureExit(null)).toBeNull()
   })
+
+  it('grep 无命中 / test 为假不算失败（不被当首个失败退出码）', () => {
+    expect(firstFailureExit([
+      { command: 'grep -rn -F x src', output: '(no matches)', exitCode: 1 },
+      { command: 'test -e nope', output: '', exitCode: 1 },
+    ])).toBeNull()
+    expect(firstFailureExit([
+      { command: 'grep -rn -F x src', output: '(no matches)', exitCode: 1 },
+      { command: 'grep -rn x src', output: '[stderr]\nserenity_bash: COMMAND_FAILED: grep: path not found: src', exitCode: 1 },
+    ])).toBe(1)
+  })
+})
+
+describe('serenity-bash-result: sectionFailed', () => {
+  it('grep 无命中（(no matches) / 空输出 / 带 skipped 提示）退出 1 不算失败', () => {
+    expect(sectionFailed({ command: 'grep -rn -F x src', output: '(no matches)', exitCode: 1 })).toBe(false)
+    expect(sectionFailed({ command: 'grep -q x src', output: '', exitCode: 1 })).toBe(false)
+    expect(sectionFailed({ command: 'grep -rn -F x src', output: '(no matches)\n(grep: skipped 2 unreadable paths)', exitCode: 1 })).toBe(false)
+    expect(sectionFailed({ command: '  grep -rn -F x src', output: '(no matches)', exitCode: 1 })).toBe(false)
+  })
+
+  it('test 为假（空输出）退出 1 不算失败', () => {
+    expect(sectionFailed({ command: 'test -e nope', output: '', exitCode: 1 })).toBe(false)
+  })
+
+  it('带 [stderr] 的 1 仍是失败（grep 路径不存在 / test 失败）', () => {
+    expect(sectionFailed({ command: 'grep x src', output: '[stderr]\nserenity_bash: COMMAND_FAILED: grep: path not found: src', exitCode: 1 })).toBe(true)
+    expect(sectionFailed({ command: 'test -e ./nope', output: '[stderr]\nserenity_bash: COMMAND_FAILED: boom', exitCode: 1 })).toBe(true)
+  })
+
+  it('非判定命令的退出 1 仍是失败；grep / test 的非 1 退出码（范围闸 2、超时 124）仍是失败', () => {
+    expect(sectionFailed({ command: 'container_git commit -m x', output: '[FAILED] 未提交', exitCode: 1 })).toBe(true)
+    expect(sectionFailed({ command: 'grep x AGENT_SESSIONS', output: 'grep: SCOPE_LIMIT: NOT searched …', exitCode: 2 })).toBe(true)
+    expect(sectionFailed({ command: 'grep x src', output: 'TIMEOUT: grep exceeded 60s', exitCode: 124 })).toBe(true)
+    expect(sectionFailed({ command: 'grep x src', output: 'src/a.ts:1: x', exitCode: 0 })).toBe(false)
+  })
 })
 
 describe('serenity-bash-result: collapsedSummaryLines', () => {
@@ -280,6 +317,7 @@ describe('serenity_bash 工具视图：注册形态守卫', () => {
     expect(viewSource).toContain('function CommandSection')
     expect(viewSource).toContain('useState(true)')
     expect(viewSource).toContain('aria-expanded={open}')
+    expect(viewSource).toContain('const failed = sectionFailed(section)')
     expect(viewSource).toMatch(/result\.sections\.map\(.*CommandSection/)
     expect(cssSource).toContain('.sp-sbSection')
   })
