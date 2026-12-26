@@ -56,6 +56,67 @@ export interface SidecarAckFrame {
   detail?: string
 }
 
+/** ACC → Sidecar：入站 relay 数据项（只带元数据 + inbox 路径；载荷在文件里） */
+export interface SidecarRelayItem {
+  id: string
+  peer_id: string
+  bytes: number
+  sha256: string
+  path: string
+  root: string
+  content_type?: string
+  kind?: string
+  meta?: unknown
+  created_at?: string
+}
+
+export interface SidecarRelayFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'relay'
+  item: SidecarRelayItem
+}
+
+/** ACC → Sidecar：流式面帧（stream_open/data/control/end/pause/resume） */
+export interface SidecarStreamOpenFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'stream_open'
+  id: string
+  peer_id: string
+  kind?: string
+  content_type?: string
+  meta?: unknown
+  created_at: string
+}
+
+export interface SidecarStreamDataFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'stream_data'
+  id: string
+  /** base64（任意二进制透明） */
+  data: string
+  bytes: number
+}
+
+export interface SidecarStreamControlFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'stream_control'
+  id: string
+  control: unknown
+}
+
+export interface SidecarStreamEndFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'stream_end'
+  id: string
+  reason?: string
+}
+
+export interface SidecarStreamPauseFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'stream_pause' | 'stream_resume'
+  id: string
+}
+
 // ── Sidecar → ACC ──────────────────────────────────────────────
 
 export interface SidecarInjectFrame {
@@ -80,8 +141,49 @@ export interface SidecarSubscribeFrame {
   events: string[]
 }
 
-export type SidecarAccFrame = SidecarHelloFrame | SidecarMessageFrame | SidecarDeltaFrame | SidecarAckFrame
-export type SidecarChildFrame = SidecarInjectFrame | SidecarNoteFrame | SidecarSubscribeFrame
+/** Sidecar → ACC：出站提交（file 与 text 二选一） */
+export interface SidecarRelaySendFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'relay_send'
+  id: string
+  to: string
+  file?: string
+  text?: string
+  meta?: unknown
+  content_type?: string
+  kind?: string
+  item_id?: string
+}
+
+/** Sidecar → ACC：流式面帧（stream_send/control/end） */
+export interface SidecarStreamSendFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'stream_send'
+  id: string
+  /** base64（任意二进制透明） */
+  data: string
+  bytes: number
+}
+
+export type SidecarAccFrame =
+  | SidecarHelloFrame
+  | SidecarMessageFrame
+  | SidecarDeltaFrame
+  | SidecarAckFrame
+  | SidecarRelayFrame
+  | SidecarStreamOpenFrame
+  | SidecarStreamDataFrame
+  | SidecarStreamControlFrame
+  | SidecarStreamEndFrame
+  | SidecarStreamPauseFrame
+export type SidecarChildFrame =
+  | SidecarInjectFrame
+  | SidecarNoteFrame
+  | SidecarSubscribeFrame
+  | SidecarRelaySendFrame
+  | SidecarStreamSendFrame
+  | SidecarStreamControlFrame
+  | SidecarStreamEndFrame
 export type SidecarFrame = SidecarAccFrame | SidecarChildFrame
 
 /** 把一帧序列化成 NDJSON 一行（含换行） */
@@ -95,6 +197,10 @@ export type ParsedChildLine =
   | { kind: 'inject'; frame: SidecarInjectFrame }
   | { kind: 'note'; frame: SidecarNoteFrame }
   | { kind: 'subscribe'; frame: SidecarSubscribeFrame }
+  | { kind: 'relay_send'; frame: SidecarRelaySendFrame }
+  | { kind: 'stream_send'; frame: SidecarStreamSendFrame }
+  | { kind: 'stream_control'; frame: SidecarStreamControlFrame }
+  | { kind: 'stream_end'; frame: SidecarStreamEndFrame }
   | { kind: 'ignore'; reason: string }
   | { kind: 'error'; code: string; error: string; id?: string }
 
@@ -182,6 +288,55 @@ export function parseChildSidecarLine(line: string): ParsedChildLine {
     }
     return { kind: 'subscribe', frame: { v: SIDECAR_VERSION, type: 'subscribe', events: [...new Set(events)] } }
   }
+  if (type === 'relay_send') {
+    const id = typeof obj.id === 'string' ? obj.id.trim() : ''
+    const to = typeof obj.to === 'string' ? obj.to.trim() : ''
+    const hasFile = typeof obj.file === 'string' && obj.file.trim() !== ''
+    const hasText = typeof obj.text === 'string'
+    if (id === '' || to === '') {
+      return { kind: 'error', code: 'sidecar-bad-relay-send', error: 'relay_send 帧需要非空 id 与 to', ...(id === '' ? {} : { id }) }
+    }
+    if (hasFile === hasText) {
+      return { kind: 'error', code: 'sidecar-bad-relay-send', error: 'relay_send 帧必须 file 与 text 二选一', id }
+    }
+    const itemId = nonEmptyString(obj.item_id) ? obj.item_id.trim() : undefined
+    return {
+      kind: 'relay_send',
+      frame: {
+        v: SIDECAR_VERSION,
+        type: 'relay_send',
+        id,
+        to,
+        ...(hasFile ? { file: (obj.file as string).trim() } : { text: obj.text as string }),
+        ...(obj.meta !== undefined ? { meta: obj.meta } : {}),
+        ...(nonEmptyString(obj.content_type) ? { content_type: obj.content_type.trim() } : {}),
+        ...(nonEmptyString(obj.kind) ? { kind: obj.kind.trim() } : {}),
+        ...(itemId === undefined ? {} : { item_id: itemId }),
+      },
+    }
+  }
+  if (type === 'stream_send') {
+    const id = typeof obj.id === 'string' ? obj.id.trim() : ''
+    if (id === '' || typeof obj.data !== 'string' || typeof obj.bytes !== 'number' || !Number.isInteger(obj.bytes) || obj.bytes < 0) {
+      return { kind: 'error', code: 'sidecar-bad-stream-send', error: 'stream_send 帧需要 id / data(base64) / bytes', ...(id === '' ? {} : { id }) }
+    }
+    return { kind: 'stream_send', frame: { v: SIDECAR_VERSION, type: 'stream_send', id, data: obj.data, bytes: obj.bytes } }
+  }
+  if (type === 'stream_control') {
+    const id = typeof obj.id === 'string' ? obj.id.trim() : ''
+    if (id === '' || obj.control === undefined) {
+      return { kind: 'error', code: 'sidecar-bad-stream-control', error: 'stream_control 帧需要 id 与 control', ...(id === '' ? {} : { id }) }
+    }
+    return { kind: 'stream_control', frame: { v: SIDECAR_VERSION, type: 'stream_control', id, control: obj.control } }
+  }
+  if (type === 'stream_end') {
+    const id = typeof obj.id === 'string' ? obj.id.trim() : ''
+    if (id === '') return { kind: 'error', code: 'sidecar-bad-stream-end', error: 'stream_end 帧需要 id' }
+    return {
+      kind: 'stream_end',
+      frame: { v: SIDECAR_VERSION, type: 'stream_end', id, ...(nonEmptyString(obj.reason) ? { reason: obj.reason.trim() } : {}) },
+    }
+  }
   return { kind: 'ignore', reason: `unknown frame type: ${type}` }
 }
 
@@ -192,6 +347,13 @@ export type ParsedAccLine =
   | { kind: 'message'; frame: SidecarMessageFrame }
   | { kind: 'delta'; frame: SidecarDeltaFrame }
   | { kind: 'ack'; frame: SidecarAckFrame }
+  | { kind: 'relay'; frame: SidecarRelayFrame }
+  | { kind: 'stream_open'; frame: SidecarStreamOpenFrame }
+  | { kind: 'stream_data'; frame: SidecarStreamDataFrame }
+  | { kind: 'stream_control'; frame: SidecarStreamControlFrame }
+  | { kind: 'stream_end'; frame: SidecarStreamEndFrame }
+  | { kind: 'stream_pause'; frame: SidecarStreamPauseFrame }
+  | { kind: 'stream_resume'; frame: SidecarStreamPauseFrame }
   | { kind: 'ignore'; reason: string }
   | { kind: 'error'; code: string; error: string }
 
@@ -279,6 +441,76 @@ export function parseAccSidecarLine(line: string): ParsedAccLine {
         ...(typeof obj.detail === 'string' ? { detail: obj.detail } : {}),
       },
     }
+  }
+  if (type === 'relay') {
+    const item = obj.item as Record<string, unknown> | undefined
+    if (
+      item === undefined || item === null || typeof item !== 'object'
+      || !nonEmptyString(item.id) || !nonEmptyString(item.peer_id)
+      || typeof item.bytes !== 'number' || typeof item.sha256 !== 'string' || !nonEmptyString(item.path) || !nonEmptyString(item.root)
+    ) {
+      return { kind: 'error', code: 'sidecar-bad-relay', error: 'relay 帧需要 item{id,peer_id,bytes,sha256,path,root}' }
+    }
+    return {
+      kind: 'relay',
+      frame: {
+        v: SIDECAR_VERSION,
+        type: 'relay',
+        item: {
+          id: item.id as string,
+          peer_id: item.peer_id as string,
+          bytes: item.bytes as number,
+          sha256: item.sha256 as string,
+          path: item.path as string,
+          root: item.root as string,
+          ...(nonEmptyString(item.content_type) ? { content_type: item.content_type as string } : {}),
+          ...(nonEmptyString(item.kind) ? { kind: item.kind as string } : {}),
+          ...(item.meta !== undefined ? { meta: item.meta } : {}),
+          ...(typeof item.created_at === 'string' ? { created_at: item.created_at } : {}),
+        },
+      },
+    }
+  }
+  if (type === 'stream_open') {
+    if (!nonEmptyString(obj.id) || !nonEmptyString(obj.peer_id)) {
+      return { kind: 'error', code: 'sidecar-bad-stream-open', error: 'stream_open 帧需要 id/peer_id' }
+    }
+    return {
+      kind: 'stream_open',
+      frame: {
+        v: SIDECAR_VERSION,
+        type: 'stream_open',
+        id: obj.id.trim(),
+        peer_id: obj.peer_id.trim(),
+        ...(nonEmptyString(obj.kind) ? { kind: obj.kind.trim() } : {}),
+        ...(nonEmptyString(obj.content_type) ? { content_type: obj.content_type.trim() } : {}),
+        ...(obj.meta !== undefined ? { meta: obj.meta } : {}),
+        created_at: typeof obj.created_at === 'string' ? obj.created_at : '',
+      },
+    }
+  }
+  if (type === 'stream_data') {
+    if (!nonEmptyString(obj.id) || typeof obj.data !== 'string' || typeof obj.bytes !== 'number') {
+      return { kind: 'error', code: 'sidecar-bad-stream-data', error: 'stream_data 帧需要 id/data/bytes' }
+    }
+    return { kind: 'stream_data', frame: { v: SIDECAR_VERSION, type: 'stream_data', id: obj.id.trim(), data: obj.data, bytes: obj.bytes } }
+  }
+  if (type === 'stream_control') {
+    if (!nonEmptyString(obj.id) || obj.control === undefined) {
+      return { kind: 'error', code: 'sidecar-bad-stream-control', error: 'stream_control 帧需要 id 与 control' }
+    }
+    return { kind: 'stream_control', frame: { v: SIDECAR_VERSION, type: 'stream_control', id: obj.id.trim(), control: obj.control } }
+  }
+  if (type === 'stream_end') {
+    if (!nonEmptyString(obj.id)) return { kind: 'error', code: 'sidecar-bad-stream-end', error: 'stream_end 帧需要 id' }
+    return {
+      kind: 'stream_end',
+      frame: { v: SIDECAR_VERSION, type: 'stream_end', id: obj.id.trim(), ...(nonEmptyString(obj.reason) ? { reason: obj.reason.trim() } : {}) },
+    }
+  }
+  if (type === 'stream_pause' || type === 'stream_resume') {
+    if (!nonEmptyString(obj.id)) return { kind: 'error', code: 'sidecar-bad-stream-backpressure', error: `${type} 帧需要 id` }
+    return { kind: type, frame: { v: SIDECAR_VERSION, type, id: obj.id.trim() } }
   }
   return { kind: 'ignore', reason: `unknown frame type: ${String(type)}` }
 }

@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { base32Decode } from '../gateway/totp.js'
 // C4 块 B：端口默认值只从集中端口表取（不再散写）
-import { FACE_PORTS, GATEWAY_PORT, WEIXIN_SEND_PORT } from './ports.js'
+import { FACE_PORTS, GATEWAY_PORT, RELAY_PORT, WEIXIN_SEND_PORT } from './ports.js'
 
 // ── 配置模型 ──
 
@@ -75,6 +75,27 @@ interface WorkRegisterSettings {
   enabled: boolean
 }
 
+/**
+ * 数据收发通道（relay）配置（按可执行方案 v4 §4.1）。
+ * 默认关；监听面只提供应用层 key 鉴权，公网/DNS/TLS/反代不在这里。
+ */
+export interface RelaySettings {
+  enabled: boolean
+  host: string
+  port: number
+  maxItemBytes: number
+  maxChunkBytes: number
+  maxMetaBytes: number
+  maxRequestsPerMinutePerPeer: number
+  auditRetentionDays: number
+  streamMaxFrameBytes: number
+  streamHighWaterBytes: number
+  streamMaxBufferBytes: number
+  streamIdleTimeoutSec: number
+  streamPingIntervalSec: number
+  maxStreamsPerPeer: number
+}
+
 /** F4d 建议问答页（v1.26.1）**已于 2026-10-15 整面退役**（owner 裁「砍掉外部问答」）
  * ⇒ 原 `PublicAskSettings`（key ＋ 容器白名单）连同 `AdvancedSettings.publicAsk` 一并删除。
  * 旧配置文件残留 `publicAsk` 节 ⇒ **静默忽略**（`mergeWithDefaults` 不再读它，幂等安全）。 */
@@ -93,6 +114,8 @@ interface AdvancedSettings {
   workRegister: WorkRegisterSettings
   /** 主动发送入口（v1.30.9）：**只绑 127.0.0.1** 的独立监听器——CCC 的 MSM 用它发消息给指定用户 */
   weixinApi: WeixinApiSettings
+  /** 数据收发通道（relay；默认关，仅回环） */
+  relay: RelaySettings
 }
 
 /**
@@ -128,6 +151,22 @@ export function defaultAdvancedSettings(): AdvancedSettings {
     weixinApi: {
       enabled: true,
       port: WEIXIN_SEND_PORT,
+    },
+    relay: {
+      enabled: false,
+      host: FACE_PORTS.relay.host ?? '127.0.0.1',
+      port: RELAY_PORT,
+      maxItemBytes: 268_435_456,
+      maxChunkBytes: 4_194_304,
+      maxMetaBytes: 16_384,
+      maxRequestsPerMinutePerPeer: 60,
+      auditRetentionDays: 30,
+      streamMaxFrameBytes: 16_384,
+      streamHighWaterBytes: 131_072,
+      streamMaxBufferBytes: 524_288,
+      streamIdleTimeoutSec: 120,
+      streamPingIntervalSec: 30,
+      maxStreamsPerPeer: 4,
     },
   }
 }
@@ -191,6 +230,9 @@ function mergeWithDefaults(raw: unknown): AdvancedSettings {
   const persona = (o.persona ?? {}) as Partial<PersonaSettings>
   const workRegister = (o.workRegister ?? {}) as Partial<WorkRegisterSettings>
   const weixinApi = (o.weixinApi ?? {}) as Partial<WeixinApiSettings>
+  const relay = (o.relay ?? {}) as Partial<RelaySettings>
+  const intOr = (v: unknown, fallback: number, min: number): number =>
+    typeof v === 'number' && Number.isInteger(v) && v >= min ? v : fallback
   return {
     gateway: {
       enabled: typeof gateway.enabled === 'boolean' ? gateway.enabled : def.gateway.enabled,
@@ -230,6 +272,22 @@ function mergeWithDefaults(raw: unknown): AdvancedSettings {
       port: typeof weixinApi.port === 'number' && Number.isInteger(weixinApi.port) && weixinApi.port >= 0
         ? weixinApi.port
         : def.weixinApi.port,
+    },
+    relay: {
+      enabled: typeof relay.enabled === 'boolean' ? relay.enabled : def.relay.enabled,
+      host: typeof relay.host === 'string' && relay.host !== '' ? relay.host : def.relay.host,
+      port: typeof relay.port === 'number' && Number.isInteger(relay.port) && relay.port >= 0 ? relay.port : def.relay.port,
+      maxItemBytes: intOr(relay.maxItemBytes, def.relay.maxItemBytes, 1),
+      maxChunkBytes: intOr(relay.maxChunkBytes, def.relay.maxChunkBytes, 1),
+      maxMetaBytes: intOr(relay.maxMetaBytes, def.relay.maxMetaBytes, 0),
+      maxRequestsPerMinutePerPeer: intOr(relay.maxRequestsPerMinutePerPeer, def.relay.maxRequestsPerMinutePerPeer, 0),
+      auditRetentionDays: intOr(relay.auditRetentionDays, def.relay.auditRetentionDays, 1),
+      streamMaxFrameBytes: intOr(relay.streamMaxFrameBytes, def.relay.streamMaxFrameBytes, 1),
+      streamHighWaterBytes: intOr(relay.streamHighWaterBytes, def.relay.streamHighWaterBytes, 0),
+      streamMaxBufferBytes: intOr(relay.streamMaxBufferBytes, def.relay.streamMaxBufferBytes, 0),
+      streamIdleTimeoutSec: intOr(relay.streamIdleTimeoutSec, def.relay.streamIdleTimeoutSec, 1),
+      streamPingIntervalSec: intOr(relay.streamPingIntervalSec, def.relay.streamPingIntervalSec, 1),
+      maxStreamsPerPeer: intOr(relay.maxStreamsPerPeer, def.relay.maxStreamsPerPeer, 1),
     },
   }
 }
@@ -294,6 +352,12 @@ export function updateAdvancedSettings(patch: Partial<AdvancedSettings>): Advanc
           : current.weixinApi.port,
       }
       : current.weixinApi,
+    relay: patch.relay !== undefined
+      ? {
+        ...current.relay,
+        ...patch.relay,
+      }
+      : current.relay,
   }
   writeAdvancedSettings(next)
   return next

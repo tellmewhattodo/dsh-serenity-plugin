@@ -247,6 +247,7 @@ mkdir [-p]  rm [-r] [--dry-run]  mv  cp [-r]  touch  reveal  info  find [path] -
 | `im-bridge <channel> <action> [--user U] [--text T] [--text-file F] [--file F] [--caption C] [--account A] [--plain] [--limit N]` | 给联系人发消息（微信／QQ）：`send`/`send-file`/`users`/`status`/`contacts`/`recent`（QQ 群最近消息，看群上下文；数据源=官方网关事件流，官方无历史接口；`--limit` 默认 20、1~100）；长文本或多行 Markdown 用 `--text-file <容器内路径>`（与 `--text` 二选一），QQ 用 `--plain` 强制纯文本；只有写了 `im-account` 绑定文件（或旧 `im.routes` 点名）的轨迹可运行（原独立工具 `im-bridge`） |
 | `email-bridge <send\|list\|read\|search\|folders\|status\|contacts> [--account A] [flags...]` | 经 ACC 全局邮箱账号收发标准邮件（IMAP/SMTP）：`send`/`list`/`read`/`search`/`folders`/`status`/`contacts`；只有写了 `email-account` 绑定文件（或旧 `email.routes` 点名）的轨迹可运行；说明见 `admin config docs email-bridge` |
 | `sidecar status \| sidecar send <text> \| sidecar guide` | 机械边舱（opt-in：轨迹目录有 `sidecar.ts` 才启用，机器绑定须通过；无端口、无 token、无 LLM）：常驻子进程经 stdin/stdout NDJSON 与轨迹双向通信；`status` 报 file/host/running/pid/restarts/lastError；`send` 写一条 message 帧（无连接 ⇒ `SIDECAR_NOT_CONNECTED`）；`guide` 是编写指南（也见 `admin config docs sidecar`）；Sidecar 注入缺省 wake-now（在跑 steer 插入当前轮，空闲立即起轮）；订阅流式文本增量用 channel.onDelta（delta 帧 + 同 id 终帧 message；未订阅零新增帧）；设计见插件仓 `docs/sidecar-design.md` |
+| `relay status \| relay peers \| relay inbox [--peer <id>] \| relay send --to <peer> (--file <path> \| --text "<utf8>") [--meta <json>] [--content-type <t>] [--item-id <id>] \| relay peer add\|revoke\|rotate\|list [--name <d>] [--owner <o>] \| relay bind <peer_id> --trajectory <dir> \| relay unbind <peer_id> [--trajectory <dir>] \| relay guide` | ACC 数据收发通道（默认关、仅回环 3083）：外部 peer 经 `/relay/v1/*` HTTP item 面 + 同端口 WebSocket `/relay/v1/stream` 与绑定轨迹交换**任意二进制**；以轨迹为中心（绑定 = 轨迹 `trajectory.json` 的 `relay.peers`）；认证用 **key**（只存 localstore `RELAY_KEY_<PEER_ID>`，`Authorization: Bearer <key>`，回执不回显）；轨迹自己的 `sidecar.ts` 就是处理器（`channel.onRelay` / `channel.relaySend` / `channel.onStream`），ACC 不代为处理——无 sidecar/未订阅时数据静留 inbox；设计见插件仓 `docs/relay-design.md` |
 
 **只读清单**：`sort`/`awk` 一类不存在；`grep` / `glob` 已收为原生命令，按名字找文件也可用 `find`。
 
@@ -442,6 +443,7 @@ cccLifecycle:
 | DSH 主界面 | 3080 | 本机自用。插件不碰这个端口，也不起这个监听器 |
 | 网页登录入口 | 3081（默认关） | 手机／外网访问完整界面：密码或 6 位动态验证码二选一，按账号失败锁定，登录后反代到 3080 |
 | 微信主动发送口 | 3082（只绑 `127.0.0.1`） | 容器外的脚本用它发微信；容器内的 AI 不用它，直接用 `im-bridge` |
+| 数据收发通道 relay | 3083（只绑 `127.0.0.1`，默认关） | 外部设备/脚本经 `/relay/v1/*`（HTTP item）与 `/relay/v1/stream`（WebSocket 流式）与绑定轨迹交换任意二进制；公网/TLS 不属 ACC |
 | 微信桥 | 无端口（出站长轮询） | 家人在微信里直接跟 AI 说话：扫码绑定，收文字／语音／图片／文件 |
 | QQ 桥 | 无端口（出站 WebSocket 长连接） | 家人在 QQ 里直接跟 AI 说话：设置面板「IM 桥 → 添加账号 → QQ」填 QQ 开放平台机器人的 AppID + AppSecret；收单聊与群内 @机器人消息；出站是主动消息（需用户在客户端允许主动发送／群主允许机器人主动发言） |
 | 邮箱桥 | 无端口（IMAP 轮询） | 标准邮箱收发：账号/凭据在 ACC 全局 plugin Config 的 `email` 段（设置面板「全局设置 → 邮箱桥（ACC 全局）」直接配置全局账号）；收件路由 = 轨迹目录 `email-account` 绑定文件（一行账号 id，旧 `email.routes` 向前兼容）；CCC 面板「邮箱桥（本 CCC）」编辑开关、hook 并测试连接；说明见 `admin config docs email-bridge` |
@@ -491,7 +493,7 @@ ACC 的每项能力（以及收编的 `read`/`grep`/`read_image`/`web_fetch`/`gl
 **轨迹声明、定时唤醒、CRO 怎么配？**
 各归其位：声明面（`trajectory.json` 能写什么、缺省是什么）在标准 §3.0.1；工具自带手册是
 `admin config docs trajectory-self` 与 `admin config docs trajectory-constraint`；
-CRO 编写指南是 `trajectory cro-guide`；Sidecar 编写指南是 `sidecar guide`（手册目录 `admin config docs sidecar`）。
+CRO 编写指南是 `trajectory cro-guide`；Sidecar 编写指南是 `sidecar guide`（手册目录 `admin config docs sidecar`）；Relay 通道指南是 `relay guide`（设计见插件仓 `docs/relay-design.md`）。
 
 ## 10 延伸阅读与面向开发者
 

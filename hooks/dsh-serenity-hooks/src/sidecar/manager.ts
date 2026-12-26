@@ -12,7 +12,7 @@
 
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -33,8 +33,18 @@ import {
   type SidecarDelivery,
   type SidecarFrame,
   type SidecarInjectFrame,
+  type SidecarRelayFrame,
+  type SidecarRelaySendFrame,
 } from './protocol.js'
 import { appendSidecarLog } from './log.js'
+import { readAdvancedSettings } from '../kernel/config.js'
+import { readPeer } from '../relay/peers.js'
+import { appendAudit, enqueueOutbound, listInbox } from '../relay/store.js'
+import { setRelayInboundHandler } from '../relay/handoff.js'
+import { setStreamBridge } from '../relay/stream-handoff.js'
+import { relayStreamHandleChildFrame, relayStreamSlotClosed } from '../relay/stream.js'
+import { validateTrajectoryDir } from '../relay/paths.js'
+import { RELAY_INLINE_TEXT_MAX_BYTES, type RelayInboundItem } from '../relay/types.js'
 
 export interface SidecarInjectInput {
   root: string
@@ -106,6 +116,10 @@ interface SidecarSlot {
   deltaSubscribed: boolean
   /** 订阅代次（子进程重启 / 订阅开关都换新值；流式路由据此判定中途换人） */
   deltaEpoch: number
+  /** 当前子进程是否已订阅 relay（channel.onRelay 发的 subscribe 帧置真） */
+  relaySubscribed: boolean
+  /** 当前子进程是否已订阅 stream（channel.onStream 发的 subscribe 帧置真） */
+  streamSubscribed: boolean
 }
 
 const slots = new Map<string, SidecarSlot>()
@@ -242,6 +256,8 @@ function createSlot(root: string, dirName: string, fingerprint: string, deliver:
     ackCache: new Map(),
     deltaSubscribed: false,
     deltaEpoch: 0,
+    relaySubscribed: false,
+    streamSubscribed: false,
   }
 }
 
@@ -335,9 +351,120 @@ function handleChildLine(slot: SidecarSlot, line: string): void {
       slot.deltaEpoch = ++deltaEpochSeq
       appendSidecarLog(slot.root, slot.dirName, { result: 'note', how: 'subscribe', text: 'delta' }, managerDeps.now())
     }
+    if (parsed.frame.events.includes('relay') && !slot.relaySubscribed) {
+      slot.relaySubscribed = true
+      appendSidecarLog(slot.root, slot.dirName, { result: 'note', how: 'subscribe', text: 'relay' }, managerDeps.now())
+      // 订阅/重连后发 inbox 全量快照（at-least-once；幂等由 sidecar 按 item.id 负责）
+      for (const item of listInbox(slot.root, slot.dirName)) writeToChild(slot, relayFrame(slot.root, item))
+    }
+    if (parsed.frame.events.includes('stream') && !slot.streamSubscribed) {
+      slot.streamSubscribed = true
+      appendSidecarLog(slot.root, slot.dirName, { result: 'note', how: 'subscribe', text: 'stream' }, managerDeps.now())
+    }
+    return
+  }
+  if (parsed.kind === 'relay_send') {
+    void handleRelaySend(slot, parsed.frame)
+    return
+  }
+  if (parsed.kind === 'stream_send' || parsed.kind === 'stream_control' || parsed.kind === 'stream_end') {
+    relayStreamHandleChildFrame(slot.root, slot.dirName, parsed.frame)
     return
   }
   void handleInject(slot, parsed.frame)
+}
+
+function relayFrame(root: string, item: RelayInboundItem): SidecarRelayFrame {
+  return {
+    v: SIDECAR_VERSION,
+    type: 'relay',
+    item: {
+      id: item.id,
+      peer_id: item.peer_id,
+      bytes: item.bytes,
+      sha256: item.sha256,
+      path: item.path,
+      root,
+      ...(item.content_type === undefined ? {} : { content_type: item.content_type }),
+      ...(item.kind === undefined ? {} : { kind: item.kind }),
+      ...(item.meta === undefined ? {} : { meta: item.meta }),
+      ...(item.created_at === undefined ? {} : { created_at: item.created_at }),
+    },
+  }
+}
+
+async function handleRelaySend(slot: SidecarSlot, frame: SidecarRelaySendFrame): Promise<void> {
+  const limits = readAdvancedSettings().relay
+  const fail = (detail: string, code: string): void => {
+    writeToChild(slot, ackFrame(frame.id, false, undefined, detail))
+    appendAudit(slot.root, { peer_id: frame.to, action: 'relay_send_rejected', ...(frame.item_id === undefined ? {} : { item_id: frame.item_id }), result: 'fail', error: code }, limits, managerDeps.now())
+  }
+  if (!validateTrajectoryDir(slot.dirName)) {
+    fail('BAD_REQUEST: invalid trajectory dir', 'BAD_REQUEST')
+    return
+  }
+  const peer = readPeer(slot.root, frame.to)
+  if (peer === null) {
+    fail(`PEER_NOT_FOUND: peer "${frame.to}" not found`, 'PEER_NOT_FOUND')
+    return
+  }
+  if (!peer.enabled) {
+    fail(`PEER_DISABLED: peer "${frame.to}" is disabled`, 'PEER_DISABLED')
+    return
+  }
+  let bytes: Buffer
+  if (typeof frame.file === 'string') {
+    let abs: string
+    try {
+      abs = resolveInside(slot.root, frame.file)
+    } catch {
+      fail('BAD_REQUEST: file path escapes the CCC root', 'BAD_REQUEST')
+      return
+    }
+    try {
+      if (!existsSync(abs)) {
+        fail(`NOT_FOUND: file not found: ${frame.file}`, 'NOT_FOUND')
+        return
+      }
+      const st = statSync(abs)
+      if (!st.isFile()) {
+        fail(`BAD_REQUEST: file is not a regular file: ${frame.file}`, 'BAD_REQUEST')
+        return
+      }
+      if (st.size > limits.maxItemBytes) {
+        fail(`TOO_LARGE: file exceeds maxItemBytes (${limits.maxItemBytes})`, 'TOO_LARGE')
+        return
+      }
+      bytes = readFileSync(abs)
+    } catch (err) {
+      fail(`UNAVAILABLE: failed to read file: ${String((err as Error)?.message ?? err)}`, 'UNAVAILABLE')
+      return
+    }
+  } else {
+    const text = typeof frame.text === 'string' ? frame.text : ''
+    if (Buffer.byteLength(text, 'utf-8') > RELAY_INLINE_TEXT_MAX_BYTES) {
+      fail(`TOO_LARGE: inline text exceeds ${RELAY_INLINE_TEXT_MAX_BYTES} bytes; use { file } instead`, 'TOO_LARGE')
+      return
+    }
+    bytes = Buffer.from(text, 'utf-8')
+  }
+  const res = await enqueueOutbound(slot.root, slot.dirName, frame.to, bytes, {
+    ...(frame.item_id === undefined ? {} : { itemId: frame.item_id }),
+    ...(frame.content_type === undefined ? {} : { contentType: frame.content_type }),
+    ...(frame.kind === undefined ? {} : { kind: frame.kind }),
+    ...(frame.meta === undefined ? {} : { meta: frame.meta }),
+    limits,
+    requireBound: true,
+  })
+  if (!res.ok) {
+    fail(`${res.code}: ${res.detail}`, res.code)
+    return
+  }
+  writeToChild(
+    slot,
+    ackFrame(frame.id, true, 'relay', JSON.stringify({ item_id: res.item.id, seq: res.item.seq, bytes: res.item.bytes, sha256: res.item.sha256 })),
+  )
+  appendAudit(slot.root, { peer_id: frame.to, action: 'send', item_id: res.item.id, bytes: res.item.bytes, result: 'ok' }, limits, managerDeps.now())
 }
 
 function drainStdoutLines(slot: SidecarSlot): void {
@@ -470,6 +597,8 @@ async function startChild(slot: SidecarSlot): Promise<void> {
   slot.stderrTail = ''
   slot.deltaSubscribed = false
   slot.deltaEpoch = 0
+  slot.relaySubscribed = false
+  slot.streamSubscribed = false
   child.stdout?.on('data', (chunk: unknown) => {
     if (slot.child !== child) return
     slot.stdoutBuf += String(chunk)
@@ -486,6 +615,9 @@ async function startChild(slot: SidecarSlot): Promise<void> {
     slot.child = null
     slot.deltaSubscribed = false
     slot.deltaEpoch = 0
+    slot.relaySubscribed = false
+    slot.streamSubscribed = false
+    relayStreamSlotClosed(slot.root, slot.dirName)
     if (slot.stopping) return
     const now = managerDeps.now()
     const lived = slot.startedAt === null ? 0 : now - slot.startedAt
@@ -514,6 +646,9 @@ function stopSlot(slot: SidecarSlot): void {
   slot.stopping = true
   slot.deltaSubscribed = false
   slot.deltaEpoch = 0
+  slot.relaySubscribed = false
+  slot.streamSubscribed = false
+  relayStreamSlotClosed(slot.root, slot.dirName)
   if (slot.timer !== null) {
     clearTimeout(slot.timer)
     slot.timer = null
@@ -732,3 +867,28 @@ export function __resetSidecarsForTest(): void {
   disposeSidecars()
   __setSidecarManagerDepsForTest(null)
 }
+
+/**
+ * 装配 relay 桥：入站交接（只向在线且订阅 relay 的 slot 写 relay 帧）与流式面处理器门/帧写。
+ * 模块加载即注册（幂等）；未订阅/无 sidecar ⇒ 不写帧、不报错。
+ */
+function registerRelayBridges(): void {
+  setRelayInboundHandler((root, dirName, item) => {
+    const slot = slots.get(slotKey(root, dirName))
+    if (slot === undefined || slot.child === null || slot.gaveUp || slot.stopping || !slot.relaySubscribed) return
+    writeToChild(slot, relayFrame(root, item))
+  })
+  setStreamBridge({
+    isProcessorAvailable: (root, dirName) => {
+      const slot = slots.get(slotKey(root, dirName))
+      return slot !== undefined && slot.child !== null && !slot.gaveUp && !slot.stopping && slot.streamSubscribed
+    },
+    writeFrame: (root, dirName, frame) => {
+      const slot = slots.get(slotKey(root, dirName))
+      if (slot === undefined || slot.child === null || slot.gaveUp || slot.stopping) return false
+      return writeToChild(slot, frame)
+    },
+  })
+}
+
+registerRelayBridges()

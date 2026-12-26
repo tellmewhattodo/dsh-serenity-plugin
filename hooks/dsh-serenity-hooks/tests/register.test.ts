@@ -206,8 +206,10 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     //    ＋ 投递计数表 ⇒ **必须在拆卸时清**，否则同属"只增不清"病族。⇒ **5 → 6**。
     // ⚠️ 2026-12-23（Sidecar，docs/sidecar-design.md）：新增 `Sidecar 常驻进程`
     //    —— 进程级 Map（dirName → 子进程），dispose 必须 kill 全部子进程并清表。⇒ **6 → 7**。
+    // ⚠️ 2026-12-27（Relay，docs/relay-design.md）：新增 `Relay 通道（监听 + 流式面）`
+    //    —— 自起 listener 与进程级 WS 会话表，dispose 必须关在途流并停监听。⇒ **7 → 8**。
     const labels = effect.mock.calls.map((c) => String(c[1]))
-    expect(labels).toHaveLength(7)
+    expect(labels).toHaveLength(8)
     expect(labels.join('|')).not.toContain('autopilot')
     expect(labels.join('|')).toContain('认知轨迹唤醒调度器')
     expect(labels.join('|')).toContain('self-started resources')
@@ -216,6 +218,7 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     expect(labels.join('|')).toContain('cro turn tracking')
     expect(labels.join('|')).toContain('trajectory subscriptions')
     expect(labels.join('|')).toContain('Sidecar 常驻进程')
+    expect(labels.join('|')).toContain('Relay 通道')
     // 退役回归钉：无人值守代理缝不得再被装配（删了就不要再悄悄回来）
     expect(labels.join('|')).not.toContain('unattended proxy')
     // 退避重试定时器不得再出现（回归钉：删了就不要再悄悄回来）

@@ -68,6 +68,7 @@ trajectory.json  →  trajectory-constraint.json  →  skiff.json
 | 约束面 | `trajectory.json` 顶层 | 族内旧名 | 族内**第一个存在者**胜 |
 | 轨迹标识 | `uid` 字段 | `TRAJECTORY-UID` 文件 | 声明面有**合法** `uid` ⇒ 用它 |
 | CRO 机器绑定 | `cro.host` 字段 | `cro-host-binding` 文件 | 声明面有**合法** `cro.host` ⇒ 用它 |
+| Relay peer 绑定 | `relay.peers` 字段（数组，peer_id） | 无（新能力，无旧形态） | 同一 peer 被多条轨迹点名 ⇒ 冲突 fail-closed |
 
 ⚠️ **"合法"是判据的一部分**：形态非法的 `uid` / 空串的 `cro.host` **按"没给"处理**，
 ⇒ **回落到旧载体**，而不是"当成绑了空名"或"当成没有标识"。

@@ -4,6 +4,7 @@ import {
   MAIN_WEB_PORT,
   GATEWAY_PORT,
   WEIXIN_SEND_PORT,
+  RELAY_PORT,
   RETIRED_SK_DEBUG_PORT,
   type FaceId,
 } from '../src/kernel/ports.js'
@@ -40,6 +41,7 @@ const EXPECTED: Record<FaceId, number> = {
   main: 3080,
   gateway: 3081,
   weixinSend: 3082,
+  relay: 3083,
 }
 
 describe('ports: 集中端口表（三面语义）', () => {
@@ -55,18 +57,21 @@ describe('ports: 集中端口表（三面语义）', () => {
     expect(FACE_PORTS.main.host).toBeNull() // 面 A 插件**不监听**（只挂路由）
     expect(FACE_PORTS.gateway.host).toBe('0.0.0.0') // 面 B 需外部可达
     expect(FACE_PORTS.weixinSend.host).toBe('127.0.0.1')
+    expect(FACE_PORTS.relay.host).toBe('127.0.0.1')
   })
 
   it('默认开关状态按现状钉住（不变量：A/C 默认开；B 默认关）', () => {
     expect(FACE_PORTS.main.defaultEnabled).toBe(true) // 随 DSH 常开
     expect(FACE_PORTS.gateway.defaultEnabled).toBe(false)
     expect(FACE_PORTS.weixinSend.defaultEnabled).toBe(true)
+    expect(FACE_PORTS.relay.defaultEnabled).toBe(false)
   })
 
   it('派生常量与表一致（默认值不再散写：config / settings / index 都取这里）', () => {
     expect(MAIN_WEB_PORT).toBe(FACE_PORTS.main.port)
     expect(GATEWAY_PORT).toBe(FACE_PORTS.gateway.port)
     expect(WEIXIN_SEND_PORT).toBe(FACE_PORTS.weixinSend.port)
+    expect(RELAY_PORT).toBe(FACE_PORTS.relay.port)
   })
 
   it('🔴 三个已退役的面都不得回来：3100（旧自造面）／3200（官方 ACP）／3099（轨迹约束调试）', () => {

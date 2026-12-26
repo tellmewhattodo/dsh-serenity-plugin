@@ -10,6 +10,7 @@ import { SLOT_ACTIONS } from '../../browser/actions.js'
 import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
 import { EMAIL_BRIDGE_ACTIONS } from '../../email/bridge.js'
 import { SIDECAR_ACTIONS } from '../sidecar.js'
+import { RELAY_ACTIONS } from '../../relay/types.js'
 import { isAbsolute } from 'node:path'
 
 export interface SerenityCommandPlan {
@@ -193,6 +194,11 @@ function knownSubcommandsOf(command: string): readonly string[] | null {
     case 'im-bridge': return IM_BRIDGE_ACTIONS
     case 'email-bridge': return EMAIL_BRIDGE_ACTIONS
     case 'sidecar': return SIDECAR_ACTIONS
+    case 'relay':
+      return [
+        ...RELAY_ACTIONS.filter((a) => a !== 'peer'),
+        'peer add', 'peer revoke', 'peer rotate', 'peer list',
+      ]
     case 'admin':
       return [
         ...ADMIN_CONFIG_ACTIONS.map((a) => `config ${a}`),
@@ -948,6 +954,97 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       const text = extra.join(' ').trim()
       if (text === '') return invalid('sidecar send: usage: sidecar send "<text>"')
       return { ok: true, plan: { command: 'sidecar', args: { action, text }, guardPaths: [], subcommand: action } }
+    }
+    // ── relay ────────────────────────────────────────────────────────────
+    case 'relay': {
+      const p = parseArgs(args, {
+        value: ['--to', '--file', '--text', '--meta', '--content-type', '--item-id', '--peer', '--trajectory', '--name', '--owner'],
+      })
+      if (typeof p === 'string') return invalid(`relay: ${p}`)
+      const [action, ...extra] = p.positional
+      if (action === undefined) return invalid(`relay: usage: ${usageOf('relay')}`)
+      if (!(RELAY_ACTIONS as readonly string[]).includes(action)) {
+        return invalid(`relay: unknown action: ${action} (${RELAY_ACTIONS.join('|')})`)
+      }
+      const a: Record<string, unknown> = { action }
+      if (action === 'status' || action === 'peers' || action === 'guide') {
+        if (extra.length > 0) return invalid(`relay ${action}: takes no positional arguments`)
+        const bad = unexpectedFlag(p.flags, [])
+        if (bad !== null) return invalid(`relay ${action}: unexpected flag ${bad}`)
+        return { ok: true, plan: { command: 'relay', args: a, guardPaths: [], subcommand: action } }
+      }
+      if (action === 'inbox') {
+        if (extra.length > 0) return invalid('relay inbox: takes no positional arguments')
+        const bad = unexpectedFlag(p.flags, ['--peer'])
+        if (bad !== null) return invalid(`relay inbox: unexpected flag ${bad}`)
+        const peer = strFlag(p.flags, '--peer')
+        if (peer !== undefined) a.peer = peer
+        return { ok: true, plan: { command: 'relay', args: a, guardPaths: [], subcommand: 'inbox' } }
+      }
+      if (action === 'send') {
+        if (extra.length > 0) return invalid(`relay send: unexpected positional argument: ${extra[0]!}`)
+        const bad = unexpectedFlag(p.flags, ['--to', '--file', '--text', '--meta', '--content-type', '--item-id'])
+        if (bad !== null) return invalid(`relay send: unexpected flag ${bad}`)
+        const to = strFlag(p.flags, '--to')
+        if (to === undefined || to === '') return invalid('relay send: requires --to <peer_id>')
+        a.to = to
+        const file = strFlag(p.flags, '--file')
+        const hasText = p.flags.has('--text')
+        if ((file === undefined) === !hasText) {
+          return invalid('relay send: requires exactly one of --file <path> or --text "<utf8>"')
+        }
+        if (file !== undefined) a.file = file
+        if (hasText) a.text = strFlag(p.flags, '--text') ?? ''
+        const meta = strFlag(p.flags, '--meta')
+        if (meta !== undefined) a.meta = meta
+        const contentType = strFlag(p.flags, '--content-type')
+        if (contentType !== undefined) a.contentType = contentType
+        const itemId = strFlag(p.flags, '--item-id')
+        if (itemId !== undefined) a.itemId = itemId
+        const guardPaths = file === undefined ? [] : [file]
+        return { ok: true, plan: { command: 'relay', args: a, guardPaths, subcommand: 'send', writeAction: 'relay send' } }
+      }
+      if (action === 'peer') {
+        const sub = extra[0] ?? 'list'
+        if (!['add', 'revoke', 'rotate', 'list'].includes(sub)) {
+          return invalid(`relay peer: unknown subaction: ${sub} (add|revoke|rotate|list)`)
+        }
+        a.subaction = sub
+        if (sub === 'list') {
+          if (extra.length > 1) return invalid('relay peer list: takes no positional arguments')
+          const bad = unexpectedFlag(p.flags, [])
+          if (bad !== null) return invalid(`relay peer list: unexpected flag ${bad}`)
+          return { ok: true, plan: { command: 'relay', args: a, guardPaths: [], subcommand: 'peer list' } }
+        }
+        if (extra.length !== 2) return invalid(`relay peer ${sub}: usage: relay peer ${sub} <peer_id>`)
+        a.peerId = extra[1]!
+        const allowed = sub === 'add' ? ['--name', '--owner'] : []
+        const bad = unexpectedFlag(p.flags, allowed)
+        if (bad !== null) return invalid(`relay peer ${sub}: unexpected flag ${bad}`)
+        const name = strFlag(p.flags, '--name')
+        if (name !== undefined) a.name = name
+        const owner = strFlag(p.flags, '--owner')
+        if (owner !== undefined) a.owner = owner
+        return { ok: true, plan: { command: 'relay', args: a, guardPaths: [], subcommand: `peer ${sub}`, writeAction: `relay peer ${sub}` } }
+      }
+      if (action === 'bind') {
+        if (extra.length !== 1) return invalid('relay bind: usage: relay bind <peer_id> --trajectory <dir>')
+        const bad = unexpectedFlag(p.flags, ['--trajectory'])
+        if (bad !== null) return invalid(`relay bind: unexpected flag ${bad}`)
+        const trajectory = strFlag(p.flags, '--trajectory')
+        if (trajectory === undefined || trajectory === '') return invalid('relay bind: requires --trajectory <dir>')
+        a.peerId = extra[0]!
+        a.trajectory = trajectory
+        return { ok: true, plan: { command: 'relay', args: a, guardPaths: [], subcommand: 'bind', writeAction: 'relay bind' } }
+      }
+      // unbind
+      if (extra.length !== 1) return invalid('relay unbind: usage: relay unbind <peer_id> [--trajectory <dir>]')
+      const bad = unexpectedFlag(p.flags, ['--trajectory'])
+      if (bad !== null) return invalid(`relay unbind: unexpected flag ${bad}`)
+      a.peerId = extra[0]!
+      const trajectory = strFlag(p.flags, '--trajectory')
+      if (trajectory !== undefined) a.trajectory = trajectory
+      return { ok: true, plan: { command: 'relay', args: a, guardPaths: [], subcommand: 'unbind', writeAction: 'relay unbind' } }
     }
     default:
       return invalid(`unknown native command: ${command}`)

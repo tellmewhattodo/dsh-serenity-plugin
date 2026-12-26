@@ -161,6 +161,7 @@ describe('serenity-bash 翻译表（命令 → IR）', () => {
       'im-bridge': ['weixin', 'send'],
       'email-bridge': ['status'],
       sidecar: ['status'],
+      relay: ['status'],
     }
     expect(Object.keys(VALID).sort()).toEqual([...SERENITY_BASH_COMMAND_NAMES].sort())
     for (const [name, args] of Object.entries(VALID)) {
@@ -755,6 +756,7 @@ describe('serenity-bash 元数据表（v1.154.0）', () => {
     'im-bridge': ['weixin', 'send'],
     'email-bridge': ['status'],
     sidecar: ['status'],
+    relay: ['status'],
   }
 
   function operandCountFromSpec(spec: (typeof SERENITY_BASH_COMMANDS)[number], args: string[]): number {

@@ -26,6 +26,7 @@ import { BROWSER_CAPABILITY } from '../browser-slot/index.js'
 import { IM_BRIDGE_CAPABILITY } from '../im-bridge.js'
 import { EMAIL_BRIDGE_CAPABILITY } from '../email-bridge.js'
 import { SIDECAR_CAPABILITY } from '../sidecar.js'
+import { RELAY_CAPABILITY } from '../relay.js'
 import {
   GLOB_CAPABILITY,
   GREP_CAPABILITY,
@@ -57,6 +58,7 @@ export const SERENITY_CAPABILITIES: Readonly<Record<string, SerenityCapability>>
   'im-bridge': IM_BRIDGE_CAPABILITY,
   'email-bridge': EMAIL_BRIDGE_CAPABILITY,
   sidecar: SIDECAR_CAPABILITY,
+  relay: RELAY_CAPABILITY,
 }
 
 /** 能力返回值 → 文本：字符串原样，其余 JSON.stringify（与旧各工具 `output.render` 同一形态） */

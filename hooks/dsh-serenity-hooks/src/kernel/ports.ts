@@ -21,8 +21,8 @@
  * （默认值）、settings-section（面板默认）、index（Config 默认）都可安全引用而不引入依赖环。
  */
 
-/** 面标识（**两个**对外面；A 由宿主监听，B/C 由本插件监听） */
-export type FaceId = 'main' | 'gateway' | 'weixinSend'
+/** 面标识（A 由宿主监听，其余由本插件监听） */
+export type FaceId = 'main' | 'gateway' | 'weixinSend' | 'relay'
 
 /** 一个面的端口语义 */
 export interface PortSpec {
@@ -60,6 +60,12 @@ export const FACE_PORTS: Readonly<Record<FaceId, PortSpec>> = {
     defaultEnabled: true,
     meaning: '微信主动发送面（容器外进程 → POST /send；与 3080 显式解耦，不经网关）',
   },
+  relay: {
+    port: 3083,
+    host: '127.0.0.1',
+    defaultEnabled: false,
+    meaning: '数据收发通道 relay（/relay/v1/* HTTP + 同端口 WebSocket /relay/v1/stream；默认关、仅回环）',
+  },
   // ⚠️ 面 D（轨迹约束调试问答，3099）**已删除**（owner 2026-10-19 令「面板里 轨迹约束的内容不要了，
   //    下掉吧，功能也检查下，应该下掉了」）⇒ 插件自起 listener 从 3 个降为 **2 个**（B 网关 / C 微信发送）。
   //    🔴 退役的是**调试 HTTP 面**，不是 `trajectory-constraint.json` 的**轨迹约束面机制**（那个仍在用）。
@@ -76,6 +82,8 @@ export const MAIN_WEB_PORT: number = FACE_PORTS.main.port
 export const GATEWAY_PORT: number = FACE_PORTS.gateway.port
 /** 微信主动发送端口默认值（面 C） */
 export const WEIXIN_SEND_PORT: number = FACE_PORTS.weixinSend.port
+/** 数据收发通道端口默认值（relay face） */
+export const RELAY_PORT: number = FACE_PORTS.relay.port
 // ⛔ `RETIRED_SK_DEBUG_PORT` 已随面 D 删除（2026-10-19）。旧配置/旧文档里出现该名 ⇒ 它是历史。
 
 // ⛔ **`MECHANISM_PORTS` 已于 v1.139.11 删除**（owner 2026-11-30 下令下掉输出守卫，它唯一的消费者）。
