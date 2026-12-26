@@ -11,6 +11,7 @@ import { IM_BRIDGE_ACTIONS } from '../../im/channels.js'
 import { EMAIL_BRIDGE_ACTIONS } from '../../email/bridge.js'
 import { SIDECAR_ACTIONS } from '../sidecar.js'
 import { RELAY_ACTIONS } from '../../relay/types.js'
+import { MAX_SLEEP_SECONDS, parseSleepSeconds } from '../sleep.js'
 import { isAbsolute } from 'node:path'
 
 export interface SerenityCommandPlan {
@@ -1045,6 +1046,20 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       const trajectory = strFlag(p.flags, '--trajectory')
       if (trajectory !== undefined) a.trajectory = trajectory
       return { ok: true, plan: { command: 'relay', args: a, guardPaths: [], subcommand: 'unbind', writeAction: 'relay unbind' } }
+    }
+    // ── sleep ────────────────────────────────────────────────────────────
+    case 'sleep': {
+      const p = parseArgs(args)
+      if (typeof p === 'string') return invalid(`sleep: ${p}`)
+      if (p.positional.length !== 1) {
+        return invalid(`sleep: usage: ${usageOf('sleep')} (seconds 0..${MAX_SLEEP_SECONDS})`)
+      }
+      const raw = p.positional[0]!
+      const seconds = parseSleepSeconds(raw)
+      if (seconds === null) {
+        return invalid(`sleep: seconds must be a number between 0 and ${MAX_SLEEP_SECONDS} (got: ${raw})`)
+      }
+      return { ok: true, plan: { command: 'sleep', args: { seconds }, guardPaths: [], subcommand: 'sleep' } }
     }
     default:
       return invalid(`unknown native command: ${command}`)
