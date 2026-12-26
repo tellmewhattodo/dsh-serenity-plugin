@@ -22,6 +22,15 @@ export interface SidecarIncomingMessage {
   ts: string
 }
 
+/** 模型回复的流式文本增量（channel.onDelta 收到的事件） */
+export interface SidecarIncomingDelta {
+  id: string
+  delta: string
+  done: boolean
+  /** done=true 时带：stop | tool-calls | max-tokens | aborted | error */
+  finish?: string
+}
+
 export interface SidecarInjectOptions {
   text: string
   reason?: string
@@ -37,6 +46,8 @@ export interface SidecarAckResult {
 export interface SidecarChannel {
   /** 注册轨迹 → Sidecar 消息的处理函数（返回注销函数） */
   onMessage(handler: (msg: SidecarIncomingMessage) => void): () => void
+  /** 订阅模型回复的文本增量流（首次注册时自动向 ACC 发 subscribe 帧；返回注销函数） */
+  onDelta(handler: (event: SidecarIncomingDelta) => void): () => void
   /** Sidecar → 轨迹：写一帧 inject，并等 ACC 的 ack */
   inject(options: SidecarInjectOptions): Promise<SidecarAckResult>
   /** 写一行日志（ACC 落到 sidecar-log.log） */
@@ -60,6 +71,7 @@ const DEFAULT_ACK_TIMEOUT_MS = 30_000
 
 export function createSidecarChannel(config: SidecarChannelConfig): SidecarChannelRuntime {
   const handlers: Array<(msg: SidecarIncomingMessage) => void> = []
+  const deltaHandlers: Array<(event: SidecarIncomingDelta) => void> = []
   const pending = new Map<string, { resolve: (result: SidecarAckResult) => void; timer: ReturnType<typeof setTimeout> }>()
   let seq = 0
   const write = (text: string): void => { config.write(text) }
@@ -71,6 +83,18 @@ export function createSidecarChannel(config: SidecarChannelConfig): SidecarChann
       return () => {
         const i = handlers.indexOf(handler)
         if (i >= 0) handlers.splice(i, 1)
+      }
+    },
+    onDelta(handler) {
+      deltaHandlers.push(handler)
+      try {
+        write(serializeSidecarFrame({ v: SIDECAR_VERSION, type: 'subscribe', events: ['delta'] }))
+      } catch (err) {
+        onProtocolError(`subscribe write failed: ${String((err as Error)?.message ?? err)}`)
+      }
+      return () => {
+        const i = deltaHandlers.indexOf(handler)
+        if (i >= 0) deltaHandlers.splice(i, 1)
       }
     },
     inject(options) {
@@ -123,6 +147,16 @@ export function createSidecarChannel(config: SidecarChannelConfig): SidecarChann
     if (parsed.kind === 'message') {
       const msg: SidecarIncomingMessage = { id: parsed.frame.id, text: parsed.frame.text, ts: parsed.frame.ts }
       for (const handler of [...handlers]) handler(msg)
+      return
+    }
+    if (parsed.kind === 'delta') {
+      const event: SidecarIncomingDelta = {
+        id: parsed.frame.id,
+        delta: parsed.frame.delta,
+        done: parsed.frame.done,
+        ...(parsed.frame.finish === undefined ? {} : { finish: parsed.frame.finish }),
+      }
+      for (const handler of [...deltaHandlers]) handler(event)
       return
     }
     if (parsed.kind === 'ack') {

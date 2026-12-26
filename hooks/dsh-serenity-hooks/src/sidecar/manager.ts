@@ -29,6 +29,7 @@ import {
   parseChildSidecarLine,
   serializeSidecarFrame,
   type SidecarAckFrame,
+  type SidecarDeltaFrame,
   type SidecarDelivery,
   type SidecarFrame,
   type SidecarInjectFrame,
@@ -101,10 +102,15 @@ interface SidecarSlot {
   lastError: string | null
   deliver: SidecarInjectDeliver
   ackCache: Map<string, { at: number; ack: SidecarAckFrame }>
+  /** 当前子进程是否已订阅 delta 流（channel.onDelta 发的 subscribe 帧置真） */
+  deltaSubscribed: boolean
+  /** 订阅代次（子进程重启 / 订阅开关都换新值；流式路由据此判定中途换人） */
+  deltaEpoch: number
 }
 
 const slots = new Map<string, SidecarSlot>()
 const hostSkipLogged = new Set<string>()
+let deltaEpochSeq = 0
 
 function slotKey(root: string, dirName: string): string {
   return `${root}\u0000${dirName}`
@@ -234,6 +240,8 @@ function createSlot(root: string, dirName: string, fingerprint: string, deliver:
     lastError: null,
     deliver,
     ackCache: new Map(),
+    deltaSubscribed: false,
+    deltaEpoch: 0,
   }
 }
 
@@ -319,6 +327,14 @@ function handleChildLine(slot: SidecarSlot, line: string): void {
   }
   if (parsed.kind === 'note') {
     appendSidecarLog(slot.root, slot.dirName, { result: 'note', how: 'note', text: parsed.frame.text }, managerDeps.now())
+    return
+  }
+  if (parsed.kind === 'subscribe') {
+    if (parsed.frame.events.includes('delta') && !slot.deltaSubscribed) {
+      slot.deltaSubscribed = true
+      slot.deltaEpoch = ++deltaEpochSeq
+      appendSidecarLog(slot.root, slot.dirName, { result: 'note', how: 'subscribe', text: 'delta' }, managerDeps.now())
+    }
     return
   }
   void handleInject(slot, parsed.frame)
@@ -452,6 +468,8 @@ async function startChild(slot: SidecarSlot): Promise<void> {
   slot.startedAt = managerDeps.now()
   slot.stdoutBuf = ''
   slot.stderrTail = ''
+  slot.deltaSubscribed = false
+  slot.deltaEpoch = 0
   child.stdout?.on('data', (chunk: unknown) => {
     if (slot.child !== child) return
     slot.stdoutBuf += String(chunk)
@@ -466,6 +484,8 @@ async function startChild(slot: SidecarSlot): Promise<void> {
   child.on('exit', (code: number | null, signal: string | null) => {
     if (slot.child !== child) return
     slot.child = null
+    slot.deltaSubscribed = false
+    slot.deltaEpoch = 0
     if (slot.stopping) return
     const now = managerDeps.now()
     const lived = slot.startedAt === null ? 0 : now - slot.startedAt
@@ -492,6 +512,8 @@ async function startChild(slot: SidecarSlot): Promise<void> {
 
 function stopSlot(slot: SidecarSlot): void {
   slot.stopping = true
+  slot.deltaSubscribed = false
+  slot.deltaEpoch = 0
   if (slot.timer !== null) {
     clearTimeout(slot.timer)
     slot.timer = null
@@ -659,6 +681,43 @@ export function sendSidecarMessage(root: string, dirName: string, text: string):
   }
   appendSidecarLog(root, dirName, { result: 'note', how: 'trajectory->sidecar', text: t }, managerDeps.now())
   return { ok: true, detail: `已送达 ${dirName} 的 Sidecar` }
+}
+
+/** 该轨迹 Sidecar 的 delta 订阅代次：已订阅且进程在跑 ⇒ >0；否则 null */
+export function sidecarDeltaEpoch(root: string, dirName: string): number | null {
+  const slot = slots.get(slotKey(root, dirName))
+  if (slot === undefined || slot.child === null || slot.gaveUp || !slot.deltaSubscribed || slot.deltaEpoch <= 0) return null
+  return slot.deltaEpoch
+}
+
+/** 流式文本增量：写一帧 delta；仅订阅且在跑的 Sidecar 收得到（逐帧不进 sidecar-log） */
+export function sendSidecarStreamDelta(
+  root: string,
+  dirName: string,
+  input: { id: string; delta: string; done: boolean; finish?: string },
+): boolean {
+  const slot = slots.get(slotKey(root, dirName))
+  if (slot === undefined || slot.child === null || slot.gaveUp || !slot.deltaSubscribed) return false
+  const frame: SidecarDeltaFrame = {
+    v: SIDECAR_VERSION,
+    type: 'delta',
+    id: input.id,
+    delta: input.delta,
+    done: input.done,
+    ...(input.finish === undefined ? {} : { finish: input.finish }),
+  }
+  return writeToChild(slot, frame)
+}
+
+/**
+ * 流式结束的终帧全文 message（仅订阅者、id 同流、text 与 delta 累积逐字一致）。
+ * 不写日志——起止摘要由调用方记（避免与 onMessage 的普通 message 日志混淆）。
+ */
+export function sendSidecarStreamMessage(root: string, dirName: string, id: string, text: string): boolean {
+  const slot = slots.get(slotKey(root, dirName))
+  if (slot === undefined || slot.child === null || slot.gaveUp || !slot.deltaSubscribed) return false
+  const frame: SidecarFrame = { v: SIDECAR_VERSION, type: 'message', id, text, ts: isoLocal(managerDeps.now()) }
+  return writeToChild(slot, frame)
 }
 
 /** 停止全部 Sidecar 子进程并清表（插件 dispose 时调用；也用于测试复位） */

@@ -333,6 +333,24 @@ type _EvSessionEventSession = Expect<Extends<
   Parameters<Events['session/event']>[0],
   { id?: unknown; header?: { cwd?: string } }
 >>
+
+/**
+ * `agent/assistant-stream`：dsp 读 `payload.agent`（绑定轨迹路由）与 `payload.frame`
+ * （start/chunk/end、attemptId、chunk.type/text/reason.kind、outcome.kind/eventType）。
+ * 消费点 `sidecar/stream.ts`；字段改名/换形 → sidecar 流式文本增量静默失效。
+ */
+type _EvAssistantStream = Expect<Extends<
+  Parameters<Events['agent/assistant-stream']>[0],
+  {
+    agent?: { session?: unknown }
+    frame?: {
+      type?: string
+      attemptId?: string
+      chunk?: { type?: string; text?: string; reason?: { kind?: string } }
+      outcome?: { kind?: string; eventType?: string }
+    }
+  }
+>>
 /** `event.type` 的判据值仍是合法事件类型（宿主删/改名 → 压缩后重注入永远走到不存在的分支） */
 type _EvCompactionEndType = Expect<Extends<'compaction/end', SessionEvent['type']>>
 /** `compaction/end` 的 `data.error` 仍在（**旧写法直接 `event.data.error`，字段没了会是 `undefined` 而非报错**） */

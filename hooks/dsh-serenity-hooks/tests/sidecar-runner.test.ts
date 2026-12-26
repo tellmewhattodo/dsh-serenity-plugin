@@ -14,6 +14,24 @@ describe('Sidecar channel（子进程侧）', () => {
     expect(got).toHaveLength(1)
   })
 
+  test('onDelta：注册时写 subscribe 帧；handleLine 收到 delta 帧分发给处理函数（可注销）；message 不进 onDelta', () => {
+    const out: string[] = []
+    const rt = createSidecarChannel({ write: (s) => out.push(s) })
+    const got: Array<{ id: string; delta: string; done: boolean; finish?: string }> = []
+    const off = rt.channel.onDelta((e) => got.push(e))
+    expect(JSON.parse(out[0]!)).toEqual({ v: 1, type: 'subscribe', events: ['delta'] })
+    rt.handleLine(JSON.stringify({ v: 1, type: 'delta', id: 'a1', delta: '你', done: false }))
+    rt.handleLine(JSON.stringify({ v: 1, type: 'delta', id: 'a1', delta: '', done: true, finish: 'stop' }))
+    rt.handleLine(JSON.stringify({ v: 1, type: 'message', id: 'm1', text: '全文', ts: 't' }))
+    expect(got).toEqual([
+      { id: 'a1', delta: '你', done: false },
+      { id: 'a1', delta: '', done: true, finish: 'stop' },
+    ])
+    off()
+    rt.handleLine(JSON.stringify({ v: 1, type: 'delta', id: 'a2', delta: 'x', done: false }))
+    expect(got).toHaveLength(2)
+  })
+
   test('inject：写一帧 inject 并等 ack（resolve 结果）', async () => {
     const out: string[] = []
     const rt = createSidecarChannel({ write: (s) => out.push(s) })

@@ -36,6 +36,17 @@ export interface SidecarMessageFrame {
   ts: string
 }
 
+/** ACC → Sidecar：模型回复的 assistant 文本增量（仅订阅 delta 的 Sidecar 会收到） */
+export interface SidecarDeltaFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'delta'
+  id: string
+  delta: string
+  done: boolean
+  /** done=true 必带：stop | tool-calls | max-tokens | aborted | error */
+  finish?: string
+}
+
 export interface SidecarAckFrame {
   v: typeof SIDECAR_VERSION
   type: 'ack'
@@ -62,8 +73,15 @@ export interface SidecarNoteFrame {
   text: string
 }
 
-export type SidecarAccFrame = SidecarHelloFrame | SidecarMessageFrame | SidecarAckFrame
-export type SidecarChildFrame = SidecarInjectFrame | SidecarNoteFrame
+/** Sidecar → ACC：订阅流式事件（目前只认 delta）；由 channel.onDelta 自动发 */
+export interface SidecarSubscribeFrame {
+  v: typeof SIDECAR_VERSION
+  type: 'subscribe'
+  events: string[]
+}
+
+export type SidecarAccFrame = SidecarHelloFrame | SidecarMessageFrame | SidecarDeltaFrame | SidecarAckFrame
+export type SidecarChildFrame = SidecarInjectFrame | SidecarNoteFrame | SidecarSubscribeFrame
 export type SidecarFrame = SidecarAccFrame | SidecarChildFrame
 
 /** 把一帧序列化成 NDJSON 一行（含换行） */
@@ -76,6 +94,7 @@ export function serializeSidecarFrame(frame: SidecarFrame): string {
 export type ParsedChildLine =
   | { kind: 'inject'; frame: SidecarInjectFrame }
   | { kind: 'note'; frame: SidecarNoteFrame }
+  | { kind: 'subscribe'; frame: SidecarSubscribeFrame }
   | { kind: 'ignore'; reason: string }
   | { kind: 'error'; code: string; error: string; id?: string }
 
@@ -154,6 +173,15 @@ export function parseChildSidecarLine(line: string): ParsedChildLine {
     }
     return { kind: 'note', frame: { v: SIDECAR_VERSION, type: 'note', text } }
   }
+  if (type === 'subscribe') {
+    const events = Array.isArray(obj.events)
+      ? obj.events.filter((e): e is string => typeof e === 'string' && e.trim() !== '').map((e) => e.trim())
+      : []
+    if (events.length === 0) {
+      return { kind: 'error', code: 'sidecar-bad-subscribe', error: 'subscribe 帧需要非空 events 数组' }
+    }
+    return { kind: 'subscribe', frame: { v: SIDECAR_VERSION, type: 'subscribe', events: [...new Set(events)] } }
+  }
   return { kind: 'ignore', reason: `unknown frame type: ${type}` }
 }
 
@@ -162,6 +190,7 @@ export function parseChildSidecarLine(line: string): ParsedChildLine {
 export type ParsedAccLine =
   | { kind: 'hello'; frame: SidecarHelloFrame }
   | { kind: 'message'; frame: SidecarMessageFrame }
+  | { kind: 'delta'; frame: SidecarDeltaFrame }
   | { kind: 'ack'; frame: SidecarAckFrame }
   | { kind: 'ignore'; reason: string }
   | { kind: 'error'; code: string; error: string }
@@ -212,6 +241,26 @@ export function parseAccSidecarLine(line: string): ParsedAccLine {
         id: obj.id.trim(),
         text: obj.text,
         ts: typeof obj.ts === 'string' ? obj.ts : '',
+      },
+    }
+  }
+  if (type === 'delta') {
+    if (!nonEmptyString(obj.id) || typeof obj.delta !== 'string' || typeof obj.done !== 'boolean') {
+      return { kind: 'error', code: 'sidecar-bad-delta', error: 'delta 帧需要 id / delta(string) / done(boolean)' }
+    }
+    const finish = nonEmptyString(obj.finish) ? obj.finish.trim() : undefined
+    if (obj.done && finish === undefined) {
+      return { kind: 'error', code: 'sidecar-bad-delta', error: 'done=true 的 delta 帧必须带非空 finish' }
+    }
+    return {
+      kind: 'delta',
+      frame: {
+        v: SIDECAR_VERSION,
+        type: 'delta',
+        id: obj.id.trim(),
+        delta: obj.delta,
+        done: obj.done,
+        ...(finish === undefined ? {} : { finish }),
       },
     }
   }

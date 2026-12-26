@@ -68,6 +68,19 @@ describe('Sidecar 协议 · child → ACC（stdout 行）', () => {
     })
   })
 
+  test('subscribe 帧：events 去空白去重；空/非数组 ⇒ error', () => {
+    const r = parseChildSidecarLine(JSON.stringify({ v: 1, type: 'subscribe', events: [' delta ', 'delta'] }))
+    expect(r).toEqual({ kind: 'subscribe', frame: { v: SIDECAR_VERSION, type: 'subscribe', events: ['delta'] } })
+    expect(parseChildSidecarLine(JSON.stringify({ v: 1, type: 'subscribe' }))).toMatchObject({
+      kind: 'error',
+      code: 'sidecar-bad-subscribe',
+    })
+    expect(parseChildSidecarLine(JSON.stringify({ v: 1, type: 'subscribe', events: [] }))).toMatchObject({
+      kind: 'error',
+      code: 'sidecar-bad-subscribe',
+    })
+  })
+
   test('超长行 ⇒ sidecar-frame-too-large（在解析前拦截）', () => {
     const line = 'x'.repeat(SIDECAR_MAX_LINE_BYTES + 1)
     expect(parseChildSidecarLine(line)).toMatchObject({ kind: 'error', code: 'sidecar-frame-too-large' })
@@ -99,6 +112,25 @@ describe('Sidecar 协议 · ACC → child（stdin 行）', () => {
     expect(parseAccSidecarLine(JSON.stringify({ v: 1, type: 'hello' }))).toMatchObject({ kind: 'error', code: 'sidecar-bad-hello' })
     expect(parseAccSidecarLine(JSON.stringify({ v: 1, type: 'message', id: 'a' }))).toMatchObject({ kind: 'error', code: 'sidecar-bad-message' })
     expect(parseAccSidecarLine(JSON.stringify({ v: 1, type: 'ack', id: 'a' }))).toMatchObject({ kind: 'error', code: 'sidecar-bad-ack' })
+  })
+
+  test('delta 帧：中间增量 / 收尾（done 带 finish）；done 缺 finish 或缺字段 ⇒ error', () => {
+    expect(parseAccSidecarLine(JSON.stringify({ v: 1, type: 'delta', id: 'a1', delta: '你', done: false }))).toEqual({
+      kind: 'delta',
+      frame: { v: SIDECAR_VERSION, type: 'delta', id: 'a1', delta: '你', done: false },
+    })
+    expect(parseAccSidecarLine(JSON.stringify({ v: 1, type: 'delta', id: 'a1', delta: '', done: true, finish: 'stop' }))).toEqual({
+      kind: 'delta',
+      frame: { v: SIDECAR_VERSION, type: 'delta', id: 'a1', delta: '', done: true, finish: 'stop' },
+    })
+    expect(parseAccSidecarLine(JSON.stringify({ v: 1, type: 'delta', id: 'a1', delta: '', done: true }))).toMatchObject({
+      kind: 'error',
+      code: 'sidecar-bad-delta',
+    })
+    expect(parseAccSidecarLine(JSON.stringify({ v: 1, type: 'delta', id: 'a1', done: false }))).toMatchObject({
+      kind: 'error',
+      code: 'sidecar-bad-delta',
+    })
   })
 
   test('serializeSidecarFrame ⇒ 一行 NDJSON（含换行）', () => {

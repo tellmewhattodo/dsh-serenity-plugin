@@ -37,11 +37,26 @@ sidecar.ts 只需 export default 一个函数，拿到 channel；不要碰 stdio
         channel.inject({ text: 'pong', reason: '收到 ping' }) // Sidecar → 轨迹（并等 ack）
       }
     })
+    // 可选：模型回复的流式文本增量（调用即向 ACC 订阅；不调用就完全按旧行为，零新增帧）
+    channel.onDelta((ev) => {
+      // ev = { id, delta, done, finish? }；id 是一次模型 attempt 的流 id
+      // 只有 text-delta 会进来；reasoning / tool-call 参数不会
+      // done=true 时带 finish（stop / tool-calls / max-tokens / aborted / error）
+      // 同一 id 的 delta 拼接 = attempt 结束后的终帧 message.text（逐字一致）
+    })
     // 也可以开场主动发：channel.inject({ text: '我这边有话说', reason: '文件就位' })
   }
 
 channel API：
   · channel.onMessage(handler) —— 注册轨迹 → Sidecar 消息处理函数（返回注销函数）。
+      收两条来源：轨迹侧 \`sidecar send <text>\` 的整条 message 帧；订阅了 delta 的 Sidecar
+      在每个有文本的模型 attempt 结束时还会收到一条终帧 message（id 与该流 id 相同，text 与 delta 累积逐字一致）。
+  · channel.onDelta(handler) —— 订阅模型回复的流式文本增量（返回注销函数）。
+      注册时 runner 自动向 ACC 发 subscribe 帧（只订阅 delta 的 Sidecar 会收到 delta；未订阅零新增帧）。
+      ev = { id, delta, done, finish? }：顺序保证；done=true 只发一次，必带 finish
+      （stop / tool-calls / max-tokens / aborted / error）；空文本 attempt 不发任何帧。
+      流式帧不进 sidecar-log（只在起止各记一条摘要）；终帧 message 是全文兜底/一致性校验用，
+      若已按 delta 播报，请避免二次播报（可用 id 对应关联）。
   · channel.inject({ text, reason?, delivery? }) → Promise<{ ok, how?, detail? }>
       text 非空必填；reason 可选（写进日志）；delivery 缺省 wake-now。
       wake-now = 轨迹在跑 ⇒ steer 插入当前轮；空闲 ⇒ followup 立即起轮（steer 失败退回 followup）。
@@ -59,6 +74,7 @@ channel API：
 
 ## 4 失败面（全部响亮，不静默）
 
+  · 流式增量：模型没产出文本（空文本 attempt）⇒ 不发任何帧；中途 sidecar 重启/重新订阅 ⇒ 该流作废（不再补 done）。
   · sidecar.ts 语法错 / 无 default export / 程序抛错 ⇒ 子进程非零退出 ⇒ 退避重启（1s→2s→…封顶 30s）；
     连续 5 次在 10s 内早退 ⇒ 停止重启、日志点名、轨迹收到一条机械通知。
   · 帧非法 / 超长（单行 > 64 KiB）⇒ 丢弃该行 + 日志一行；进程继续跑。

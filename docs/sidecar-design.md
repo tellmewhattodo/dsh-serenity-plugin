@@ -51,6 +51,7 @@ export default ({ channel }: { channel: SidecarChannel }) => {
 ```
 
 - `channel.inject({ text, reason?, delivery? })` = Sidecar → 轨迹；`channel.onMessage(handler)` = 轨迹 → Sidecar。
+- `channel.onDelta(handler)` = 订阅模型回复的流式文本增量（见 §3.1）；不订阅的 Sidecar 完全不受影响。
 - `delivery` 缺省 **`wake-now`**（owner 2026-12-23：在跑 ⇒ steer 插入当前轮；空闲 ⇒ followup 立即起轮；steer 失败退回 followup）；可选 `next-turn`（排队）。
 
 ## 2 进程模型（ACC 侧 `src/sidecar/`）
@@ -77,10 +78,22 @@ export default ({ channel }: { channel: SidecarChannel }) => {
 | ACC → Sidecar | `{ v:1, type:'ack', id, ok, how?, detail? }` | 注入结果回执（`how`: steer / followup / none） |
 | Sidecar → ACC | `{ v:1, type:'inject', id, text, reason?, delivery? }` | 注入到绑定轨迹；`delivery` 缺省 `wake-now`（在跑 steer / 空闲起轮），可选 `next-turn` |
 | Sidecar → ACC | `{ v:1, type:'note', text }` | 一行日志 |
+| ACC → Sidecar | `{ v:1, type:'delta', id, delta, done, finish? }` | 模型回复的 assistant 文本增量（仅订阅者，见 §3.1） |
+| Sidecar → ACC | `{ v:1, type:'subscribe', events:['delta'] }` | 订阅流式事件（`channel.onDelta` 注册时自动发） |
 
 - **注入映射**：`inject` → `deliverSidecarInjection` → `makeInjection({ origin:'acc', form:'notice', summary:`Sidecar 消息（${dirName}）`, text: buildSidecarInjectText(...), delivery })`；正文带 `[Sidecar]` 标记（与真人发言/到点唤醒/CRO 唤起可辨）。`text` 非空必填；`wake:true` 语汇不借用（Sidecar 不是判据，只送消息）。`ok:false` 只回 `ack`，不抛。
 - **去重**：以 `id` 为键，ACC 内存表 + 短 TTL（5 分钟、有界）。重复 id ⇒ 直接回 ack，不重复投递。
 - **日志**：`<轨迹目录>/sidecar-log.log`，纯文本 tab 分隔（时间 / 结果 ok|fail|not-ready / 方式 / 理由 / 文本摘要），2 日窗、写入时裁剪、原子写（照 `cro/log.ts` 形态）；写日志失败绝不影响投递。
+
+### 3.1 流式文本增量（delta，2026-12-26 esp32 请求 / 方案 A）
+
+- **源**：进程内监听宿主事件 `agent/assistant-stream`（按 agent 作用域；start / chunk / end，每 attempt 唯一 end；chunk 为 `StreamChunk`）。ACC 按 `agent.session` → `readLastBound` 反查绑定轨迹；不触碰/不等待宿主 HTTP。
+- **只转 `text-delta`**：不转 `reasoning-delta` / `tool-call-delta`；不修改、不拼接非文本块。
+- **帧**：`{ v:1, type:'delta', id, delta, done, finish? }`。`id` = 宿主 attemptId；每个非空文本 attempt 结束发一次 `done:true`（`delta:''`）并**必带** `finish`（`stop | tool-calls | max-tokens | aborted | error`，由 finish chunk 的 reason 或 end.outcome 推出）。
+- **终帧 message**：attempt 结束且文本非空时，再发同 `id` 的标准 `message` 帧（`text` 与 delta 累积逐字一致），供一致性校验/兜底；空文本 attempt 不发任何帧。已按 delta 播报的 Sidecar 应做去重、不二次播报。
+- **订阅闸**：`channel.onDelta` 注册时 runner 自动写 `subscribe` 帧；ACC 只在订阅且进程在跑时转发（slot 记 `deltaSubscribed` + `deltaEpoch`，子进程重启/换订阅代次换代次；流中途换代次 ⇒ 丢弃当前流、不补 done）。未订阅 Sidecar 零新增帧（旧 ACC 对未知 child 帧 ignore，旧 Sidecar 对未知 ACC 帧 ignore）。
+- **切轮/中断**：宿主每个 attempt 必有 end（committed 或 abandoned）；新 start 遇到未收 end 的旧流 ⇒ 防御性补 `done(finish:'aborted')` + 终帧 message。
+- **日志**：delta 不逐帧进 sidecar-log；只在流起/止各记一条摘要（`stream-start` / `stream-end id=… chars=… finish=…`）。
 
 ## 4 轨迹 → Sidecar 的命令
 

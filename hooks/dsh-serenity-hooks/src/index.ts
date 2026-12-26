@@ -46,6 +46,7 @@ import { registerReconstructTurnHook } from './trajectory/reconstruct.js'
 import { migrateLegacyLocalstore, globalConfigPath } from './kernel/config.js'
 import { registerWakeScheduler } from './wake/scheduler.js'
 import { disposeSidecars } from './sidecar/manager.js'
+import { registerSidecarStream } from './sidecar/stream.js'
 import { registerDisposer } from './host/effect.js'
 import { registerCroTurnTracking } from './cro/turns.js'
 import { registerTrajectorySubscriptions, defaultSubscriptionDeps } from './trajectory/subscriptions.js'
@@ -620,6 +621,9 @@ export function apply(ctx: Context, config: Config): void {
   registerWakeScheduler(ctx)
   // Sidecar 常驻子进程（docs/sidecar-design.md）：插件的装卸点统一收口 —— dispose 时全部 kill
   registerDisposer(ctx, 'Sidecar 常驻进程', () => disposeSidecars())
+  // Sidecar 流式文本增量（docs/sidecar-design.md §7）：监听宿主 agent/assistant-stream，
+  // 只转发给已订阅（channel.onDelta）且在跑的 Sidecar；未订阅零新增帧。
+  registerSidecarStream(ctx)
   // 🆕 v1.107.0 轨迹消息订阅（owner 2026-11-01 令）：观察者盯一组轨迹，
   // **任一成员「一轮结束」就通知观察者**。⚠️ 它是**通知不是控制** —— 不带"它做了什么"，
   // 也不赋予指挥权。判据复用 `agent/status` running→idle（D244 已定死：turn-stopping 不是轮结束），

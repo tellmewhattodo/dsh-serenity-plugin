@@ -8,7 +8,10 @@ import {
   disposeSidecars,
   listSidecarTrajectories,
   reconcileSidecars,
+  sendSidecarStreamDelta,
+  sendSidecarStreamMessage,
   sendSidecarMessage,
+  sidecarDeltaEpoch,
   sidecarFilePath,
   sidecarStatus,
   type SidecarChildLike,
@@ -269,6 +272,56 @@ describe('Sidecar 注入（child → ACC）', () => {
       await tick()
       const log = readFileSync(t.join(`AGENT_SESSIONS/${DIR}/sidecar-log.log`), 'utf-8')
       expect(log).toContain('just a note')
+    })
+  })
+})
+
+describe('Sidecar 流式文本订阅（child→ACC subscribe / ACC→child delta+终帧）', () => {
+  test('未订阅 ⇒ epoch=null、delta/message 不写；subscribe 后写 delta；逐帧不进日志', async () => {
+    await withTempCcc(async (t) => {
+      setup(t)
+      await reconcileSidecars(t.path, deliver, [])
+      expect(sidecarDeltaEpoch(t.path, DIR)).toBeNull()
+      expect(sendSidecarStreamDelta(t.path, DIR, { id: 'a1', delta: 'hi', done: false })).toBe(false)
+      expect(sendSidecarStreamMessage(t.path, DIR, 'a1', 'hi')).toBe(false)
+
+      children[0]!.emitLine(JSON.stringify({ v: 1, type: 'subscribe', events: ['delta'] }))
+      expect(sidecarDeltaEpoch(t.path, DIR)).toEqual(expect.any(Number))
+      expect(sendSidecarStreamDelta(t.path, DIR, { id: 'a1', delta: '你', done: false })).toBe(true)
+      expect(sendSidecarStreamDelta(t.path, DIR, { id: 'a1', delta: '', done: true, finish: 'stop' })).toBe(true)
+      expect(sendSidecarStreamMessage(t.path, DIR, 'a1', '你好')).toBe(true)
+      const frames = children[0]!.writes
+        .map((w) => JSON.parse(w) as { type: string; id?: string; delta?: string; done?: boolean; finish?: string; text?: string })
+        .filter((f) => f.type === 'delta' || (f.type === 'message' && f.id === 'a1'))
+      expect(frames).toEqual([
+        { v: 1, type: 'delta', id: 'a1', delta: '你', done: false },
+        { v: 1, type: 'delta', id: 'a1', delta: '', done: true, finish: 'stop' },
+        expect.objectContaining({ v: 1, type: 'message', id: 'a1', text: '你好' }),
+      ])
+      const log = readFileSync(t.join(`AGENT_SESSIONS/${DIR}/sidecar-log.log`), 'utf-8')
+      expect(log).toContain('subscribe')
+      // 逐帧日志：delta 文本「你」「你好」不在 sidecar-log（只有 subscribe note）
+      expect(log).not.toContain('你')
+      expect(log).not.toContain('你好')
+    })
+  })
+
+  test('child 重启后订阅态清零（需重新 subscribe 才有 epoch）', async () => {
+    await withTempCcc(async (t) => {
+      setup(t)
+      await reconcileSidecars(t.path, deliver, [])
+      children[0]!.emitLine(JSON.stringify({ v: 1, type: 'subscribe', events: ['delta'] }))
+      const epoch1 = sidecarDeltaEpoch(t.path, DIR)
+      expect(epoch1).toEqual(expect.any(Number))
+      children[0]!.emitExit(1)
+      expect(sidecarDeltaEpoch(t.path, DIR)).toBeNull()
+      t.write(`AGENT_SESSIONS/${DIR}/sidecar.ts`, 'export default () => { /* changed */ }\n')
+      await reconcileSidecars(t.path, deliver, [])
+      expect(sidecarDeltaEpoch(t.path, DIR)).toBeNull()
+      children[children.length - 1]!.emitLine(JSON.stringify({ v: 1, type: 'subscribe', events: ['delta'] }))
+      const epoch2 = sidecarDeltaEpoch(t.path, DIR)
+      expect(epoch2).toEqual(expect.any(Number))
+      expect(epoch2).not.toBe(epoch1)
     })
   })
 })
