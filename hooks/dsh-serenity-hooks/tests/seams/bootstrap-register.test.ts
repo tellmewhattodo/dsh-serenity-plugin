@@ -419,4 +419,41 @@ describe('registerBootstrap: fake-initial-turns —— 注入假首轮（2026-11
     fireInserted(ctx, agent)
     expect(queue).toHaveLength(0)
   })
+
+  // ── 2026-12-27 owner 报障（子会话中断恢复注入了假首轮）：锚定判据必须跨进程重启 ──
+  it('🔴 子会话（delegationDepth>0）日志已有假首轮痕迹（进程重启后 anchoredSessions 清空）⇒ 不重插', () => {
+    const ctx = fakeCtx()
+    registerBootstrap(ctx as never)
+    const { agent, queue } = inboxAgent('sub-boot-1', {
+      header: { cwd: dir, delegationDepth: 1 },
+      events: [
+        { type: 'user/message', seq: 1, data: { source: { kind: ACC_MESSAGE_KIND, summary: FAKE_TURN_SUMMARY } } },
+        { type: 'user/message', seq: 2, data: { source: { kind: 'agent-message' } } },
+      ],
+    })
+
+    fireInserted(ctx, agent, 'agent-message')
+    expect(queue).toHaveLength(0)
+  })
+
+  it('子会话（delegationDepth>0）全新（无历史）⇒ 照常注入假首轮（不误伤新个子会话）', () => {
+    const ctx = fakeCtx()
+    registerBootstrap(ctx as never)
+    const { agent, queue } = inboxAgent('sub-boot-2', { header: { cwd: dir, delegationDepth: 1 }, events: [] })
+
+    fireInserted(ctx, agent, 'agent-message')
+    expect(queue).toHaveLength(DEFAULT_FAKE_INITIAL_MESSAGES.length)
+  })
+
+  it('🔴 根会话无真人消息、但有假首轮痕迹（进程重启后）⇒ 不重插', () => {
+    const ctx = fakeCtx()
+    registerBootstrap(ctx as never)
+    const { agent, queue } = inboxAgent('root-boot-1', {
+      header: { cwd: dir },
+      events: [{ type: 'user/message', seq: 1, data: { source: { kind: ACC_MESSAGE_KIND, summary: FAKE_TURN_SUMMARY } } }],
+    })
+
+    fireInserted(ctx, agent, 'agent-message')
+    expect(queue).toHaveLength(0)
+  })
 })

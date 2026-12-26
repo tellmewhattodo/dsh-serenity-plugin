@@ -150,6 +150,22 @@ export const FAKE_TURN_ACK_TEXT = 'acknowledge'
  */
 export const FAKE_TURN_SUMMARY = 'fake initial turn'
 
+/**
+ * 会话日志里是否已经留下「假首轮已注入」的痕迹（**持久判据**）。
+ *
+ * 🔴 2026-12-27 owner 报障（子会话中断恢复注入了假首轮）：`anchoredSessions` 是进程内 Set，
+ *    restart-web 之后清空 ⇒ 已经开过跑的子会话（delegationDepth > 0，它没有 `source.kind==='user'`
+ *    的真人消息、`hasUserMessageHistory` 恒 false）被当成新会话重插假首轮；假首轮的 acknowledge
+ *    短路又把紧随其后的中断续跑正文（agent-message）一起吞掉 ⇒ 续跑变成一句 acknowledge。
+ *    ⇒ 「这个会话已经锚定过」必须能跨进程重启：认日志里那条 `source.summary === FAKE_TURN_SUMMARY`。
+ */
+export function hasFakeInitialTurnHistory(session: unknown): boolean {
+  return sessionEvents(session).some((event) => {
+    const e = event as { type?: string; data?: { source?: { summary?: string } } }
+    return e.type === 'user/message' && e.data?.source?.summary === FAKE_TURN_SUMMARY
+  })
+}
+
 /** 假首轮待短路登记（sessionId → 还没兑现的轮数 ＋ 可识别的文本） */
 export interface PendingFakeTurn {
   /** 还剩几轮要短路；归零即删除登记 */
@@ -484,9 +500,9 @@ export function registerBootstrap(ctx: Context): void {
       // 🔴 2026-10-19：轨迹约束 判据 = 绑定轨迹有 `trajectory-constraint.json`（不再是 `轨迹约束-` 前缀）。
       if (sid.startsWith('cheap-worker-') || replacesDefaultIdentity(trajectoryConstraintFor(root, sid))) return
       if (depth === 0) {
-        // resume/续跑不重插：会话里已有**真人**说过的话（注入源不算）
-        if (hasUserMessageHistory(session)) return
-      } else if (anchoredSessions.has(sid)) {
+        // resume/续跑不重插：会话里已有**真人**说过的话（注入源不算），或日志里已有假首轮痕迹（跨进程重启的持久判据）
+        if (hasUserMessageHistory(session) || hasFakeInitialTurnHistory(session)) return
+      } else if (anchoredSessions.has(sid) || hasFakeInitialTurnHistory(session)) {
         return
       }
       // 插件来源消息不递归注入（含我们刚注入的假首轮消息本身）
