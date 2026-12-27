@@ -157,13 +157,14 @@ interface GuardDecisionResult {
 export function decideGuard(input: GuardInput): GuardDecisionResult {
   const { root, toolName, safeModeOn, blacklist, pathArg, action } = input
 
-  // 0a) subagent 面（owner 2026-12-16 令；22:5x 追加：`list_agents` 对主 agent 保留）：
-  //   主 agent 只能「启动 subagent、查代理清单、等待」；子会话不得再委派、查清单或对外通信。
+  // 0a) subagent 面（owner 2026-12-16 令；22:5x 追加：`list_agents` 对主 agent 保留；
+  //   2026-12-27 追加：`send_message` 对主 agent 恢复）：
+  //   主 agent 可「启动 subagent、查代理清单、等待、给树内 agent 发消息」；子会话不得再委派、查清单或对外通信。
   if (input.isSubagent === true && (SUBAGENT_FAMILY_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return { kind: 'deny', deny: 'subagent surface: a subagent cannot start other subagents or message anyone' }
   }
   if (input.isSubagent === false && (MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS as readonly string[]).includes(toolName)) {
-    return { kind: 'deny', deny: 'subagent surface: in a CCC a main agent may only start a subagent, list agents, and wait for its result' }
+    return { kind: 'deny', deny: 'subagent surface: in a CCC a main agent may only start a subagent, list agents, wait for its result, and message an agent in its tree' }
   }
 
   // 0b) 按轨迹工具分配（owner 2026-12-17）：被分配出去的工具只有指定轨迹能用。
@@ -478,8 +479,9 @@ export function computeVisibilitySources(
   // ⑨ v1.158.0（owner 2026-12-16 19:28 令）：旧 10 个工具（含 container_fs 与被吸收者）**已不注册**
   //    ⇒ 不再需要 `containerFsReplaced` / `absorbed` 两个恒隐源 —— 它们的能力就是 serenity_bash 的原生命令。
 
-  // ⑩ subagent 面（owner 2026-12-16 22:12 令）：主 agent 留 `subagent` ＋ `wait_agent` ＋ `list_agents`
-  //    （22:5x 令保留 `list_agents`）；其余四个在 CCC 内对主 agent 隐藏；子会话隐藏整个家族。
+  // ⑩ subagent 面（owner 2026-12-16 22:12 令；22:5x 保留 `list_agents`；2026-12-27 恢复 `send_message`）：
+  //    主 agent 留 `subagent` ＋ `wait_agent` ＋ `list_agents` ＋ `send_message`；
+  //    其余三个在 CCC 内对主 agent 隐藏；子会话隐藏整个家族。
   out.push(
     sourceOf('subagentSurface', () =>
       opts.isSubagent === true
@@ -601,6 +603,12 @@ const SAFE_MODE_DENY_TOOLS: readonly string[] = [shellToolNameFor()]
  *    旧令「subagent 一套 tool 常开」的前提被这条取代 ⇒ 它们不再"不入任何表"，
  *    改由 {@link computeVisibilitySources} 的 `subagentSurface` 源按身份隐藏。
  *
+ * 🔴 **2026-12-27 owner 令：`send_message` 对主 agent 恢复**（「先修问题：我们的轨迹目前能
+ *    查看当前 subagent 的工作状态、给 subagent 发消息吗」）。前提变了：拿到活的状态清单
+ *    （`list_agents`，22:5x 起）却没有对讲，等于只能看不能说 —— 中途 steer／结束后续问都做不到。
+ *    ⇒ {@link MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS} 收敛为 3 个（`subagent_fork`/
+ *    `list_subagent_models`/`interrupt_agent`）；子会话仍隐整族（不能通信）。
+ *
  * ## 🔴 判据变更记录（D184：必须说出原前提被谁取代）
  *
  * 本表原名「常驻拒绝表」，**只有一个条目** `ask_user_question`，理由是 owner 2026-11-01 那句
@@ -664,12 +672,11 @@ export const SUBAGENT_FAMILY_TOOL_NAMES = [
 ] as const
 
 /**
- * 主 agent 在 CCC 内被隐藏的 subagent 工具 = 家族 − {`subagent`, `wait_agent`, `list_agents`}。
- * 主 agent 只保留「启动 subagent、查代理清单、等待其返回结果」这三样。
+ * 主 agent 在 CCC 内被隐藏的 subagent 工具 = 家族 − {`subagent`, `wait_agent`, `list_agents`, `send_message`}。
+ * 主 agent 保留「启动 subagent、查代理清单、等待其返回结果、给树内 agent 发消息」这四样。
  */
 export const MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS = [
   'subagent_fork',
-  'send_message',
   'list_subagent_models',
   'interrupt_agent',
 ] as const

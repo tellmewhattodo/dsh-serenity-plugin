@@ -287,3 +287,25 @@ owner 逐条批复：
 - 恢复正文：`src/trajectory/interrupted.ts`（`buildSubagentContinueText`）＋ `src/wake/scheduler.ts`（命中分流）
 - 压缩：`src/seams/no-compaction.ts`（判据天然放行 subagent）＋测试钉；`src/seams/compact.ts` 删除
 - 判据单一真相源：`isSubagentSession`（`src/trajectory/user-quotes.ts`）
+
+## 15. 追加裁决（2026-12-27 14:55 owner）：「先修问题」—— 主 agent 恢复 `send_message`
+
+owner 原话：「先修问题 我们的轨迹目前能查看当前subagent的工作状态 给subagent发消息吗」。
+
+事实底数（当轮取证）：`list_agents` 在主 agent 工具面可见可调（实测返回整棵树与 running/inactive
+状态、容量 running/limit）⇒ **工作状态能看**；`send_message` 不在工具面 —— 被 §14 第 2b 条的
+`MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS` 隐藏兼 `decideGuard` 0a 拒 ⇒ **发消息能力缺失**。
+
+裁决：**`send_message` 从主 agent 隐藏表移出**（`MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS` 4 → 3：
+`subagent_fork`／`list_subagent_models`／`interrupt_agent` 仍隐）。理由：能看到活清单却不能说，
+「继续对话／中途 steer」两条宿主能力（`send_message` schema 原文：「工作中的代理在下一步骤接收消息，
+空闲代理用消息启动新轮次」）就都报废；owner 要「查看状态 ＋ 发消息」两样齐。
+
+- **子会话不变**：仍隐整族（`SUBAGENT_FAMILY_TOOL_NAMES` 含 `send_message`，执行口拒）。
+- **不动**：`interrupt_agent`、`subagent_fork`、`list_subagent_models`（本次未提，维持 §14 第 2 条）。
+- **§6.3 表 / §7 第 4 条 / §11 I2 的旧表述**（「只能启动与等待」「不提供中途 steer」）被本条取代：
+  主 agent 一侧新增 `send_message` 可用；「结果只走完成通知／最终回复」不变（父仍看不到中间步骤，
+  除非它主动用 `send_message` 问）。
+- 落地：`src/seams/guards.ts` 的 `MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS`；`tests/guards.test.ts`
+  （subagentSurface 断言 4 处改向，新增主会话 `send_message` allow 一条；两条变异靶：加回
+  `send_message` 到主隐藏表 ⇒ 2 红；从子族表拿掉 `send_message` ⇒ 1 红）。

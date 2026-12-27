@@ -473,12 +473,12 @@ describe('guards: subagent 面（源 = computeVisibilitySources.subagentSurface�
     expect([...s.deny].sort()).toEqual([...SUBAGENT_FAMILY_TOOL_NAMES].sort())
   })
 
-  it('主会话 ⇒ deny 含被砍的 4 个，且**不含** subagent / wait_agent / list_agents', () => {
+  it('主会话 ⇒ deny 含被砍的 3 个，且**不含** subagent / wait_agent / list_agents / send_message', () => {
     const s = surface(dir, { isSubagent: false })
     expect(s.ok).toBe(true)
     expect([...s.deny].sort()).toEqual([...MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS].sort())
-    for (const kept of ['subagent', 'wait_agent', 'list_agents']) expect(s.deny).not.toContain(kept)
-    for (const cut of ['subagent_fork', 'send_message', 'list_subagent_models', 'interrupt_agent']) {
+    for (const kept of ['subagent', 'wait_agent', 'list_agents', 'send_message']) expect(s.deny).not.toContain(kept)
+    for (const cut of ['subagent_fork', 'list_subagent_models', 'interrupt_agent']) {
       expect(s.deny).toContain(cut)
     }
   })
@@ -506,16 +506,20 @@ describe('guards: subagent 面执行口拒绝（decideGuard.isSubagent）', () =
     expect(d.kind).toBe('deny')
   })
 
-  it('主会话调 send_message ⇒ deny（只允许启动与等待）', () => {
-    const d = decideGuard(base({ root: dir, toolName: 'send_message', isSubagent: false }))
+  it('主会话调 interrupt_agent ⇒ deny（文案仍写明主 agent 只能做什么）', () => {
+    const d = decideGuard(base({ root: dir, toolName: 'interrupt_agent', isSubagent: false }))
     expect(d.kind).toBe('deny')
-    expect(d.deny).toContain('subagent surface: in a CCC a main agent may only start a subagent, list agents, and wait for its result')
+    expect(d.deny).toContain('subagent surface: in a CCC a main agent may only start a subagent, list agents, wait for its result, and message an agent in its tree')
   })
 
   it('主会话调 subagent / wait_agent / list_agents ⇒ allow（owner 22:5x 令保留 list_agents）', () => {
     expect(decideGuard(base({ root: dir, toolName: 'subagent', isSubagent: false })).kind).toBe('allow')
     expect(decideGuard(base({ root: dir, toolName: 'wait_agent', isSubagent: false })).kind).toBe('allow')
     expect(decideGuard(base({ root: dir, toolName: 'list_agents', isSubagent: false })).kind).toBe('allow')
+  })
+
+  it('🔴 主会话调 send_message ⇒ allow（owner 2026-12-27 令恢复：看得见清单还得能对它说话）', () => {
+    expect(decideGuard(base({ root: dir, toolName: 'send_message', isSubagent: false })).kind).toBe('allow')
   })
 
   it('子会话调 list_agents ⇒ 仍 deny（清单只给主 agent）', () => {
