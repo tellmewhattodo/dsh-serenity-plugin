@@ -14,6 +14,17 @@
 
 ---
 
+## v1.166.8 — 2026-12-27（**ACC 数据收发通道 Relay（`relay` 原生命令 ＋ `/relay/v1/*` HTTP item 面 ＋ 同端口 WebSocket `/relay/v1/stream` 流式面 ＋ sidecar 合并 `channel.onRelay`/`relaySend`/`onStream`）；修子会话/无真人会话进程重启后被重插假首轮（`hasFakeInitialTurnHistory`）；`serenity_bash` 新增 `sleep <seconds>` 原生命令（0..600s，非阻塞，中止即退）**）
+
+> **一句话**：owner 2026-12-26 令「ACC 插件能充当通用的安全的数据收发中转节点并能绑定轨迹通信」→ 需求稿 v5 ＋ 方案 v4 → P1 实现 ＋ P2 真机验收；owner 报「子会话中断恢复注入了假首轮」→ 修；owner 令「serenity_bash 里做个 sleep 支持吧，不然老有轨迹用各种奇怪的办法 wait；上限 600s」→ 新增。
+
+- **ACC 数据收发通道 Relay**（新 `src/relay/` 11 模块）：ACC 内置通用双向数据通道，以轨迹为中心（`peer_id ↔ 轨迹目录` 绑定 = 轨迹 `trajectory.json` 的 `relay.peers`，持久区 `AGENT_SESSIONS/_relay/trajectories/<dir>/{inbox,outbox}`）——① HTTP item 面 `/relay/v1/*`（upload_start/chunk/end 分片上传、一步提交、event、messages pull/ack、health/info；sha256 原子落盘、item_id/event_id 幂等、审计 jsonl 无 key）；② 同端口 WebSocket 流式面 `/relay/v1/stream`（RFC 6455 全双工任意二进制瞬态字节流，不落盘/不生成 item/不分配 seq/不重放；控制帧保留类型外原样透传；背压/限值/关闭码/审计元数据；`Authorization: Bearer <key>` 头为主、首帧 auth 兜底、key 不进 URL）；③ 鉴权 = 每 peer 独立 key（`RELAY_KEY_*` 只存 localstore，timingSafeEqual 校验，吊销即时）；④ 新 face `relay`（默认 3083/127.0.0.1/**默认关**，公网/TLS 不属 ACC）；⑤ sidecar 合并：`channel.onRelay`/`channel.relaySend`（出站入库 outbox + ack）/`channel.onStream`（`stream_open`/`data`/`control`/`pause`/`resume`/`end` 帧，16KiB base64 单帧）；无 `sidecar.ts`/未订阅/无 stream 处理器 ⇒ 不投帧、不报错、数据静留 inbox，升级 stream 前返回 503 `NO_STREAM_PROCESSOR`、槽位退出 4404；⑥ 新 `serenity_bash` 原生命令 `relay`（`status`/`peers`/`inbox`/`send`/`peer add|revoke|rotate|list`/`bind`/`unbind`/`guide` 等），`docs/relay-design.md` ＋ README 中英 ＋ `.gitignore`（运行时目录）同步。
+- **bootstrap 假首轮持久判据**（`src/seams/bootstrap.ts` `hasFakeInitialTurnHistory`）：`anchoredSessions` 是进程内 Set，进程重启清空 ⇒ 已跑过的子会话（`delegationDepth > 0`，无 `source.kind==='user'` 真人消息）被当新会话重插假首轮，假首轮的 `acknowledge` 短路又把紧随的中断续跑正文一起吞掉。修：认会话日志里 `source.summary === 'fake initial turn'` 的痕迹作为跨进程判据（根会话与子会话两路都不重插）。
+- **`serenity_bash` 原生命令 `sleep`**（新 `src/tools/sleep.ts` `SLEEP_CAPABILITY` ＋ registry/plan/native 接线）：`sleep <seconds>`，0..600 秒（小数可），非阻塞等待、`exec.signal` 中止即退（`sleep: aborted`）；缺参/多参/非数字/超 600 拒 `INVALID_ARGS` exit 2，成功输出 `slept <n>s`；README 中英命令表同步。
+- **测试/验收**：全量 354 files / 5197 tests 绿；各批变异靶均精确红并还原；gate 10 步全绿（coverage 91.59/83.69、pack-check 305、typecheck-host 0.3.0-rc.2；另 0.3.0-rc.5 零错误）；docker 干净环境与真机验收（P2 AC1–AC15／WS 5b、sleep 实测 301ms）见 S142 LOG 续 741~745。
+
+---
+
 ## v1.166.7 — 2026-12-26（**修 client 半 HMR 换包时输入框消失（非初次启动整页刷新）；Sidecar 流式文本增量（`channel.onDelta` ＋ `delta` 帧 ＋ 同 id 终帧 message ＋ `subscribe` 订阅闸）；`grep` 无命中 / `test` 假不再显示为错误（`sectionFailed`）；`trajectory rebuild` 子代理存活探测改走进程内 live 会话表快路径（`liveSubagentDescendants`）**）
 
 > **一句话**：owner 报「每次发布 deploy 或升级都会消失输入框，刷新页面又好」→ 修；esp32 请求「助手回复的流式文本传给 sidecar」→ 实现；owner 报「没找到算不上错误吧」→ 修；owner 截图报 reconstruct 守卫 3000ms 超时误判 → 修。
@@ -7191,6 +7202,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.8 | 2026-12-27 | **ACC 数据收发通道 Relay（`relay` 命令＋`/relay/v1/*` HTTP item 面＋同端口 WebSocket `/relay/v1/stream` 流式面＋sidecar 合并 `onRelay`/`relaySend`/`onStream`，默认关/仅回环 3083）＋修假首轮重插（`hasFakeInitialTurnHistory` 跨进程判据）＋`serenity_bash sleep` 原生命令（0..600s）；test **5197**。门禁见正文条目 |
 | v1.166.7 | 2026-12-26 | **client HMR 换包整页刷新修输入框消失＋Sidecar 流式文本增量（`onDelta`/`delta` 帧/同 id 终帧 `message`/`subscribe` 订阅闸）＋`grep` 无命中与 `test` 假不标红（`sectionFailed`）＋reconstruct 子代理存活探测走 live 会话表快路径（`liveSubagentDescendants`）；test **5111**。门禁见正文条目 |
 | v1.166.6 | 2026-12-25 | **`grep` JS 扫描器并发 in-flight promise 创建即 `settle` 包装——abort 时非队首拒绝不再成为 `unhandledRejection` 打挂宿主；test **5081**。门禁见正文条目 |
 | v1.166.5 | 2026-12-25 | **`grep` 目录范围闸（候选 > 20000 文件或 > 64 MiB 时 exit 2 并给候选分布）＋`glob` 接回 ripgrep（`rg --files` 候选、匹配与 mtime 排序仍 JS、无 rg 回落 JS walk）＋Sidecar 注入头行精简为 `[Sidecar]`；test **5079**。门禁见正文条目 |
