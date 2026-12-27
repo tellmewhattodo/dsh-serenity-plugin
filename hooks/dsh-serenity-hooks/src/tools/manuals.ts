@@ -45,6 +45,7 @@ import { TRAJECTORY_SELF_GUIDE } from './trajectory-self-docs.js'
 import { TRAJECTORY_CONSTRAINT_GUIDE } from './trajectory-constraint-admin.js'
 import { IM_BRIDGE_GUIDE } from './im-docs.js'
 import { EMAIL_BRIDGE_GUIDE } from './email-docs.js'
+import { TRAJECTORY_SUBSCRIPTION_GUIDE } from './trajectory-subscription-docs.js'
 
 /** 手册正文的存放形态（见文件头 §两种形态） */
 export type ManualCarrier =
@@ -114,6 +115,14 @@ export const MANUALS: readonly ManualEntry[] = [
     when: '要给某条轨迹设工具白名单、限模型、或配 IM 路由时',
     summary: 'trajectory.json 的双白名单 ／ commands ／ 模型 ／ 纪律参与项 ／ IM 路由（toolAllocation 是 CCC 级分配 → config 章）',
     carrier: { kind: 'local', render: () => TRAJECTORY_CONSTRAINT_GUIDE },
+  },
+  {
+    id: 'trajectory-subscription',
+    title: '轨迹消息订阅：谁干完一轮就通知观察者',
+    audience: '想让某条轨迹在别的轨迹干完一轮时收到通知的 agent／人',
+    when: '要「订阅」另一条轨迹的进度、或想知道容器里有没有"订阅别的轨迹"这个能力时',
+    summary: 'trajectorySubscriptions 配置（watcher 收通知 ／ members 被盯）／ 触发判据 running→idle ／ 通知不带内容 ／ 同 CCC 边界 ／ 读法 dashboard diag ⑤',
+    carrier: { kind: 'local', render: () => TRAJECTORY_SUBSCRIPTION_GUIDE },
   },
   {
     id: 'im-bridge',
