@@ -105,7 +105,7 @@ function row(v: SlotView): string {
   const g = STATE_GLYPH[v.state] ?? '?'
   const who = v.state === 'free' ? '' : ` ${v.trajectory || v.sessionId || '(unowned)'}`
   const res = v.sampled ? `cpu${v.cpuPct}% rss${v.rssMb}M` : 'cpu— rss—(not sampled on this platform)'
-  const extra = v.state === 'free' ? '' : ` held${v.heldMin}m idle${v.idleMin}m ${res}`
+  const extra = v.state === 'free' ? '' : ` held${v.heldMin}m idle${v.idleMin}m ${res} backend=${v.backend}`
   const why = v.reasons.length > 0 ? `\n      ↳ ${v.reasons.join('；')}` : ''
   return `  ${g} ${v.label.padEnd(3)} :${v.port} ${v.resolution.padEnd(9)} ${v.state.padEnd(8)}${who}${extra}${why}`
 }
@@ -672,6 +672,8 @@ export const BROWSER_CAPABILITY: SerenityCapability = {
     details:
       'Browser slot manager (`serenity_bash` command `browser`; ACC-level, max 20 Chrome slots). Each slot = one isolated Chrome process with its own profile dir, fixed resolution, and a CDP port (9301+). ' +
       'Slots carry state: free / leased / stale (idle too long, CPU or memory over threshold, lease expired) / orphaned (process died). ' +
+      // 2026-12-27：owner 令「上网站不要用无头」后的可见性面 —— 后端必须能读出来，无显示时拒绝而不是静默无头。
+      'DISPLAY BACKEND: a slot is always a HEADED Chrome on your desktop (wayland / x11; cocoa on macOS; native on Windows). The backend is fixed at launch; Xvfb (invisible virtual display) is used only when the screen is locked or SERENITY_BROWSER_XVFB=on; when there is no display service the launch is REFUSED (it never falls back to --headless). `status --slot <bN>` and `list` show the live backend as `backend=...` (wayland/x11/xvfb/cocoa/native; `unknown` = unreadable, never guessed). ' +
       'Actions: acquire (lease a slot; reuses your existing lease instead of leasing a second one) / release (REQUIRED when done — a background watchman nudges you if you forget, and **force-reclaims after ~30 min of silence**) / list (all slots + occupancy) / status --slot <bN> / hold --slot <bN> --hold-for <minutes> [--reason] (keep-alive: the idle reclaim skips a held slot; use it before long downloads or slow queries — no permanent hold) / reap --slot <bN> (force-reclaim an abandoned slot, records a reason) / doctor (self-check, read-only). ' +
       'PAGE: targets / open / goto / eval / text / html / shot / reload / close / click (text or xy, real mouse events). ' +
       // 🔴 2026-12-06：ZOOM 那段原先 652 chars，大半是**设计理由**（"bigger 不等于 more information"、

@@ -69,4 +69,11 @@ describe('browser capability dispatch（不碰 Chrome 的分支）', () => {
       await expect(BROWSER_CAPABILITY.run({ action: 'text', slot: 'b1' }, e)).rejects.toThrow(/needs --target=/)
     })
   })
+
+  it('help browser 说明显示后端：有头 / 无显示拒绝（不回退 --headless）/ 在哪里读后端', () => {
+    const d = String(BROWSER_CAPABILITY.doc.details)
+    expect(d).toContain('DISPLAY BACKEND')
+    expect(d).toContain('never falls back to --headless')
+    expect(d).toContain('backend=')
+  })
 })

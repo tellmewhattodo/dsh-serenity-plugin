@@ -75,9 +75,9 @@ describe('macOS 兼容：平台分派**真的分岔**（可注入平台，Linux 
     const mac = resolveDisplay({ HOME: '/Users/u' }, nothing, 'darwin')
     expect(mac.backend).toBe('cocoa')
     expect(mac.args).toEqual([]) // mac 不需要任何显示参数
-    // 反控：同一探针走 linux ⇒ headless（证明分派真的分岔）
+    // 反控：同一探针走 linux ⇒ none（拒绝，不回退无头；证明分派真的分岔）
     const linux = resolveDisplay({ HOME: '/home/u' }, nothing, 'linux')
-    expect(linux.backend).toBe('headless')
+    expect(linux.backend).toBe('none')
   })
 
   it('正控：production 包装读的是当前平台（⛔ 不是写死 darwin）', () => {

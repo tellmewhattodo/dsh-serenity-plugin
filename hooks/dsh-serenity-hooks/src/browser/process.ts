@@ -55,6 +55,7 @@ import {
   winSample,
   WIN_CHROME_CANDIDATES,
 } from './platform-win.js'
+import { xvfbDisplayFor } from './xvfb.js'
 
 /**
  * 平台的人话名（只用于**回执文案**，⛔ 不参与任何判定）。
@@ -287,7 +288,9 @@ export function chromeCandidatesForMessage(): readonly string[] {
  * 修法（按优先级）：
  *   ① 有 Wayland socket ⇒ 走 `--ozone-platform=wayland`（这台机器的真实形态，不需要 X 授权）
  *   ② 否则有 X socket ⇒ 走 X，并把 `XAUTHORITY` 指到用户目录下的 `.Xauthority`
- *   ③ 都没有 ⇒ 退 `--headless=new`（无显示也能跑，取证截图仍然可用）
+ *   ③ 都没有 ⇒ **拒绝启动**（backend `none`）：⛔ 不回退 `--headless=new`
+ *      （2026-12-27 起：上网站一律有头。无头没有可见窗口、页面对"可见性"无概念，
+ *       站点也能识别出无头 ⇒ 与槽位「人能在屏幕上看见它」的前提相背）
  */
 export interface DisplayChoice {
   args: string[]
@@ -298,7 +301,7 @@ export interface DisplayChoice {
    * 🔴 两者**刻意不合并成 `native`**：回执要说清是哪个平台的原生栈，
    *    否则「为什么这台 mac 上没有 `--ozone-platform` 参数」又要重查一遍。
    */
-  backend: 'wayland' | 'x11' | 'cocoa' | 'native' | 'headless' | 'xvfb'
+  backend: 'wayland' | 'x11' | 'cocoa' | 'native' | 'xvfb' | 'none'
   /** 人话说明（进日志/回执，别让下一个我重查一遍） */
   detail: string
 }
@@ -397,11 +400,73 @@ export function resolveDisplay(
       detail: `X11（:0），XAUTHORITY=${xauth}`,
     }
   }
+  // 🔴 2026-12-27：**无显示服务 ⇒ 拒绝启动，不再静默回退 `--headless=new`**。
+  //    判据与 macOS / Windows 两支同源（⛔ 不因"没有 socket"就静默退化成 headless —— 那会改变取证条件）：
+  //    无头没有可见窗口、页面对"可见性"无概念，站点也能识别出无头 ⇒ 与槽位「人能在屏幕上看见它」的前提相背。
+  //    出路：有桌面会话（Wayland/X11）的机器；或显式 `SERENITY_BROWSER_XVFB=on` 走 Xvfb（Chrome 仍是有头窗口）。
   return {
-    args: ['--headless=new'],
+    args: [],
     env: { ...env },
-    backend: 'headless',
-    detail: '无显示服务 ⇒ headless=new（截图/求值仍可用；⚠️ 该模式下页面没有可见性概念）',
+    backend: 'none',
+    detail:
+      `无显示服务（没有 ${waylandPath}，也没有 /tmp/.X11-unix/X0）⇒ ⛔ 不启动无头浏览器。` +
+      '上网站一律用有头浏览器；显式设置 SERENITY_BROWSER_XVFB=on 可改用 Xvfb 虚拟显示器（Chrome 仍是有头窗口，只是这块屏人看不见）。',
+  }
+}
+
+/**
+ * 一个**在跑的**槽位实际落在哪个显示后端（读进程后得出，不是启动时的选择）。
+ *
+ * `headless` 留在这里（`DisplayChoice` 已不再产出它）：旧版本/别处启动的槽位可能仍在跑无头实例，
+ * 而读数必须说真话；`unknown` = 读不到该进程的命令行（⛔ 不猜成 either）。
+ */
+export type SlotBackend = 'wayland' | 'x11' | 'xvfb' | 'cocoa' | 'native' | 'headless' | 'unknown'
+
+/**
+ * 从 Chrome 的命令行＋环境判出它跑在哪个显示后端（**纯函数，可变异**）。
+ *
+ * 判据：`--headless` 只要出现就算 headless；`--ozone-platform=wayland` ⇒ wayland；
+ * `--ozone-platform=x11` ⇒ 看 DISPLAY：等于该槽位的 Xvfb 显示号（`:90+slot`）⇒ xvfb，否则 x11。
+ */
+export function classifyLaunchBackend(cmdline: string, envDisplay: string, slot: number): SlotBackend {
+  if (cmdline.includes('--headless')) return 'headless'
+  if (cmdline.includes('--ozone-platform=wayland')) return 'wayland'
+  if (cmdline.includes('--ozone-platform=x11')) {
+    return envDisplay !== '' && envDisplay === xvfbDisplayFor(slot) ? 'xvfb' : 'x11'
+  }
+  return 'unknown'
+}
+
+/**
+ * 读一个在跑槽位的显示后端（Linux：`/proc/<pid>/cmdline` ＋ `/proc/<pid>/environ`）。
+ * macOS/Windows 没有 /proc，且 ACC 在这两个平台只起原生窗口 ⇒ 直接按平台给 cocoa / native。
+ * 读不到 ⇒ `unknown`（⛔ 不猜）。
+ */
+export async function readSlotBackend(
+  slot: number,
+  pid: number,
+  platform: string = process.platform,
+): Promise<SlotBackend> {
+  if (platform === 'darwin') return 'cocoa'
+  if (platform === 'win32') return 'native'
+  if (!Number.isInteger(pid) || pid <= 0) return 'unknown'
+  try {
+    const cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8')
+    let envDisplay = ''
+    try {
+      const environ = await readFile(`/proc/${pid}/environ`, 'utf8')
+      for (const kv of environ.split('\0')) {
+        if (kv.startsWith('DISPLAY=')) {
+          envDisplay = kv.slice('DISPLAY='.length)
+          break
+        }
+      }
+    } catch {
+      /* environ 读不到只影响 x11/xvfb 区分；wayland/headless 仍可判出 */
+    }
+    return classifyLaunchBackend(cmdline, envDisplay, slot)
+  } catch {
+    return 'unknown'
   }
 }
 
@@ -498,8 +563,25 @@ export interface LaunchResult {
  */
 export async function launchSlot(
   n: number,
-  opts: { display?: 'xvfb'; xvfbDisplay?: string } = {},
+  opts: {
+    display?: 'xvfb'
+    xvfbDisplay?: string
+    /** 仅测试注入：替代 process.env / process.platform / 文件系统探针（生产调用不传） */
+    env?: Record<string, string | undefined>
+    probe?: DisplayProbe
+    platform?: string
+  } = {},
 ): Promise<LaunchResult> {
+  const disp = resolveDisplay(
+    opts.env ?? process.env,
+    opts.display === 'xvfb' && opts.xvfbDisplay ? { xvfbDisplay: opts.xvfbDisplay } : (opts.probe ?? {}),
+    opts.platform,
+  )
+  // 🔴 2026-12-27：无显示服务 ⇒ 拒绝启动（⛔ 不再静默回退 --headless=new；判据在 resolveDisplay 的 none 分支）。
+  //    放在 findChrome 之前：这条拒绝与"有没有装 Chrome"无关。
+  if (disp.backend === 'none') {
+    return { ok: false, pid: 0, detail: `⛔ 拒绝启动槽位 ${slotLabel(n)}：${disp.detail}` }
+  }
   const chrome = findChrome()
   if (!chrome) {
     return {
@@ -544,7 +626,6 @@ export async function launchSlot(
 
   const out = openSync(paths.log, 'a')
   try {
-    const disp = resolveDisplay(process.env, opts.display === 'xvfb' && opts.xvfbDisplay ? { xvfbDisplay: opts.xvfbDisplay } : {})
     const child = spawn(chrome, buildArgs(n, paths, disp), {
       detached: true,
       stdio: ['ignore', out, out],

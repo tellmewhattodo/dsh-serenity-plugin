@@ -148,12 +148,14 @@ describe('🔴 显示后端（真机第一次 LIVE 探针就死在这里）', ()
     expect(resolveDisplay(envW, both).backend).toBe('wayland')
   })
 
-  it('⑰-c 两个都没有 ⇒ 退 headless 且⛔ 不抛错（容器里常见）', () => {
+  it('⑰-c 两个都没有 ⇒ 拒绝（backend none），⛔ 不再静默回退 --headless=new', () => {
+    // 2026-12-27：上网站一律有头 ⇒ 无显示服务时不产出无头参数，改由调用方拒绝启动。
     const d = resolveDisplay({ XDG_RUNTIME_DIR: '/nonexistent-xyz', HOME: '/n', USER: 'n' }, nothing)
-    expect(d.backend).toBe('headless')
-    expect(d.args).toContain('--headless=new')
-    // 如实登记该档的能力边界：无头下没有"可见性"概念 ⇒ 页面省电闸对它不生效
-    expect(d.detail).toContain('headless')
+    expect(d.backend).toBe('none')
+    expect(d.args).toEqual([])
+    expect(d.args).not.toContain('--headless=new')
+    expect(d.detail).toContain('无头')
+    expect(d.detail).toContain('SERENITY_BROWSER_XVFB')
   })
 
   it('⑱ buildArgs 会把显示后端的参数**真正拼进**最终 argv（⛔ 算了不用）', () => {
@@ -175,7 +177,7 @@ describe('🔴 显示后端（真机第一次 LIVE 探针就死在这里）', ()
       expect(d.args).toContain(`--wayland-socket-path=${realSocket}`)
     } else {
       // 没有就只要求"说得出自己选了哪个祖先"，⛔ 不许断言一个本机拿不到的后端
-      expect(['x11', 'headless']).toContain(d.backend)
+      expect(['x11', 'none']).toContain(d.backend)
     }
   })
 })

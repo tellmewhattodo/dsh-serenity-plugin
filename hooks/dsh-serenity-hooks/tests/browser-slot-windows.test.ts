@@ -190,8 +190,8 @@ describe('Windows 兼容：三向平台分派**真的分岔**（可注入平台�
     const win = resolveDisplay(ENV, nothing, 'win32')
     expect(win.backend).toBe('native')
     expect(win.args).toEqual([])
-    // 反控：同一探针走 linux ⇒ headless（证明分派真的分岔）
-    expect(resolveDisplay(ENV, nothing, 'linux').backend).toBe('headless')
+    // 反控：同一探针走 linux ⇒ none（拒绝，不回退无头；证明分派真的分岔）
+    expect(resolveDisplay(ENV, nothing, 'linux').backend).toBe('none')
     // 再反控：走 darwin ⇒ cocoa（三向确实三支不同值，⛔ 不是两支里挑一支）
     expect(resolveDisplay(ENV, nothing, 'darwin').backend).toBe('cocoa')
   })

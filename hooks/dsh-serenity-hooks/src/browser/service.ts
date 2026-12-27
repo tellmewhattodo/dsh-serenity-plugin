@@ -12,7 +12,6 @@
  */
 
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   DEFAULT_POLICY,
@@ -39,6 +38,7 @@ import {
   destroySlot,
   launchSlot,
   findPidsByProfile,
+  readSlotBackend,
   readSlotIdentity,
   sampleProcTree,
   slotPaths,
@@ -46,6 +46,7 @@ import {
   writeSlotIdentity,
   type ProcSample,
   type LaunchResult,
+  type SlotBackend,
 } from './process.js'
 import {
   decideDisplayPolicy,
@@ -161,6 +162,11 @@ export interface SlotView {
    * 当前只有 Windows 为 `false`（见 `process.ts` 的 `sampleProcTree` win32 分支）。
    */
   sampled: boolean
+  /**
+   * 该槽位**实际**跑在哪个显示后端（2026-12-27，owner 令「上网站不要用无头」后的可见性要求）。
+   * 读自在跑进程的命令行/env（见 `readSlotBackend`）；空闲槽位或无进程 ⇒ `unknown`。
+   */
+  backend: SlotBackend
 }
 
 function toView(
@@ -170,6 +176,7 @@ function toView(
   proc: ProcSample,
   now: number,
   policy: SlotPolicy,
+  backend: SlotBackend = 'unknown',
 ): SlotView {
   const { state, reasons } = deriveSlotState(lease, proc, now, policy)
   const r = SLOT_RESOLUTION(n)
@@ -190,6 +197,7 @@ function toView(
     nudges: lease?.nudges ?? 0,
     // `undefined` ⇒ `true`：Linux/macOS 一直在采；只有 Windows 显式给 `false`。
     sampled: proc.sampled !== false,
+    backend,
   }
 }
 
@@ -389,23 +397,22 @@ export function autoXvfbMode(env: Record<string, string | undefined> = process.e
  * 判据来源 = 进程的命令行（`/proc/<pid>/cmdline`，含 `--ozone-platform`）。
  * ⚠️ 读不到就**直说读不到**，⛔ 不猜成 either（承"读不到 ≠ 存在且不同"）。
  */
+/** 显示后端的人话标签（回执用；`headless` 一并说破，⛔ 不混进"未知"） */
+const BACKEND_LABEL: Record<SlotBackend, string> = {
+  wayland: 'Wayland（可见屏）',
+  x11: 'X11（可见屏）',
+  xvfb: '**Xvfb/x11（隐形屏）**',
+  cocoa: 'cocoa（macOS 原生窗，可见屏）',
+  native: 'native（Windows 原生窗，可见屏）',
+  headless: '**headless（无头，无可见窗口）**',
+  unknown: '未知（读不到该进程的命令行；⛔ 不猜）',
+}
+
 async function liveBackendNote(n: number): Promise<string> {
   const ps = await findPidsByProfile(slotPaths(n).profile)
   const pid = ps[0]
   if (pid === undefined) return ''
-  let backend = ''
-  try {
-    backend = await readFile(`/proc/${pid}/cmdline`, 'utf8')
-  } catch {
-    return '\n  · ⚠️ 读不到该进程的命令行 ⇒ 显示后端未知（⛔ 不猜）'
-  }
-  const isXvfb = backend.includes('--ozone-platform=x11')
-  const isWayland = backend.includes('--ozone-platform=wayland')
-  const now = isXvfb
-    ? '**Xvfb/x11（隐形屏）**'
-    : isWayland
-      ? 'Wayland（可见屏）'
-      : '未知平台参数'
+  const now = BACKEND_LABEL[await readSlotBackend(n, pid)]
   return (
     `\n  · 该槽位**早已在跑**，显示后端 = ${now}。` +
     '\n  🔴 **注意**：槽位是在**启动那一刻**决定后端的，⛔ 不会热切（同 profile 不能被两个实例同时用）。' +
@@ -596,7 +603,8 @@ export async function listSlots(
   for (let n = 1; n <= MAX_SLOTS; n++) {
     const lease = ledger.leases[String(n)] ?? null
     const proc = lease ? await readProcFor(root, n, now, lease.pid) : { alive: false, cpuPct: 0, rssMb: 0, at: now }
-    views.push(toView(root, n, lease, proc, now, policy))
+    const backend: SlotBackend = lease ? await readSlotBackend(n, lease.pid) : 'unknown'
+    views.push(toView(root, n, lease, proc, now, policy, backend))
   }
   return {
     views,
@@ -611,7 +619,8 @@ export async function slotStatus(root: string, target: number, policy = policyFr
   const lease = ledger.leases[String(target)] ?? null
   const now = Date.now()
   const proc = lease ? await readProcFor(root, target, now, lease.pid) : { alive: false, cpuPct: 0, rssMb: 0, at: now }
-  return toView(root, target, lease, proc, now, policy)
+  const backend: SlotBackend = lease ? await readSlotBackend(target, lease.pid) : 'unknown'
+  return toView(root, target, lease, proc, now, policy, backend)
 }
 
 /**
