@@ -157,3 +157,20 @@ describe('订阅展示名：原始目录名不得直接上屏', () => {
     )
   })
 })
+
+/**
+ * 2026-12-27 owner：「功能没问题，我希望我们的用词书面一些；轨迹订阅是很有价值的功能」
+ * ⇒ 面板文案改为书面用语；旧的草稿式说法不得复活。
+ */
+describe('订阅面板文案：书面用语', () => {
+  it('面板使用书面标题与读数措辞，旧的口语说法不再出现', () => {
+    expect(panel).toContain('订阅关系（配置）')
+    expect(panel).toContain('投递记录（实际发生）')
+    expect(panel).toContain('机制运行情况')
+    expect(panel).toContain('已接收状态事件')
+    expect(panel).not.toContain('谁盯谁')
+    expect(panel).not.toContain('在跑吗')
+    expect(panel).not.toContain('认出在跑')
+    expect(panel).not.toContain('还没投递过')
+  })
+})

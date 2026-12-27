@@ -267,7 +267,7 @@ export function renderDiag(r: DiagReport): string {
   // ⑤ 轨迹消息订阅（v1.107.0）
   // 🔴 措辞要能分清两种形态：**没出现过**=还没触发过；**出现且失败**=触发了但送不到。
   lines.push('')
-  lines.push(`── ⑤ 轨迹消息订阅（投递读数；只列发生过的投递，配置全表见 serenity.json；指南 = admin config docs trajectory-subscription）──`)
+  lines.push(`── ⑤ 轨迹消息订阅（投递读数；仅列发生过投递的配对，配置全表见 serenity.json；指南 = admin config docs trajectory-subscription）──`)
   // 🔴 评估计数**先于**投递读数：它回答"机制在跑吗"，而投递读数只回答"送出过吗"。
   //    没有它，"没装配"与"装配了但从未命中"同形（都是空）——那正是本段要防的误读。
   {

@@ -2,38 +2,36 @@
  * tools/trajectory-subscription-docs.ts — 轨迹消息订阅（trajectorySubscriptions）使用指南正文
  *
  * 为什么补这一章（2026-12-27）：机制 2026-11-01 起就在（v1.107.0）且在工作
- * （`dashboard diag` ⑤ 有真实投递计数），但没有任何"怎么用"的说明面：
- * `admin config docs` 目录无此章、`config` 章 12 段里没有 `trajectorySubscriptions`、
- * README 不提、也没有专用命令 ⇒ 一个 agent 想知道"能不能订阅别的轨迹"时，查遍
- * help / trajectory 子命令 / 手册目录都只能得出"没有这个机制"。
+ * （`dashboard diag` ⑤ 有真实投递计数），但没有任何"怎么用"的说明面 ⇒ 查遍
+ * help / trajectory 子命令 / 手册目录只能得出"没有这个机制"。
  *
  * 登记处：`tools/manuals.ts` 的 MANUALS（章 id `trajectory-subscription`）。
  * 机制真相源：`src/trajectory/subscriptions.ts` 与 `src/kernel/ccc.ts`
  * （`TrajectorySubscription` / `readTrajectorySubscriptions`）。
  * 本章只写"怎么用、读哪看、边界在哪"，不复制判据全文。
  */
-export const TRAJECTORY_SUBSCRIPTION_GUIDE = `# 轨迹消息订阅（trajectorySubscriptions）—— 怎么配、怎么查、边界在哪
+export const TRAJECTORY_SUBSCRIPTION_GUIDE = `# 轨迹消息订阅（trajectorySubscriptions）使用指南
 
-## 一、它是什么
+## 一、功能说明
 
-**观察者（watcher）盯一组轨迹（members）；任一成员「一轮结束」，ACC 就给观察者发一条通知。**
+**观察者（watcher）监视一组轨迹（members）；任一成员完成一轮工作，ACC 即向观察者发送一条通知。**
 
-它是**通知，不是控制**：通知只说「某某刚完成一轮工作（时刻）」，**不带它做了什么**，
-也不赋予观察者任何指挥权 —— 要不要看、看了做什么，全由观察者自己决定。
+该通知仅用于告知，不构成控制：通知仅说明「某条轨迹已完成一轮工作（时刻）」，
+**不包含其工作内容**，亦不赋予观察者任何指挥权；是否查阅以及后续如何处理，由观察者自行决定。
 
-⚠️ **没有专用命令**：没有 \`trajectory subscribe\` 子命令，没有 \`serenity_bash\` 命令，也没有 MSM。
-（\`help\` 里找不到它是正常的，不代表机制不存在。）
-**开启方式 = 在 CCC 配置文件里写 \`trajectorySubscriptions\`**（下一节）—— 配置即开启。
+说明：本功能**没有专用命令**（无 \`trajectory subscribe\` 子命令，无 \`serenity_bash\` 命令，亦无 MSM）。
+在 \`help\` 中检索不到属正常现象，不代表功能不存在。
+**启用方式为在 CCC 配置文件中声明 \`trajectorySubscriptions\`**（见下节）；配置写入即生效。
 
-⛔ 不要与这两者混：
-- **CRO**（\`trajectory cro-guide\`）：**自己**决定什么时候叫自己（\`cro-rule.ts\`，纯函数判据）。
-- **send-later**（\`trajectory send-later\`）：预约「未来某一刻 + 一条消息」（\`wake-registry.json\`）。
-- **本机制**：**别人**干完活了，事件触发通知我（互观察）。三者都走唤醒链路，但主语与判据不同；
-  本机制**不写** \`wake-registry.json\`。
+与以下两项功能的区别：
+- **CRO**（\`trajectory cro-guide\`）：轨迹自身决定何时唤起自身（\`cro-rule.ts\`，纯函数判据）。
+- **send-later**（\`trajectory send-later\`）：预约「未来某一时刻 + 一条消息」（\`wake-registry.json\`）。
+- **本功能**：其他轨迹完成一轮工作后，由事件触发通知。三者均经唤醒链路投递，但主体与判据不同；
+  本功能**不写入** \`wake-registry.json\`。
 
-## 二、配置放哪、怎么写
+## 二、配置方式
 
-文件：\`<CCC 根>/.opencode/serenity.json\` 的 \`trajectorySubscriptions\`（数组，**CCC 级**）。
+配置文件：\`<CCC 根>/.opencode/serenity.json\` 的 \`trajectorySubscriptions\`（数组，**CCC 级**）。
 
     {
       "trajectorySubscriptions": [
@@ -44,69 +42,74 @@ export const TRAJECTORY_SUBSCRIPTION_GUIDE = `# 轨迹消息订阅（trajectoryS
             "2026-11-19--netops--网络专员"
           ],
           "enabled": true,
-          "note": "这条通知只说有人干完一轮，不带它做了什么"
+          "note": "本订阅用于跟踪成员里程碑与阻塞项"
         }
       ]
     }
 
-| 字段 | 必填 | 含义 |
+| 字段 | 必填 | 说明 |
 |---|---|---|
-| \`watcher\` | 是 | **收通知的那一方**（观察者）。写 AGENT_SESSIONS **目录名**，或能解析到目录名的轨迹编码（\`S###\`）；匹配统一到目录名。 |
-| \`members\` | 是，非空数组 | **被观察的那组轨迹**（写法同 \`watcher\`）。 |
-| \`enabled\` | 否，缺省 \`true\` | 写 \`false\` ⇒ 整条不生效。 |
-| \`note\` | 否 | 随通知一起发的一句话，让观察者分辨是哪条订阅触发的。 |
+| \`watcher\` | 是 | **接收通知的一方**（观察者）。填写 AGENT_SESSIONS **目录名**，或可解析为目录名的轨迹编码（\`S###\`）；匹配时统一解析为目录名。 |
+| \`members\` | 是，非空数组 | **被观察的轨迹列表**（格式同 \`watcher\`）。 |
+| \`enabled\` | 否，缺省 \`true\` | 设为 \`false\` 时，该条订阅不生效。 |
+| \`note\` | 否 | 随通知发送的说明文字，用于让观察者区分是哪一条订阅触发的通知。 |
 
-**方向别写反**：\`watcher\` 是收通知的，\`members\` 是被盯的。写反了照样能跑、只是通知发给了错的人
-—— 没有机械信号，所以字段名取「谁看 / 看谁」（D150 同族：字面要能自证方向）。
+**注意字段方向**：\`watcher\` 为接收通知的观察者，\`members\` 为被观察的轨迹。方向写反后仍可运行，
+但通知将发送给错误的对象，且无机械信号提示。
 
-同一个 \`watcher\` 可以写多条订阅（\`note\` 不同）；同一个成员同时命中多条 ⇒ 每条各发一条通知。
+同一 \`watcher\` 可配置多条订阅（\`note\` 不同）；同一成员同时命中多条订阅时，各发送一条通知。
 
-## 三、什么时候触发、通知长什么样
+## 三、触发条件与通知内容
 
-- **判据（唯一）= 宿主 \`agent/status\` 由 running 转 idle** —— 即「一轮工作结束」。
-  \`agent/turn-stopping\` 是轮末**暂停点**不是轮结束，**不算**；
-  没有前置 running 的 idle（进程刚载入载体）**不算**。
-- **频率不设上限**：结束了就通知（\`agent/status\` 只在真实状态跃迁时发，不需要额外防抖）。
-- **通知正文**（投递到观察者的当前载体；发起者标记为 \`trajectory-subscription\`，与真人消息可分辨）：
+- **触发判据（唯一）**：宿主 \`agent/status\` 由 running 转为 idle，即「一轮工作结束」。
+  \`agent/turn-stopping\` 为轮末暂停点，并非轮结束，**不计入**；
+  无前置 running 的 idle（宿主刚载入载体）**亦不计入**。
+- **触发频率不设上限**：一轮结束即通知（\`agent/status\` 仅在真实状态跃迁时发出，无需额外防抖）。
+- **通知正文**（投递至观察者当前载体；发起方标记为 \`trajectory-subscription\`，可与真人消息区分）：
 
-    〔轨迹订阅〕<成员目录名> 刚完成一轮工作（<本地时刻>）。
-    这只是通知，不是给你的指令；要不要看、看了之后做什么，都由你自己决定。
-    订阅备注：<note 配了才出现>
-    订阅配置写在 .opencode/serenity.json 的 trajectorySubscriptions 里；这条通知不会说它做了什么。
+    〔轨迹订阅〕<成员目录名> 已完成一轮工作（<本地时刻>）。
+    本消息仅为通知，不构成指令；是否查阅及后续处理，由观察者自行决定。
+    订阅备注：<note，已配置时出现>
+    订阅配置位于 .opencode/serenity.json 的 trajectorySubscriptions；本通知不包含该轨迹的工作内容。
 
-## 四、边界（先看清再配）
+## 四、适用范围与边界
 
-- **只覆盖同一 CCC**：配置读的是「刚结束那轮会话」所属 CCC 的 \`.opencode/serenity.json\`；
-  \`watcher\` 与 \`members\` 都必须是该 CCC 根下 \`AGENT_SESSIONS/\` 里的轨迹（编码先解析成目录名再比）。
-  **跨 CCC 的轨迹**（另一个 CCC 根里的）不在本机制覆盖范围 ⇒ 改用 \`trajectory send-now\` / \`send-later\` 组合。
-- **热生效**：每次事件现读配置，改 JSON 后**不需要重启**；坏项在每次事件时都打 warn。
-- **不代做任何事**：不解析成员产出、不替观察者回复、不记「已处理」、不删任何东西。
+- **仅限同一 CCC**：配置读取的是「完成该轮工作的会话」所属 CCC 的 \`.opencode/serenity.json\`；
+  \`watcher\` 与 \`members\` 均须为该 CCC 根下 \`AGENT_SESSIONS/\` 中的轨迹（编码先解析为目录名再匹配）。
+  **跨 CCC 的轨迹**（位于其他 CCC 根）不在本功能适用范围；如需跨容器通知，改用
+  \`trajectory send-now\` / \`send-later\` 组合。
+- **配置热生效**：每次事件均重新读取配置，修改 JSON 后**无需重启**；配置错误项在每次事件时均输出 warn 日志。
+- **不代为处理**：不解析成员产出、不代替观察者回复、不记录「已处理」、不删除任何文件。
 
-## 五、坏项与失败面（不会静默）
+## 五、配置错误项与失败情形
 
-- **配置坏项**（每条事件 warn；合法项照常生效）：
+- **配置错误项**（每次事件记录 warn 日志；合法项照常生效）：
   - \`watcher\` 缺失或为空；
-  - \`members\` 不是数组，或没有有效的非空字符串；
-  - \`members\` 含 \`watcher\` 自己（自激：自己会被剔除；剔完为空则整条不生效）。
-- **跳过（计数，不告警）**：会话没绑轨迹；成员的目录不在任何订阅的 \`members\` 里
-  —— 这不是错误（绝大多数会话没绑轨迹）。
-- **真失败（响亮 warn + 计入失败）**：观察者唤不醒（无载体／载体起不来）；投递返回 \`ok:false\`。
+  - \`members\` 不是数组，或其中没有有效的非空字符串；
+  - \`members\` 包含 \`watcher\` 自身（将形成自激通知；该项会被剔除，若剔除后为空则该条订阅不生效）。
+- **跳过**（计入计数，不告警）：会话未绑定轨迹；成员目录不属于任何订阅的 \`members\`。
+  上述情形不视为错误（本 CCC 内多数会话未绑定轨迹）。
+- **实际失败**（记录 warn 日志并计入失败计数）：观察者无法唤起（无载体或载体无法启动）；
+  投递返回 \`ok:false\`。
 
-## 六、怎么查它有没有在跑
+## 六、运行情况查验
 
-- **\`dashboard diag\` 的「⑤ 轨迹消息订阅」**：机制计数（收到多少 \`agent/status\`、判成一轮结束多少次、
-  各跳过原因次数）＋ 每条 \`watcher←member\` 的成功／失败次数与最后时刻；配置坏项也在这一节。
-  ⚠️ 它只列「发生过投递」的配对；配了但从未触发过 ⇒ 这一节看不到它。
-- **HTTP \`GET /serenity/subscriptions\`**（只读；走 dsh web 调试通道，需要登录态）。
-- **CCC 面板的「订阅」标签页**（只读展示配置表与投递数；写配置仍然改 JSON）。
+- **\`dashboard diag\` 的「⑤ 轨迹消息订阅」**：机制计数（接收 \`agent/status\` 次数、判定一轮结束次数、
+  各类跳过次数）以及每条 \`watcher←member\` 的成功／失败次数与最后时刻；配置错误项亦列于该节。
+  注意：该节仅列出发生过投递的配对；已配置但从未触发时不会显示。
+- **HTTP \`GET /serenity/subscriptions\`**（只读；经 dsh web 调试通道，需登录状态）。
+- **CCC 面板「订阅」标签页**（只读展示配置表与投递计数；配置仍通过修改 JSON 完成）。
 
-## 七、最小自测
+## 七、最小验证步骤
 
-1. 在 \`.opencode/serenity.json\` 写一条：\`watcher\` = 目标观察者，\`members\` = [一条你会触发的轨迹]。
-2. **不重启**。让那条成员轨迹真的完成一轮（对话，或 \`trajectory send-now\` 注入一句让它回答）。
-3. 看 \`dashboard diag\` ⑤：应出现 \`<watcher>←<member> 成功 1\`，且观察者会话收到一条「〔轨迹订阅〕」通知。
-4. 坏项演练（可选）：把 \`members\` 改成空数组 —— diag ⑤ 与宿主日志应出现坏项 warn，且该条不生效。
+1. 在 \`.opencode/serenity.json\` 中写入一条订阅：\`watcher\` 设为目标观察者，
+   \`members\` 设为一条将会触发的轨迹。
+2. **无需重启**。使该成员轨迹实际完成一轮工作（发起对话，或使用 \`trajectory send-now\` 注入一条消息使其回复）。
+3. 查看 \`dashboard diag\` ⑤：应出现 \`<watcher>←<member> 成功 1\`，
+   且观察者会话收到一条「〔轨迹订阅〕」通知。
+4. 错误项验证（可选）：将 \`members\` 改为空数组，\`dashboard diag\` ⑤ 与宿主日志应出现错误项 warn 日志，
+   且该条订阅不生效。
 
-机制实现在 \`src/trajectory/subscriptions.ts\`；配置类型与读取（含坏项校验）在 \`src/kernel/ccc.ts\`
-（\`TrajectorySubscription\` / \`readTrajectorySubscriptions\`）。
+实现位置：\`src/trajectory/subscriptions.ts\`；配置类型与读取（含错误项校验）：
+\`src/kernel/ccc.ts\`（\`TrajectorySubscription\` / \`readTrajectorySubscriptions\`）。
 `

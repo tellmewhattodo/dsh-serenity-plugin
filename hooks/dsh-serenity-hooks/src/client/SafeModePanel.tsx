@@ -278,8 +278,8 @@ function SubscriptionsView(props: {
         <button type="button" className={cx('sp-subsBtn')} disabled={busy} onClick={onRefresh}>
           {busy ? '读取中…' : '刷新'}
         </button>
-        <span className={cx('sp-subsHint')} title="投递计数只存在于宿主进程内存，重启即清零">
-          计数重启清零
+        <span className={cx('sp-subsHint')} title="投递计数仅保存在宿主进程内存中，宿主重启后清零">
+          计数于宿主重启后清零
         </span>
       </div>
       {error !== null && <p className={cx('sp-subsError')}>⚠ {error}</p>}
@@ -289,13 +289,13 @@ function SubscriptionsView(props: {
         <div className={cx('sp-subsBody')}>
           {data.problems.length > 0 && (
             <p className={cx('sp-subsError')}>
-              ⚠ 配置坏项 {data.problems.length} 条（配了但不生效）：{data.problems.join('；')}
+              ⚠ 配置有误 {data.problems.length} 项（已声明但未生效）：{data.problems.join('；')}
             </p>
           )}
-          <div className={cx('sp-subsSectionTitle')}>谁盯谁（配置）</div>
+          <div className={cx('sp-subsSectionTitle')}>订阅关系（配置）</div>
           {data.subscriptions.length === 0 ? (
             <p className={cx('sp-panelEmpty')}>
-              未配置 —— 在 .opencode/serenity.json 的 trajectorySubscriptions 里写
+              尚未配置：请在 .opencode/serenity.json 的 trajectorySubscriptions 中声明
             </p>
           ) : (
             data.subscriptions.map((s, i) => {
@@ -305,7 +305,7 @@ function SubscriptionsView(props: {
                   <div className={cx('sp-subsCardHead')} title={`观察者：${s.watcher}`}>
                     <span className={cx('sp-subsWho')}>{wLabel}</span>
                     <span className={cx('sp-subsArrow')}>→</span>
-                    <span className={cx('sp-subsCount')}>{s.members.length} 个</span>
+                    <span className={cx('sp-subsCount')}>成员 {s.members.length} 项</span>
                   </div>
                   <ul className={cx('sp-subsMembers')}>
                     {s.members.map((m, j) => (
@@ -321,10 +321,10 @@ function SubscriptionsView(props: {
               )
             })
           )}
-          <div className={cx('sp-subsSectionTitle')}>投递（实际发生过）</div>
+          <div className={cx('sp-subsSectionTitle')}>投递记录（实际发生）</div>
           {data.deliveries.length === 0 ? (
             <p className={cx('sp-panelEmpty')}>
-              还没投递过 —— 配了但没出现＝还没触发，不等于在工作
+              暂无投递记录：已配置但尚未触发；尚无记录不代表机制未生效
             </p>
           ) : (
             <ul className={cx('sp-subsMembers')}>
@@ -341,23 +341,32 @@ function SubscriptionsView(props: {
               })}
             </ul>
           )}
-          <div className={cx('sp-subsSectionTitle')}>机制（在跑吗）</div>
+          <div className={cx('sp-subsSectionTitle')}>机制运行情况</div>
           <p className={cx('sp-subsMeter')}>
-            收到状态事件 {data.eval.statusEvents} 次 ｜ 认出在跑 {data.eval.runningSeen} ／ 空闲{' '}
-            {data.eval.idleSeen} ｜ 判成一轮结束 {data.eval.turnFinished}
+            已接收状态事件 {data.eval.statusEvents} 次 ｜ 运行 {data.eval.runningSeen} ／ 空闲{' '}
+            {data.eval.idleSeen} ｜ 判定一轮结束 {data.eval.turnFinished}
           </p>
           {Object.keys(data.eval.skips).length > 0 && (
             <p className={cx('sp-subsMeter')}>
-              跳过：{Object.entries(data.eval.skips).map(([k, v]) => `${k}×${v}`).join('、')}
+              跳过：{Object.entries(data.eval.skips).map(([k, v]) => `${SKIP_LABELS[k] ?? k} ${v} 次`).join('、')}
             </p>
           )}
           {data.eval.statusEvents === 0 && (
             <p className={cx('sp-panelEmpty')}>
-              ⚠ 一次状态事件都没收到 —— 此刻没人跑轮次，或订阅未装配；两者读数同形。
+              ⚠ 未收到任何状态事件：可能当前无轨迹运行，或订阅机制尚未装配；两种情形读数相同。
             </p>
           )}
         </div>
       )}
     </div>
   )
+}
+
+/** 跳过原因的展示名（未知键原样显示，不吞） */
+const SKIP_LABELS: Record<string, string> = {
+  'no-ccc': '会话不在任何 CCC 内',
+  'no-subscriptions': '本容器未配置订阅',
+  'unbound-member': '会话未绑定轨迹',
+  'not-in-any-members': '不属于任何订阅的成员',
+  'idle-without-running': '无前置运行的空闲事件',
 }

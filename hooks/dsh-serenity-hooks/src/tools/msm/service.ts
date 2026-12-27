@@ -159,8 +159,8 @@ Directory of ACC capabilities — each area lists where to go for details (guide
                            本插件**不提供**任何 ACP 接入面；外部程序化接入口径由宿主侧自行决定，与本插件无关。）
   ⑤ 自主与接入        → trajectory send-now（跨轨迹的**即时**递送，**不排队**：live 目标在跑就当场注入当前轮、空闲则立即起轮；非 live 冷载入——等效于直接 wake；**有同步回执**）
                          trajectory send-later（跨轨迹的"未来时刻 + 一条 message"；fire-and-forget，无回执无回收）
-                         轨迹消息订阅（**不是命令**：写 CCC 配置 trajectorySubscriptions 即开启——观察者盯一组轨迹，任一成员一轮结束就通知它；
-                           指南 = admin config docs trajectory-subscription）
+                         轨迹消息订阅（**无专用命令**：在 CCC 配置中声明 trajectorySubscriptions 即启用——观察者监视一组轨迹，
+                           任一成员完成一轮工作即通知观察者；指南 = admin config docs trajectory-subscription）
                          IM 桥 / 邮箱桥（im-bridge / email-bridge 原生命令；收件路由 = 轨迹目录 im-account / email-account
                            绑定文件，账号与轨迹 1:1；旧 im.routes / email.routes 向前兼容）
                          weixin 微信桥（配置/扫码/路由/消息 hook——CCC 侧 weixin-doctor MSM：msm weixin-doctor guide）
@@ -550,20 +550,20 @@ quiet rebuild 默认关（实验性）：空闲 10 分钟且上下文投影 ≥ 
     { "containerGit": { "preCommitHook": ".opencode/hooks/comment-lint.ts" } }
 
 ── 13. trajectorySubscriptions（轨迹消息订阅，v1.107.0，owner 2026-11-01）──
-观察者盯一组轨迹；任一成员「一轮结束」（agent/status running→idle）就通知观察者。
-**通知不是控制**：通知不带它做了什么，也不赋予指挥权。
-**没有专用命令**（help 找不到是正常的）——写本段即开启；每次事件现读配置，改完不必重启。
+观察者监视一组轨迹；任一成员完成一轮工作（agent/status 由 running 转为 idle）即通知观察者。
+通知仅用于告知，不构成控制：不包含成员的工作内容，亦不赋予指挥权。
+本功能无专用命令（help 中无条目属正常现象）；写入本配置段即启用，每次事件重新读取配置，修改后无需重启。
 
   Config:
     { "trajectorySubscriptions": [
-        { "watcher": "<收通知的轨迹目录名或编码>", "members": ["<被盯的轨迹>", "…"], "enabled": true, "note": "可选" } ] }
+        { "watcher": "<接收通知的轨迹目录名或编码>", "members": ["<被观察的轨迹>", "…"], "enabled": true, "note": "可选说明" } ] }
 
-  ▸ 字段：watcher（收通知）／members（被盯，非空数组）／enabled（缺省 true）／note（随通知的一句话）。
-    方向别写反；members 含 watcher 自己会被剔除并报坏项。
-  ▸ 边界：只覆盖**同一 CCC 根下** AGENT_SESSIONS 里的轨迹（跨 CCC ⇒ 用 send-now / send-later）；
-    不写 wake-registry.json（区别于 send-later）；区别于 CRO（自己叫自己）。
-  ▸ 读数：\`dashboard diag\` ⑤（机制计数 + watcher←member 成功/失败 + 配置坏项）；只读 HTTP GET /serenity/subscriptions。
-完整使用说明与最小自测 → **admin config docs trajectory-subscription**（唯一正文入口，不在此复制）。
+  ▸ 字段：watcher（接收通知）／members（被观察，非空数组）／enabled（缺省 true）／note（随通知发送的说明）。
+    注意字段方向；members 含 watcher 自身时，该项会被剔除并记为配置错误。
+  ▸ 适用范围：仅覆盖**同一 CCC 根下** AGENT_SESSIONS 中的轨迹（跨 CCC 请用 send-now / send-later）；
+    不写入 wake-registry.json（区别于 send-later），亦不同于 CRO（自身唤起自身）。
+  ▸ 运行读数：\`dashboard diag\` ⑤（机制计数、watcher←member 成功/失败、配置错误项）；只读 HTTP GET /serenity/subscriptions。
+完整使用说明与最小验证步骤 → **admin config docs trajectory-subscription**（唯一正文入口，不在此复制）。
 `
 
 

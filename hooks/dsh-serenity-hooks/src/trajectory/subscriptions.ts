@@ -170,11 +170,11 @@ export function buildSubscriptionText(
   iso: (ms: number) => string,
 ): string {
   const lines = [
-    `〔轨迹订阅〕${memberDir} 刚完成一轮工作（${iso(atMs)}）。`,
-    `这只是通知，不是给你的指令；要不要看、看了之后做什么，都由你自己决定。`,
+    `〔轨迹订阅〕${memberDir} 已完成一轮工作（${iso(atMs)}）。`,
+    `本消息仅为通知，不构成指令；是否查阅及后续处理，由观察者自行决定。`,
   ]
   if (sub.note) lines.push(`订阅备注：${sub.note}`)
-  lines.push(`订阅配置写在 .opencode/serenity.json 的 trajectorySubscriptions 里；这条通知不会说它做了什么。`)
+  lines.push(`订阅配置位于 .opencode/serenity.json 的 trajectorySubscriptions；本通知不包含该轨迹的工作内容。`)
   return lines.join('\n')
 }
 

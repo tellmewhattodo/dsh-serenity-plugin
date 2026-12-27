@@ -121,7 +121,7 @@ export const MANUALS: readonly ManualEntry[] = [
     title: '轨迹消息订阅：谁干完一轮就通知观察者',
     audience: '想让某条轨迹在别的轨迹干完一轮时收到通知的 agent／人',
     when: '要「订阅」另一条轨迹的进度、或想知道容器里有没有"订阅别的轨迹"这个能力时',
-    summary: 'trajectorySubscriptions 配置（watcher 收通知 ／ members 被盯）／ 触发判据 running→idle ／ 通知不带内容 ／ 同 CCC 边界 ／ 读法 dashboard diag ⑤',
+    summary: 'trajectorySubscriptions 配置（watcher 接收通知 ／ members 被观察）／ 触发判据 running→idle ／ 通知不含工作内容 ／ 同 CCC 边界 ／ 读数 dashboard diag ⑤',
     carrier: { kind: 'local', render: () => TRAJECTORY_SUBSCRIPTION_GUIDE },
   },
   {

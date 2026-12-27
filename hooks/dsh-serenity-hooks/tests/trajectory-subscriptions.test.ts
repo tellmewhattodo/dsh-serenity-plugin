@@ -141,9 +141,9 @@ describe('trajectory-subscriptions: 通知正文', () => {
     const text = buildSubscriptionText('2026-01-01--S1--x', SUB, 1000, (ms) => `T${ms}`)
     expect(text).toContain('2026-01-01--S1--x') // 谁
     expect(text).toContain('T1000') // 什么时候
-    expect(text).toContain('这只是通知，不是给你的指令') // 性质：通知不是控制
-    expect(text).toContain('都由你自己决定') // 收方自己决定要不要看／做什么
-    expect(text).toContain('不会说它做了什么') // ③ 通知不含它做了什么
+    expect(text).toContain('本消息仅为通知，不构成指令') // 性质：通知不是控制
+    expect(text).toContain('由观察者自行决定') // 收方自行决定是否查阅／如何处理
+    expect(text).toContain('不包含该轨迹的工作内容') // ③ 通知不含它做了什么
     expect(text).toContain('.opencode/serenity.json') // ④ 订阅配置在哪
     expect(text).toContain('trajectorySubscriptions')
     // ⛔ 不得出现对"它干了什么"的描述（本机制刻意不解析对方产出）

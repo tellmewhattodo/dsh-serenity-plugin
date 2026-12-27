@@ -37,9 +37,9 @@ describe('轨迹消息订阅：指南可发现', () => {
     expect(text).toContain('watcher')
     expect(text).toContain('running')
     expect(text).toContain('idle')
-    // 不是控制、不带内容
-    expect(text).toContain('通知，不是控制')
-    expect(text).toContain('不带它做了什么')
+    // 不是控制、不含内容
+    expect(text).toContain('不构成控制')
+    expect(text).toContain('不包含其工作内容')
     // 边界与读数
     expect(text).toContain('同一 CCC')
     expect(text).toContain('dashboard diag')
@@ -67,10 +67,10 @@ describe('轨迹消息订阅：指南与代码同形（防漂移）', () => {
       () => '2026-12-27 12:00',
     )
     expect(text).toContain('〔轨迹订阅〕')
-    expect(text).toContain('刚完成一轮工作')
-    expect(text).toContain('这只是通知，不是给你的指令')
+    expect(text).toContain('已完成一轮工作')
+    expect(text).toContain('本消息仅为通知，不构成指令')
     // 指南里逐字引用的两个锚句必须仍在实现输出里
     expect(TRAJECTORY_SUBSCRIPTION_GUIDE).toContain('〔轨迹订阅〕')
-    expect(TRAJECTORY_SUBSCRIPTION_GUIDE).toContain('这只是通知，不是给你的指令')
+    expect(TRAJECTORY_SUBSCRIPTION_GUIDE).toContain('本消息仅为通知，不构成指令')
   })
 })
