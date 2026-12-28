@@ -540,7 +540,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     requestSessionRename,
     notifyArchivedNotOpenable: () => { notify({ kind: 'archivedNotOpenable' }) },
     renameWorkspace: async (workspaceId, title) => { await workspaces.rename(workspaceId, title) },
-    deleteWorkspace: async (workspaceId) => { await workspaces.delete(workspaceId) },
+    isSessionVisible: (sessionId) => uiWorkspace.isSessionVisible(sessionId),
+    isWorkspaceVisible: (workspaceId) => uiWorkspace.isWorkspaceVisible(workspaceId),
+    deleteWorkspace: async (workspaceId) => { await uiWorkspace.deleteWorkspace(workspaceId) },
     insertWorkspaceBefore: async (workspaceId, beforeWorkspaceId) => {
       await workspaces.insertBefore(workspaceId, beforeWorkspaceId)
     },
@@ -551,6 +553,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     closeAddWorkspace: shortcutControls.closeAdd,
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
+      sessionVisibility: uiWorkspace.sessionVisibility, workspaceVisibility: uiWorkspace.workspaceVisibility,
       workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog, trajectoryCatalog: trajectoryCatalogStore },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({

@@ -21,3 +21,20 @@
 - 不引入日期分组（owner 2026-12-23 决定：保持近期靠前）。
 - 不复制 `examples/` 预览壳与内嵌 React。
 - 不把猪齿鱼网关凭据放入客户端或会话文件。
+
+## 三、Desktop 0.16.0 `ui-workspace` 扩展点补齐（v1.166.9-dev.6）
+
+DSH Desktop 0.16.0 的 `dsh-desktop-workbenches` 在 `apply` 里直接调用 `ctx.uiWorkspace.registerSessionReuseFilter` 与 `registerSessionOpener`（无 typeof 守卫），并带守卫调用 `registerSessionFilter` / `registerWorkspaceFilter` / `registerWorkspaceDeleteHandler` / `registerSessionStarter`。dsp `cordis.patch.yml` 禁用官方 `@deepseek-ai/dsh-client-ui-workspace` 后必须提供同名服务；旧 fork 缺这些方法，普通模式启动即 TypeError。
+
+来源：`dataelement/dsh-desktop` v0.16.0 的 `patches/@deepseek-ai+dsh-client-ui-workspace+0.3.0-rc.2.patch`（2026-12-28 拉取）。按该补丁的 `UiWorkspaceService` 补齐十个扩展点：
+
+- `registerSessionOpener` / `registerSessionReuseFilter` / `registerSessionFilter` / `isSessionVisible`
+- `registerWorkspaceFilter` / `isWorkspaceVisible` / `registerWorkspaceDeleteHandler` / `deleteWorkspace`
+- `deleteSession` / `registerSessionStarter`
+- 配套语义：`openSession` 与 `openWorkspaceSession` 走 opener（workspace 来源带 `{ workspaceId, created }`）；空会话复用命中 `isSessionVisible` 与 reuse filter；`startSession` 命中 starter 即接管；`sessionVisibility` / `workspaceVisibility` 由 filter 订阅驱动失效计数
+- 侧边栏：`WorkspaceBrowser` 按可见性过滤会话与工作区（搜索也用过滤后的 list），`deleteWorkspace` 经 service 调 handler，false 或无 handler 回落 `workspaces.delete`
+- `deleteSession` 需要 Host Session delete 能力（由 Desktop 的 `dsh-api-session-controller` 补丁提供）；标准宿主没有该能力时抛出明确错误
+
+未移植（不在本次启动崩溃路径，`dsh-desktop-workbenches` 不调用）：Desktop 补丁新增的两个槽 `sidebar.workspaces.title` / `sidebar.workspaces.collection` 与 `SearchResultItem` 的 `renderSlot` 参数。后续若有 Desktop 插件依赖，再按同一补丁补齐。
+
+回归测试：`hooks/dsh-serenity-hooks/tests/workspace-extension-points.test.ts`（11 条；4 个变异靶已红并还原）。
