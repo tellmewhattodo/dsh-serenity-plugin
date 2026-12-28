@@ -21,10 +21,6 @@
   }
 }
 
-.sessionRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
-}
-
 .dragPreview {
   background: var(--dsw-specific-sidebar-fill);
 }
@@ -51,10 +47,6 @@
   .searchResultRow:hover {
     background-color: var(--dsw-alias-interactive-bg-hover);
   }
-}
-
-.searchResultRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
 }
 
 .searchResultHeading {
@@ -605,4 +597,25 @@
 
 .sessionRow.trajectoryRow.selected .rowSubtitleCode {
   border-color: var(--dsw-alias-bg-base);
+}
+
+/* 普通会话行与搜索结果行的选中态：与轨迹行一致整行反白（暗=白底深字，亮=黑底白字），
+   覆盖 hover / menuOpen 的浅底填充。 */
+.sessionRow.selected,
+.sessionRow.selected:hover,
+.sessionRow.selected.menuOpen,
+.searchResultRow.selected,
+.searchResultRow.selected:hover {
+  background-color: var(--dsw-alias-label-primary);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-base);
+}
+
+.sessionRow.selected .title,
+.sessionRow.selected .rowResting,
+.sessionRow.selected .time,
+.searchResultRow.selected .searchResultTitle,
+.searchResultRow.selected .searchResultWorkspace,
+.searchResultRow.selected .searchResultSnippet {
+  color: var(--dsw-alias-bg-base);
 }

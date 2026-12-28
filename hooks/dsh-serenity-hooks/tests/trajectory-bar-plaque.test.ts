@@ -8,7 +8,7 @@
  *  ④ hover 只改边框色，不浮起/不变圆/不改底色。
  *  ⑤ 选中态整行反白：background=label-primary / color=bg-base，子文字同步反白。
  *  ⑥ archived 态保留铭牌形态但换细边界（描边 l2、透明底）。
- *  ⑦ 普通会话行选中仍是旧灰填充（区分对照）。
+ *  ⑦ 普通会话行无铭牌，但选中态与轨迹一致整行反白。
  */
 
 import { describe, it, expect } from 'vitest'
@@ -78,9 +78,17 @@ describe('轨迹行铭牌：Rows.module.css 形态判据', () => {
     expect(b).toContain('var(--dsw-alias-border-l2)')
   })
 
-  it('⑦ 区分对照：普通会话行选中仍是灰填充（圆角 md，无框）', () => {
+  it('⑦ 普通会话行无铭牌，但选中态同样整行反白（与轨迹一致）', () => {
     expect(css).toMatch(/\.sessionRow\s*\{[^}]*border-radius:\s*var\(--dsw-radius-md\)/)
-    expect(css).toMatch(/\.sessionRow\.selected\s*\{[^}]*background-color:\s*var\(--dsw-alias-interactive-bg-hover\)/)
+    const b = block(/\.sessionRow\.selected,[^{]*\{[^}]*\}/)
+    expect(b).toContain('background-color: var(--dsw-alias-label-primary)')
+    expect(b).toContain('color: var(--dsw-alias-bg-base)')
+    expect(b).toContain('.selected:hover')
+    expect(b).toContain('.selected.menuOpen')
+    for (const sub of ['.title', '.rowResting', '.time']) {
+      expect(css).toContain(`.sessionRow.selected ${sub}`)
+    }
+    expect(css).toContain('.searchResultRow.selected .searchResultTitle')
   })
 
   it('拖拽插入线仍在（dropBefore/dropAfter 规则未被本次改动删除）', () => {
