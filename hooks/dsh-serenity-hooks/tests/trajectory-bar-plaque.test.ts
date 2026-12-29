@@ -17,7 +17,8 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const rowsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'workspace', 'rows')
-const tsx = readFileSync(join(rowsDir, 'Rows.tsx'), 'utf-8')
+const tsx = ['Rows.tsx', 'RowsProject.tsx', 'RowsSearchResult.tsx', 'RowsSession.tsx', 'row-text.ts']
+  .map(file => readFileSync(join(rowsDir, file), 'utf-8')).join('\n')
 const css = readFileSync(join(rowsDir, 'Rows.module.css'), 'utf-8')
 
 function block(selectorRe: RegExp): string {
@@ -94,5 +95,30 @@ describe('轨迹行铭牌：Rows.module.css 形态判据', () => {
   it('拖拽插入线仍在（dropBefore/dropAfter 规则未被本次改动删除）', () => {
     expect(css).toContain('.sessionRow.dropBefore::before,')
     expect(css).toContain('.sessionRow.dropAfter::after')
+  })
+})
+
+describe('轨迹行右列（owner 2026-12-29 选 C）：首行右档号章、次行右时间', () => {
+  it('⑧ 档号章在 .trajHead（首行右），不在 .rowResting 里 —— hover 时仍留在行上（它可点复制）', () => {
+    expect(tsx).toContain('<span className={css.trajResting}>')
+    const start = tsx.indexOf('<span className={css.trajResting}>')
+    const traj = tsx.slice(start, tsx.indexOf('css.rowActions', start))
+    expect(traj).toContain('<span className={css.trajHead}>')
+    expect(traj.indexOf('TrajectoryCodeBadge')).toBeGreaterThan(traj.indexOf('css.trajHead'))
+    expect(traj.indexOf('TrajectoryCodeBadge')).toBeLessThan(traj.indexOf('css.rowResting'))
+    // 第二行文字只剩正文：档号章与分隔点不再画在 rowSubtitle 里
+    expect(tsx).toMatch(/<span className=\{css\.rowSubtitle\}>\s*\{subtitle\.text !== null && <span>\{subtitle\.text\}<\/span>\}\s*<\/span>/)
+  })
+
+  it('⑨ .trajResting 纵向右对齐（上 20px 对齐标题行 / 下 16px 对齐副行）；.rowResting 仍随 hover 隐藏', () => {
+    const b = block(/\.trajResting\s*\{[^}]*\}/)
+    expect(b).toContain('flex-direction: column')
+    expect(b).toContain('align-items: flex-end')
+    const h = block(/\.trajHead\s*\{[^}]*\}/)
+    expect(h).toContain('height: 20px')
+    const m = block(/\.trajResting \.rowResting\s*\{[^}]*\}/)
+    expect(m).toContain('height: 16px')
+    // 时间那一行（.rowResting）在 hover 时让位给动作按钮 —— 旧规则保留
+    expect(css).toMatch(/\.sessionRow:hover \.rowResting,[\s\S]*?display: none/)
   })
 })

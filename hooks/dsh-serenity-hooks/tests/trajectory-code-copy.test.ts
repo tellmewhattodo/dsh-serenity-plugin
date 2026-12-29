@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url'
 import { copyTextToClipboard } from '../src/client/workspace/trajectory-actions.js'
 
 const rowsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'workspace', 'rows')
-const rowsSrc = readFileSync(join(rowsDir, 'Rows.tsx'), 'utf-8')
+const rowsSrc = ['Rows.tsx', 'RowsProject.tsx', 'RowsSearchResult.tsx', 'RowsSession.tsx', 'row-text.ts']
+  .map(file => readFileSync(join(rowsDir, file), 'utf-8')).join('\n')
 const cssSrc = readFileSync(join(rowsDir, 'Rows.module.css'), 'utf-8')
 const badgeBlock = rowsSrc.slice(
   rowsSrc.indexOf('function TrajectoryCodeBadge'),

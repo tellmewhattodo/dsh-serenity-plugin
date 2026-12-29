@@ -34,28 +34,37 @@ ACC 对模型只暴露 **1 个注册工具 `serenity_bash`**（`REGISTERED_TOOLS
 | `index.ts` | 唯一装配根 | `apply` |
 | `scripts/` `bench/`（L5 开发面，不进包） | 开发 MSM（dsp-develop）、容器测试台 | 只读源码/运行态，不发布 |
 
-## 3. 依赖方向（不许成环）
+## 3. 依赖方向（运行期 import；由 `tests/architecture-boundaries.test.ts` 守住）
 
 ```
    L5  scripts/ bench/            （可读一切；不进发布物）
         │
-   L4  src/client/                （宿主客户端契约 only）
+   L4  src/client/                （宿主客户端契约；允许两个 server/client 共享纯叶）
         │
    L3  src/tools/ src/surface/    （薄壳：参数校验 → 调域 → 呈现）
         │
-   L2  src/im|email|relay|gateway|browser|seams|wake|cro|sidecar|trajectory
+   L2  src/im|email|relay|gateway|browser|seams|wake|cro|sidecar + skills/ontology/diagram 等
         │
-   L1  src/tools/skills|ontology|diagram 的纯库；src/trajectory 的纯判据层
-        │
-   L0  src/host/ ──► DSH 宿主（唯一允许 import 宿主包的一层）
-        └── src/kernel/（纯基座，可被任意层用）
+   L1  src/trajectory/            （轨迹身份与生命周期；只可依赖 trajectory|kernel|host
+        │                            ＋两个纯 fs 叶 skills/discovery.ts、skills/resource-index.ts）
+   L0  src/kernel/ ⇄ src/host/    （纯基座：kernel 只可依赖 kernel|host；host 只可依赖 host|kernel）
 ```
 
-三条硬规则：
-1. **只许向下**；`host/` `kernel/` 不得 import 上层；发现环就是缺陷。
-2. **宿主接触点**只在 `host/`：服务与成员只写 `host/contract.ts` 一张表；所有访问经
-   `host/access.ts` 的 `hostService`（lazy 服务不裸读 `ctx.<name>`）。
-3. **注入只走一条通路**：`makeInjection → toMessage → deliver`（`kernel/injection.ts`）。
+**被机器钉死的四条**（`tests/architecture-boundaries.test.ts`，只判运行期 import，`import type` 被擦除不算）：
+1. 基座：`kernel/` ⇄ `host/` 互不越界到任何业务域。
+2. 轨迹域（L1）：`trajectory/` 只依赖 `trajectory/`、`kernel/`、`host/` 和两个纯 fs 叶
+   （`skills/discovery.ts`、`skills/resource-index.ts`——无状态、无宿主、无上层依赖）。
+3. **文件级无运行期循环依赖**（SCC 长度 > 1 即红）。
+4. 装配根唯一：除 `index.ts` 外没有 src 文件 import `src/index.ts`；
+   `client/` 运行期只依赖 `client/` 与共享纯叶 `email/accounts.ts`、`tools/serenity-bash/commands-input.ts`。
+
+**诚实边界**（不假装更严）：
+- 目录级无环**不是**现状：L2/L3 之间仍有互指（`surface↔tools∧seams∧wake`、`email↔surface` 等，
+  文件级无环）。层级的强约束目前只对 L0/L1 成立。
+- 「宿主服务访问只经 `host/access.ts`」由 `tests/host-call-sites.test.ts` 守；宿主**包**的
+  纯值导入（`createUserMessage`、`defineTool`、schemastery、client 的 UI 包）可直接 import——
+  `kernel/injection.ts` / `trajectory/session.ts` / `tools/serenity-bash/index.ts` / `client/*` 有实例子。
+- **注入只走一条通路**：`makeInjection → toMessage → deliver`（`kernel/injection.ts`）。
 
 ## 4. 主链路（七条现实世界路径）
 
@@ -90,6 +99,12 @@ ACC 对模型只暴露 **1 个注册工具 `serenity_bash`**（`REGISTERED_TOOLS
 | 端口 | `kernel/ports.ts FACE_PORTS` | 3080 web / 3081 gateway / 3082 weixin-send / 3083 relay |
 | 不变量 | `host/contract.ts`（运行期契约）＋ `type-contract.ts`（编译期） | 合约是「能不能用」的唯一判据 |
 
+> **真相源卡（2026-12-30 立卡）**：上表每行＝一处事实一个家；改一格前先改表，不许在别处放第二份。
+> 可机器判的几行各有钉子：`kernel/invariant.ts REGISTERED_TOOLS`（`tests/invariant.test.ts`）、
+> `kernel/ports.ts FACE_PORTS`（`tests/ports.test.ts`）、`host/contract.ts HOST_SERVICES`
+> （`tests/host-call-sites.test.ts`）、`tools/serenity-bash/registry.ts` 命令表（`tests/serenity-bash.test.ts`）、
+> 依赖方向（`tests/architecture-boundaries.test.ts`）。
+
 ## 6. 不变量（可验证；违反一条即为缺陷）
 
 | # | 不变量 | 判据在哪 |
@@ -110,30 +125,47 @@ ACC 对模型只暴露 **1 个注册工具 `serenity_bash`**（`REGISTERED_TOOLS
 | I14 | **凭据不进回执**：凭据值只在 localstore.json；面板/回执只给 has* | `imCredentialBound`、`relay status` |
 | I15 | **配置单一读口**：简单配置只经 `readSimpleSettings()`；端口只经 `FACE_PORTS` | `surface/settings.ts`、`kernel/ports.ts` |
 
-## 7. 债务与退役账（重构中）
+## 7. 债务与退役账（重构结果，2026-12-30 拍 3 收口）
 
 > 重构前全仓的债务清单来自 6 份只读考古（`artifacts/blueprint-*.md`，2026-12-29）。
-> 下列是**本次重构处理的目标**；删除后本表逐条核销。
+> 下表是**处理结果**；拍 2 已落 commit `ccf8225`，拍 3 在 commit（分层重组）。拍 4＝文档重生、拍 5＝验收。
 
-- **A 死代码/空实现**：`trajectory/bound.ts` 5 个 `@deprecated` 空件；`host/storage-domain.ts`＋`index.ts` 开域块；
-  `kernel/injection-sites.ts`；`seams/guards.ts` 诊断残骸；`patches/web-fetch.ts`（自定退役条件已满足）；
+- **A 死代码/空实现 —— 已删（拍 2）**：`trajectory/bound.ts` 5 个 `@deprecated` 空件；`host/storage-domain.ts`＋
+  `index.ts` 开域块；`kernel/injection-sites.ts`；`seams/guards.ts` 诊断残骸；`patches/web-fetch.ts`；
   `tools/fs/index.ts` 死工具；`surface/text.ts` 4 个零调用导出；`gateway/dsh-auth*.ts` 残件；
   `email/bridge|route` 零调用导出；`relay/runtime.ts` 2 个零调用；`cro/*` 旧 json 回退与零调用导出；
   `wake/clock.ts` 6 个无人用的选项；`clock/registry` 终态字段。
-- **B 重复实现**：`kernel/ccc.ts` `WRITE_TOOLS` 与 guards 两份名单；`SKILL_NAME_KEYS` 两份；三份 `credentialValue`；
-  `relay` 两份 `atomicWrite/readJson`；`EmailImapLike` 两份；`read-async.ts` 归一与 `bind-file.ts` 重写；
-  `surface/http.ts` 同步/异步两份 `describeActiveTrajectories`；`relay` 两份 `cookieValue`；宿主事件 `callSites` 旧文件名；
-  `surface/usage.ts` 与 `msm-skill-notice` 的 `SKILL_NAME_KEYS`。
-- **C 兼容残留（逐条确认存量后删）**：`?workspaceId=`/`?workspace=` 旧客户端档（`surface/http.ts`）；
-  `role→trajectory` 别名；旧 IM/邮件/订阅回退；旧 `weixin` 配置段；`cro-rule` 旧名旧事件；
-  `TRAJECTORY-UID` 只读兼容（本 CCC 现存 1 份）。
-- **D 仓库杂物**：旧 `docs/`（~95 份，已按拍 4 重写并删除历史件）；旧 `CHANGELOG.md`/`CHANGELOG-archive.md`
-  （拍 4 重写）；本地生成物（`tsconfig.host-*.local.json`、`lib/`、`coverage/`——不进库，只本地清）。
-- **E 结构病灶**：五个巨石（`wake/scheduler.ts` 124.5 KB／`ontology/engine.ts` 123.4 KB／
-  `surface/http.ts` 82.3 KB／`client/.../WorkspaceBrowser.tsx` 74.2 KB／`index.ts` 52.3 KB）按责任拆文件；
-  域级反向依赖（`trajectory→surface/wake/seams`、`kernel→gateway/totp`、`sidecar→cro`）用注入解环。
-- **F 测试债**：以修复轮次堆叠的回归钉（5318 条）→ 收敛为不变量集＋变异靶；删「只测历史」的钉；
-  flaky 的 CRO 集成测试改可确定触发。
+- **B 重复实现 —— 已去重（拍 2）**：`WRITE_TOOLS` 与 guards 两份名单；`SKILL_NAME_KEYS` 两份；三份 `credentialValue`；
+  `relay` 两份 `atomicWrite/readJson`、`cookieValue`；`EmailImapLike` 两份；`read-async.ts` 归一与 `bind-file.ts`；
+  `surface/http.ts` 同步/异步两份 `describeActiveTrajectories`；宿主事件 `callSites` 旧文件名。
+- **C 兼容残留 —— 已删（拍 2）**：`?workspaceId=`/`?workspace=` 旧客户端档；`role→trajectory` 别名；旧 IM/邮件/订阅
+  回退；旧 `weixin` 配置段；`cro-rule` 旧名旧事件。**仍在的存量兼容（待 CCC 侧迁移，不删）**：
+  `TRAJECTORY-UID` 只读（本 CCC 存 1 份）、两条 CCC 轨迹 `trajectory.json` 仍列旧工具名
+  `cognitive_trajectory`（`LEGACY_TOOL_NAMES` 兼容保留）。
+- **D 仓库杂物 —— 拍 4 处理**：旧 `docs/`（~95 份）重写为五卷后删除历史件；`CHANGELOG.md`/`CHANGELOG-archive.md`
+  重写；`docs/_archive/` 删除；本地生成物（`tsconfig.host-*.local.json`、`lib/`、`coverage/`——不进库）。
+- **E 结构病灶 —— 已处理（拍 3）**：
+  - **五块巨石已拆**：`wake/scheduler.ts` 2296→482 行（新 `agent/target/types/wake-texts/carrier-workspace/
+    cro-phase/sidecar-phase/interrupted-net/quiet-rebuild`）｜`ontology/engine.ts` 123.4 KB→201 行 façade
+    （新 `state/types/turtle/axioms/validate/commands`）｜`surface/http.ts` 1642→70 行
+    （新 `shared-read`＋`routes/{status,file-upload,config,cccs,trajectories,subscriptions,weixin,email,session-cleanup}`）
+    ｜`WorkspaceBrowser.tsx` → 5 件（`+Header/Search/Grouped/Flat`）＋`Rows.tsx` → 5 件（`RowsProject/RowsSearchResult/RowsSession/row-text`）
+    ｜`index.ts` 692→364 行（schema 段原样搬 `config-schema.ts` 354 行）。
+  - **反向边已解**：`kernel→gateway/totp`（`base32Decode` 下沉 `kernel/base32.ts`）；`kernel→trajectory`（`ccc-roots`
+    角色读取改注入 `rolesOf`）；`sidecar→cro`（机器绑定 `trajectory/cro-host.ts`）；`trajectory→surface/seams/wake`
+    （`readDshVersion`→`host/dsh-version.ts`；`DEFAULT_FAKE_INITIAL_MESSAGES`→`trajectory/protocol-message.ts`；
+    `registerCognitiveTrajectorySkillSection`→`trajectory/skill-section.ts`；`usage`→`kernel/usage.ts`；
+    `wake/registry`→`trajectory/wake-registry.ts`；`resolveWakeTarget`→`trajectory/wake-target.ts`；
+    `createAndBindTarget`→`trajectory/carrier-create.ts`；`describeActiveTrajectories`→`trajectory/catalog.ts`；
+    `croRulePath/isCroEnabled`→`trajectory/policy/files.ts`；订阅投递改装配根注入 `sendToCognitiveTrajectory`）。
+  - **架构护栏测试**：`tests/architecture-boundaries.test.ts`（基座与轨迹域方向、文件级无环、装配根唯一、client 面）。
+  - **拆包决策（2026-12-30）**：**本轮不拆成独立 npm 包/子包**。理由：① owner 此前已裁「仍然只有一个 dsp 插件，
+    不想做第二个插件」（client 独立包 `@shgroup/dsh-serenity-ui-workspace` 跑通后被撤）；② 拆包收益在「外部复用」，
+    当前无外部消费方；③ 巨石与层间反向边的病根已由文件级拆分＋护栏解决；④ 拆包要动 tsdown 多入口、
+    `files` 白名单与 client 单 bundle 的 5 个内联白名单，风险高于收益。被否备选：`diagram/`、`host-contract`、
+    `browser/` 独立包（蓝图 §7 有拆法，留作将来有外部消费方时再评估）。
+- **F 测试债 —— 拍 2 已收敛**：以修复轮次堆叠的回归钉收敛为不变量集＋变异靶；删「只测历史」的钉；
+  新增判据均做变异检验（故意弄坏实现令其红再还原）。2026-12-30 全量：360 文件 / 5202 条。
 
 ## 8. 读法
 

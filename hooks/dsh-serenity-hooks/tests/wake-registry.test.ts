@@ -28,7 +28,7 @@ import {
   wakeRegistryPath,
   WAKE_CATCH_UP_MS,
   type WakeEntry,
-} from '../src/wake/registry.js'
+} from '../src/trajectory/wake-registry.js'
 import { buildWakeText, deliverWake, registerWakeScheduler, resolveWakeTarget, sendToCognitiveTrajectory, wakeSchedulerState, __resetWakeSchedulerStateForTest, __resetSafetyNetDedupeForTest } from '../src/wake/scheduler.js'
 import { listBoundSessionIds } from '../src/trajectory/bound.js'
 import { CRO_FILENAME, CRO_HOST_FILENAME } from '../src/cro/core.js'

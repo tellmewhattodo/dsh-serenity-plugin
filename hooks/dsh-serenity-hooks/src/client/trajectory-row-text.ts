@@ -4,7 +4,8 @@
  * 规则（⛔ 别在别处再推一遍）：
  *  1. 有在办唤醒 ⇒ 显示「下一次唤醒 <相对时刻>」（宿主没有这一格）；
  *  2. 否则，若宿主标题与名称/目录名/代号**真的不同** ⇒ 显示宿主标题；
- *  3. 否则不显示；另：`code !== name` 时编号单独占第二行前半段。
+ *  3. 否则不显示；另：`code !== name` 时给出编号（owner 2026-12-29 选 C 后它画在首行右
+ *     的档号章里，不再是第二行行首）。
  */
 import type { TrajectoryRowView } from './workspace/trajectory-catalog.js'
 
@@ -51,8 +52,8 @@ export function secondLineOf(
   return null
 }
 
-/** 第二行的编号段：name 与 code 相同时不重复画。 */
-export function codeOnSecondLine(t: Pick<TrajectoryRowView, 'code' | 'name'>): string | null {
+/** 档号章的编号：name 与 code 相同时不重复画。 */
+export function codeBadgeOf(t: Pick<TrajectoryRowView, 'code' | 'name'>): string | null {
   return t.code !== t.name ? t.code : null
 }
 
@@ -62,18 +63,19 @@ export interface TrajectorySubtitle {
 }
 
 /**
- * 一行轨迹行的第二行（编号段 + 文字段）；两段都没有 ⇒ `null`（整行退回单行高度）。
+ * 轨迹行的两段副信息（编号段 + 文字段）；两段都没有 ⇒ `null`（整行退回单行高度）。
+ * 编号段由行渲染在首行右的档号章，文字段渲染在第二行左；时间在第二行右。
  * @param t - 轨迹行身份。
  * @param sessionTitle - 宿主会话标题。
  * @param nowMs - 当前时刻。
- * @returns 第二行内容或 `null`。
+ * @returns 两段内容或 `null`。
  */
 export function trajectorySubtitleOf(
   t: Pick<TrajectoryRowView, 'code' | 'name' | 'dirName' | 'nextWakeAt'>,
   sessionTitle: string,
   nowMs: number,
 ): TrajectorySubtitle | null {
-  const code = codeOnSecondLine(t)
+  const code = codeBadgeOf(t)
   const text = secondLineOf(t, sessionTitle, nowMs)
   return code === null && text === null ? null : { code, text }
 }

@@ -26,8 +26,13 @@ import {
 } from '../src/client/workspace/trajectory-catalog.js'
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'workspace')
-const tsx = readFileSync(join(dir, 'rows', 'WorkspaceBrowser.tsx'), 'utf-8')
-const rows = readFileSync(join(dir, 'rows', 'Rows.tsx'), 'utf-8')
+const readRows = (...files: string[]): string =>
+  files.map(file => readFileSync(join(dir, 'rows', file), 'utf-8')).join('\n')
+const tsx = readRows(
+  'WorkspaceBrowser.tsx', 'WorkspaceBrowserHeader.tsx', 'WorkspaceBrowserSearch.tsx',
+  'WorkspaceBrowserGrouped.tsx', 'WorkspaceBrowserFlat.tsx',
+)
+const rows = readRows('Rows.tsx', 'RowsProject.tsx', 'RowsSearchResult.tsx', 'RowsSession.tsx', 'row-text.ts')
 const css = readFileSync(join(dir, 'rows', 'WorkspaceBrowser.module.css'), 'utf-8')
 const rowsCss = readFileSync(join(dir, 'rows', 'Rows.module.css'), 'utf-8')
 const locales = readFileSync(join(dir, 'locales.ts'), 'utf-8')

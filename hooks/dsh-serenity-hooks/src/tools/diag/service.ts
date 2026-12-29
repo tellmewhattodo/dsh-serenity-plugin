@@ -50,7 +50,7 @@
  * （诊断段不含 `message`，面板含；这是渲染差异，不是取数差异）。
  */
 
-import { WAKE_CATCH_UP_MS } from '../../wake/registry.js'
+import { WAKE_CATCH_UP_MS } from '../../trajectory/wake-registry.js'
 import { diagLive, type DiagLiveReport } from '../../trajectory/live.js'
 import { containerClocks, containerWakes, type ClockSnapshot } from '../../surface/observation.js'
 import { listCroCognitiveTrajectories } from '../../cro/core.js'

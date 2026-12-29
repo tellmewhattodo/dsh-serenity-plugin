@@ -186,7 +186,10 @@ describe('deriveFlat 轨迹行身份与轨迹级置顶', () => {
 describe('I1 / I3 / I7 形态判据（设计稿 §6）', () => {
   const read = (...parts: string[]): string =>
     readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', ...parts), 'utf-8')
-  const browserSrc = read('workspace', 'rows', 'WorkspaceBrowser.tsx')
+  const browserSrc = [
+    'WorkspaceBrowser.tsx', 'WorkspaceBrowserHeader.tsx', 'WorkspaceBrowserSearch.tsx',
+    'WorkspaceBrowserGrouped.tsx', 'WorkspaceBrowserFlat.tsx',
+  ].map(file => read('workspace', 'rows', file)).join('\n')
   const treeSrc = read('workspace', 'tree.ts')
   const stripComments = (s: string): string =>
     s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')

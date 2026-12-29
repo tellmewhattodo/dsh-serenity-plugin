@@ -161,9 +161,11 @@ describe('listCccs：withRoles 缺省不扫 AGENT_SESSIONS', () => {
     makeTrajectory(a, 'qa', 轨迹约束Json({ msms: ['x'] }))
 
     const spy = vi.spyOn(trajectoryConstraint, 'listTrajectoryConstraints')
-    const cccs = await listCccs(fakeCtx({ workspaces: [{ path: a }] }) as never)
+    const provider = vi.fn((root: string) => trajectoryConstraint.listTrajectoryConstraints(root).map((p) => p.code))
+    const cccs = await listCccs(fakeCtx({ workspaces: [{ path: a }] }) as never, { rolesOf: provider })
 
-    // 用桩断言「未发生 IO」的等价形式：轨迹约束 扫描器一次都没被调用
+    // 用桩断言「未发生 IO」的等价形式：注入的角色读取器一次都没被调用（扫描器自然也没被调用）
+    expect(provider).not.toHaveBeenCalled()
     expect(spy).not.toHaveBeenCalled()
     expect(cccs[0]!.roles).toEqual([])
   })
@@ -179,7 +181,11 @@ describe('listCccs：withRoles 缺省不扫 AGENT_SESSIONS', () => {
     // 🔴 同组顺带证明上面那条的桩**是活的**：同一个 spy 在 withRoles:true 下被调用了（2 个 CCC 各一次）
     //    —— 否则 "not.toHaveBeenCalled()" 可能只是因为桩压根没挂上（假绿）。
     const spy = vi.spyOn(trajectoryConstraint, 'listTrajectoryConstraints')
-    const cccs = await listCccs(fakeCtx({ workspaces: [{ path: a }, { path: b }] }) as never, { withRoles: true })
+    const provider = (root: string) => trajectoryConstraint.listTrajectoryConstraints(root).map((p) => p.code)
+    const cccs = await listCccs(fakeCtx({ workspaces: [{ path: a }, { path: b }] }) as never, {
+      withRoles: true,
+      rolesOf: provider,
+    })
     expect(cccs[0]!.roles).toEqual(['qa'])
     expect(cccs[1]!.roles).toEqual([])
     expect(spy).toHaveBeenCalledTimes(2)

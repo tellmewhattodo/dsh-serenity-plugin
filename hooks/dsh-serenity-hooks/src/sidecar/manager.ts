@@ -21,7 +21,7 @@ import { ACC_VERSION } from '../kernel/constants.js'
 import { resolveInside } from '../kernel/ccc.js'
 import { isoLocal } from '../kernel/time.js'
 import { sessionsRoot } from '../trajectory/core.js'
-import { resolveCroHostBinding } from '../cro/core.js'
+import { resolveCroHostBinding } from '../trajectory/cro-host.js'
 import {
   SIDECAR_FILENAME,
   SIDECAR_MAX_LINE_BYTES,

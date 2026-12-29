@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const httpSrc = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'surface', 'http.ts'),
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'surface', 'routes', 'trajectories.ts'),
   'utf-8',
 )
 

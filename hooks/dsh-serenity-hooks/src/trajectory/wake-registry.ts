@@ -1,5 +1,7 @@
 /**
  * wake/registry.ts — 认知轨迹唤醒注册表（D58，S142 2026-09-13）
+ * （2026-12-29 重构：从 wake/registry.ts 下沉至 trajectory/wake-registry.ts——trajectory 层需读注册表，
+ *   拆掉 trajectory→wake 反向边；内容未改。）
  *
  * 需求（用户原话）：一个 CCC 内允许多个认知轨迹任意形态并行；某个认知轨迹可以
  * **预定未来唤醒自己或别人**，本质上是一次「未来时刻 + 一条 message」的投递；「周期自唤醒」

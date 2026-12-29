@@ -53,7 +53,7 @@ import { sessionsRoot } from './core.js'
 import { hasTrajectoryPrompt } from './prompt.js'
 import { hostAgents, hostAgentDefaultModel } from '../host/access.js'
 import { waitAgentIdle } from './carrier.js'
-import { registerCognitiveTrajectorySkillSection } from '../seams/system-prompt.js'
+import { registerCognitiveTrajectorySkillSection } from './skill-section.js'
 import { toMessage, makeInjection, deliver } from '../kernel/injection.js'
 
 export type { TrajectoryConstraint }

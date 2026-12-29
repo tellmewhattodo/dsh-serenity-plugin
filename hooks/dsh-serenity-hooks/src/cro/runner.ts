@@ -39,9 +39,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CroRunResult } from './core.js'
+import { CRO_RULE_FILENAME } from '../trajectory/policy/files.js'
 
-/** 新形态判据文件名（唯一形态） */
-export const CRO_RULE_FILENAME = 'cro-rule.ts'
+export { CRO_RULE_FILENAME } from '../trajectory/policy/files.js'
 
 /** 旧形态文件名 —— 它现在只是"该改门"的信号，⛔ 不再被执行 */
 export const CRO_LEGACY_FILENAME = 'continuous-re-occurrence.ts'

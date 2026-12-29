@@ -348,16 +348,27 @@ export function registerTrajectorySubscriptions(ctx: unknown, deps: Subscription
 /**
  * 生产依赖：把注入面接到真实现。
  *
- * ⚠️ **动态 import**：本模块被 `index.ts` 静态引入，而 `deliver` 需要调度器
- * （`wake/scheduler.ts` 静态链很重）⇒ 放到调用时再取，避免装配期把整条调度器链路拖进来。
+ * ⚠️ **投递函数由装配根注入**（`index.ts` 传 `sendToCognitiveTrajectory`）：
+ * 本模块是 trajectory 域（L1），不得 import wake 域（架构护栏 `architecture-boundaries.test`）。
+ * 也顺带避免了装配期把整条调度器链路拖进来。
  *
  * 🔴 **根按会话解析**（不是装配期固定）：见 {@link SubscriptionDeps.rootForSession} 的理由。
  * 取 cwd 的方式与 `trajectory/live.ts` 同源（`ctx.sessions.list()` 的 `header.cwd`）
  * —— ⛔ 不另写一份"找会话 cwd"的逻辑（会漂）。
  *
  * @param ctx 插件上下文（投递与读会话都用它）
+ * @param send 即时投递实现（装配根注入 `sendToCognitiveTrajectory`）
  */
-export function defaultSubscriptionDeps(ctx: unknown): SubscriptionDeps {
+export function defaultSubscriptionDeps(
+  ctx: unknown,
+  send: (
+    ctx: unknown,
+    root: string,
+    target: string,
+    message: string,
+    sender: string,
+  ) => Promise<{ ok: boolean; detail: string }>,
+): SubscriptionDeps {
   /** 会话 id → cwd（取不到 ⇒ null）。每次现查，不缓存（缓存会引入"会话关了但缓存还在"）。 */
   const cwdOfSession = (sessionId: string): string | null => {
     try {
@@ -386,9 +397,8 @@ export function defaultSubscriptionDeps(ctx: unknown): SubscriptionDeps {
     readSubs: (root) => readTrajectorySubscriptions(root),
     dirForSession: (root, sessionId) => findTrajectoryHolding(`${root}/AGENT_SESSIONS`, sessionId),
     deliver: async (root, target, message) => {
-      const { sendToCognitiveTrajectory } = await import('../wake/scheduler.js')
       // 发起者标记为「订阅」而非某条轨迹：观察者据此能分辨"这是系统通知，不是某人找我"
-      const res = await sendToCognitiveTrajectory(ctx, root, target, message, 'trajectory-subscription')
+      const res = await send(ctx, root, target, message, 'trajectory-subscription')
       return { ok: res.ok, detail: res.detail }
     },
     iso: (ms) => localHuman(ms),

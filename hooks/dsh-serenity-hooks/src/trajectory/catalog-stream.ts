@@ -10,7 +10,7 @@
 import type { Context } from 'cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { cccRootForCwd } from '../kernel/ccc-roots.js'
-import { describeActiveTrajectories, type TrajectoryCatalogEntry } from '../surface/http.js'
+import { describeActiveTrajectories, type TrajectoryCatalogEntry } from './catalog.js'
 
 /** 巡检拍长：与旧的客户端轮询同频，只读盘不发网络。 */
 const TICK_MS = 30_000

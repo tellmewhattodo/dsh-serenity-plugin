@@ -11,6 +11,9 @@
  */
 
 import { createHmac, randomBytes } from 'node:crypto'
+import { B32_ALPHABET, base32Decode } from '../kernel/base32.js'
+
+export { base32Decode } from '../kernel/base32.js'
 
 /** 时步（秒）——RFC 6238 默认 30 */
 export const TOTP_STEP_SECONDS = 30
@@ -18,10 +21,6 @@ export const TOTP_STEP_SECONDS = 30
 const TOTP_WINDOW = 1
 /** 输出位数（标准 6 位） */
 const TOTP_DIGITS = 6
-
-// ── base32（RFC 4648，无填充）──
-
-const B32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
 /** 字节 → base32（无填充）。secret 显示/otpauth URI 用。 */
 export function base32Encode(bytes: Uint8Array): string {
@@ -38,26 +37,6 @@ export function base32Encode(bytes: Uint8Array): string {
   }
   if (bits > 0) out += B32_ALPHABET[(value << (5 - bits)) & 31]
   return out
-}
-
-/** base32（无填充，大小写不敏感）→ 字节；非法字符抛错。 */
-export function base32Decode(input: string): Uint8Array {
-  const clean = input.toUpperCase().replace(/[\s=]/g, '')
-  if (clean.length === 0) throw new Error('empty base32')
-  const out: number[] = []
-  let bits = 0
-  let value = 0
-  for (const ch of clean) {
-    const idx = B32_ALPHABET.indexOf(ch)
-    if (idx === -1) throw new Error(`invalid base32 char: ${ch}`)
-    value = (value << 5) | idx
-    bits += 5
-    if (bits >= 8) {
-      out.push((value >>> (bits - 8)) & 0xff)
-      bits -= 8
-    }
-  }
-  return Uint8Array.from(out)
 }
 
 // ── secret ──

@@ -145,7 +145,7 @@ import {
   addWake,
   listWakes,
   wakeRegistryPath,
-} from '../src/wake/registry.js'
+} from '../src/trajectory/wake-registry.js'
 import { __setSimpleSourceForTest, defaultSimpleSettings } from '../src/surface/settings.js'
 import { hostname } from 'node:os'
 import { CRO_HOST_FILENAME } from '../src/cro/core.js'

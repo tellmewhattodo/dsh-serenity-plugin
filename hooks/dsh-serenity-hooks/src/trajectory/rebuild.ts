@@ -56,7 +56,7 @@ import {
   parseTrajectoryCode,
   sessionEvents,
 } from './core.js'
-import { DEFAULT_FAKE_INITIAL_MESSAGES } from '../seams/bootstrap.js'
+import { DEFAULT_FAKE_INITIAL_MESSAGES } from './protocol-message.js'
 import { eventToken, HANDOVER_NOTE_HEADING } from './assistant.js'
 import { appendBound, readLastBound } from './bound.js'
 import { isoLocal } from '../kernel/time.js'

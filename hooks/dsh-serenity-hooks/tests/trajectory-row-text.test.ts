@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  codeOnSecondLine, relativeWakeOf, secondLineOf, trajectorySubtitleOf,
+  codeBadgeOf, relativeWakeOf, secondLineOf, trajectorySubtitleOf,
 } from '../src/client/trajectory-row-text.js'
 
 describe('secondLineOf —— 第二行该显示什么', () => {
@@ -61,7 +61,7 @@ describe('secondLineOf —— 第二行该显示什么', () => {
   })
 })
 
-describe('codeOnSecondLine / trajectorySubtitleOf —— 编号放第二行', () => {
+describe('codeBadgeOf / trajectorySubtitleOf —— 编号进档号章（首行右）', () => {
   const now = Date.parse('2026-12-13T20:00:00+08:00')
   const t = {
     code: 'platform-9231',
@@ -69,9 +69,9 @@ describe('codeOnSecondLine / trajectorySubtitleOf —— 编号放第二行', ()
     dirName: '2026-12-14--platform-9231',
   }
 
-  it('name != code ⇒ code 放第二行；name == code ⇒ 不重复画', () => {
-    expect(codeOnSecondLine({ ...t, name: '平台 9231 需求' })).toBe('platform-9231')
-    expect(codeOnSecondLine(t)).toBeNull()
+  it('name != code ⇒ 给出档号章编号；name == code ⇒ 不重复画', () => {
+    expect(codeBadgeOf({ ...t, name: '平台 9231 需求' })).toBe('platform-9231')
+    expect(codeBadgeOf(t)).toBeNull()
   })
 
   it('两段都没有 ⇒ 整行退回单行高度（null，⛔ 不是空对象）', () => {

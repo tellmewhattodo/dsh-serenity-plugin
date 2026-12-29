@@ -21,7 +21,7 @@ function stripComments(src: string): string {
 }
 
 const clientCode = stripComments(readFileSync(join(ROOT, '../src/client/ImBridgeEditor.tsx'), 'utf-8'))
-const httpCode = stripComments(readFileSync(join(ROOT, '../src/surface/http.ts'), 'utf-8'))
+const httpCode = stripComments(readFileSync(join(ROOT, '../src/surface/routes/weixin.ts'), 'utf-8'))
 const routeCode = stripComments(readFileSync(join(ROOT, '../src/im/route.ts'), 'utf-8'))
 
 describe('QQ 面板入口：在页面上能配 QQ 账号', () => {

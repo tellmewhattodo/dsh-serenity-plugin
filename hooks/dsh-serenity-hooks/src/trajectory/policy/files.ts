@@ -36,11 +36,14 @@
  *
  * ## 边界与铁律
  * 本模块**零本地依赖**（只用 `node:fs` / `node:path`）⇒ 谁 import 它都不会成环。
+ * （2026-12-29 重构补记：`croRulePath` / `isCroEnabled` 自 `cro/core.ts` 下沉至此，
+ *   拆掉 trajectory→cro 反向边；为此新增对 kernel/ccc 的 `resolveInside` 依赖，其余不变。）
  * 每个读取函数**永不抛**：文件不存在 / 坏 JSON ⇒ `null`，由调用方各自决定降级方式。
  */
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { resolveInside } from '../../kernel/ccc.js'
 
 /**
  * 收拢后的**新**文件名（owner 裁 Q2「短名」）。
@@ -105,4 +108,31 @@ export function readTrajectoryFile(
     return { file, data: null, error: '顶层不是对象' }
   }
   return { file, data: raw as Record<string, unknown>, error: null }
+}
+
+/** 新形态判据文件名（唯一形态；从 cro/runner.ts 下沉，原处 re-export 保持 import 路径） */
+export const CRO_RULE_FILENAME = 'cro-rule.ts'
+
+/**
+ * 判据文件路径：`<CCC 根>/AGENT_SESSIONS/<dirName>/cro-rule.ts`（唯一形态）。
+ *
+ * ⚠️ 路径逃逸校验（`resolveInside`）：`dirName` 来自配置/工具入参，
+ * 必须确保解析后仍在 CCC 根内。**抛错由调用方吞**。
+ */
+export function croRulePath(root: string, dirName: string): string {
+  return resolveInside(root, join('AGENT_SESSIONS', dirName, CRO_RULE_FILENAME))
+}
+
+/**
+ * CRO 是否启用（**判据 = 判据文件在不在**；无 enabled 字段、无注册表）。
+ *
+ * 🔴 2026-12-09 起只认 `cro-rule.ts`：旧名 `continuous-re-occurrence.ts` 不再启用任何东西，
+ * 它只是"该改门了"的信号（见 `evaluateCro` 的 legacy 分支）。
+ */
+export function isCroEnabled(root: string, dirName: string): boolean {
+  try {
+    return existsSync(croRulePath(root, dirName))
+  } catch {
+    return false // 路径逃逸 ⇒ 视为未启用（不抛）
+  }
 }

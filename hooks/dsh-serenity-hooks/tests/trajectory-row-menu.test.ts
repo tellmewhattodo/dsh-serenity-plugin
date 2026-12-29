@@ -103,10 +103,11 @@ describe('registerTrajectoryMenus —— 轨迹行右键菜单全是轨迹动作
 })
 
 describe('Rows.tsx 形态断言 —— 轨迹行切 target / 让位会话动作', () => {
-  const src = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'workspace', 'rows', 'Rows.tsx'),
-    'utf-8',
-  )
+  const src = ['Rows.tsx', 'RowsProject.tsx', 'RowsSearchResult.tsx', 'RowsSession.tsx', 'row-text.ts']
+    .map(file => readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'workspace', 'rows', file),
+      'utf-8',
+    )).join('\n')
 
   it('轨迹行菜单目标切到 trajectory 族，按钮与右键手势共用同一目标', () => {
     expect(src).toContain("kind: 'trajectory'")

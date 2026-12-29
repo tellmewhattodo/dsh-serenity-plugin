@@ -137,7 +137,7 @@ describe('订阅展示名：原始目录名不得直接上屏', () => {
 
   it('🔴 服务端与客户端用**同一条**规则，且面板真的用了它（参数对 ≠ 效果达成）', () => {
     const here = dirname(fileURLToPath(import.meta.url))
-    const httpCode = stripComments(readFileSync(join(here, '..', 'src', 'surface', 'http.ts'), 'utf8'))
+    const httpCode = stripComments(readFileSync(join(here, '..', 'src', 'surface', 'shared-read.ts'), 'utf8'))
     // ① 服务端导出展示名函数，且**复用**既有解析（⛔ 不另写一份剥日期逻辑 —— 会长出第二真相源）
     expect(httpCode, '服务端应有 trajectoryLabel').toContain('export function trajectoryLabel')
     expect(httpCode, '服务端应复用既有解析函数').toContain('parseTrajectoryCode')

@@ -115,6 +115,12 @@ export interface ListCccsOptions {
   defaultRoot?: string
   /** 是否实时扫各 CCC 的 轨迹约束轨迹（缺省 false）。 */
   withRoles?: boolean
+  /**
+   * 角色读取器（注入；kernel 不依赖 trajectory 域）。
+   * 只有 `withRoles: true` 才会被调用；缺省 ⇒ roles 恒为 []。
+   * 生产实现由 `surface/routes/cccs.ts` 传入（`listTrajectoryConstraints(root).map(p => p.code)`）。
+   */
+  rolesOf?: (root: string) => string[]
 }
 
 /** 起点路径集合会被逐条 `findSerenityRoot` 上溯并按根去重（保序） */
@@ -211,23 +217,13 @@ export async function listCccs(ctx: unknown, opts: ListCccsOptions = {}): Promis
   }
 
   // 角色**按需**读取：`withRoles` 缺省 false ⇒ 一次 `AGENT_SESSIONS/` 扫描都不做。
-  // ⚠️ 动态 import：`trajectory/policy/profile.ts` 不是静态依赖（本模块要能在没有 轨迹约束链的
-  // 场景里被静态引用——如唤醒调度器；只有真要角色时才加载）。
+  // 角色读取器由调用方注入（kernel 不得 import trajectory 域，2026-12-30 架构护栏）：
+  // 只有真要角色时才调用 `opts.rolesOf`。
   //
   // 🔴 2026-10-19（owner 重做令）：数据源从 `serenity.json` 的 `轨迹约束.roles` 改为
   // **扫轨迹目录找 `trajectory-constraint.json`**。`roles` 字段名保留（消费方形状不变），但内容 = **轨迹编码**
   // —— 那正是新模型里的"角色名"（身份 = 编码）。
-  let rolesOf: ((root: string) => string[]) | null = null
-  if (opts.withRoles === true) {
-    const { listTrajectoryConstraints } = await import('../trajectory/policy/profile.js')
-    rolesOf = (root: string) => {
-      try {
-        return listTrajectoryConstraints(root).map((p) => p.code)
-      } catch {
-        return [] // 读不到 = 这个 CCC 没有 轨迹约束（与"没配角色"同义）
-      }
-    }
-  }
+  const rolesOf = opts.withRoles === true && typeof opts.rolesOf === 'function' ? opts.rolesOf : null
 
   return c.roots.map((root) => ({
     root,

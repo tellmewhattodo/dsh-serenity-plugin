@@ -357,6 +357,31 @@
   margin-left: 0;
 }
 
+/* 轨迹行右列（owner 2026-12-29 选 C）：首行右＝档号章（高度同标题行 20px），
+   次行右＝时间（高度同副行 16px）。档号章不在 .rowResting 里 —— 它 hover 时
+   也要留在行上（它是可点的复制控件），只有时间那一行随 hover 让位给动作按钮。 */
+.trajResting {
+  flex: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: stretch;
+  justify-content: center;
+  gap: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.trajHead {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  gap: 6px;
+}
+
+.trajResting .rowResting {
+  height: 16px;
+}
+
 /* The unclipped hover state drops the ellipsis, which would otherwise cover
    the characters the marquee reached. Guarded because a touch tap
    latches `:hover` on the row after the title has already returned: an
@@ -610,6 +635,8 @@
 .sessionRow.trajectoryRow.selected .title,
 .sessionRow.trajectoryRow.selected .rowSubtitle,
 .sessionRow.trajectoryRow.selected .rowSubtitleCode,
+.sessionRow.trajectoryRow.selected .trajResting,
+.sessionRow.trajectoryRow.selected .trajHead,
 .sessionRow.trajectoryRow.selected .rowResting,
 .sessionRow.trajectoryRow.selected .time {
   color: var(--dsw-alias-bg-base);

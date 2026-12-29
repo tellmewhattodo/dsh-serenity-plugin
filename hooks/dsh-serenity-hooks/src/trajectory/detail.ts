@@ -18,8 +18,8 @@ import {
   type TrajectoryConstraint,
 } from './policy/profile.js'
 import { trajectoryPromptPath } from './prompt.js'
-import { listWakes } from '../wake/registry.js'
-import { resolveWakeTarget } from '../wake/scheduler.js'
+import { listWakes } from './wake-registry.js'
+import { resolveWakeTarget } from './wake-target.js'
 
 /** 面板一次最多返回的 PROMPT.md 字节数（超出截断并标记，防一条超大文件拖垮响应） */
 export const MAX_TRAJECTORY_PROMPT_BYTES = 256 * 1024
