@@ -1,7 +1,7 @@
 /**
  * resource-index.test.ts — serenity-skill **第二层披露树**的判据（设计 §6 J4/J5/J6 ＋ 裁决 Q6）
  *
- * 判据取自 `docs/serenity-skill-design.md`；每条都配**正控 ＋ 负控**（"检查没跑＝检查通过"是本仓
+ * 判据见 `docs/03-tools-and-commands.md`（第二层资源索引）；每条都配**正控 ＋ 负控**（"检查没跑＝检查通过"是本仓
  * 两天内撞见四次的族，故这里的否定性断言一律自带对照）。
  */
 

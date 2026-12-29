@@ -350,7 +350,7 @@ export function cognitiveTrajectoryCompactionReminderText(input: {
     + 'milestones with evidence pointers, current state, pending rulings. '
     + 'Keep the fixed sections in this order — 身份与边界 / 权威锚点 / 工作纪律 / 决策 / 日志 / 当前状态 / 待 owner 裁决 '
     + '— and rewrite everything inside them.'
-  // v1.34.1 护栏（规格 docs/cognitive-trajectory-skill-injection.md §4）：compaction 是**唯一会重写 SESSION.md** 的时刻，
+  // v1.34.1 护栏（规格 docs/04-lifecycle.md §4）：compaction 是**唯一会重写 SESSION.md** 的时刻，
   // 也正因此是 frontmatter（轨迹 skill 声明的唯一真相源）最可能被抹掉的时刻——在提醒里点名它。
   // 残余风险（记录在案）：护栏是**文案级**，不是机械强制；文案只此一处，两条提醒共用（防两处漂移）。
   const frontmatterGuard =

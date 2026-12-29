@@ -1,7 +1,7 @@
 /**
  * sidecar/manager.ts — Sidecar 常驻进程管理（ACC 侧，机械的）
  *
- * 判据（docs/sidecar-design.md §0/§2）：
+ * 判据（docs/04-lifecycle.md §0/§2）：
  *  · 文件在 = 启用（`<轨迹目录>/sidecar.ts`），不在 = 停；
  *  · 每目录至多一个常驻子进程；文件变了 = 重启；
  *  · 机器绑定沿用 `resolveCroHostBinding`（fail-closed）；不套 `croEnabled`；

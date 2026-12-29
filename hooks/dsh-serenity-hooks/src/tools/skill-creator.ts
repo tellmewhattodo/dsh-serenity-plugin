@@ -2,7 +2,7 @@
  * skill-creator.ts — serenity_bash 的 `skill` 命令：**增强型 skill（serenity-skill）的 creator**
  * （v1.158.0 起为原生命令；旧工具名 `serenity-skill-creator` 已不注册）
  *
- * 设计真相源：`docs/serenity-skill-design.md` §4.3（六个子命令）／§5（接口）／§6（判据 J9/J10）。
+ * 设计真相源：`docs/03-tools-and-commands.md` §4.3（六个子命令）／§5（接口）／§6（判据 J9/J10）。
  * 来源：owner 2026-10-11 令 —— 「扩展 skill 相关 tool，将**基于本体论建模的 skill 编写和优化方法**进行交代，
  * 其实也就是我们这种增强型 skill 的 creator」，且**点名**要一个专门的工具、**名字由他给**。
  *

@@ -2,7 +2,7 @@
  * im/ilink.ts — 微信个人号 iLink Bot API 客户端（F4c-3，v1.27.0 实验性）
  *
  * 纯 fetch 客户端（Node ≥ 18 原生 fetch + node:crypto），零第三方依赖——
- * 对齐 openclaw-weixin 插件 surface/http.ts 语义（协议全解见 docs/weixin-bot-api.md）。
+ * 对齐 openclaw-weixin 插件 surface/http.ts 语义（协议全解见 docs/03-tools-and-commands.md）。
  *
  * 定位：**Mech 传输层**——只做 HTTP 编解码与请求头，不含业务逻辑（路由/会话映射
  * 在 im/route.ts / im/bridge.ts）。所有函数可单测（fetch 注入 mock）。
@@ -237,7 +237,7 @@ export async function pollQRStatus(params: {
 
 // ── 消息收发 ──
 
-/** CDN 媒体元数据（下载侧；协议见 docs/weixin-bot-api.md §6） */
+/** CDN 媒体元数据（下载侧；协议见 docs/03-tools-and-commands.md §6） */
 interface CDNMedia {
   encrypt_query_param?: string
   aes_key?: string
@@ -382,7 +382,7 @@ function padTo16(n: number): number {
 /**
  * 发送文件：`getuploadurl` → CDN 上传（AES-128-ECB 加密体）→ `sendmessage`（FILE item）。
  *
- * 语义与 v1.30.9 的 CCC MSM 实现逐行一致（协议见 `docs/weixin-bot-api.md` §6）：
+ * 语义与 v1.30.9 的 CCC MSM 实现逐行一致（协议见 `docs/03-tools-and-commands.md` §6）：
  * `media.aes_key` = base64(hex(aesKey))；`filesize` = padded 长度；上传响应的
  * `x-encrypted-param` 头优先，缺失时回退响应体 JSON 的 `encrypted_query_param`。
  *
@@ -539,7 +539,7 @@ export async function sendTyping(params: {
 }
 
 // ── 媒体接收（CDN 下载 + AES-128-ECB 解密；v1.27.3 图片/文件）──
-// 协议（对齐参考实现 downloadAndDecryptMedia + docs/weixin-bot-api.md §6）：
+// 协议（对齐参考实现 downloadAndDecryptMedia + docs/03-tools-and-commands.md §6）：
 // 收消息 item_list 携带 image_item/file_item.media（CDNMedia）→ CDN GET
 // （full_url 或 /download?encrypted_query_param=）→ AES-128-ECB 解密。
 // 零鉴权头（encrypt_query_param 自带能力）；失败一律返回 null（不抛）。

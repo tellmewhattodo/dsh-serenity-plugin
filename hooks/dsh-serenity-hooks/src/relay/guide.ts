@@ -89,5 +89,5 @@ sidecar.ts 内：
   · 未绑定 peer 上行 ⇒ 落 unbound（不丢）；绑定出现后转入 inbox。
   · 坏 sha / 校验失败 ⇒ 422 CHECKSUM_MISMATCH，会话清理（可重新 start）。
   · 重复 item_id ⇒ duplicate:true，不重复写；下行 seq 单调、ack 只前进。
-  · 设计全文：插件仓 docs/relay-design.md（不在此重述）。
+  · 设计全文：插件仓 docs/03-tools-and-commands.md（不在此重述）。
 `

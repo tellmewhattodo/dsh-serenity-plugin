@@ -39,7 +39,7 @@
  * 解析出的 `Config.humanChannel` 经 `humanChannelSettingsFromConfig()` 归一后，随
  * `SerenitySimpleSettings.humanChannel` 一起出（⇒ 消费方仍只认 `readSimpleSettings()` 一个入口，
  * 且天然享受 `fiber.update()` 的**热生效**语义 —— 方案 Q8）。缺省 ／ 归一规则见该函数与
- * `defaultHumanChannelSettings`。设计全文 = 插件仓 `docs/human-channel-plan.md` §2。
+ * `defaultHumanChannelSettings`。设计全文 = 插件仓 `docs/04-lifecycle.md` §2。
  */
 
 import type { Context, Volatile } from 'cordis'
@@ -169,7 +169,7 @@ export function unwrapVolatile<T>(value: T | VolatileRef<unknown> | undefined): 
 
 // ── human-channel（人机信道）投影：机器级配置 → 运行时归一形态（P0-1）──────────────
 // 归属（D23）：**机制**（键名 ／ 缺省 ／ 归一规则）归 ACC；**纪律**（怎么填表 ／ 谁来维护）归 CCC。
-// 设计全文 = 插件仓 `docs/human-channel-plan.md`（§2 配置侧 ／ §11 定案 ／ §11.4 开工顺序 P0-1）。
+// 设计全文 = 插件仓 `docs/04-lifecycle.md`（§2 配置侧 ／ §11 定案 ／ §11.4 开工顺序 P0-1）。
 
 /** 机器级 `humanChannel` 片段（**结构性**声明，刻意不从 `index.ts` 引类型：本模块保持零宿主依赖） */
 export interface HumanChannelConfigFragment {

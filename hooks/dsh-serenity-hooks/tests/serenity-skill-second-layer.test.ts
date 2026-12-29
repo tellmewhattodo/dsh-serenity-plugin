@@ -5,7 +5,7 @@
  * 的 `provider.get()`）**彼此独立实现**，任何一条漏接线，"两层披露树"就只在部分路径上成立 ——
  * 而那种漏**不会有任何失败信号**。本件把三条通路各钉一次，并断言三处拿到的是**同一份**索引文本。
  *
- * 判据与理由：设计 `docs/serenity-skill-design.md` §4.2（六条硬性规则）／§6（J4、J7、J9）。
+ * 判据与理由：`docs/03-tools-and-commands.md`（技能命令与第二层资源索引）。
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'

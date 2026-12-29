@@ -193,7 +193,7 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     // ⚠️ 2026-09-19（§26 §0x-9 DeepSeek 多模态临时补丁）：新增
     //    `deepseek vision patch retry timer`（与 opencode 路由自动配置同款"命名空间竞态退避"）
     //    ⇒ 3 → 4。**这是有意的登记**（F-08 纪律：自起资源必须各带拆卸），不是悄悄复活旧机制。
-    // ⚠️ 2026-09-19（CRO，§7.8 `docs/cro-design.md`）：新增 `cro turn tracking`
+    // ⚠️ 2026-09-19（CRO，§7.8 `docs/04-lifecycle.md`）：新增 `cro turn tracking`
     //    ——「是否正在跑轮次」是**进程级内存表**，载体销毁必须清项（该模块的头号风险
     //    就是本容器栽过 5 次的"只增不清"）⇒ **必须在拆卸时清表**，故计入本清单。
     //    ⇒ 4 → 5。
@@ -204,9 +204,9 @@ describe('dsh-serenity-hooks: 插件契约（native cordis 规范）', () => {
     // ⚠️ 2026-11-01（v1.107.0，轨迹消息订阅）：新增 `trajectory subscriptions`
     //    ——它持有一张进程级内存表（会话 → 上一次观察到的 agent 状态，用于判 running→idle）
     //    ＋ 投递计数表 ⇒ **必须在拆卸时清**，否则同属"只增不清"病族。⇒ **5 → 6**。
-    // ⚠️ 2026-12-23（Sidecar，docs/sidecar-design.md）：新增 `Sidecar 常驻进程`
+    // ⚠️ 2026-12-23（Sidecar，docs/04-lifecycle.md）：新增 `Sidecar 常驻进程`
     //    —— 进程级 Map（dirName → 子进程），dispose 必须 kill 全部子进程并清表。⇒ **6 → 7**。
-    // ⚠️ 2026-12-27（Relay，docs/relay-design.md）：新增 `Relay 通道（监听 + 流式面）`
+    // ⚠️ 2026-12-27（Relay，docs/03-tools-and-commands.md）：新增 `Relay 通道（监听 + 流式面）`
     //    —— 自起 listener 与进程级 WS 会话表，dispose 必须关在途流并停监听。⇒ **7 → 8**。
     const labels = effect.mock.calls.map((c) => String(c[1]))
     expect(labels).toHaveLength(8)

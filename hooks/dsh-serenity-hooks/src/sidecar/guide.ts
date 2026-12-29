@@ -103,5 +103,5 @@ channel API：
 
   · 机制归 ACC，程序归 CCC（sidecar.ts 的内容是你的）。
   · 协议 v1：每行一个 JSON、未知 type / 未知字段忽略。
-  · 设计全文（含被否方案与验收判据）：插件仓 docs/sidecar-design.md。
+  · 设计全文（含被否方案与验收判据）：插件仓 docs/04-lifecycle.md。
 `

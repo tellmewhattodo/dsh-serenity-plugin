@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
  * ## 为什么需要它（R↓，本仓反复栽的同一形态）
  *
  * 本仓的**契约面文档**是靠代码注释点名来锚定的（"权威设计 = `docs/xxx.md`"、
- * "规格 `docs/cognitive-trajectory-skill-injection.md` §3"）。这条锚链**没有任何机械信号**：
+ * "规格 `docs/04-lifecycle.md` §3"）。这条锚链**没有任何机械信号**：
  * 注释不过 typecheck、不过测试、不进门禁 ⇒ 文档一改名/一删除，注释就**开始撒谎**，
  * 而**撒谎的注释比没有注释更坏**（下一个人会照着它去找，找不到也说不清是谁错了）。
  *
@@ -91,8 +91,8 @@ describe('文档引用门禁：被点名的 docs/*.md 必须存在', () => {
   })
 
   it('正控：抽取器能从真实注释行里取到引用（否则"零缺失"无意义）', () => {
-    const sample = ' * 权威设计 = `docs/cro-design.md`；规格见 docs/human-channel-plan.md §2。'
-    expect(extractDocRefs(sample).sort()).toEqual(['docs/cro-design.md', 'docs/human-channel-plan.md'])
+    const sample = ' * 权威设计 = `docs/04-lifecycle.md`；规格见 docs/04-lifecycle.md §2。'
+    expect(extractDocRefs(sample).sort()).toEqual(['docs/04-lifecycle.md', 'docs/04-lifecycle.md'])
   })
 
   it('🔴 负控：**非注释行**（字符串字面量 / 测试夹具路径）里的 docs 串不算引用', () => {

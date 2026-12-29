@@ -18,7 +18,7 @@ describe('relay guide 文案', () => {
       'channel.onStream',
       '可选处理',
       'at-least-once',
-      'docs/relay-design.md',
+      'docs/03-tools-and-commands.md',
       'CHECKSUM_MISMATCH',
       '4404',
     ]) {

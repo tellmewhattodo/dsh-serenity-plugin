@@ -98,7 +98,7 @@ type WakeSchedulerRuntime = ClockRuntime & { lastTickLog: string[] }
  *
  * 历史（勿误读）：v1.34 S-1 曾把两闸解耦（周期自唤醒 `autopilotWakeEnabled` / 本钟 `wakeSchedulerEnabled`），
  * 理由是"关 auto-trajectory 不得连带关一次性唤醒"；随 ACC 侧 autopilot 于 v1.35.0 整段退场，
- * 两闸只剩本钟一座 ⇒ 现已整座移除。详见 `docs/cognitive-trajectory-scheduling.md` §S-1 与 v1.44 CHANGELOG。
+ * 两闸只剩本钟一座 ⇒ 现已整座移除。详见 `docs/04-lifecycle.md` §S-1 与 v1.44 CHANGELOG。
  */
 
 /**
@@ -421,7 +421,7 @@ async function runWakeTick(ctx: unknown): Promise<string[]> {
     }
     // CRO 阶段（设计 §6.1：执行者 = 本调度器）：既有投递**之后**（见 `runCroPhase` 的排序理由）
     await runCroPhase(ctx, root, registry.entries, log, wakeSchedulerState())
-    // Sidecar 阶段（docs/sidecar-design.md）：常驻子进程的机械对账（启动 / 停止 / 变化重启）
+    // Sidecar 阶段（docs/04-lifecycle.md）：常驻子进程的机械对账（启动 / 停止 / 变化重启）
     await runSidecarPhase(ctx, root, log)
     // 🔴 A104-C′：容器级中断兜底（**在所有轨迹级唤起来源之后**跑）
     //    —— 这样"某条轨迹已经叫过并恢复了"的会话，在扫描时已带 `turn/start` ⇒ 天然不重复。

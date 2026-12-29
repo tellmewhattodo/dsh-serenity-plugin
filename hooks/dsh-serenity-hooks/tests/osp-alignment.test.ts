@@ -14,7 +14,7 @@
  *   3. Principles 块 — v1.19.8 合并原 osp Constraints 块（认知容器本体论 + MSM 原则 +
  *                  Operational boundaries；工具名平台真实名）→ osp 需同步合并
  *   4. Metaphor 块 — dsp 扩展（osp 无对应）：三层隐喻域（SHIP/VOYAGE/CREW）10 条，
- *                  提前至 ACC 后（世界模型前置）；M-1~M-4 结构约束见 docs/metaphor-domain.md
+ *                  提前至 ACC 后（世界模型前置）；M-1~M-4 结构约束见 docs/04-lifecycle.md
  *   5. EAP 块    — dsp 扩展（osp 无对应）
  *   6. Session 块 — 与 osp 逐字节一致（相同会话值时；DSH todowrite 无 priority 字段）
  *   7. SKILL 全文 — 原文直推（无包裹头），对齐 osp `output.system.push(state.skillContent)`

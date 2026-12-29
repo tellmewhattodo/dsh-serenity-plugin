@@ -423,7 +423,7 @@ describe('buildWakeText（投递正文：来源标记 + 时间 + 正文）', () 
  *
  * **钉住的不变量**：与 `send-later`（原 `wake-later`）**共用取用通路**（live 优先 → 冷载入），
  * 区别只在**时刻**（现在 vs 未来）与**回执**（有 vs 无）。
- * 设计稿 = `docs/cognitive-trajectory-send-message-design.md`（v0.2 定稿）。
+ * 设计稿 = `docs/04-lifecycle.md`（v0.2 定稿）。
  */
 describe('sendToCognitiveTrajectory（即时投递：与 wake 共用取用通路）', () => {
   it('live 命中 ⇒ followup 收到**即时消息**正文（不是唤醒正文）', async () => {

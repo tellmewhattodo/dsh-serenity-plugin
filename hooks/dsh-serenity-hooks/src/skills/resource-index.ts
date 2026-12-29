@@ -1,7 +1,7 @@
 /**
  * resource-index.ts — **两层披露树的第二层**：skill 参考件索引（纯逻辑，零 DSH 依赖）
  *
- * 设计真相源：`docs/serenity-skill-design.md` §4.2（六条硬性规则）＋ §5.1（目录布局）。
+ * 设计真相源：`docs/03-tools-and-commands.md` §4.2（六条硬性规则）＋ §5.1（目录布局）。
  * 一句话：**把 skill 的参考件"有什么"告诉模型，但不把"是什么"塞进去** ——
  * 正文留给第三层（模型按需 `read`）。
  *

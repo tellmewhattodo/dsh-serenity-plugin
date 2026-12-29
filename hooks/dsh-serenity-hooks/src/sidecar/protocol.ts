@@ -1,7 +1,7 @@
 /**
  * sidecar/protocol.ts — Sidecar 双向信道协议（stdin/stdout NDJSON，v1）
  *
- * 机械协议：只做帧的解析与校验，⛔ 不做任何判定（见 docs/sidecar-design.md §0）。
+ * 机械协议：只做帧的解析与校验，⛔ 不做任何判定（见 docs/04-lifecycle.md §0）。
  * 边界：每行一个 JSON 对象、单行 ≤ 64 KiB；未知 type 忽略（向前兼容）；坏行 → 结构化错误。
  */
 

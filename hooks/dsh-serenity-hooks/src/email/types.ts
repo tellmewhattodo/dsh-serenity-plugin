@@ -1,7 +1,7 @@
 /**
  * email/types.ts — email-bridge 的共享类型（ACC 全局配置 / CCC 路由 / 协议层）。
  *
- * 配置形状与设计稿 `docs/email-bridge-design.md` §4 逐字对应；所有跨模块的形状只在这里定义一次，
+ * 配置形状与设计稿 `docs/03-tools-and-commands.md` §4 逐字对应；所有跨模块的形状只在这里定义一次，
  * 避免 index.ts 的 schemastery、surface/settings.ts 的归一、以及协议层各写一份。
  */
 

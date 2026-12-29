@@ -490,7 +490,7 @@ export function eapBlock(): string {
  * 隐喻是记忆钩子——形象唤起约束，前述块保持规则精确。每条隐喻 = 一个不可违背的
  * 物理事实 + 行为判据（verdict）。全英文（与 CCE/Constraints 一致）；独立块可
  * 回退；无 osp 对应（dsp 扩展，不进对齐断言参照）。
- * 结构约束（docs/metaphor-domain.md M-1~M-4）：三层骨架不变 + 每条映射约束不变。
+ * 结构约束（docs/04-lifecycle.md M-1~M-4）：三层骨架不变 + 每条映射约束不变。
  */
 export function metaphorBlock(): string {
   return [

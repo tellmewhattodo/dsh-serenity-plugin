@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { REQUIRED_CORDIS_RANGE } from '../src/host/contract.js'
 
 /**
- * compliance.test.ts — DSH plugin 开发标准合规门禁（docs/plugin-development-standard.md）
+ * compliance.test.ts — DSH plugin 开发标准合规门禁（docs/05-operations.md）
  *
  * 机械验证 B/E/F 关键项：
  *   B1  package.json 声明 dsh.bundle.patch

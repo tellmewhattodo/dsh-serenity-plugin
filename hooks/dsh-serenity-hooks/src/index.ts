@@ -143,7 +143,7 @@ export function apply(ctx: Context, config: Config): void {
   registerBoundSessionNoCompaction(ctx)
   if (config.api) {
     // 侧边栏轨迹清单的推送面（typert remote stream `serenityTrajectory/catalog`）：
-    // 写动作落盘后经 notifyCatalog 唤醒流立刻重算（见 docs/sidebar-trajectory-stream-design.md）。
+    // 写动作落盘后经 notifyCatalog 唤醒流立刻重算（见 docs/01-architecture.md）。
     const trajectoryCatalog = new SerenityTrajectoryCatalog(ctx)
     registerStatusApi(ctx, {
       configPaths: config.serenityConfigPaths,
@@ -253,7 +253,7 @@ export function apply(ctx: Context, config: Config): void {
   // 整段退场（所有者裁决 (a)）——ACC 不再提供周期自唤醒：机制/时钟/`container_admin autopilot`
   // 域/面板区块全部删除。CCC 侧的自主巡航改走 `msm autopilot-round`（S151 自管理链，
   // 真相源 = S151 SESSION.md §1/§1b/§1c）。此处**不得**再注册任何周期时钟。
-  // CRO（Continuous Re-Occurrence，S142 §7.8 / `docs/cro-design.md`；owner 2026-09-19
+  // CRO（Continuous Re-Occurrence，S142 §7.8 / `docs/04-lifecycle.md`；owner 2026-09-19
   // 令「在 dsp 做一版实现」）：让一条轨迹**自带一段程序**，由调度器每 tick 跑它、由其判定
   // 该不该唤起。归属 = **机制属 ACC / 程序属 CCC**；运行契约 = **只 spawn，从不 import**
   // （设计 §2.3 B 案：进程边界同时挡掉"ACC 依赖 CCC 源码路径"与"用户程序语法错放倒 ACC"）。
@@ -267,9 +267,9 @@ export function apply(ctx: Context, config: Config): void {
   // 永不因闸跳过；tick 内**另一层**总闸是 CRO 阶段的 `croEnabled`（只停 CRO，**不影响**本注册表
   // 投递）。这是 ACC 唯一的轨迹调度机制。
   registerWakeScheduler(ctx)
-  // Sidecar 常驻子进程（docs/sidecar-design.md）：插件的装卸点统一收口 —— dispose 时全部 kill
+  // Sidecar 常驻子进程（docs/04-lifecycle.md）：插件的装卸点统一收口 —— dispose 时全部 kill
   registerDisposer(ctx, 'Sidecar 常驻进程', () => disposeSidecars())
-  // Sidecar 流式文本增量（docs/sidecar-design.md §7）：监听宿主 agent/assistant-stream，
+  // Sidecar 流式文本增量（docs/04-lifecycle.md §7）：监听宿主 agent/assistant-stream，
   // 只转发给已订阅（channel.onDelta）且在跑的 Sidecar；未订阅零新增帧。
   registerSidecarStream(ctx)
   // 🆕 v1.107.0 轨迹消息订阅（owner 2026-11-01 令）：观察者盯一组轨迹，

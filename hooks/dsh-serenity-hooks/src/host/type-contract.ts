@@ -90,7 +90,7 @@ type _SessionsGet = Expect<Extends<Ret<HostContext['sessions']['get']>, unknown>
 //    会话创建整体上移到 **`ctx.agents`**（`AgentRegistry.create` / `createFromData`）。
 //    ⇒ 本仓**零调用**（`grep -r 'sessions\.create' src/` 无命中）⇒ **删掉这条断言，不补替代**：
 //    为"我不用的能力"保留断言，等于替宿主守一份与我无关的契约，且升级时白红一次。
-//    📌 **知识留在原地**：这条演变已记在这里 ＋ `docs/dsh-0.3.0-adaptation-plan.md` §5.6。
+//    📌 **知识留在原地**：这条演变已记在这里 ＋ `docs/02-host.md` §5.6。
 //    将来谁要造会话 ⇒ 走 `ctx.agents`，⛔ 不要再找 `ctx.sessions.create`。
 
 /** CCC 自动发现回落（`surface/debug.ts:103`；v1.31.6 C4 现场：list 形状在 0.1.5 变了） */

@@ -1,7 +1,7 @@
 /**
  * trajectory/catalog-stream.ts — 侧边栏轨迹清单的 typert remote stream（namespace `serenityTrajectory`）
  *
- * 帧模型（设计稿 docs/sidebar-trajectory-stream-design.md §3.2）：
+ * 帧模型（设计稿 docs/01-architecture.md §3.2）：
  *   baseline（每工作区一条）→ ready → 之后只在清单变了时发 update（整份替换，不发 diff）。
  * 触发源两处：`notify()`（写动作落盘后）与 30 秒本地巡检（管不经过我们的变化：唤醒/年龄/别的轨迹建目录）。
  * 帧载荷直接复用服务端单构造点 `describeActiveTrajectories`（surface/http.ts）。

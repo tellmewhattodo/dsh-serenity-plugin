@@ -10,7 +10,7 @@
 ## 1. 一个工具、一个入口
 
 ACC 对模型只暴露 **1 个注册工具 `serenity_bash`**（`REGISTERED_TOOLS`）——它既是 shell 风格的
-文件/搜索工具，也是 ACC 全部能力的原生命令入口（39 条命令，见 03 卷）。ACC 没有第二个工具；
+文件/搜索工具，也是 ACC 全部能力的原生命令入口（37 条命令，以 `tools/serenity-bash/registry.ts` 为准，见 03 卷）。ACC 没有第二个工具；
 「工具」只是这份工具清单的表达，不是分散注册的插件。
 
 插件装配唯一入口：`src/index.ts` 的 `apply(ctx, config)`（31 个文件里唯一的装配根）。

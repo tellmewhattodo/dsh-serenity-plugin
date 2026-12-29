@@ -28,7 +28,7 @@ export const SIDECAR_CAPABILITY: SerenityCapability = {
   doc: {
     details:
       'Mechanical sidecar attached to THIS trajectory: a resident child process that talks both ways with the trajectory '
-      + 'over stdin/stdout NDJSON (no port, no token, no LLM, no decisions — see docs/sidecar-design.md). '
+      + 'over stdin/stdout NDJSON (no port, no token, no LLM, no decisions — see docs/04-lifecycle.md). '
       + 'Opt-in: `' + SIDECAR_FILENAME + '` in the trajectory directory enables it; the machine binding '
       + '(`cro.host` in trajectory.json or the cro-host-binding file) must allow this host. '
       + '`sidecar status` reports file/host/running/pid/restarts/lastError; '

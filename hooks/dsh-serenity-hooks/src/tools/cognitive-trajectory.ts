@@ -8,7 +8,7 @@
  * 🔴 2026-09-16（所有者裁决）：**第 7 个动作 `send-message`（即时投递）**
  *    ——与 `wake-later` 共用取用通路，差别只在**时刻**（现在 vs 未来）与**回执**（有 vs 无）；
  *    实现落在 `wake/scheduler.ts` 的 `sendToTrajectory()`（"怎么把一句话送到一条轨迹"是调度器的知识）。
- *    设计稿 = `docs/cognitive-trajectory-send-message-design.md`（v0.2 定稿）。
+ *    设计稿 = `docs/04-lifecycle.md`（v0.2 定稿）。
  * 🔴 2026-09-17（所有者裁决 · **命名 A 案**）：**两个投递动作更名** —— `wake-later` → **`send-later`**、
  *    `send-message` → **`send-now`**。判据（R↓）：两者本是**同一条投递通路**（同取用机制 / 同载荷 /
  *    同落点语义），只差**时刻**；而「唤醒（冷载入）」是**两条路径共有**的属性，不配做区分
@@ -27,7 +27,7 @@
  *     归档能力由 `container_fs mv → _archived/` 承担
  *   · `hook-develop-guide` → **淘汰**（v1.34.1：SEP 整体废除——「能落 harness 已有原语，
  *     就不要自造协议 + 脚本管道」；轨迹挂哪些 skill 改由 SESSION.md frontmatter 声明 +
- *     `systemPrompt.section` 注入，见 `docs/cognitive-trajectory-skill-injection.md`）
+ *     `systemPrompt.section` 注入，见 `docs/04-lifecycle.md`）
  *   · autopilot 面（all/init/random/diag/doc/check/status/guide）→ `container_admin` 的 autopilot 域
  *   · `wake-add`/`wake-list`/`wake-rm` → **`wake-later`**（v1.33 收敛；**2026-09-17 更名 `send-later`**）
  *   · 2026-09-20（CRO 落地）：新增 **`cro-guide`** —— CRO 编写指南的出口（纯读）。
@@ -351,7 +351,7 @@ function currentBoundDirName(exec: { agent?: { session?: unknown } }, scope: str
 // ── v1.34.1：SEP（Session Extension Protocol）整体废除 ──
 // 原「CCC 注册 session-tool MSM → ACC 在生命周期点 spawn 它」的协议 + 脚本管道已删除
 // （所有者裁决「能落 harness 已有原语，就不要自造协议 + 脚本管道」）。扩展面改为：
-//   · 轨迹挂哪些 skill → SESSION.md frontmatter 声明 + systemPrompt.section（docs/cognitive-trajectory-skill-injection.md）
+//   · 轨迹挂哪些 skill → SESSION.md frontmatter 声明 + systemPrompt.section（docs/04-lifecycle.md）
 //   · 其余扩展 → harness 已有原语（工具/section/配置），不再经 ACC 的钩子通道。
 
 /** `trajectory` 命名的参数（规划器按命令行语法归一后的键；缺省/互斥等校验在各分支与 core 里） */
@@ -675,7 +675,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
             const read = session ? mod.readTokenTotals(ctx, session) : null
             totals = read ? mod.cumulativeTokens(read) : null
             if (totals !== null && totals >= mod.RECONSTRUCT_TOKEN_THRESHOLD) {
-              // owner 2026-12-23：1000m 交接遇未完成 subagent 不硬性重建（docs/reconstruct-subagent-guard-design.md）
+              // owner 2026-12-23：1000m 交接遇未完成 subagent 不硬性重建（docs/04-lifecycle.md）
               subagentGuard = await hasRunningSubagentDescendants(ctx, dshSessionId)
               if (subagentGuard.state === 'none') {
                 const rerouted = mod.queueReconstruct(ctx, {

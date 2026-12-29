@@ -1,5 +1,5 @@
 /**
- * sidecar/stream.ts — 把模型回复的 assistant 文本增量转给已订阅的 Sidecar（docs/sidecar-design.md）
+ * sidecar/stream.ts — 把模型回复的 assistant 文本增量转给已订阅的 Sidecar（docs/04-lifecycle.md）
  *
  * 监听宿主 `agent/assistant-stream`（按 agent 作用域）：start / chunk / end。
  * 每个 attempt 一组 delta 帧 {id, delta, done, finish}；只转发 text-delta（不转 reasoning / tool-call 参数）。

@@ -1,7 +1,7 @@
 /**
  * failure-policy.test.ts — 失败策略门禁（S142 review F-07）
  *
- * 规则（与 `docs/failure-policy.md` 一致）：**空的 catch 必须点名它吞掉了什么**。
+ * 规则（与 `docs/01-architecture.md` 一致）：**空的 catch 必须点名它吞掉了什么**。
  * 审计 133+ 处 catch 的实证结论：静默 catch 本身不是 bug，**未命名的静默 catch 才是**
  * ——读代码的人无法判断那是"有意降级"还是"忘了处理"。
  *
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const HOOKS_DIR = resolve(HERE, '..')
 const SRC_DIR = join(HOOKS_DIR, 'src')
-const POLICY_DOC = resolve(HOOKS_DIR, '..', '..', 'docs', 'failure-policy.md')
+const POLICY_DOC = resolve(HOOKS_DIR, '..', '..', 'docs', '01-architecture.md')
 
 function collectTs(dir: string, base = dir): string[] {
   const out: string[] = []
@@ -108,8 +108,9 @@ function findUnnamedCatches(file: string, raw: string): Offence[] {
 }
 
 describe('失败策略门禁（F-07）：空 catch 必须点名吞掉了什么', () => {
-  it('策略文档存在（策略与门禁同源）', () => {
+  it('策略文档存在且载有不变量 I6（策略与门禁同源）', () => {
     expect(existsSync(POLICY_DOC)).toBe(true)
+    expect(readFileSync(POLICY_DOC, 'utf-8')).toContain('失败必须可执行')
   })
 
   it('扫描器自证：未命名空 catch 被抓、带注释的放行（防空跑）', () => {

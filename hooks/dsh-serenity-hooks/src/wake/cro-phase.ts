@@ -22,7 +22,7 @@ import { buildCroWakeText, buildCroNoticeText } from './wake-texts.js'
 import type { WakeDeliveryResult, WakeSchedulerTickInfo } from './types.js'
 import type { WakeEntry } from '../trajectory/wake-registry.js'
 
-// ── CRO（Continuous Re-Occurrence · 持续再发生；设计 `docs/cro-design.md`，S142 §7.8）──
+// ── CRO（Continuous Re-Occurrence · 持续再发生；设计 `docs/04-lifecycle.md`，S142 §7.8）──
 //
 // 归属（所有者 2026-09-19 定）：**机制属 ACC，程序属 CCC**。本文件持有"调度"那一面：
 // 每 tick 对**每条启用了 CRO 的轨迹**跑它自带的 `cro-rule.ts`（旧名 continuous-re-occurrence.ts

@@ -110,7 +110,6 @@ msm("bench-docker", ["secretcheck", "mb1"])                     # 7. 凭据纪�
 | 🆕 `profile-patch.yml` | **把容器的默认模型指向"我们真有凭据的那个"**（键 A 路由 `minimax-bench` ＋ 键 B `agent-default-model`）—— 没有它，每条真实轮次都以 `MISSING_CREDENTIAL` 结束。**刻意不含任何密钥** |
 | `verify.sh` | **运行态验收**（容器内跑，只读）：**V0~V9 共 19 条判据** → 表格 ＋ `verify.json` |
 | `v8-client-check.mjs` | **V8 探针**：设置面板的**客户端交付层**证据（bundle 交付 ＋ 槽位注册在场） |
-| `../docs/host-adaptation-bench-design.md` | 设计背景、**静态检查清单 A~C（含 C6）** 与本台的边界（诚实声明） |
 
 ## 5b. 驱动面（MSM `bench-docker`）速查
 

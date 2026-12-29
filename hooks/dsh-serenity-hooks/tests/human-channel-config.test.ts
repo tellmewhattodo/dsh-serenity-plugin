@@ -1,7 +1,7 @@
 /**
  * human-channel-config.test.ts — 机器级 `humanChannel`：schema ＋ 投影（P0-1）
  *
- * 权威规格 = 插件仓 `docs/human-channel-plan.md`（§2.2 配置拟稿 ／ §2.4 迁移 ／ §11 定案 ／
+ * 权威规格 = 插件仓 `docs/04-lifecycle.md`（§2.2 配置拟稿 ／ §2.4 迁移 ／ §11 定案 ／
  * §11.4 开工顺序 **P0-1**）。本件覆盖 P0-1 的三条单测口径：**缺省 ／ 优先级 ／ 旧键忽略（含正控）**。
  *
  * ## 本件钉住的三件事

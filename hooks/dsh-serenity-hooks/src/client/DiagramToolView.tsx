@@ -33,7 +33,7 @@
  *    （它把解包的真宿主挂进 paths 重编 client 半）—— 这正是 owner 2026-09-29 要的那条
  *    「DSH 升级必查该依赖」里**可机械化的那一半**。另一半（**语义面**：那个槽的声明者是谁、
  *    我们要用的 key 有没有被占、`loadImage` 的行为是否仍如文档）**类型抓不住** ⇒
- *    按 `docs/dsp-top-level-constraints.md` **§2.5.1** 在升级时人工逐条对。
+ *    按 `docs/01-architecture.md` **§2.5.1** 在升级时人工逐条对。
  *
  * 其余用到的类型：`ToolResultNode` ／ `MessageImageLoader` 取自
  * `@deepseek-ai/dsh-client-ui-conversation/client` —— 那是它们的**真实定义处**（`ui-chat` 只再导出）；

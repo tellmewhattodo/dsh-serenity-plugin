@@ -15,7 +15,7 @@ import {
 import { recordSkillInjections } from '../kernel/usage.js'
 
 /**
- * 轨迹 skill 注入 section（规格 `docs/cognitive-trajectory-skill-injection.md` §3，v1.34.1）。
+ * 轨迹 skill 注入 section（规格 `docs/04-lifecycle.md` §3，v1.34.1）。
  *
  * **声明来源（两条，并集）**：
  *   · **CCC 级**（v1.44.0，owner 令）= `.opencode/serenity.json` 的 `cognitiveTrajectory.skills`

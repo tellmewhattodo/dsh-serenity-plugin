@@ -1,6 +1,6 @@
 /**
  * serenity-bash.test.ts — serenity_bash v1（有限 bash 替身）的解析/翻译/执行/守卫/渲染。
- * 判据来源：docs/serenity-bash-design.md ＋ 2026-12-16 owner 令「出入尽量和原本 bash tool 一致」。
+ * 判据来源：docs/03-tools-and-commands.md ＋ 2026-12-16 owner 令「出入尽量和原本 bash tool 一致」。
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'

@@ -1,5 +1,5 @@
 /**
- * trajectory-skills.test.ts — 轨迹 skill 声明与注入（规格 docs/cognitive-trajectory-skill-injection.md §6 九条）
+ * trajectory-skills.test.ts — 轨迹 skill 声明与注入（规格 docs/04-lifecycle.md §6 九条）
  *
  * 覆盖：解析 5 例 / 注入 3 例 / 缺 skill 提示 / 长度截断 / 🔒 路径穿越（断言 fs 未被以其名访问）/
  * 绑定来源（readLastBound 为 null、mdPath 不存在）/ 回归钉（SEP 符号在 src/** 命中 0）/

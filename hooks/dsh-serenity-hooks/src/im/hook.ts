@@ -4,7 +4,7 @@
  * 需求：微信桥发生的所有消息记录，支持 hook——允许 CCC 通过自行编写 hook
  * 脚本进行**持久性保存**（存哪/存成什么/是否入库，全归 CCC 决定——ACC 不绑定存储）。
  *
- * 设计（docs/weixin-message-hook-design.md v0.1，三项拍板 H1~H6）：
+ * 设计（docs/03-tools-and-commands.md v0.1，三项拍板 H1~H6）：
  * - **双向触发**（H1）：incoming（用户→bot，媒体落盘后）+ outgoing（bot→用户，发送成功后）
  * - **脚本 + stdin JSON**（H2）：serenity.json weixin.hook = CCC 根相对脚本路径；
  *   每次消息事件 spawn 一次，事件 JSON 单行经 stdin 传入（bun 优先 / node 兜底，biasProvider 先例）

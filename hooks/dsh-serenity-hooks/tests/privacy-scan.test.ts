@@ -18,7 +18,7 @@ import { globSync } from 'node:fs'
  * 而 dsp 是**公开发布**的（npm 201 版 ＋ GitHub public）。⇒ **这里有外部读者。**
  *
  * ⇒ 靠"以后注意"是**策略**（可被绕过、会漂）；把否定判据**钉进门禁**才是**结构**。
- *    （判据来源：`docs/sensitive-data-protection-research.md` §2.2 —— wardn 的
+ *    （判据来源：`docs/05-operations.md` §2.2 —— wardn 的
  *     "policy vs structural guarantee" 之分。）
  *
  * ## 扫什么（两类，语义不同 —— 别混）
@@ -278,10 +278,7 @@ describe('🔒 隐私否决判据：仓库其他公开面（B 面 —— GitHub 
       'README.md',
       'README.en.md',
       'CHANGELOG.md',
-      // 🔴 2026-11-05 CHANGELOG 超级重写时新增：历史条目逐字搬进 `CHANGELOG-archive.md`。
-      // 它**不在 `files[]` 内**（不进 npm 包），但**在 GitHub 公开可读** ⇒ 与 `CHANGELOG.md` 同属 B 面。
-      // ⛔ 不列进来就会留下一个「我扫了 CHANGELOG.md」却漏掉它 1.1 MB 孪生体的**未声明缺口**（D259）。
-      'CHANGELOG-archive.md',
+      // 2026-12-30 重构重写 CHANGELOG：`CHANGELOG-archive.md` 已删除（历史从 git 历史查）⇒ 不再列扫描域。
     ]
       .filter((f) => f !== SELF)
       .filter((f) => {

@@ -16,7 +16,7 @@
 #   → entrypoint 在起宿主**之前** `cp` 到 `/root/.dsh/profiles/web/cordis.patch.yml`。
 #   ⚠️ patch 语义 = **按 id 定位整体替换**该条目 config（**不深合并**）⇒ 每个条目要写全它的字段。
 #
-# 两个条目（第 ⑥ 项改动点的「键 A / 键 B」，见 docs/dsp-module-map.md §2.9）：
+# 两个条目（「键 A / 键 B」）：
 #   键 A = `llm-pi-ai` 的 `config.providers.<route>`：目录外路由必须给 `api` + `baseURL` + **非空 models**。
 #   键 B = `agent-default-model` 的 `config.provider` / `config.model`：宿主只吃这个做每轮默认。
 - id: llm-pi-ai

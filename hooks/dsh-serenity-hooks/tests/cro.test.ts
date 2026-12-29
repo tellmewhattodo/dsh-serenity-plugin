@@ -1,7 +1,7 @@
 /**
  * cro.test.ts — CRO（Continuous Re-Occurrence）机制层（S142 §7.8，2026-09-19）
  *
- * 覆盖（设计档 `docs/cro-design.md`）：
+ * 覆盖（设计档 `docs/04-lifecycle.md`）：
  *  - §2 位置与形态：路径约定 / 路径逃逸阻断 / "文件在即启用"
  *  - §3 输入快照：装配（纯函数）+ 展示码派生（**不解析格式**，取不到不拒服务）
  *  - §4 输出：**全部边界**（空 / 非 JSON / 数组 / 缺 prompt / 非布尔 wake / reason）

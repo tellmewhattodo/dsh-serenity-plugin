@@ -73,14 +73,14 @@ import { readBindDeclarationAsync, readTrajectoryFileAsync } from './read-async.
  * wake-add/list/rm 收敛为 wake-later（**2026-09-17 更名 `send-later`**）。
  * 2026-09-16（所有者裁决）：新增 **send-message**（**2026-09-17 更名 `send-now`**）—— 即时投递
  *   （与 wake-later 共用取用通路，差别只在时刻"现在 vs 未来"与回执"有 vs 无"）。
- *   设计稿 docs/cognitive-trajectory-send-message-design.md。
+ *   设计稿 docs/04-lifecycle.md。
  * 2026-09-17（所有者裁决 · 命名 A 案）：**两个投递动作更名** —— `wake-later` → **`send-later`**、
  *   `send-message` → **`send-now`**。判据（R↓）：两者是**同一条投递通路**（同取用机制 / 同载荷 /
  *   同落点语义），只差**时刻**；而「唤醒（冷载入）」是**两条路径共有**的属性，不配做区分
  *   ⇒ 族名取共享词干 **`send-`**、轴取 **`-now` / `-later`**（同构）。**硬切无别名**；
  *   机制层词汇（`wake-registry.json` / `w-*` id / `WakeEntry` / 调度器名）**一律不动**（分层命名）。
  * 2026-09-20（CRO 落地，owner 令「搞定了发一版」）：新增 **`cro-guide`** —— CRO
- *   （Continuous Re-Occurrence，`docs/cro-design.md`）的**编写指南**出口。
+ *   （Continuous Re-Occurrence，`docs/04-lifecycle.md`）的**编写指南**出口。
  *   判据（R↓，为何挂在本工具而不新增域）：CRO 程序**放在轨迹自己的目录里**
  *   （`<轨迹目录>/cro-rule.ts`）⇒ 「怎么写它」是**逐轨迹**的知识，
  *   而**管轨迹的人正是用本工具的人**；挂这儿 = 设计 §9-5 的"**既有 guide 位置、不新增域**"。
