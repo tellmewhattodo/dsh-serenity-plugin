@@ -1349,6 +1349,52 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           return
         }
 
+        // 飞书账号：面板表单提交（与 QQ 同形：App ID + App Secret → localstore；
+        // 配置时顺带检查必要权限，结果随回执返回给面板直接提示）
+        if (body.action === 'add-feishu-account') {
+          const appId = (body.appId ?? '').trim()
+          const appSecret = (body.appSecret ?? '').trim()
+          if (appId === '' || appSecret === '') {
+            sendJson(res, 400, { error: 'appId 与 appSecret 都必须填（只填一个等于没绑）' })
+            return
+          }
+          const { readWeixinSettings, upsertWeixinAccount, writeFeishuCredential, nextFeishuAccountId } = await import('../im/route.js')
+          const { syncCccBridge } = await import('../im/bridge.js')
+          const { checkFeishuPermissions } = await import('../im/feishu-permissions.js')
+          const before = readWeixinSettings(root)
+          const accountId = (body.accountId ?? '').trim() !== '' ? body.accountId!.trim() : nextFeishuAccountId(before)
+          upsertWeixinAccount(root, {
+            accountId,
+            name: (body.name ?? '').trim() !== '' ? body.name!.trim() : undefined,
+            channel: 'feishu',
+            enabled: true,
+          } as never)
+          writeFeishuCredential(root, accountId, { appId, appSecret })
+          if (before.enabled) syncCccBridge(ctx, root)
+          const permission = await checkFeishuPermissions({ appId, appSecret })
+          sendJson(res, 200, { accountId, channel: 'feishu', saved: true, permission })
+          return
+        }
+
+        // 飞书账号权限检查（配置后重查：补齐权限/发布版本后点面板「检查权限」）
+        if (body.action === 'check-feishu-permissions') {
+          const accountId = (body.accountId ?? '').trim()
+          if (accountId === '') {
+            sendJson(res, 400, { error: 'missing accountId' })
+            return
+          }
+          const { readFeishuCredential } = await import('../im/route.js')
+          const { checkFeishuPermissions } = await import('../im/feishu-permissions.js')
+          const cred = readFeishuCredential(root, accountId)
+          if (!cred) {
+            sendJson(res, 400, { error: `飞书账号未绑定凭据: ${accountId}` })
+            return
+          }
+          const permission = await checkFeishuPermissions(cred)
+          sendJson(res, 200, { accountId, permission })
+          return
+        }
+
         sendJson(res, 400, { error: `unsupported action: ${body.action ?? ''}` })
       } catch (err: any) {
         sendJson(res, 400, { error: err.message ?? String(err) })

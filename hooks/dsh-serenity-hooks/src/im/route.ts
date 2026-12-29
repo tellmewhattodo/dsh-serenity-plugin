@@ -289,6 +289,43 @@ export function clearQqCredential(root: string, accountId: string): void {
   unsetEntry(root, 'credential', qqLsKey(accountId, 'SECRET'))
 }
 
+// ── 飞书凭据（官方飞书机器人）──────────────────────────────────────────────
+//
+// 与 QQ 同形：双要素（appId ＋ appSecret），凭据键 `FEISHU_<ID>_APPID|SECRET`（沿用旧版约定）。
+
+/** 飞书凭据键（credential scope: FEISHU_<ACCOUNT_ID>_<FIELD>） */
+function feishuLsKey(accountId: string, field: 'APPID' | 'SECRET'): string {
+  return `FEISHU_${accountKeyPart(accountId)}_${field}`
+}
+
+/** 飞书账号凭据（appId 或 appSecret 缺 ⇒ 账号未绑定） */
+export interface FeishuAccountCredential {
+  /** 飞书开放平台应用 App ID */
+  appId: string
+  /** App Secret（**凭据**，只在 localstore） */
+  appSecret: string
+}
+
+/** 读取飞书账号凭据（appId 或 appSecret 缺失 → null） */
+export function readFeishuCredential(root: string, accountId: string): FeishuAccountCredential | null {
+  const appId = getEntry(root, 'credential', feishuLsKey(accountId, 'APPID'))
+  const appSecret = getEntry(root, 'credential', feishuLsKey(accountId, 'SECRET'))
+  if (!appId || !appSecret) return null
+  return { appId, appSecret }
+}
+
+/** 写入飞书账号凭据（面板保存后；两者都必写——只写一半等于没绑） */
+export function writeFeishuCredential(root: string, accountId: string, cred: FeishuAccountCredential): void {
+  writeEntry(root, 'credential', feishuLsKey(accountId, 'APPID'), cred.appId)
+  writeEntry(root, 'credential', feishuLsKey(accountId, 'SECRET'), cred.appSecret)
+}
+
+/** 清除飞书账号凭据（移除账号时） */
+export function clearFeishuCredential(root: string, accountId: string): void {
+  unsetEntry(root, 'credential', feishuLsKey(accountId, 'APPID'))
+  unsetEntry(root, 'credential', feishuLsKey(accountId, 'SECRET'))
+}
+
 /**
  * **按渠道判「该账号是否已绑定凭据」**（面板读数用；单一处）。
  *
@@ -303,7 +340,9 @@ export function clearQqCredential(root: string, accountId: string): void {
  * ⚠️ 只回**布尔**，不回任何凭据值 —— 这是 wire 面。
  */
 export function imCredentialBound(root: string, accountId: string, channel: string | undefined): boolean {
-  if ((channel ?? '').trim() === 'qq') return readQqCredential(root, accountId) !== null
+  const ch = (channel ?? '').trim()
+  if (ch === 'qq') return readQqCredential(root, accountId) !== null
+  if (ch === 'feishu') return readFeishuCredential(root, accountId) !== null
   return readWeixinCredential(root, accountId) !== null
 }
 
@@ -532,10 +571,15 @@ export function upsertWeixinAccount(root: string, account: WeixinAccountConfig):
 /** 移除账号（serenity.json 结构 + localstore 凭据；同时停桥由调用方 syncCccBridge） */
 export function removeWeixinAccount(root: string, accountId: string): WeixinSettings {
   const settings = readWeixinSettings(root)
+  const removed = (settings.accounts ?? []).find((a) => a.accountId === accountId) as { channel?: string } | undefined
   const accounts = (settings.accounts ?? []).filter((a) => a.accountId !== accountId)
   const next: WeixinSettings = { ...settings, accounts }
   writeWeixinSection(root, next)
-  clearWeixinCredential(root, accountId)
+  // 按被移除账号的渠道清对应凭据（QQ/飞书的凭据键与微信不同）
+  const ch = (removed?.channel ?? '').trim()
+  if (ch === 'qq') clearQqCredential(root, accountId)
+  else if (ch === 'feishu') clearFeishuCredential(root, accountId)
+  else clearWeixinCredential(root, accountId)
   return next
 }
 
@@ -570,6 +614,14 @@ export function nextQqAccountId(settings: WeixinSettings): string {
   let n = 1
   while (used.has(`qq-${n}`)) n++
   return `qq-${n}`
+}
+
+/** 生成下一个可用飞书账号 id（`feishu-N`，最小未占用；与 QQ 同款判据） */
+export function nextFeishuAccountId(settings: WeixinSettings): string {
+  const used = new Set((settings.accounts ?? []).map((a) => a.accountId))
+  let n = 1
+  while (used.has(`feishu-${n}`)) n++
+  return `feishu-${n}`
 }
 
 /** 切换总开关 */

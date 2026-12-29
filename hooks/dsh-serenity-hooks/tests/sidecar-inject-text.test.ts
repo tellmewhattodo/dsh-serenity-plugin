@@ -15,8 +15,14 @@ describe('Sidecar 注入正文：头部只留 [Sidecar] 标记', () => {
     expect(text).not.toContain('发来一条消息')
   })
 
-  it('理由缺失时仍写「（未提供）」', () => {
+  it('理由缺失时不输出理由行（owner 2026-12-29 令）', () => {
     const text = buildSidecarInjectText('dir-1', 'body', null)
-    expect(text).toContain('理由：（未提供）')
+    expect(text.split('\n')).toEqual(['[Sidecar]', '', 'body'])
+    expect(text).not.toContain('理由：')
+  })
+
+  it('空白理由同样不输出理由行', () => {
+    const text = buildSidecarInjectText('dir-1', 'body', '   ')
+    expect(text).not.toContain('理由：')
   })
 })

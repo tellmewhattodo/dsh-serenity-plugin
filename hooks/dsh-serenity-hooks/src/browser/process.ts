@@ -56,6 +56,7 @@ import {
   WIN_CHROME_CANDIDATES,
 } from './platform-win.js'
 import { xvfbDisplayFor } from './xvfb.js'
+import { ensureSlotDbusProxy, stopSlotDbusProxy, type DbusFilterProxy } from './dbus-filter-proxy.js'
 
 /**
  * 平台的人话名（只用于**回执文案**，⛔ 不参与任何判定）。
@@ -624,25 +625,54 @@ export async function launchSlot(
     }
   }
 
+  // D-Bus 过滤代理（2026-12-28 owner 方案1）：只丢弃 org.gnome.SessionManager 的 Inhibit/Uninhibit，
+  // 其余消息透传 —— Chrome 照常捕获/截图，但 GNOME 的 idle inhibitor 归零、自动熄屏照常生效。
+  // ⚠️ 默认关闭：2026-12-28 23:5x 实测挂上代理后 Chrome 起得来但 CDP 不监听
+  //    （libdbus assertion），归 D-Bus 代理任务修好并真机验过再打开默认值。
+  let dbusProxy: DbusFilterProxy | null = null
+  if (process.env.SERENITY_BROWSER_DBUS_FILTER === '1') {
+    try {
+      dbusProxy = await ensureSlotDbusProxy({
+        slot: n,
+        env: disp.env,
+        socketPath: join(paths.home, 'dbus-proxy.sock'),
+        logPath: join(paths.home, 'dbus-proxy.log'),
+        platform: opts.platform ?? process.platform,
+      })
+    } catch (err) {
+      // 代理起不来不阻断启动（回落原 env 行为）；如实留声
+      console.warn(
+        `[serenity-hooks] 槽位 ${slotLabel(n)} 的 D-Bus 过滤代理启动失败：${String((err as Error)?.message ?? err)}`,
+      )
+    }
+  }
+  const childEnv = dbusProxy ? { ...disp.env, DBUS_SESSION_BUS_ADDRESS: dbusProxy.address } : disp.env
+
   const out = openSync(paths.log, 'a')
   try {
     const child = spawn(chrome, buildArgs(n, paths, disp), {
       detached: true,
       stdio: ['ignore', out, out],
-      env: disp.env,
+      env: childEnv,
       // 🔴 Windows 专属：不加它，从服务进程 spawn Chrome 会**弹出控制台窗口**，
       //    且那个窗口会抢焦点（槽位是给"人能在屏幕上看见"用的，但不能把用户的焦点抢走）。
       windowsHide: true,
     })
     child.unref()
     const pid = child.pid ?? 0
-    if (pid > 0) writeFileSync(paths.pidFile, String(pid), 'utf8')
+    if (pid > 0) {
+      writeFileSync(paths.pidFile, String(pid), 'utf8')
+      // Chrome 自己退出时回收代理；按引用停（⛔ 不按槽位号盲停，免得误停新租约的代理）
+      if (dbusProxy) child.once('exit', () => { void stopSlotDbusProxy(n, dbusProxy ?? undefined) })
+    }
     return {
       ok: pid > 0,
       pid,
       detail:
         pid > 0
-          ? `已启动 ${chrome}（pid ${pid}，端口 ${slotPort(n)}，显示后端 ${disp.detail}）`
+          ? `已启动 ${chrome}（pid ${pid}，端口 ${slotPort(n)}，显示后端 ${disp.detail}${
+              dbusProxy ? `，D-Bus 过滤代理 ${dbusProxy.socketPath}` : ''
+            }）`
           : 'spawn 未返回 pid',
     }
   } finally {
@@ -1004,6 +1034,11 @@ export async function destroySlot(n: number, pidHint = 0): Promise<{ killed: num
     else denied.push(pid)
   }
   rmSync(paths.pidFile, { force: true })
+  try {
+    await stopSlotDbusProxy(n)
+  } catch {
+    /* 代理停不掉不影响槽位回收 */
+  }
   const parts: string[] = []
   if (killed.length > 0) {
     parts.push(`已回收 ${killed.length} 个进程（${killed.join(', ')}）；profile 保留（登录态不丢）`)

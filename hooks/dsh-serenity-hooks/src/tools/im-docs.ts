@@ -24,7 +24,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 ## 一、它是什么
 
-一个 CCC 通过 IM 渠道（微信 / QQ）跟家人收发消息的能力（\`serenity_bash\` 原生命令 \`im-bridge\`）。
+一个 CCC 通过 IM 渠道（微信 / QQ / 飞书）跟家人收发消息的能力（\`serenity_bash\` 原生命令 \`im-bridge\`）。
 **只作用于本容器**——没有"目标容器"参数（跨 CCC 发送不在能力面）。
 
 命令在 \`serenity_bash\` 里**恒可见**（列在 \`help\` 与系统提示词的 Core Tools 块中）；
@@ -87,7 +87,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 
 **你不知道对方 id，而它也不在任何配置文件里。** 它只出现在聊天记录中。
 （用 \`im-account\` 绑定文件时不需要它；只有走旧 \`im.routes\` 时才会用到。）
-⇒ 在 \`serenity_bash\` 里运行 \`im-bridge <渠道> contacts\`（微信 \`weixin\` ／ QQ \`qq\`），它会给出：
+⇒ 在 \`serenity_bash\` 里运行 \`im-bridge <渠道> contacts\`（微信 \`weixin\` ／ QQ \`qq\` ／ 飞书 \`feishu\`），它会给出：
 
 \`\`\`json
 {
@@ -142,19 +142,34 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 - **群上下文提示**：来自 QQ 群的每条入站消息末尾会附一行 \`im-bridge qq recent …\` 命令提示（\`serenity_bash commands: [...]\`），让轨迹先看本群最近消息再决定怎么回。
 - **群成员列表**：官方 \`GET /v2/groups/{group_openid}/members\` 当前标注「内邀接入中」，未对普通机器人开放；机器人只能从消息里看到发言人的 member_openid/群昵称，拿不到完整名单，也没有 QQ 号。
 
+## 三·补二、飞书渠道（官方飞书机器人）
+
+- 发送时渠道填 \`feishu\`：\`im-bridge feishu send --user "ou_<open_id>" --text "…"\`（单聊）或 \`--user "group:<chat_id>"\`（群聊）；长文本/多行用 \`--text-file <容器内路径>\`。\`send-file\` 本期**不支持**（如实返回 \`ACTION_UNSUPPORTED\`）。
+- **文本形态**：飞书 \`text\` 消息支持换行、不渲染 Markdown；出站会把 Markdown 转成纯文本并保留换行（不是压成单行）。每轮回复形态提示会按渠道给 \`Reply form (Feishu)\`。
+- \`user\` 的形状：单聊 \`ou_<open_id>\`（飞书 open_id 原生前缀，与旧配置/别名兼容）；群聊 \`group:<chat_id>\`（通常 \`oc_\` 开头，出站按 \`receive_id_type=chat_id\`）。别名表里值形状不符（例如微信 id）会让该别名在飞书通道解析失败（\`ALIAS_UNKNOWN\`）。
+- **群消息**：群聊事件的 \`userId\` 是 \`group:<chat_id>\`（路由指向"这个群"），正文首行带 \`（飞书群成员：open_id=<发送者>\）\`；机器人/应用自己发出的事件丢弃；按 \`message_id\` 去重（超时重推只处理一次）。
+- **入站范围**：单聊消息、群里 @ 机器人消息（\`im.message.receive_v1\` 事件，长连接模式）。只解析 \`text\` 类型消息；图片/富文本/文件等非文本消息本期不解析（当作"有消息无文本"忽略；要发图/文件暂请用 QQ）。
+- **账号怎么配**（人做，agent 不改凭据）：设置面板「IM 桥 → 添加账号 → 飞书」填 App ID + App Secret（存 localstore \`FEISHU_<ID>_APPID|SECRET\`），填好即可用。添加时**自动检查必要权限**并当场提示；每个飞书账号行有「检查权限」按钮，补权限/发布版本后可重查。
+- **必要权限（应用身份权限，缺一即提示）**：
+  · \`im:message.p2p_msg:readonly\`（读取用户发给机器人的单聊消息）
+  · \`im:message.group_at_msg:readonly\`（接收群聊中 @ 机器人消息事件）
+  · \`im:message:send_as_bot\`（以应用的身份发消息；\`im:message\` 或 \`im:message:send\` 任一亦可）
+  另需在开放平台「事件与回调」订阅 \`im.message.receive_v1\` 并选「使用长连接接收事件」，且**权限/事件变更后要创建并发布应用版本**才生效；「已申请但未获租户授权」的还需企业管理员授权。检查用的是官方 \`GET /open-apis/application/v6/scopes\`（无需额外权限）。
+- **对方 id 从哪来**：\`im-bridge feishu contacts\` 的 \`userId\` 就是上面形状；记录在 \`AGENT_SESSIONS/_im-logs/feishu/\`（需配 \`im.hook\`；未配时 contacts 无来源）。也可以先用 \`*\` 通配兜底，收到第一条后按记录补精确 id。
+
 ## 四、🆕 给本容器新建一条「IM 桥集成」轨迹（完整配方）
 
-想让某个 CCC 从 IM（微信 / QQ）收消息、由一条**专线轨迹**负责回复时，照这个顺序做。
+想让某个 CCC 从 IM（微信 / QQ / 飞书）收消息、由一条**专线轨迹**负责回复时，照这个顺序做。
 
 ### 第 0 步：先看账号与总开关（账号/凭据是**人**做的）
 
 读 \`.opencode/serenity.json\` 的 \`im\` 段（没有 \`im\` 段就看旧的 \`weixin\` 段）：
 
 - \`enabled: true\`（总开关；不是 true 则入站不会投递、出站也会报桥未启用 / \`NO_ACCOUNT\`）
-- \`accounts[]\` 里至少有一条 \`enabled !== false\`、\`channel\` 是 \`"weixin"\` 或 \`"qq"\` 的账号
-- 凭据是否已绑（微信 \`WEIXIN_<ID>_TOKEN\`；QQ \`QQ_<ID>_APPID|SECRET\`，只在 localstore）
+- \`accounts[]\` 里至少有一条 \`enabled !== false\`、\`channel\` 是 \`"weixin"\` / \`"qq"\` / \`"feishu"\` 的账号
+- 凭据是否已绑（微信 \`WEIXIN_<ID>_TOKEN\`；QQ \`QQ_<ID>_APPID|SECRET\`；飞书 \`FEISHU_<ID>_APPID|SECRET\`，只在 localstore）
 
-账号与凭据只能由人在设置面板「IM 桥」添加（微信扫码 / QQ 填 AppID+AppSecret）——agent 不改凭据。
+账号与凭据只能由人在设置面板「IM 桥」添加（微信扫码 / QQ 填 AppID+AppSecret / 飞书填 AppID+AppSecret）——agent 不改凭据。
 本 CCC 还没有账号 ⇒ 先告诉 owner 要加哪个渠道的账号，等账号就绪再做后面的路由。
 
 ### 第 1 步：新建轨迹
@@ -175,7 +190,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
     # 轨迹提示词 · <code>（IM 桥接线）
 
     ## 一、我是谁
-    我承接 IM 桥路由到本轨迹的消息（渠道：<weixin|qq>），代表本容器与对方对话。
+    我承接 IM 桥路由到本轨迹的消息（渠道：<weixin|qq|feishu>），代表本容器与对方对话。
 
     ## 二、每轮工作方式
     1. 读消息，必要时使用容器工具处理。
@@ -218,7 +233,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 ### 第 4 步：验证（三步）
 
 1. 让**这条新轨迹**进入一轮（\`trajectory use <code>\`，或 \`trajectory send-now --target <code> --message "自检"\`，或等第一条入站消息——入站会自动为它建载体并投递）。
-2. 在它里面运行 \`im-bridge <weixin|qq> status\`：
+2. 在它里面运行 \`im-bridge <weixin|qq|feishu> status\`：
    - \`bindings[]\`（或旧 \`routes[]\`）里你那行 \`targetExists: true\`（\`false\` = 轨迹编码写错）；\`accountExists: true\`
    - \`enabled: true\`，\`accounts[]\` 里有启用且已绑定的账号
 3. 出站测试：\`im-bridge <渠道> send --user "<id|别名>" --text "在线测试"\` 成功返回 = 出站通；让对方发一条消息 = 入站通；新轨迹按章程回一条 = 闭环。
@@ -250,7 +265,7 @@ export const IM_BRIDGE_GUIDE = `# IM 桥（im-bridge）—— 怎么用、怎么
 AGENT_SESSIONS/_im-logs/<channel>/<YYYY-MM-DD>.jsonl
 \`\`\`
 
-- 按**渠道**分目录（\`weixin\` / \`qq\`），按**本地自然天**分文件，逐行 JSON 追加
+- 按**渠道**分目录（\`weixin\` / \`qq\` / \`feishu\`），按**本地自然天**分文件，逐行 JSON 追加
 - 老路径 \`AGENT_SESSIONS/_weixin-logs/\` 是**同一族的前代**（2026-10-22 之前的微信记录）；
   读侧**两个都认**，⛔ 但**只往新路径写**
 - 每条事件带 \`channel\` 字段 ⇒ 各渠道事件不会混进别的渠道目录（目录名不说谎）

@@ -12,6 +12,10 @@ export function imReplyFormHint(channel: string): string {
     return 'Reply form (QQ): Markdown and line breaks are supported (headings, lists, bold, links); '
       + 'use --text-file for long or multi-line replies, or --plain to force plain text.'
   }
+  if (channel === 'feishu') {
+    return 'Reply form (Feishu): plain text with line breaks; Markdown syntax is stripped before sending '
+      + '— write plain text, use --text-file for long or multi-line replies.'
+  }
   return 'Reply form (WeChat): one line of plain text only — no Markdown syntax and no line breaks; '
     + 'the bridge strips Markdown and joins line breaks with spaces.'
 }

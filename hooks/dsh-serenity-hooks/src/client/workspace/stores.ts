@@ -28,6 +28,8 @@ type WorkspaceViewState = {
   sessionOrderByAccount: Record<string, string[]>
   /** Archived-row visibility; omitted in pre-filter v5 snapshots and read as 'default'. */
   archivedFilter?: ArchivedFilter
+  /** Sidebar scope: '' = all workspaces; otherwise one workspaceId (header scope-tab selection). */
+  scope?: string
 }
 
 type SessionOrderSource = {
@@ -73,6 +75,7 @@ type WorkspaceViewActions = {
     source: SessionOrderSource,
   ) => void
   setArchivedFilter: (draft: WorkspaceViewState, filter: ArchivedFilter) => void
+  setScope: (draft: WorkspaceViewState, scope: string) => void
 }
 
 /** Copy read-only projections into the persisted mutable store representation. */
@@ -94,6 +97,7 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       groupExpansion: {},
       sessionOrderByAccount: {},
       archivedFilter: 'default',
+      scope: '',
     }),
     persist: 'dsh.workspace.view.v5',
     actions: {
@@ -144,6 +148,7 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
         }
       },
       setArchivedFilter: (d, filter: ArchivedFilter) => { d.archivedFilter = filter },
+      setScope: (d, scope: string) => { d.scope = scope },
     },
   })
 }

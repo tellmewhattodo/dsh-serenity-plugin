@@ -1079,13 +1079,11 @@ async function deliverCroWake(
  */
 export function buildSidecarInjectText(dirName: string, text: string, reason: string | null): string {
   void dirName
-  return [
-    '[Sidecar]',
-    '',
-    `理由：${reason ?? '（未提供）'}`,
-    '',
-    text,
-  ].join('\n')
+  const r = (reason ?? '').trim()
+  const lines = ['[Sidecar]', '']
+  if (r.length > 0) lines.push(`理由：${r}`, '')
+  lines.push(text)
+  return lines.join('\n')
 }
 
 /**

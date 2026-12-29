@@ -97,3 +97,26 @@ export function trajectoryRowsBySession(rows: TrajectoryRowMap): Map<SessionId, 
   }
   return out
 }
+
+/**
+ * 认知容器（CCC）判定：服务端确认的 CCC 根非空，即该工作区是认知容器。
+ * 读取轨迹清单的同一份事实，避免侧栏另算一遍。
+ */
+export function isCognitiveContainer(
+  catalogs: ReadonlyMap<string, TrajectoryCatalog>,
+  workspaceId: string,
+): boolean {
+  const catalog = catalogs.get(workspaceId)
+  return catalog !== undefined && catalog.root !== null
+}
+
+/** 当前工作区集合里所有认知容器（CCC）的 id 集。 */
+export function cognitiveContainerWorkspaceIds(
+  catalogs: ReadonlyMap<string, TrajectoryCatalog>,
+): ReadonlySet<string> {
+  const ids = new Set<string>()
+  for (const [workspaceId, catalog] of catalogs) {
+    if (catalog.root !== null) ids.add(workspaceId)
+  }
+  return ids
+}

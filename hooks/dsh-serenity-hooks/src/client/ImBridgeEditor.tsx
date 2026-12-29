@@ -62,6 +62,7 @@ function channelLabel(channel: string | undefined): string {
   const c = (channel ?? 'weixin').trim() || 'weixin'
   if (c === 'weixin') return '微信'
   if (c === 'qq') return 'QQ'
+  if (c === 'feishu') return '飞书'
   return c
 }
 
@@ -84,6 +85,14 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
   const [qqBusy, setQqBusy] = useState<boolean>(false)
   const [qqNotice, setQqNotice] = useState<string | null>(null)
 
+  // 飞书凭据表单
+  const [feishuAppId, setFeishuAppId] = useState<string>('')
+  const [feishuAppSecret, setFeishuAppSecret] = useState<string>('')
+  const [feishuName, setFeishuName] = useState<string>('')
+  const [feishuBusy, setFeishuBusy] = useState<boolean>(false)
+  const [feishuNotice, setFeishuNotice] = useState<string | null>(null)
+  /** 飞书账号 → 最近一次权限检查提示（面板按账号显示） */
+  const [feishuChecks, setFeishuChecks] = useState<Record<string, { ok: boolean; text: string }>>({})
   /**
    * 添加账号的**渠道二选一**（owner 2026-10-21：「不对称，交互上要体现二选一」）。
    *
@@ -102,7 +111,7 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
    * ⚠️ **为什么仍是同一个块的两种形态，而不是两个并列卡片**：渠道是**互斥**的
    * （一个账号只属于一家），并列会把"互斥"读成"并列"。
    */
-  const [addChannel, setAddChannel] = useState<'weixin' | 'qq' | null>(null)
+  const [addChannel, setAddChannel] = useState<'weixin' | 'qq' | 'feishu' | null>(null)
 
   // 选中 CCC 变化 → 拉取该 CCC 的 IM 桥状态
   useEffect(() => {
@@ -287,6 +296,85 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
     }
   }
 
+  /**
+   * 添加飞书账号：填 App ID + App Secret 即可。
+   * 回执里带权限检查结果 —— 缺权限时**当场提示**缺哪些 scope，账号本身已保存。
+   */
+  const addFeishuAccount = async (): Promise<void> => {
+    if (!selectedRoot || feishuBusy) return
+    setFeishuBusy(true)
+    setFeishuNotice(null)
+    try {
+      const res = await fetch('/serenity/weixin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-serenity-ui': '1' },
+        body: JSON.stringify({
+          action: 'add-feishu-account',
+          ccc: selectedRoot,
+          appId: feishuAppId.trim(),
+          appSecret: feishuAppSecret.trim(),
+          name: feishuName.trim(),
+        }),
+      })
+      const body = (await res.json().catch(() => null)) as
+        | { accountId?: string; error?: string; permission?: { ok: boolean; message: string } }
+        | null
+      if (!res.ok) {
+        setFeishuNotice(body?.error ?? `HTTP ${res.status}`)
+        return
+      }
+      const accountId = body?.accountId ?? ''
+      setFeishuNotice(
+        `账号 ${accountId} 已添加${body?.permission?.ok ? '，权限检查通过' : ''}`,
+      )
+      if (body?.permission) {
+        setFeishuChecks((prev) => ({ ...prev, [accountId]: { ok: body.permission!.ok, text: body.permission!.message } }))
+      }
+      setFeishuAppId('')
+      setFeishuAppSecret('')
+      setFeishuName('')
+      // 刷新状态显示新账号
+      const sres = await fetch(`/serenity/weixin?ccc=${encodeURIComponent(selectedRoot)}`, { headers: { accept: 'application/json', 'x-serenity-ui': '1' } })
+      const sbody = (await sres.json().catch(() => null)) as ImStatusWire | null
+      if (sbody) setStatus(sbody)
+    } catch (err) {
+      setFeishuNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      setFeishuBusy(false)
+    }
+  }
+
+  /** 重查某个飞书账号的必要权限（补权限/发布版本后点它） */
+  const checkFeishuAccount = async (accountId: string): Promise<void> => {
+    if (!selectedRoot) return
+    try {
+      const res = await fetch('/serenity/weixin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-serenity-ui': '1' },
+        body: JSON.stringify({ action: 'check-feishu-permissions', ccc: selectedRoot, accountId }),
+      })
+      const body = (await res.json().catch(() => null)) as
+        | { error?: string; permission?: { ok: boolean; message: string } }
+        | null
+      if (!res.ok || !body?.permission) {
+        setFeishuChecks((prev) => ({
+          ...prev,
+          [accountId]: { ok: false, text: body?.error ?? `HTTP ${res.status}` },
+        }))
+        return
+      }
+      setFeishuChecks((prev) => ({
+        ...prev,
+        [accountId]: { ok: body.permission!.ok, text: body.permission!.message },
+      }))
+    } catch (err) {
+      setFeishuChecks((prev) => ({
+        ...prev,
+        [accountId]: { ok: false, text: err instanceof Error ? err.message : String(err) },
+      }))
+    }
+  }
+
   return (
     <>
       {loadError && (
@@ -335,8 +423,20 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
                     {a.accountId}{a.name ? ` · ${a.name}` : ''}
                   </span>
                   <span className="ss-rowDesc">{a.bound ? '已绑定凭据' : '未绑定凭据'}（{bridgeStateText(a.accountId)}）</span>
+                  {feishuChecks[a.accountId] && (
+                    <span className="ss-rowDesc">{feishuChecks[a.accountId]!.text}</span>
+                  )}
                 </div>
                 <div className="ss-rowControl">
+                  {(a.channel ?? 'weixin') === 'feishu' && (
+                    <button
+                      type="button"
+                      className="ss-loginBtn"
+                      onClick={() => void checkFeishuAccount(a.accountId)}
+                    >
+                      检查权限
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="ss-removeBtn"
@@ -360,6 +460,7 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
                   {addChannel === null && '选一个渠道绑定（每个账号只属于一家）'}
                   {addChannel === 'weixin' && '微信：手机微信扫码确认'}
                   {addChannel === 'qq' && 'QQ：填 QQ 开放平台机器人的 App ID 与 App Secret'}
+                  {addChannel === 'feishu' && '飞书：填飞书开放平台应用的 App ID 与 App Secret'}
                 </span>
               </div>
               <div className="ss-rowControl">
@@ -391,9 +492,18 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
                 role="radio"
                 aria-checked={addChannel === 'qq'}
                 className={`ss-channelOption${addChannel === 'qq' ? ' ss-channelOptionOn' : ''}`}
-                onClick={() => { setAddChannel('qq'); setQqNotice(null) }}
+                onClick={() => { setAddChannel('qq'); setQqNotice(null); setFeishuNotice(null) }}
               >
                 QQ
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={addChannel === 'feishu'}
+                className={`ss-channelOption${addChannel === 'feishu' ? ' ss-channelOptionOn' : ''}`}
+                onClick={() => { setAddChannel('feishu'); setQqNotice(null); setFeishuNotice(null) }}
+              >
+                飞书
               </button>
             </div>
 
@@ -459,6 +569,48 @@ export function ImBridgeEditor({ cccRoot }: ImBridgeEditorProps): React.JSX.Elem
                     onClick={() => void addQqAccount()}
                   >
                     {qqBusy ? '添加中…' : '添加 QQ 账号'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 飞书路径：三格表单 + 提交（配置时自动查必要权限并提示） */}
+            {addChannel === 'feishu' && (
+              <div className="ss-channelBody ss-channelBodyCol">
+                {feishuNotice !== null && (
+                  <span className="ss-rowDesc">{feishuNotice}</span>
+                )}
+                <div className="ss-qqForm">
+                  <input
+                    className="ss-input"
+                    type="text"
+                    placeholder="App ID（飞书开放平台）"
+                    value={feishuAppId}
+                    onChange={(e) => setFeishuAppId(e.target.value)}
+                  />
+                  <input
+                    className="ss-input"
+                    type="password"
+                    placeholder="App Secret"
+                    value={feishuAppSecret}
+                    onChange={(e) => setFeishuAppSecret(e.target.value)}
+                  />
+                  <input
+                    className="ss-input"
+                    type="text"
+                    placeholder="账号名（可选，如「飞书家庭机器人」）"
+                    value={feishuName}
+                    onChange={(e) => setFeishuName(e.target.value)}
+                  />
+                </div>
+                <div className="ss-channelActions">
+                  <button
+                    type="button"
+                    className="ss-loginBtn"
+                    disabled={feishuBusy || feishuAppId.trim() === '' || feishuAppSecret.trim() === ''}
+                    onClick={() => void addFeishuAccount()}
+                  >
+                    {feishuBusy ? '添加中…' : '添加飞书账号'}
                   </button>
                 </div>
               </div>

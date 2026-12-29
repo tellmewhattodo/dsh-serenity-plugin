@@ -162,6 +162,52 @@ export function workspaceLabel(cwd: string | undefined): string {
 }
 
 /**
+ * Activity-bar button caption for one Workspace: initials of the first two name
+ * words (`home-serenity` → `HS`), else the first two code points. Collisions
+ * (same short caption already taken) extend to more leading letters, then fall
+ * back to a numeric suffix — the rail never shows two identical buttons.
+ * @param title - Workspace display title.
+ * @param taken - captions already assigned to earlier buttons in the same rail.
+ * @returns short uppercase caption (never empty).
+ */
+export function workspaceRailLabel(title: string, taken: ReadonlySet<string> = new Set()): string {
+  const trimmed = title.trim()
+  const words = trimmed.split(/[\s\-_./]+/).filter(Boolean)
+  const letters = words.length >= 2
+    ? words.map(word => Array.from(word)[0] ?? '').join('')
+    : Array.from(trimmed).join('')
+  if (letters.length === 0) return '?'
+  const upper = (s: string): string => s.toUpperCase()
+  const base = upper(letters.slice(0, 2))
+  if (!taken.has(base)) return base
+  for (let n = 3; n <= letters.length; n += 1) {
+    const candidate = upper(letters.slice(0, n))
+    if (!taken.has(candidate)) return candidate
+  }
+  let suffix = 2
+  while (taken.has(`${base}${suffix}`)) suffix += 1
+  return `${base}${suffix}`
+}
+
+/**
+ * Narrow a Session list snapshot to one Workspace's member ids (scope view).
+ * @param list - full session list snapshot.
+ * @param sessionIds - scoped Workspace member ids, or null for the "all" view.
+ * @returns the same snapshot object when unscoped, else the filtered copy.
+ */
+export function scopeSessionList(
+  list: SessionListState,
+  sessionIds: ReadonlySet<SessionId> | null,
+): SessionListState {
+  if (sessionIds === null) return list
+  const ids = list.ids.filter(id => sessionIds.has(id))
+  const byId = Object.fromEntries(
+    Object.entries(list.byId).filter(([id]) => sessionIds.has(id as SessionId)),
+  )
+  return { ...list, ids, byId } as SessionListState
+}
+
+/**
  * Project known account members by current Session recency.
  * @param sessionIds - authoritative account membership.
  * @param summaries - current Session summaries; members without a summary are omitted until it arrives.

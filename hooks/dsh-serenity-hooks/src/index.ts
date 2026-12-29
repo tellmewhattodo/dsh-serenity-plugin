@@ -63,6 +63,7 @@ import { registerDeepseekVisionPatch } from './patches/deepseek-vision.js'
 import { registerImChannel } from './im/channels.js'
 import { weixinChannel } from './im/weixin-channel.js'
 import { qqChannel } from './im/qq-channel.js'
+import { feishuChannel } from './im/feishu-channel.js'
 import { createSerenityBashTool } from './tools/serenity-bash/index.js'
 // v1.128.0（owner 2026-11-09 令）：ACC 级浏览器槽位管理器。**放在 ACC 而不是某个 skill 里**，
 // 因为"浏览器进程属于谁 / 哪个会话忘了关"是跨 CCC 的问题 —— 而忘了关浏览器的代价
@@ -449,6 +450,8 @@ export function apply(ctx: Context, config: Config): void {
   registerImChannel(weixinChannel)
   // QQ **出站**通道（官方 QQ Bot）：注册进同一张通道表，`im-bridge({channel:"qq"})` 才可见。
   registerImChannel(qqChannel)
+  // 飞书**出站**通道（官方飞书机器人）：同一个注册表，`im-bridge({channel:"feishu"})` 可见。
+  registerImChannel(feishuChannel)
   // §0L（S142 2026-09-19，owner「同意，开工吧，注意向前兼容」）：把「会话 ↔ 轨迹」绑定的
   // 载体从 CCC 内 `.bindings.json` 迁到**宿主自己的存储域**（`~/.dsh/storages/`）。
   // 形态 = **域优先 + 文件兜底 + 双写**（向前兼容：域不可用/未迁移时行为与升级前逐字一致）。

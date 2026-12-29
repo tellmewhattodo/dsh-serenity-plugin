@@ -36,7 +36,7 @@ import {
 } from './inbound.js'
 // 机器级配置的**唯一读取入口**（P0-1 起 `humanChannel` 随它一起出）⇒ 天然热生效（方案 Q8）
 import { readSimpleSettings, type HumanChannelSettings } from '../surface/settings.js'
-import { readWeixinSettings, readWeixinCredential, readQqCredential, weixinSessionIdForTrajectory, imTrajectoryForOutbound, extractWeixinText, hasVoiceItem, extractWeixinMedia, sanitizeFileName, type WeixinAccountCredential } from './route.js'
+import { readWeixinSettings, readWeixinCredential, readQqCredential, readFeishuCredential, weixinSessionIdForTrajectory, imTrajectoryForOutbound, extractWeixinText, hasVoiceItem, extractWeixinMedia, sanitizeFileName, type WeixinAccountCredential } from './route.js'
 import { getUpdates, sendTextMessage, getConfig, sendTyping, TypingStatus, downloadMedia, sniffImageExt, weixinOutboundText, type WeixinMessage } from './ilink.js'
 import { getTrajectoryAgent, askTrajectory, workspaceCognitiveTrajectoryLine, ensureWorkspacePromptSection, trajectoryWorkspaceMdPath } from '../trajectory/session.js'
 import { noteManualOutputSession, forgetManualOutputSession, clearSentThisTurn, hasSentThisTurn, isWeixinOutputGuardActive } from './guard.js'
@@ -45,6 +45,7 @@ import { invokeWeixinHook, buildOutgoingHookEvent } from './hook.js'
 import { getImAccountImpl, imAccountChannels, normalizeAccountChannel, type ImAccountCredential, type ImAccountImpl } from './accounts.js'
 import { installWeixinAccountImpl } from './weixin-account.js'
 import { installQqAccountImpl } from './qq-account.js'
+import { installFeishuAccountImpl } from './feishu-account.js'
 import {
   handleInboundEvent, resolveInboundTarget, manualOutputMarker,
   type ImInboundEvent, type ImAccountIo, type ResolvedInboundTarget,
@@ -333,6 +334,10 @@ function readImCredentialByChannel(root: string, accountId: string, channel: str
     const q = readQqCredential(root, accountId)
     return q ? { appId: q.appId, token: q.appSecret } : null
   }
+  if (channel === 'feishu') {
+    const f = readFeishuCredential(root, accountId)
+    return f ? { appId: f.appId, token: f.appSecret } : null
+  }
   const w = readWeixinCredential(root, accountId)
   return w ? { token: w.token, baseUrl: w.baseUrl, userId: w.userId } : null
 }
@@ -490,7 +495,7 @@ function syncMachinePollers(ctx: Context, hc: HumanChannelSettings): void {
       token,
       baseUrl: '',
       userId: account.userId,
-      ...(channel === 'qq' && typeof appIdRaw === 'string' ? { appId: appIdRaw.trim() } : {}),
+      ...((channel === 'qq' || channel === 'feishu') && typeof appIdRaw === 'string' ? { appId: appIdRaw.trim() } : {}),
     }
     if (!impl.isReady(cred)) {
       console.warn(`[serenity-hooks] ⚠ human-channel: 账号 ${id} ${impl.notReadyReason?.(cred) ?? '**凭据不全**'} ⇒ 不起 poller`)
@@ -793,3 +798,9 @@ installWeixinAccountImpl({
  * **最后一块**：派发表有了两个条目，装配处一行没改（它只按 `channel` 查表）。
  */
 installQqAccountImpl()
+
+/**
+ * **飞书实现登记进同一张派发表**（模块求值时；与 QQ 同款）。
+ * 收（官方 SDK 长连接）与发（im.v1.message.create）都在 `feishu-account.ts`/`feishu-channel.ts`。
+ */
+installFeishuAccountImpl()

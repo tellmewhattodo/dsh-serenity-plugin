@@ -14,6 +14,24 @@
 
 ---
 
+## v1.166.9 — 2026-12-29（**恢复飞书 IM 渠道（App ID + App Secret 即用，添加时自动检查必要权限）；侧栏改为标题行宁静号标签条 `ScopeTabs` ＋ 认知容器徽标 ＋ scoped 标题行「新会话」按钮；主 agent 恢复 `send_message`；轨迹订阅指南与文案书面化；浏览器面显示后端可见且无显示拒绝启动不回退无头；普通会话/搜索结果选中态整行反白；Desktop 0.16.0 `ui-workspace` 扩展点；sidecar 注入通知空理由不出「理由：」行；D-Bus 过滤代理（默认关）；DSH 0.4.0-rc.1 适配调研报告**）
+
+> **一句话**：owner 2026-12-28 令「im-bridge 再次支持飞书，简化成和 QQ 一样填 appId+secret 就能用；必要权限列表做个检查，不符合就在配置的时候直接提示」→ 恢复飞书渠道；owner 多轮裁定侧栏方案（宁静号切换 → 标题行标签条 Q → 认知容器强调）→ 落地；owner 令「先修问题」→ 恢复 `send_message`；其余为 dev 轨期间收口。
+
+- **恢复飞书 IM 渠道**（新 `src/im/feishu-account.ts` / `feishu-channel.ts` / `feishu-permissions.ts`，`@larksuiteoapi/node-sdk`）：① 入站走官方 SDK 长连接（回调只入队、`message_id` 去重防超时重推；单聊用户 `ou_<open_id>`、群聊 `group:<chat_id>` 且正文首行带发言人；应用/机器人自发消息丢弃）；② 出站 `im.v1.message.create`（`content` 为 JSON 字符串；去 Markdown 保留换行；`send-file` 不支持，如实 `ACTION_UNSUPPORTED`）；③ 凭据 `FEISHU_<ID>_APPID|SECRET` 存 localstore（与 QQ 同形）；④ 添加账号时自动调 `GET /open-apis/application/v6/scopes`（先换 tenant_access_token）核对三组必要权限（单聊接收 / 群 @ 接收 / 发消息），缺权限当场提示 scope 名＋「未开通／已申请未获租户授权」＋操作指引，账号行有「检查权限」按钮可重查；⑤ 面板加飞书三格表单与检查权限按钮，`im-docs` 手册 / config 手册 / README 中英同步；⑥ 测试 40 条（feishu-account 14 / feishu-channel 16 / feishu-permissions 10）＋旧面板「飞书已移除」断言反转为飞书入口在场。
+- **侧栏宁静号切换：标题行标签条（方案 Q）**：拆 `ActivityBar` → `ScopeTabs`（≡ ＋ 每工作区芯片 ＋ 运行点，tooltip/aria 带「认知容器 · 名」）；左侧 44px 活动栏删除，列表宽 262；scoped 视图标题行加「新会话」按钮（`data-sidebar-new-session`）与题注（工作区名 ＋ 认知容器徽标）；认知容器判据 = catalog root 非空（`isCognitiveContainer`/`cognitiveContainerWorkspaceIds`），组头带「认知容器」徽标，8 语 `workspace.cognitiveContainer`；scope 过滤/持久化/搜索限定/视图选项去分组；`tests/workspace-scope-tabs.test.ts` 16 条。
+- **主 agent 恢复 `send_message`**：`MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS` 4→3（子会话仍隐整族）；`tests/guards.test.ts` 断言改向＋新增 allow 一条。
+- **轨迹订阅机制说明面**：`admin config docs trajectory-subscription` 新章 ＋ config 章 §13 ＋ 能力目录/诊断指针；面板订阅视图、通知正文、指南与手册文案书面化（行为/配置键零改动）。
+- **浏览器面显示后端可见**：`SlotView.backend`（`list`/`status` 印 `backend=`）；`readSlotBackend`/`classifyLaunchBackend` 读 `/proc` 分类 wayland/x11/xvfb/cocoa/native/headless/unknown（读不到不猜）；`resolveDisplay` 无显示 ⇒ `backend:'none'`，`launchSlot` 拒绝启动并给出路（不再静默 `--headless=new`）；`help browser` 增 DISPLAY BACKEND 段。
+- **普通会话/搜索结果行选中态整行反白**（与轨迹行一致；覆盖 hover/menuOpen）。
+- **Desktop 0.16.0 `ui-workspace` 扩展点**：按 Desktop v0.16.0 补丁补齐 `UiWorkspaceService` 十个扩展点（session opener/reuse filter/filter、session visibility、workspace filter/visibility、delete handlers、deleteSession、session starter ＋ 两份 visibility store），`WorkspaceBrowser` 按可见性过滤；`tests/workspace-extension-points.test.ts` 11 条。
+- **sidecar 注入通知**：`buildSidecarInjectText` 的 reason 为空/空白时不再输出「理由：」行（非空照旧）。
+- **D-Bus 过滤代理**（新 `src/browser/dbus-filter-proxy.ts`，仅 `SERENITY_BROWSER_DBUS_FILTER=1` 启用，**默认关**）：只丢弃 `org.gnome.SessionManager` 的 `Inhibit`/`Uninhibit`、其余透传；12 条测试绿；开启时 Chrome 仍 `dbus_pending_call_set_notify ... pending != NULL` 且 CDP 不监听，根因未定位 ⇒ 默认关留待后续。
+- **DSH 0.4.0-rc.1 适配调研**（仅文档：`docs/dsh-0.4.0-rc.1-adaptation-plan.md`，未改代码）。
+- **测试/验收**：全量 362 files / 5289 tests 绿；各批变异靶均精确红并还原（飞书三靶：群前缀 / 形状校验 / grant_status=1 判据）；gate 10 步全绿（coverage 91.57/83.6/92.2、pack-check 312、typecheck-host 0.3.0-rc.2，另 0.3.0-rc.5 零错误）；docker 干净环境 `v1669`（0.3.0-rc.5＋本地 tarball 1.166.9 5459KB）verify PASS=33 FAIL=12（同批已知 12：V8c-P2~P4、V11~V15、V18~V21、V23b、V23c）＋ secretcheck S1~S3 过；真机（b2）截图与 health/verify-installed 见 S142 LOG。
+
+---
+
 ## v1.166.8 — 2026-12-27（**ACC 数据收发通道 Relay（`relay` 原生命令 ＋ `/relay/v1/*` HTTP item 面 ＋ 同端口 WebSocket `/relay/v1/stream` 流式面 ＋ sidecar 合并 `channel.onRelay`/`relaySend`/`onStream`）；修子会话/无真人会话进程重启后被重插假首轮（`hasFakeInitialTurnHistory`）；`serenity_bash` 新增 `sleep <seconds>` 原生命令（0..600s，非阻塞，中止即退）**）
 
 > **一句话**：owner 2026-12-26 令「ACC 插件能充当通用的安全的数据收发中转节点并能绑定轨迹通信」→ 需求稿 v5 ＋ 方案 v4 → P1 实现 ＋ P2 真机验收；owner 报「子会话中断恢复注入了假首轮」→ 修；owner 令「serenity_bash 里做个 sleep 支持吧，不然老有轨迹用各种奇怪的办法 wait；上限 600s」→ 新增。
@@ -7202,6 +7220,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.9 | 2026-12-29 | **恢复飞书 IM 渠道（App ID + App Secret 即用＋添加时自动查必要权限）＋侧栏标题行宁静号标签条 `ScopeTabs` 与认知容器徽标＋scoped「新会话」按钮＋主 agent 恢复 `send_message`＋轨迹订阅指南与文案书面化＋浏览器显示后端可见且无显示拒无头＋普通会话选中整行反白＋Desktop 0.16.0 扩展点＋sidecar 空理由不出行＋D-Bus 过滤代理默认关；test **5289**。门禁见正文条目 |
 | v1.166.8 | 2026-12-27 | **ACC 数据收发通道 Relay（`relay` 命令＋`/relay/v1/*` HTTP item 面＋同端口 WebSocket `/relay/v1/stream` 流式面＋sidecar 合并 `onRelay`/`relaySend`/`onStream`，默认关/仅回环 3083）＋修假首轮重插（`hasFakeInitialTurnHistory` 跨进程判据）＋`serenity_bash sleep` 原生命令（0..600s）；test **5197**。门禁见正文条目 |
 | v1.166.7 | 2026-12-26 | **client HMR 换包整页刷新修输入框消失＋Sidecar 流式文本增量（`onDelta`/`delta` 帧/同 id 终帧 `message`/`subscribe` 订阅闸）＋`grep` 无命中与 `test` 假不标红（`sectionFailed`）＋reconstruct 子代理存活探测走 live 会话表快路径（`liveSubagentDescendants`）；test **5111**。门禁见正文条目 |
 | v1.166.6 | 2026-12-25 | **`grep` JS 扫描器并发 in-flight promise 创建即 `settle` 包装——abort 时非队首拒绝不再成为 `unhandledRejection` 打挂宿主；test **5081**。门禁见正文条目 |

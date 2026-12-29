@@ -41,20 +41,28 @@ describe('QQ 面板入口：在页面上能配 QQ 账号', () => {
     expect(httpCode).toContain("channel: 'qq'")
   })
 
-  it('🔴 添加账号仍是**渠道二选一**结构（addChannel 三态 + qq 选中态）', () => {
+  it('🔴 添加账号是**渠道三选一**结构（addChannel 四态 + qq 选中态）', () => {
     expect(clientCode).toMatch(/addChannel === 'qq'/)
     expect(clientCode).toMatch(/addChannel === 'weixin'/)
-    expect(clientCode).toContain("'weixin' | 'qq' | null")
+    expect(clientCode).toMatch(/addChannel === 'feishu'/)
+    expect(clientCode).toContain("'weixin' | 'qq' | 'feishu' | null")
   })
 
-  it('渠道显示名：qq → QQ', () => {
+  it('渠道显示名：qq → QQ，飞书 → 飞书', () => {
     expect(clientCode).toContain("if (c === 'qq') return 'QQ'")
+    expect(clientCode).toContain("if (c === 'feishu') return '飞书'")
   })
 
-  it('🔴 飞书渠道入口与动作已移除（残留会教用户点一个不存在的入口）', () => {
-    expect(clientCode.toLowerCase()).not.toContain('feishu')
-    expect(httpCode).not.toContain('add-feishu-account')
-    expect(httpCode).not.toContain('writeFeishuCredential')
+  it('🔴 飞书渠道入口与动作在场（owner 2026-12-28 令恢复飞书：面板三格表单 + 添加/查权限动作）', () => {
+    expect(clientCode).toContain("action: 'add-feishu-account'")
+    expect(clientCode).toContain("action: 'check-feishu-permissions'")
+    expect(clientCode).toContain('feishuAppId')
+    expect(clientCode).toContain('feishuAppSecret')
+    expect(clientCode).toContain('feishuName')
+    expect(httpCode).toContain("body.action === 'add-feishu-account'")
+    expect(httpCode).toContain("body.action === 'check-feishu-permissions'")
+    expect(httpCode).toContain('writeFeishuCredential')
+    expect(httpCode).toContain('checkFeishuPermissions')
   })
 })
 

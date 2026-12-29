@@ -219,6 +219,26 @@
   gap: 2px;
 }
 
+/* Workspace title row: a 认知容器（CCC）badge sits beside the title. */
+.projectLine {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cccBadge {
+  flex: none;
+  padding: 0 4px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: 3px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 9px;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .title {
   min-width: 0;
   overflow: hidden;

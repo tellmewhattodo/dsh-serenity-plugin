@@ -22,7 +22,7 @@ import { WorkspaceDialogs } from './WorkspaceDialogs.tsx'
 import {
   AnimatedRows, HoverCardGroup, IconArchiveCheckOutlineRegular, IconArchiveOffOutlineRegular, IconArchiveOutlineRegular,
   IconChevronsUpDownOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular,
-  IconFlatListOutlineRegular, IconFolderCloseRegular, IconProjectAddOutlineRegular,
+  IconFlatListOutlineRegular, IconFolderCloseRegular, IconNewChatOutlineRegular, IconProjectAddOutlineRegular,
   IconQueueOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular,
   IconWorkspaceTreeOutlineRegular, Menu, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -37,12 +37,13 @@ import type { DirectoryFlowOwnerProps, WorkspaceBrowserProps } from '../contract
 import type { ArchivedFilter, GroupNode, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
 import {
   currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
-  owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY,
+  owningParentFolder, pinCurrentBlank, reconcileManualOrder, scopeSessionList, sessionMemberIds, UNGROUPED_KEY, workspaceRailLabel,
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import {
-  trajectoryRowsBySession, trajectoryRowsByWorkspace, type TrajectoryRowMap, type TrajectoryRowView,
+  cognitiveContainerWorkspaceIds, trajectoryRowsBySession, trajectoryRowsByWorkspace,
+  type TrajectoryRowMap, type TrajectoryRowView,
 } from '../trajectory-catalog.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
@@ -144,10 +145,12 @@ function useNativeDragAcceptance(active: boolean): void {
 }
 
 /** Grouping, ordering, and archived-filter menu; own open state so it resets with the wide chrome. */
-function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrderPick, onArchivedFilterPick, t }: {
+function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, scopeActive, onGroupPick, onOrderPick, onArchivedFilterPick, t }: {
   groupBy: SessionGroupBy
   orderBy: SessionOrderBy
   archivedFilter: ArchivedFilter
+  /** Single-Workspace scope hides grouping by Workspace (one group only). */
+  scopeActive: boolean
   onGroupPick: (mode: SessionGroupBy) => void
   onOrderPick: (mode: SessionOrderBy) => void
   onArchivedFilterPick: (filter: ArchivedFilter) => void
@@ -163,25 +166,30 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
     else if (id === 'only-archived') onArchivedFilterPick('only')
     setOpen(false)
   }, [onArchivedFilterPick, onGroupPick, onOrderPick])
+  const items = [
+    ...(scopeActive
+      ? []
+      : [
+          { type: 'label' as const, id: 'group-by', text: t('groupBy.label') },
+          { id: 'workspace', label: t('groupBy.workspace'), icon: <IconFolderCloseRegular /> },
+          { id: 'workspace-tree', label: t('groupBy.workspaceTree'), icon: <IconWorkspaceTreeOutlineRegular /> },
+          { id: 'flat', label: t('groupBy.flat'), icon: <IconFlatListOutlineRegular /> },
+          { type: 'separator' as const, id: 'order-by-separator' },
+        ]),
+    { type: 'label' as const, id: 'order-by', text: t('orderBy.label') },
+    { id: 'manual', label: t('orderBy.manual'), icon: <IconChevronsUpDownOutlineRegular /> },
+    { id: 'updated', label: t('orderBy.updated'), icon: <IconClockOutlineRegular /> },
+    { type: 'separator' as const, id: 'archived-filter-separator' },
+    { type: 'label' as const, id: 'filter-by', text: t('filterBy.label') },
+    { id: 'hide-archived', label: t('viewOptions.hideArchived'), icon: <IconArchiveOffOutlineRegular /> },
+    { id: 'show-archived', label: t('viewOptions.showArchived'), icon: <IconQueueOutlineRegular /> },
+    { id: 'only-archived', label: t('viewOptions.onlyArchived'), icon: <IconArchiveCheckOutlineRegular /> },
+  ]
   return (
     <Menu
       open={open}
       onClose={closeOptions}
-      items={[
-        { type: 'label' as const, id: 'group-by', text: t('groupBy.label') },
-        { id: 'workspace', label: t('groupBy.workspace'), icon: <IconFolderCloseRegular /> },
-        { id: 'workspace-tree', label: t('groupBy.workspaceTree'), icon: <IconWorkspaceTreeOutlineRegular /> },
-        { id: 'flat', label: t('groupBy.flat'), icon: <IconFlatListOutlineRegular /> },
-        { type: 'separator' as const, id: 'order-by-separator' },
-        { type: 'label' as const, id: 'order-by', text: t('orderBy.label') },
-        { id: 'manual', label: t('orderBy.manual'), icon: <IconChevronsUpDownOutlineRegular /> },
-        { id: 'updated', label: t('orderBy.updated'), icon: <IconClockOutlineRegular /> },
-        { type: 'separator' as const, id: 'archived-filter-separator' },
-        { type: 'label' as const, id: 'filter-by', text: t('filterBy.label') },
-        { id: 'hide-archived', label: t('viewOptions.hideArchived'), icon: <IconArchiveOffOutlineRegular /> },
-        { id: 'show-archived', label: t('viewOptions.showArchived'), icon: <IconQueueOutlineRegular /> },
-        { id: 'only-archived', label: t('viewOptions.onlyArchived'), icon: <IconArchiveCheckOutlineRegular /> },
-      ]}
+      items={items}
       selectedIds={[
         groupBy,
         orderBy,
@@ -207,6 +215,72 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
         </Tooltip>
       )}
     />
+  )
+}
+
+/** One scope-tab entry: a Workspace's short label and full title. */
+interface ScopeTabItem {
+  workspaceId: WorkspaceId
+  title: string
+  label: string
+}
+
+/**
+ * Sidebar scope tabs (2026-12-29 owner 选定「标题行标签条」): the "all" entry
+ * plus one chip per Workspace with a running dot; clicking switches the
+ * browser's scope to that Workspace (or back to all). 认知容器（CCC）workspaces
+ * carry that label in their tooltip. The strip lives in the section header,
+ * replacing the left activity bar that left most of its vertical column empty.
+ */
+function ScopeTabs({ items, activeWorkspaceId, runningWorkspaceIds, cccWorkspaceIds, onPick, hidden, t }: {
+  items: readonly ScopeTabItem[]
+  activeWorkspaceId: string
+  runningWorkspaceIds: ReadonlySet<string>
+  cccWorkspaceIds: ReadonlySet<string>
+  onPick: (workspaceId: string) => void
+  hidden?: boolean | undefined
+  t: WorkspaceBrowserProps['t']
+}) {
+  return (
+    <div className={clsx(css.scopeTabs, hidden && css.scopeTabsHidden)} role="tablist" aria-label={t('rail.aria')} data-sidebar-scope-tabs="">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeWorkspaceId === ''}
+        title={t('rail.all')}
+        aria-label={t('rail.all')}
+        data-scope="all"
+        className={clsx(css.scopeTab, activeWorkspaceId === '' && css.scopeTabActive)}
+        onClick={() => { onPick('') }}
+      >
+        <svg className={css.scopeTabIcon} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M3 4h10M3 8h10M3 12h10" />
+        </svg>
+      </button>
+      {items.map((item) => {
+        const ccc = cccWorkspaceIds.has(item.workspaceId)
+        const running = runningWorkspaceIds.has(item.workspaceId)
+        const label = ccc ? `${t('workspace.cognitiveContainer')} · ${item.title}` : item.title
+        const tip = running ? `${label} · ${t('rail.running')}` : label
+        return (
+          <button
+            key={item.workspaceId}
+            type="button"
+            role="tab"
+            aria-selected={activeWorkspaceId === item.workspaceId}
+            title={tip}
+            aria-label={tip}
+            data-scope={item.workspaceId}
+            data-ccc={ccc ? 'true' : undefined}
+            className={clsx(css.scopeTab, activeWorkspaceId === item.workspaceId && css.scopeTabActive)}
+            onClick={() => { onPick(item.workspaceId) }}
+          >
+            <span className={css.scopeTabLabel}>{item.label}</span>
+            {running && <span className={css.scopeTabDot} aria-hidden="true" />}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -283,6 +357,8 @@ type SessionTreeProps = Pick<
   animationResetKey: string
   /** Nest Workspaces under their nearest registered ancestors. */
   nestWorkspaces: boolean
+  /** Scope-tab single-Workspace view: its group header row is redundant and hidden. */
+  hideGroupHeader?: boolean
   /** Explicit persisted group expansion, including descendants in tree mode. */
   groupExpansion: Readonly<Record<string, boolean>>
   /** Persist one Workspace group's expansion. */
@@ -295,6 +371,8 @@ type SessionTreeProps = Pick<
   trajectoryRows: TrajectoryRowMap
   /** 轨迹清单流基线到齐（`ready` 帧或安全阀）—— 就绪门的一半，⛔ 不与 `workspaceReady` 合成一个布尔。 */
   catalogReady: boolean
+  /** 认知容器（CCC）工作区 id 集：组头据此标「认知容器」。 */
+  cccWorkspaceIds: ReadonlySet<string>
   /** Switch the archived filter back to the default hide-archived view. */
   onLeaveArchivedOnly: () => void
   /** Open the rename dialog from a row title double-click. */
@@ -363,7 +441,7 @@ function SessionTree({
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
-  nestWorkspaces, groupExpansion, setGroupExpanded, trajectoryRows, catalogReady,
+  nestWorkspaces, hideGroupHeader, groupExpansion, setGroupExpanded, trajectoryRows, catalogReady, cccWorkspaceIds,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, shortcuts,
 }: SessionTreeProps) {
@@ -411,10 +489,11 @@ function SessionTree({
     return keys
   }, [currentGroup, parents])
   const expandedGroups = useMemo(() => {
+    if (hideGroupHeader) return [...workspaces.map(workspace => workspace.workspaceId), UNGROUPED_KEY]
     const ancestorKeys = new Set<string | undefined>(parents.values())
     return [...workspaces.map(workspace => workspace.workspaceId), UNGROUPED_KEY]
       .filter(key => groupExpansion[key] ?? ancestorKeys.has(key))
-  }, [groupExpansion, parents, workspaces])
+  }, [groupExpansion, parents, workspaces, hideGroupHeader])
   const groups = useMemo(
     () => deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
@@ -504,7 +583,8 @@ function SessionTree({
     return children
   }, [groups, parents])
   const rootGroups = childrenByParent.get(undefined) ?? []
-  const workspaceDropAtListStart = rootGroups[0]?.workspaceId !== undefined
+  const workspaceDropAtListStart = !hideGroupHeader
+    && rootGroups[0]?.workspaceId !== undefined
     && workspaceDrag?.over?.id === rootGroups[0].workspaceId
     && workspaceDrag.over.half === 'before'
 
@@ -591,20 +671,23 @@ function SessionTree({
             }
           }}
       >
-        <GroupProjectRow
-          newShortcut={shortcuts.find(row => row.id === 'session.new')}
-          group={group}
-          renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
-          useWorkspaceAccess={useWorkspaceAccess}
-          containsCurrentDescendant={currentAncestors.has(group.key)}
-          home={home}
-          t={t}
-          parents={parents}
-          dropWatermarks={dropWatermarks}
-          setGroupExpanded={setGroupExpanded}
-          startSession={startSession}
-          drag={workspaceDragProps}
-        />
+        {!hideGroupHeader && (
+          <GroupProjectRow
+            newShortcut={shortcuts.find(row => row.id === 'session.new')}
+            group={group}
+            ccc={group.workspaceId !== undefined && cccWorkspaceIds.has(group.workspaceId)}
+            renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
+            useWorkspaceAccess={useWorkspaceAccess}
+            containsCurrentDescendant={currentAncestors.has(group.key)}
+            home={home}
+            t={t}
+            parents={parents}
+            dropWatermarks={dropWatermarks}
+            setGroupExpanded={setGroupExpanded}
+            startSession={startSession}
+            drag={workspaceDragProps}
+          />
+        )}
         {childRows.length > 0 && (
           <div role="group">
             {childRows}
@@ -1007,9 +1090,11 @@ export function WorkspaceBrowser({
   const shortcuts = useShortcuts(rows => rows)
   const searchShortcut = shortcuts.find(row => row.id === 'session.search')
   const addShortcut = shortcuts.find(row => row.id === 'workspace.add')
+  const newSessionShortcut = shortcuts.find(row => row.id === 'session.new')
   const shortcutState = useWorkspaceShortcuts(state => state)
   // Ordering remains live while the rail or search replaces the list body.
   const sourceList = useSessions(state => state)
+  const sessionStatuses = useSessionStatus(state => state)
   const sessionVisibilityRevision = useSessionVisibility(revision => revision)
   const workspaceVisibilityRevision = useWorkspaceVisibility(revision => revision)
   const list = useMemo(() => {
@@ -1048,6 +1133,7 @@ export function WorkspaceBrowser({
   // Persisted view blobs written before the archived filter existed rehydrate
   // without the field; they read as the default hide-archived view.
   const archivedFilter = useStore(s => s.archivedFilter ?? 'default')
+  const scopeStored = useStore(s => s.scope ?? '')
   const groupExpansion = useStore(s => s.groupExpansion)
   const sessionOrderByAccount = useStore(s => s.sessionOrderByAccount)
   // Archived sessions are not openable: the row stays visible under the
@@ -1061,6 +1147,42 @@ export function WorkspaceBrowser({
   }, [archivedSessionIds, notifyArchivedNotOpenable, open])
   const leaveArchivedOnly = useCallback((): void => { actions.setArchivedFilter('default') }, [actions])
   const workspaceReady = workspacePhase === 'ready' && workspaceStreamState !== 'loading'
+  // 侧栏宁静号切换（2026-12-29 owner 选定标题行标签条）：scope '' = 全部；workspaceId = 单宁静号。
+  const scopedWorkspace = scopeStored === '' ? undefined : workspaces.find(w => w.workspaceId === scopeStored)
+  const scopeWorkspaceId = scopedWorkspace?.workspaceId ?? ''
+  const scopeActive = scopeWorkspaceId !== ''
+  const scopeSessionIds = useMemo(
+    () => (scopeActive ? new Set(scopedWorkspace?.sessionIds ?? []) : null),
+    [scopeActive, scopedWorkspace],
+  )
+  const scopedList = useMemo(() => scopeSessionList(list, scopeSessionIds), [list, scopeSessionIds])
+  const scopedWorkspaces = useMemo(
+    () => (scopeActive ? workspaces.filter(w => w.workspaceId === scopeWorkspaceId) : workspaces),
+    [scopeActive, scopeWorkspaceId, workspaces],
+  )
+  const scopeItems = useMemo(() => {
+    const taken = new Set<string>()
+    return workspaces.map((w) => {
+      const label = workspaceRailLabel(w.title, taken)
+      taken.add(label)
+      return { workspaceId: w.workspaceId, title: w.title, label }
+    })
+  }, [workspaces])
+  const runningWorkspaceIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const w of workspaces) {
+      if (w.sessionIds.some(id => (sessionStatuses.get(id)?.running ?? list.byId[id]?.running) === true)) {
+        ids.add(w.workspaceId)
+      }
+    }
+    return ids
+  }, [workspaces, sessionStatuses, list.byId])
+  const viewGroupBy: SessionGroupBy = scopeActive ? 'workspace' : groupBy
+  useEffect(() => {
+    if (workspaceReady && scopeStored !== '' && !workspaces.some(w => w.workspaceId === scopeStored)) {
+      actions.setScope('')
+    }
+  }, [actions, scopeStored, workspaces, workspaceReady])
   const currentRowId = currentRowSessionId(list)
   const currentBlank = currentRowId !== undefined && list.byId[currentRowId]?.blank === true ? currentRowId : undefined
   const ungroupedMemberIds = useMemo(() => {
@@ -1086,6 +1208,11 @@ export function WorkspaceBrowser({
     [workspaces, catalogState.catalogs],
   )
   const trajectoryBySession = useMemo(() => trajectoryRowsBySession(trajectoryRows), [trajectoryRows])
+  const cccWorkspaceIds = useMemo(
+    () => cognitiveContainerWorkspaceIds(catalogState.catalogs),
+    [catalogState.catalogs],
+  )
+  const scopedWorkspaceIsCcc = scopeActive && cccWorkspaceIds.has(scopeWorkspaceId)
   const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
     const memberIds = workspace.sessionIds
     const baseOrder = orderBy === 'updated'
@@ -1330,11 +1457,18 @@ export function WorkspaceBrowser({
   const closePicker = useCallback((): void => { closeAddWorkspace() }, [closeAddWorkspace])
   return (
     <div className={clsx(css.root, !wide && css.rail)}>
+      <div className={css.body}>
       <div className={clsx(css.sectionHeader, wide && searchSpacingMotionEnabled && css.searchSpacingMotion)} data-sidebar-workspace-header="">
         {wide && (
-          <span className={clsx(css.sectionLabel, css.wide, searchExpanded && css.sectionLabelHidden)}>
-            {groupBy === 'flat' ? t('section.sessions') : t('section.workspaces')}
-          </span>
+          <ScopeTabs
+            items={scopeItems}
+            activeWorkspaceId={scopeWorkspaceId}
+            runningWorkspaceIds={runningWorkspaceIds}
+            cccWorkspaceIds={cccWorkspaceIds}
+            onPick={(workspaceId) => { actions.setScope(workspaceId) }}
+            hidden={searchExpanded}
+            t={t}
+          />
         )}
         {wide && (
           <div className={clsx(css.searchSlot, searchExpanded && css.searchSlotExpanded)}>
@@ -1365,7 +1499,9 @@ export function WorkspaceBrowser({
                 ref={searchInput}
                 className={css.searchInput}
                 type="text"
-                placeholder={t('search.placeholder')}
+                placeholder={scopeActive
+                  ? t('search.placeholderScope', { name: scopedWorkspace?.title ?? '' })
+                  : t('search.placeholder')}
                 maxLength={SEARCH_QUERY_MAX_CODE_UNITS}
                 value={query}
                 tabIndex={searchExpanded ? 0 : -1}
@@ -1394,11 +1530,26 @@ export function WorkspaceBrowser({
           </div>
         )}
         <div className={clsx(css.headerActions, wide && searchExpanded && css.headerActionsHidden)}>
+          {wide && scopeActive && (
+            <Tooltip label={t('actions.newSession')} shortcutKeys={newSessionShortcut?.keys} side="bottom" align="end" delayMs={500} portal>
+              <button
+                type="button"
+                className={css.iconButton}
+                data-sidebar-new-session=""
+                aria-label={t('actions.newSession.aria', { name: scopedWorkspace?.title ?? '' })}
+                aria-keyshortcuts={newSessionShortcut?.aria}
+                onClick={() => { startSession(scopeWorkspaceId) }}
+              >
+                <IconNewChatOutlineRegular size={16} />
+              </button>
+            </Tooltip>
+          )}
           {wide && (
             <ViewOptionsMenu
               groupBy={groupBy}
               orderBy={orderBy}
               archivedFilter={archivedFilter}
+              scopeActive={scopeActive}
               onGroupPick={actions.setGroupBy}
               onOrderPick={pickOrder}
               onArchivedFilterPick={actions.setArchivedFilter}
@@ -1442,6 +1593,15 @@ export function WorkspaceBrowser({
         />
       </div>
 
+      {wide && scopeActive && (
+        <div className={css.scopeCaption} data-sidebar-scope-caption="">
+          <span className={css.scopeCaptionName}>{scopedWorkspace?.title ?? t('section.workspaces')}</span>
+          {scopedWorkspaceIsCcc && (
+            <span className={css.cccBadge} data-cognitive-container="">{t('workspace.cognitiveContainer')}</span>
+          )}
+        </div>
+      )}
+
       {/* The collapsed rail keeps search as its own 36px control. */}
       {!wide && <div className={css.search}>
         <Tooltip label={t('search')} shortcutKeys={searchShortcut?.keys} portal>
@@ -1467,11 +1627,11 @@ export function WorkspaceBrowser({
             <SearchResults
               usePanelInfo={usePanelInfo}
               useSessionAccess={useSessionAccess}
-              list={list}
+              list={scopedList}
               useSessionStatus={useSessionStatus}
               open={openSearchResult}
               onUnarchive={onSessionUnarchive}
-              workspaces={workspaces}
+              workspaces={scopedWorkspaces}
               archivedSessionIds={archivedSessionIds}
               archivedFilter={archivedFilter}
               query={normalizedQuery}
@@ -1480,20 +1640,20 @@ export function WorkspaceBrowser({
               t={t}
             />
           )
-          : groupBy === 'flat'
+          : viewGroupBy === 'flat'
             ? (listReady
               ? (
                 <FlatList
                   useSessionAccess={useSessionAccess}
                   usePanelInfo={usePanelInfo}
-                  list={list}
+                  list={scopedList}
                   sessionIds={orderedFlatSessionIds}
                   rowState={rowState}
                   trajectoryBySession={trajectoryBySession}
                   catalogReady={catalogReady}
                   onLeaveArchivedOnly={leaveArchivedOnly}
                   workspaceReady={workspaceReady}
-                  animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
+                  animationResetKey={`${viewGroupBy}/${orderBy}/${archivedFilter}`}
                   useSessionStatus={useSessionStatus}
                   open={guardedOpen}
                   onSessionRenameRequest={requestSessionRename}
@@ -1513,24 +1673,28 @@ export function WorkspaceBrowser({
                 useSessionAccess={useSessionAccess}
                 useWorkspaceAccess={useWorkspaceAccess}
                 usePanelInfo={usePanelInfo}
-                list={list}
+                list={scopedList}
                 shortcuts={shortcuts}
                 useSessionStatus={useSessionStatus}
                 onSessionRenameRequest={requestSessionRename}
                 renderSlot={renderSlot}
                 renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
                 useContextMenuOpener={useContextMenuOpener}
-                workspaces={orderedWorkspaces}
-                ungroupedSessionIds={orderedUngroupedSessionIds}
+                workspaces={scopeActive
+                  ? orderedWorkspaces.filter(w => w.workspaceId === scopeWorkspaceId)
+                  : orderedWorkspaces}
+                ungroupedSessionIds={scopeActive ? [] : orderedUngroupedSessionIds}
                 workspaceReady={workspaceReady}
-                nestWorkspaces={groupBy === 'workspace-tree'}
-                animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
+                nestWorkspaces={viewGroupBy === 'workspace-tree'}
+                hideGroupHeader={scopeActive}
+                animationResetKey={`${viewGroupBy}/${orderBy}/${archivedFilter}`}
                 groupExpansion={groupExpansion}
                 setGroupExpanded={actions.setGroupExpanded}
                 setSessionOrder={saveSessionOrder}
                 rowState={rowState}
                 trajectoryRows={trajectoryRows}
                 catalogReady={catalogReady}
+                cccWorkspaceIds={cccWorkspaceIds}
                 onLeaveArchivedOnly={leaveArchivedOnly}
                 startSession={startSession}
                 open={guardedOpen}
@@ -1541,6 +1705,7 @@ export function WorkspaceBrowser({
                 t={t}
               />
               : <SessionListSkeleton t={t} />))}
+      </div>
       </div>
 
       {workspaceActionRequest !== null && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}

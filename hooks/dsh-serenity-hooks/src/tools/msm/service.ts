@@ -348,16 +348,16 @@ CCC 的一条 cognitive trajectory = 持久身体（SESSION.md）+ 时间轴（A
           "avoidWakeHours": { "start": 8, "end": 18 }
         } } }
 
-── 7. im（IM 桥：微信 / QQ，含消息记录 hook）──
+── 7. im（IM 桥：微信 / QQ / 飞书，含消息记录 hook）──
 CCC 级 IM 接入：dsh 一进程多 CCC，每 CCC 独立对接。**统一配置段是 \`im\`**
 （旧的 \`weixin\` 段仍被读：没有 \`im\` 段或 \`im\` 无 accounts 数组时回退它）。形状：
   { "im": { enabled, hook, accounts, routes, aliases } }
-- accounts[]：{ accountId, channel（"weixin" | "qq"，缺省 weixin）, name?, enabled?（缺省 true） }；
+- accounts[]：{ accountId, channel（"weixin" | "qq" | "feishu"，缺省 weixin）, name?, enabled?（缺省 true） }；
   结构在这里，**凭据在 CCC localstore credential scope**：微信 \`WEIXIN_<ID>_TOKEN|BASEURL|USERID\`
-  （扫码绑定后自动写入）、QQ \`QQ_<ID>_APPID|SECRET\`（面板填 AppID+AppSecret）。凭据永不进 git 明文面。
+  （扫码绑定后自动写入）、QQ \`QQ_<ID>_APPID|SECRET\`、飞书 \`FEISHU_<ID>_APPID|SECRET\`（都面板填 AppID+AppSecret；飞书添加时自动检查必要权限并提示）。凭据永不进 git 明文面。
 - enabled：总开关（缺省 false）。不是 true ⇒ 桥不起（入站不投递、出站报未启用 / NO_ACCOUNT）。
 - routes：[{ user, trajectory }]（旧键 \`role\` 仍读作过渡别名）：exact 优先，\`*\` 通配兜底；
-  \`user\` = 渠道对端 id（微信 \`xxx@im.wechat\`；QQ \`c2c:<openid>\` / \`group:<group_openid>\`）；
+  \`user\` = 渠道对端 id（微信 \`xxx@im.wechat\`；QQ \`c2c:<openid>\` / \`group:<group_openid>\`；飞书 \`ou_<open_id>\` / \`group:<chat_id>\`）；
   \`trajectory\` = 轨迹编码（不必是轨迹约束；指向不存在的编码 ⇒ 该消息不投递）。
   ⚠️ **新形态（推荐，2026-12-22 起）：轨迹目录绑定文件 \`<轨迹目录>/im-account\`**——一行账号 id
   （如 \`wechat-1\`），账号与轨迹 1:1。有绑定文件时由绑定决定入站目标（优先于 \`routes\`）；
@@ -367,7 +367,7 @@ CCC 级 IM 接入：dsh 一进程多 CCC，每 CCC 独立对接。**统一配置
 msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
 **给本容器新建一条 IM 桥集成轨迹的完整配方 → admin config docs im-bridge（唯一正文入口，不在此复制）。**
   ▸ 主动发送（v1.31.0 工具 im-bridge → 2026-12-21 起为 serenity_bash 原生命令）：运行
-    im-bridge <weixin|qq> send --user "<别名|id>" --text "<文本>" 给用户发消息
+    im-bridge <weixin|qq|feishu> send --user "<别名|id>" --text "<文本>" 给用户发消息
     （长文本/多行 Markdown 用 --text-file "<CCC 内路径>"，避免 shell 引号与换行转义；
      QQ 默认按 Markdown 发，发前自动补列表空行/缩进，--plain 强制纯文本，无效 Markdown 会报 INVALID_MARKDOWN）——
     **命令只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText（微信）
