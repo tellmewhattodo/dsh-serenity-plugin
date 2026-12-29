@@ -124,13 +124,13 @@ describe('DSH plugin 合规门禁（v1.15）', () => {
     expect(prepare).not.toMatch(/entry:\s*\{\s*index/)
   })
 
-  it('F6: peerDependencies 的 schemastery 范围在 npm 可满足（^3.18.4）', () => {
+  it('F6: peerDependencies 的 schemastery 范围在 npm 可满足（^3.21.0）', () => {
     // v1.16.0/1.16.1 曾声明 ^0.1.0-rc.5 → npm 无匹配版本（该包仅 3.18.x 系列，
     // harness 依赖 ^3.18.x）→ dsh plugin add 报 ERR_PNPM_NO_MATCHING_VERSION
     // v1.31.6（0.1.5-rc.1 适配）：宿主依赖升 ^3.18.2 → 本处同步（下界跟宿主走，避免解析到宿主未验证的旧版）
-    // v1.47（0.1.7-rc.1 适配）：宿主升 ~3.18.4 → 下界同步 ^3.18.4
+    // 0.4.0-rc.1 适配：宿主依赖 ~3.21.0 → 下界同步 ^3.21.0
     const peers = pkg.peerDependencies as Record<string, string>
-    expect(peers['@deepseek-ai/schemastery']).toBe('^3.18.4')
+    expect(peers['@deepseek-ai/schemastery']).toBe('^3.21.0')
   })
 
   it('F6b: peerDependencies 的 cordis 双映射各自**可解析**（v1.31.10 修正：上游 cordis 无 4.0.2）', () => {
@@ -174,7 +174,7 @@ describe('DSH plugin 合规门禁（v1.15）', () => {
     // 🔴 **2026-12-16 v1.151.0 底档抬到 `^0.3.0-rc.2`**：vendored ui-workspace@0.3.0-rc.2
     //   的 client 半依赖 rc.2 的类型面（Events 的 connection/reset、DirectoryListing 链）。
     for (const [name, range] of dshPeers) {
-      expect(range, `${name} 与 peer 范围不一致`).toBe('^0.3.0-rc.2')
+      expect(range, `${name} 与 peer 范围不一致`).toBe('^0.4.0-rc.1')
     }
   })
 })

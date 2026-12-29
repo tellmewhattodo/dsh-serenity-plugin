@@ -133,14 +133,9 @@ function scanSource(file: string, raw: string): Hit[] {
   // ⇒ 修法：**不解析泛型**，直接找 `hostService` / `hostInjected` 后面第一个字符串字面量参数。
   //
   // 🔴 **2026-12-13 第二次自纠：服务名允许 `.`**（v1.141.2 首跑即抓到）。
-  // 原字符类是 `[\w$]+`，而宿主真有**带点**的服务名：`connection.authentication`
-  // （`client-connection` 里 `new ConnectionAuthentication(ctx)` 单独 provide 的子服务，
-  //  `inject: ['connection', 'connection.authentication', 'credentials']` 逐字如此）。
-  // 后果：契约登记了它、代码也真在 `hostService(ctx, 'connection.authentication')` 调它，
-  // 判定器却报「登记了但零调用」——**这是检测器读数错误，⛔ 不是陈旧声明**。
-  // ⚠️ 处置方向必须记牢：**修检测器，⛔ 不要给这个服务加白名单**（那是把判别力阉掉）。
-  // 这与判据 ⑮/D338 同族：扫描域不覆盖缺陷域时，它红起来的样子和真缺陷一模一样。
-  for (const m of code.matchAll(/\bhost(?:Service|Injected)\b[\s\S]{0,400}?\(\s*[^,()]+,\s*['"]([\w$.]+)['"]/g)) {
+  // 🔴 **2026-12-29 第三次自纠：服务名允许 `:`**（0.4.0-rc.1 的关联服务规范名，如 `connection:authentication`
+  //   `/ `uiSession:sessionStatus`）——字符类再补一个分隔符，修检测器，⛔ 不加白名单。
+  for (const m of code.matchAll(/\bhost(?:Service|Injected)\b[\s\S]{0,400}?\(\s*[^,()]+,\s*['"]([\w$.:]+)['"]/g)) {
     push(m[1]!, m[0]!)
   }
 

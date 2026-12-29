@@ -212,6 +212,47 @@ test('host-fetch --list：默认包集 ⊇ 两份基准 tsconfig 声明的全部
 })
 
 /**
+ * F3（0.4.0-rc.1 适配）：`host-fetch` 必须能发现解包宿主 `.d.ts` 里的传递 import 缺包。
+ *
+ * 为什么钉它：`typecheck-host` 开 `skipLibCheck`，缺包会被静默降成 any ⇒ "零错误"可能是假的。
+ * 判据形态：缺的报出来（含 `from` 与 `declare module` 两种引用形态）、已解包的不报、
+ * 范围提示从引用方 package.json 读出；变异：去掉 `declare module` 匹配或 existsSync 过滤 → 本用例红。
+ */
+test('hostDtsTransitivePackages：只报解包快照里缺的 @deepseek-ai 传递包并带范围提示', async () => {
+  const { hostDtsTransitivePackages } = await import('./dsp-develop.ts')
+  const root = mkdtempSync(join(tmpdir(), 'dsp-host-dts-'))
+  try {
+    const a = join(root, '@deepseek-ai', 'dsh-a')
+    mkdirSync(join(a, 'lib', 'types'), { recursive: true })
+    writeFileSync(join(a, 'package.json'), JSON.stringify({
+      name: '@deepseek-ai/dsh-a',
+      dependencies: { '@deepseek-ai/dsh-missing': '^0.4.0-rc.1', '@deepseek-ai/cordis': '~4.3.0' },
+    }))
+    writeFileSync(join(a, 'lib', 'types', 'index.d.ts'),
+      "import type { X } from '@deepseek-ai/dsh-missing';\n"
+      + "declare module '@deepseek-ai/dsh-also-missing/types' {}\n")
+    // 已解包的包：即使被引用也不算缺
+    const cordis = join(root, '@deepseek-ai', 'cordis')
+    mkdirSync(cordis, { recursive: true })
+    writeFileSync(join(cordis, 'package.json'), '{}')
+    writeFileSync(join(cordis, 'index.d.ts'), "import type { Y } from '@deepseek-ai/dsh-a';\n")
+
+    const missing = hostDtsTransitivePackages(root)
+    expect(missing.map((m) => m.name)).toEqual(['@deepseek-ai/dsh-also-missing', '@deepseek-ai/dsh-missing'])
+    expect(missing.find((m) => m.name === '@deepseek-ai/dsh-missing')?.rangeHint).toBe('^0.4.0-rc.1')
+    // 正控：已解包的 cordis / dsh-a 不得被报
+    expect(missing.some((m) => m.name === '@deepseek-ai/cordis' || m.name === '@deepseek-ai/dsh-a')).toBe(false)
+    // 变化：再解包一个缺失项 ⇒ 只剩还在缺的
+    const also = join(root, '@deepseek-ai', 'dsh-also-missing')
+    mkdirSync(also, { recursive: true })
+    writeFileSync(join(also, 'package.json'), '{}')
+    expect(hostDtsTransitivePackages(root).map((m) => m.name)).toEqual(['@deepseek-ai/dsh-missing'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+/**
  * 🔴 回归钉（判据 43：退役必须留「旧形态不再出现」的钉）：**安装器族整体退役**。
  *
  * 钉的是什么：仓库根包 `@shgroup/dsh-serenity-plugin`（安装器 CLI ＋ init 向导 ＋ 技能模板）

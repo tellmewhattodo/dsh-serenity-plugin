@@ -358,7 +358,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
      * 🔴 **v1.141.2 新增**：`connection` 的**凭据校验注册表**（不再是"造个 Peer 就算数"）。
      *
      * 为什么单列一条而不是并进 `connection`：
-     * ① 它是**独立服务**（`ctx['connection.authentication']`，自带 inject 与 fiber 归属），
+      * ① 它是**独立服务**（`ctx['connection:authentication']`，自带 inject 与 fiber 归属），
      *    宿主 `client-connection` 用 `new ConnectionAuthentication(ctx)` 单独 provide；
      * ② **缺失后果不同**：缺 `connection` ⇒ 连 Peer 都造不出；缺这一条 ⇒ 有 Peer 但宿主不认。
      *    并进一条会把两种降级糊成一种，真机排障时读不出差在哪。
@@ -369,8 +369,8 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
      * 🔴 失败方向：取不到 ⇒ **不注册**，网关照常监听但受保护 API 恒 401。
      * ⛔ 不伪造 cookie（v1.28.2/v1.141.0 两次都栽在这条路上）。
      */
-    id: 'connection.authentication',
-    name: 'connection.authentication',
+    id: 'connection:authentication',
+    name: 'connection:authentication',
     access: 'lazy',
     callSites: ['gateway/dsh-peer'],
     members: [{ name: 'register', kind: 'function' }],
@@ -645,9 +645,10 @@ export const HOST_EVENTS: readonly HostEventContract[] = [
  * 「installation rejected: … is incompatible with dsh 0.3.0-rc.1 … restored package.json, pnpm-lock.yaml, and node_modules.」
  * ⇒ 这不是推断，是**真机读数**。
  *
- * ## 上界为什么是 `0.4.0`
- * caret 上界（`^0.3.0` ⇒ `<0.4.0`）：覆盖 `0.3.0` 正式版与后续 `0.3.x`。
- * ⚠️ 与 D98／D99 同口径：**加档不是收窄到某一个 rc**，而是覆盖整条 minor 线。
+ * ## 2026-12-29：底档抬到 `0.4.0-rc.1`（仍单档；放弃 0.3.x 兼容）
+ * 0.4.0-rc.1 删掉 `ISessions.search` 与 `selectSessionDirectory`（0.3.x 没有
+ * `searchStream` / `listedWorkingDirectory`），双档无法同时编过两套类型 ⇒ 照 0.3.0 先例硬切。
+ * 上界 `0.5.0` 覆盖 `0.4.0` 正式版与整条 `0.4.x` minor 线（D98／D99 同口径）。
  *
  * ## ⛔ 被否的方案
  * - **保留 `^0.1.7 || ^0.2.0 || ^0.2.1 || ^0.3.0` 多档**：owner 已明令"不必保留 0.2.2 兼容"；
@@ -656,9 +657,9 @@ export const HOST_EVENTS: readonly HostEventContract[] = [
  *   ⇒ 两者**必须同批改**：本文件是唯一真相源，`REQUIRED_HOST_RANGE` 由它派生。
  */
 export const VERIFIED_HOST_BANDS: readonly { floor: string; ceiling: string }[] = [
-  // 2026-12-16：vendored 官方 ui-workspace@0.3.0-rc.2 的 client 半依赖 rc.2 的类型面
-  // （如 Events 的 connection/reset 与 api-remotes 的 DirectoryListing）⇒ 底档抬到 rc.2。
-  { floor: '0.3.0-rc.2', ceiling: '0.4.0' },
+  // 2026-12-29 0.4.0-rc.1 适配（owner 令单档硬切，照 0.3.0 先例）：searchStream /
+  // listedWorkingDirectory / SessionSearchItem 在 0.3.x 不存在，0.3.x 兼容因此放弃。
+  { floor: '0.4.0-rc.1', ceiling: '0.5.0' },
 ]
 
 /**
@@ -673,17 +674,15 @@ export const REQUIRED_HOST_RANGE = VERIFIED_HOST_BANDS.map((b) => `^${b.floor}`)
 /**
  * 与 `peerDependencies['@deepseek-ai/cordis']` **逐字同串**的 cordis 范围。
  *
- * 🔴 **2026-12-13 升 `^4.0.4` → `^4.2.0`**，理由不是"顺手抬版本"，是宿主真实要求：
- * 0.3.0-rc.1 自带的 `cordis-plugin-loader@1.2.0` 与 `cordis-plugin-include@1.2.0`
- * 的 peer **逐字写着 `@deepseek-ai/cordis: ~4.2.0`**（读 live 安装得出，⛔ 不是猜的）。
- * 而本仓 devDep 当时仍是 `^4.0.4` ⇒ **类型基准比运行时低一个 minor**：
- * 宿主真装上 4.2.0 时，凡 4.1/4.2 新增或改签的 API 都会在我们这里"类型合法、运行时错"。
+ * 🔴 **2026-12-29 升 `^4.2.0` → `^4.3.0`**：0.4.0-rc.1 的 `@deepseek-ai/dsh` 依赖
+ * `@deepseek-ai/cordis: ~4.3.0`（其 loader/include peer 同步抬至 `~4.3.0`）；
+ * 本仓类型基准必须与运行时同 minor，否则 4.3.0 改签的 API 会"类型合法、运行时错"。
  *
  * ⚠️ **为什么单列一个常量而不是各测试各钉字面量**：
  * 升级时两份测试各写一份 `^4.0.4` ⇒ **改一处必漏另一处**（本轮就是两条红同时炸）。
  * 与 {@link VERIFIED_HOST_BANDS} 同口径：**声明一处，判据派生**。
  */
-export const REQUIRED_CORDIS_RANGE = '^4.2.0'
+export const REQUIRED_CORDIS_RANGE = '^4.3.0'
 
 interface HostContractIssue {
   id: string

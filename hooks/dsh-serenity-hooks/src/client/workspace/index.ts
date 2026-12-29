@@ -55,6 +55,7 @@ import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './sh
 import { UiWorkspaceService } from './navigation.ts'
 import { createWorkspaceViewStore } from './stores.ts'
 import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
+import { collectSessionSearch, sessionSearchStreamRequest } from './search-stream.ts'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
 import { derive } from './session-actions/derived.ts'
 import { registerSessionMenus } from './session-actions/context-menus.tsx'
@@ -210,12 +211,12 @@ function sidebarTrajectoryOf(entry: TrajectoryCatalogEntry, root: string): Sideb
  * (loading/prefetch metadata, never apply sequencing) and neither owner
  * provides a waitable service. apply therefore depends on each slot
  * declaration through `slots.inject()` instead of assuming order.
- * `uiSession.sessionStatus` provides the `useSessionStatus` hook the browser rows render with, so the plugin unloads
+ * `uiSession:sessionStatus` provides the `useSessionStatus` hook the browser rows render with, so the plugin unloads
  * and reloads with it.
  */
 export const inject = ['contextMenus',
-  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
-  'uiSession', 'uiSession.sessionStatus',
+  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote:directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+  'uiSession', 'uiSession:sessionStatus',
 ]
 
 /**
@@ -251,11 +252,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
   const shortcutControls = createWorkspaceShortcutControls()
 
-  const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) => {
-    const result = await sessions.search(query, signal)
-    if (!result.ok) throw new Error(result.error.message)
-    return result.value
-  }
+  const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) =>
+    collectSessionSearch(sessions.searchStream(sessionSearchStreamRequest(query), signal))
 
   // Stable per-surface occupancy sources (the renderer's hook cache keys by
   // source identity): true while the surface's directory-flow hole is filled.
@@ -388,9 +386,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     // `ctx.remote.serenityTrajectory` 属性访问要求本 fiber 声明注入该服务，而它只在 `$mount`
     // 之后才存在 ⇒ 用不查注入的 `ctx.get` 取命名空间（探针实测的约束 3）。
     openStream: (request, signal) => {
-      const namespace = ctx.get('remote.serenityTrajectory') as unknown as TrajectoryCatalogNamespace | undefined
+      const namespace = ctx.get('remote:serenityTrajectory') as unknown as TrajectoryCatalogNamespace | undefined
       if (namespace === undefined || typeof namespace.catalog !== 'function') {
-        throw new Error('remote.serenityTrajectory 未挂载')
+        throw new Error('remote:serenityTrajectory 未挂载')
       }
       return namespace.catalog(request, signal)
     },

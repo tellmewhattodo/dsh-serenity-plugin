@@ -38,6 +38,8 @@
       "@deepseek-ai/dsh-session": ["node_modules/@deepseek-ai/dsh-session"],
       "@deepseek-ai/dsh-session/types": ["node_modules/@deepseek-ai/dsh-session/lib/types/types.d.ts"],
       "@deepseek-ai/dsh-llm": ["node_modules/@deepseek-ai/dsh-llm"],
+      // 0.4.0-rc.1：宿主 MessageSourceMap 声明合并面在 /types 子路径（dsh-llm/types）
+      "@deepseek-ai/dsh-llm/types": ["node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts"],
       "@deepseek-ai/dsh-host-webserver": ["node_modules/@deepseek-ai/dsh-host-webserver"],
       "@deepseek-ai/dsh-shell-env": ["node_modules/@deepseek-ai/dsh-shell-env"],
       "@deepseek-ai/dsh-shell": ["node_modules/@deepseek-ai/dsh-shell"],

@@ -15,7 +15,7 @@
  * 使同一生产者在旧数据与新数据里**只有一个 kind**（否则下游与我方读取面都要处理两种）。
  */
 
-import type { ContextFormed, MessageSource } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed, MessageSource } from '@deepseek-ai/dsh-llm/types'
 
 /**
  * ACC 注入消息在 `source` 上额外携带的字段 —— **DII M3 的落点**（2026-11-04）。
@@ -44,7 +44,9 @@ export interface AccOriginField {
   readonly origin?: 'user' | 'acc' | 'agent'
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+// 0.4.0-rc.1：宿主所有 MessageSourceMap 增强都声明在 `@deepseek-ai/dsh-llm/types` 上；
+// 声明挂在根入口时两组声明可能被编译期静默丢弃（升级指引 v0.4.0-alpha.3）。
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'plugin:dsh-serenity-hooks': { kind: 'plugin:dsh-serenity-hooks' } & ContextFormed & AccOriginField
   }

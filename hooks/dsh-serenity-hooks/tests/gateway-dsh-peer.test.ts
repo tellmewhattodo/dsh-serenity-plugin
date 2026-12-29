@@ -124,7 +124,7 @@ describe('registerSessionVoucher：把 serenity_session 注册成宿主凭据', 
         return () => { /* disposer */ }
       },
     }
-    return { get: (n: string) => (n === 'connection.authentication' ? authentication : undefined) }
+    return { get: (n: string) => (n === 'connection:authentication' ? authentication : undefined) }
   }
 
   /** 构造一个"总能拿到 Peer"的来源 */
@@ -210,7 +210,7 @@ describe('registerSessionVoucher：把 serenity_session 注册成宿主凭据', 
     let ready = false
     const ctx = {
       get: (n: string) => {
-        if (n !== 'connection.authentication') return undefined
+        if (n !== 'connection:authentication') return undefined
         return ready
           ? {
             register: (provider: { authenticate: (r: unknown) => unknown }) => {

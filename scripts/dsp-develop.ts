@@ -1508,6 +1508,92 @@ function vendorHostVersion(name: string): string | undefined {
   }
 }
 
+/**
+ * 解包的宿主 `.d.ts` 里引用、但快照里还没有的 `@deepseek-ai/*` 包（F3，0.4.0-rc.1 适配）。
+ *
+ * 为什么必须补：`typecheck-host` 开 `skipLibCheck`，缺包的 import 会被**静默当成 any**
+ * ⇒ "零错误"可以是假的（0.4.0-rc.1 调研轮实测：默认集缺 60 个传递依赖，补齐前后都只有
+ * 5 条 client 错，但补齐前的零错误不可信）。故 host-fetch 要在默认集之外按 `.d.ts` 的
+ * 传递 import 迭代补齐。返回声明的范围提示（来自引用方 package.json）供非 dsh-* 包按范围抓取。
+ */
+export function hostDtsTransitivePackages(outRoot: string): { name: string; rangeHint?: string }[] {
+  const scopeDir = join(outRoot, '@deepseek-ai')
+  const found = new Map<string, { rangeHint?: string }>()
+  const scanDts = (dir: string, out: string[] = []): string[] => {
+    let entries: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }> = []
+    try {
+      entries = readdirSync(dir, { withFileTypes: true }) as unknown as Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>
+    } catch {
+      return out
+    }
+    for (const e of entries) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) {
+        if (e.name === 'node_modules') continue
+        scanDts(p, out)
+      } else if (e.isFile() && e.name.endsWith('.d.ts')) {
+        out.push(p)
+      }
+    }
+    return out
+  }
+  let pkgDirs: string[] = []
+  try {
+    pkgDirs = readdirSync(scopeDir)
+  } catch {
+    return []
+  }
+  const specRe = /(?:from|import\(|declare module)\s*['"](@deepseek-ai\/[^'"]+)['"]/g
+  for (const short of pkgDirs) {
+    const pkgDir = join(scopeDir, short)
+    if (!statSync(pkgDir).isDirectory()) continue
+    let ranges: Record<string, string> = {}
+    try {
+      const pj = readJson(join(pkgDir, 'package.json')) as Record<string, unknown>
+      ranges = {
+        ...((pj.dependencies ?? {}) as Record<string, string>),
+        ...((pj.peerDependencies ?? {}) as Record<string, string>),
+      }
+    } catch { /* 没有 package.json 的目录照扫，无范围提示 */ }
+    for (const file of scanDts(pkgDir)) {
+      let text: string
+      try { text = readFileSync(file, 'utf-8') } catch { continue }
+      for (const m of text.matchAll(specRe)) {
+        const spec = m[1]!
+        const name = spec.split('/').slice(0, 2).join('/')
+        if (existsSync(join(scopeDir, name.slice('@deepseek-ai/'.length), 'package.json'))) continue
+        if (!found.has(name)) found.set(name, ranges[name] === undefined ? {} : { rangeHint: ranges[name] })
+        else if (found.get(name)!.rangeHint === undefined && ranges[name] !== undefined) found.get(name)!.rangeHint = ranges[name]
+      }
+    }
+  }
+  return [...found.entries()].map(([name, meta]) => ({
+    name,
+    ...(meta.rangeHint === undefined ? {} : { rangeHint: meta.rangeHint }),
+  })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** 解包一个宿主包到 `_tmp/host-<ver>/`；已存在则跳过（幂等）。 */
+function fetchHostPackage(
+  outRoot: string, name: string, pkgVersion: string, cache: string, failed: string[],
+): 'done' | 'skipped' | 'failed' {
+  const dest = join(outRoot, name)
+  if (existsSync(join(dest, 'package.json'))) return 'skipped'
+  const packed = run('npm', ['pack', `${name}@${pkgVersion}`, '--pack-destination', outRoot,
+    '--registry', 'https://registry.npmjs.org/'], {
+    cwd: outRoot, quiet: true, env: { npm_config_cache: cache, NPM_CONFIG_CACHE: cache },
+  })
+  if (packed.status !== 0) { failed.push(`${name}@${pkgVersion}`); return 'failed' }
+  const tgz = packed.stdout.trim().split('\n').pop() ?? ''
+  const tgzPath = join(outRoot, tgz)
+  if (!tgz || !existsSync(tgzPath)) { failed.push(name); return 'failed' }
+  mkdirSync(dest, { recursive: true })
+  const x = run('tar', ['-xzf', tgzPath, '-C', dest, '--strip-components=1'], { cwd: outRoot, quiet: true })
+  rmSync(tgzPath, { force: true })
+  if (x.status !== 0) { failed.push(name); return 'failed' }
+  return 'done'
+}
+
 function cmdHostFetch(version?: string, extraArg: string[] = []): void {
   if (!version || !/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) {
     fail('host-fetch 需要版本号: dsp-develop host-fetch <x.y.z[-rc.n]> [pkg...] [--list]')
@@ -1548,26 +1634,26 @@ function cmdHostFetch(version?: string, extraArg: string[] = []): void {
     const at = spec.lastIndexOf('@')
     const name = at > 0 ? spec.slice(0, at) : spec
     const pkgVersion = at > 0 ? spec.slice(at + 1) : version
-    const dest = join(outRoot, name)
-    if (existsSync(join(dest, 'package.json'))) { skipped += 1; continue }
-    const packed = run('npm', ['pack', `${name}@${pkgVersion}`, '--pack-destination', outRoot,
-      '--registry', 'https://registry.npmjs.org/'], {
-      cwd: outRoot, quiet: true, env: { npm_config_cache: cache, NPM_CONFIG_CACHE: cache },
-    })
-    if (packed.status !== 0) {
-      failed.push(spec)
-      continue
-    }
-    // npm pack 输出末行为 tarball 文件名
-    const tgz = packed.stdout.trim().split('\n').pop() ?? ''
-    const tgzPath = join(outRoot, tgz)
-    if (!tgz || !existsSync(tgzPath)) { failed.push(name); continue }
-    mkdirSync(dest, { recursive: true })
-    const x = run('tar', ['-xzf', tgzPath, '-C', dest, '--strip-components=1'], { cwd: outRoot, quiet: true })
-    rmSync(tgzPath, { force: true })
-    if (x.status !== 0) { failed.push(name); continue }
-    done += 1
+    const r = fetchHostPackage(outRoot, name, pkgVersion, cache, failed)
+    if (r === 'done') done += 1
+    else if (r === 'skipped') skipped += 1
   }
+  // F3：按解包 `.d.ts` 的传递 import 迭代补齐（最多 8 轮，直到不动点）。
+  let transitive = 0
+  for (let round = 0; round < 8; round++) {
+    const missing = hostDtsTransitivePackages(outRoot)
+    if (missing.length === 0) break
+    console.log(`[dsp-develop]   传递依赖补齐第 ${round + 1} 轮：${missing.length} 个（${missing.map((m) => m.name).join(', ')}）`)
+    for (const { name, rangeHint } of missing) {
+      const pkgVersion = name.startsWith('@deepseek-ai/dsh-') || name === '@deepseek-ai/dsh'
+        ? version
+        : (rangeHint ?? vendorHostVersion(name) ?? 'latest')
+      const r = fetchHostPackage(outRoot, name, pkgVersion, cache, failed)
+      if (r === 'done') { done += 1; transitive += 1 }
+      else if (r === 'skipped') skipped += 1
+    }
+  }
+  if (transitive > 0) console.log(`[dsp-develop]   传递依赖补齐 ${transitive} 个包`)
   console.log(`[dsp-develop] ✓ 解包 ${done} / 跳过（已存在）${skipped} / 失败 ${failed.length}`)
   if (failed.length) console.log(`[dsp-develop]   失败包: ${failed.join(', ')}`)
   console.log('[dsp-develop]   下一步：直接 read/grep/glob 读源码与 .d.ts（typecheck 基线仍指向本机安装，未改动）')

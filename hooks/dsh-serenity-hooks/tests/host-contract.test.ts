@@ -294,8 +294,9 @@ describe('host-contract: 宿主版本范围', () => {
     // 🔴 本行第一版我写的是 `0.3.0-rc.1`，**它其实在档内** —— `compareSemver` 判 `0.3.0-rc.1 < 0.3.0`
     //   （预发布低于同版本正式版）⇒ 落在第二/三档 `[…, 0.3.0)` 内。那是我给错了输入，不是判据坏了
     //   （本轨既有判据："判据报红先证我喂给它的输入满足前提"）。
-    //   真正越界的是 **0.4.0**（高于所有档的 ceiling）与 **0.0.1-rc.1**（低于所有档的 floor）。
-    expect(checkHostVersion('0.4.0').ok, '0.4.0 高于所有档 ceiling，应拒').toBe(false)
+    //   真正越界的是 **0.5.0**（高于所有档的 ceiling）与 **0.3.0-rc.5** / **0.0.1-rc.1**（低于所有档的 floor）。
+    expect(checkHostVersion('0.5.0').ok, '0.5.0 高于所有档 ceiling，应拒').toBe(false)
+    expect(checkHostVersion('0.3.0-rc.5').ok, '0.3.0-rc.5 已不在兼容档内，应拒').toBe(false)
     expect(checkHostVersion('0.0.1-rc.1').ok, '0.0.1-rc.1 低于所有档 floor，应拒').toBe(false)
   })
 

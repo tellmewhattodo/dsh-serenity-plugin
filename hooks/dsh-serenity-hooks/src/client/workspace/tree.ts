@@ -4,9 +4,8 @@
  * blank Session remains visible.
  */
 import {
-  type SessionListState, type SessionSearchResultItem, type SessionSummary,
+  type SessionListState, type SessionSearchItem, type SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {
   SessionStatusSnapshot,
@@ -14,7 +13,7 @@ import type {
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { listedWorkingDirectory, workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { TrajectoryRowMap, TrajectoryRowView } from './trajectory-catalog.ts'
 
 /** Group key for Sessions outside every Workspace. */
@@ -473,7 +472,7 @@ function sessionNode(
   const status = statuses.get(s.id)
   const pendingInteraction = visiblePendingKind(status?.pendingInteraction?.kind)
   // Rows show the checkout the Session works in; grouping stays with the header's original project.
-  const root = selectSessionDirectory(list, s.id)
+  const root = listedWorkingDirectory(list, s.id)
   return {
     id: s.id,
     title: sessionTitle(s),
@@ -677,7 +676,7 @@ export function deriveSearchResults(
   archivedSessionIds: readonly SessionId[],
   archivedFilter: ArchivedFilter,
   statuses: SessionStatuses,
-  content: { items: readonly SessionSearchResultItem[]; hasMore: boolean },
+  content: { items: readonly SessionSearchItem[]; hasMore: boolean },
   limit: number,
   index: TextSearchIndex<SessionSummary>,
 ): SearchResultSet {
@@ -685,7 +684,7 @@ export function deriveSearchResults(
   const archived = new Set(archivedSessionIds)
   const current = currentRowSessionId(list)
   const labelOf = workspaceLabels(workspaces)
-  const contentBySession = new Map<SessionId, SessionSearchResultItem>()
+  const contentBySession = new Map<SessionId, SessionSearchItem>()
   for (const item of content.items) {
     if (!contentBySession.has(item.sessionId)) contentBySession.set(item.sessionId, item)
   }

@@ -159,7 +159,7 @@ export function registerSessionVoucher(
   validate: (token: string | undefined) => unknown,
   cookieName = 'serenity_session',
 ): (() => void) | undefined {
-  const auth = hostService<DshAuthenticationLike>(ctx, 'connection.authentication')
+  const auth = hostService<DshAuthenticationLike>(ctx, 'connection:authentication')
   let register = auth?.register
   if (typeof register !== 'function') {
     // `connection.authentication` 本身是 lazy 读取；有些装配下它挂在 `connection` 上
