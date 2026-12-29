@@ -2,6 +2,7 @@
 
 > 体例照 [`dsh-0.3.0-adaptation-plan.md`](./dsh-0.3.0-adaptation-plan.md)。
 > **本文件是"调研报告 + 方案"，不是"已实施"**。实施结果与发布细节的单一真相源仍是 `CHANGELOG.md`。
+> **实施状态（2026-12-29 更新）**：已按 M1–M6 ＋ F3 实施，随 `v1.166.10` 发布（细节见 `CHANGELOG.md` v1.166.10）。
 > 会话侧指针：CCC `AGENT_SESSIONS/2026-08-24--S142--.../SESSION.md`（续 747）与 `LOG/LOG.md`。
 
 | 项 | 值 |

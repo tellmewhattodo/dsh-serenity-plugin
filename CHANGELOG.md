@@ -14,6 +14,19 @@
 
 ---
 
+## v1.166.10 — 2026-12-29（**DSH 0.4.0-rc.1 适配（单档 `^0.4.0-rc.1`）：会话搜索改 `searchStream` 聚合（含归档）、`listedWorkingDirectory` 目录读取、`declare module` 改 `@deepseek-ai/dsh-llm/types`、Cordis 关联服务键名 `.`→`:`；`host-fetch` 按 `.d.ts` 传递依赖补齐（新增 `hostDtsTransitivePackages`）**）
+
+> **一句话**：owner 2026-12-27 令「开始进行 0.4.0-rc1 的适配，确保一次成功，不要在意代价，完成后发一版 release」→ 调研报告（`docs/dsh-0.4.0-rc.1-adaptation-plan.md`）→ M1–M6＋F3 实施 → 门禁＋docker＋本机宿主升级真机验证 → 正式版。
+
+- **M1–M3 搜索与目录**：`SessionSearchResultItem` → `SessionSearchItem`；`ISessions.search` → `searchStream`（新 `src/client/workspace/search-stream.ts`：`collectSessionSearch` 聚合流帧、请求 `archived:'include'` 保持含归档结果集、`available:false` 返空集不抛）；`selectSessionDirectory` → `listedWorkingDirectory`（`tree.ts`）。
+- **M4 类型声明**：`message-source.ts` 的 `declare module '@deepseek-ai/dsh-llm'` 改 `@deepseek-ai/dsh-llm/types`，node tsconfig 增 `/types` 路径映射（同一次编译里两个模块名并存时一组声明被静默丢弃）。
+- **M5 Cordis 关联服务键名 `.` → `:`**：`remote:directoryPicker`／`uiSession:sessionStatus`／`remote:serenityTrajectory`／`connection:authentication`；`host/contract.ts` id/name 同改；`host-call-sites.test.ts` 正则字符类补 `:`。
+- **M6 单档版本声明**：`VERIFIED_HOST_BANDS [{0.4.0-rc.1, 0.5.0}]`；18 个 dsh-* peer `^0.4.0-rc.1`；devDeps 全切 `0.4.0-rc.1`；cordis `^4.3.0`；schemastery `^3.21.0`；`dsh.plugin.json` engines `>=0.4.0-rc.1` 与 description 同步；0.3.x 兼容放弃（照 0.3.0 先例硬切）。
+- **F3 `dsp-develop host-fetch` 传递依赖补齐**（新 `hostDtsTransitivePackages`）：按 `.d.ts` 的 `from`／`import()`／`declare module` 迭代补齐；0.4.0-rc.1 实跑补 15 包（快照 112→127 包），`check-host-imports-complete` 0 缺包 0 缺子路径。
+- **测试/验收**：新 `tests/workspace-040-adapt.test.ts` 12 条＋`scripts/dsp-develop.test.ts` 加 `hostDtsTransitivePackages` 用例；变异 7 靶全红并还原（M2 `archived`／`hasMore`／`available` 分支；M3 只看 cwd；M4 声明改回根；M5 键名改回一点号；F3 去掉 `declare module` 匹配）；gate 10/10 绿（363 files / 5302 tests；coverage 91.56/83.6/92.2；pack-check 312；typecheck-host 0.4.0-rc.1 node 188 / client 431 零错）；docker `v16610dev1`（0.4.0-rc.1＋本地 tarball 1.166.10-dev.1）verify PASS=33 FAIL=12（同批已知 12）＋ secretcheck S1~S3；本机 `host-upgrade 0.4.0-rc.1` → `deploy` → `restart-web` → `dashboard health`（accVersion 1.166.10-dev.1 / dshVersion 0.4.0-rc.1 / hostContract ok 51 / versionOk true）→ `verify-installed` 6 must＋1 must-not → 真机侧栏渲染、搜索出结果、行目录、会话创建。
+
+---
+
 ## v1.166.9 — 2026-12-29（**恢复飞书 IM 渠道（App ID + App Secret 即用，添加时自动检查必要权限）；侧栏改为标题行宁静号标签条 `ScopeTabs` ＋ 认知容器徽标 ＋ scoped 标题行「新会话」按钮；主 agent 恢复 `send_message`；轨迹订阅指南与文案书面化；浏览器面显示后端可见且无显示拒绝启动不回退无头；普通会话/搜索结果选中态整行反白；Desktop 0.16.0 `ui-workspace` 扩展点；sidecar 注入通知空理由不出「理由：」行；D-Bus 过滤代理（默认关）；DSH 0.4.0-rc.1 适配调研报告**）
 
 > **一句话**：owner 2026-12-28 令「im-bridge 再次支持飞书，简化成和 QQ 一样填 appId+secret 就能用；必要权限列表做个检查，不符合就在配置的时候直接提示」→ 恢复飞书渠道；owner 多轮裁定侧栏方案（宁静号切换 → 标题行标签条 Q → 认知容器强调）→ 落地；owner 令「先修问题」→ 恢复 `send_message`；其余为 dev 轨期间收口。
@@ -7220,6 +7233,7 @@ test **212 files / 3330** ✅ ／ coverage **95.33%** ✅ ／ build ✅ ／ pack
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.10 | 2026-12-29 | **DSH 0.4.0-rc.1 适配（单档 `^0.4.0-rc.1`）：搜索改 `searchStream` 聚合（含归档）＋`listedWorkingDirectory`＋`declare module` 改 `@deepseek-ai/dsh-llm/types`＋Cordis 关联键 `.`→`:`＋`host-fetch` 传递依赖补齐；test **5302**。门禁见正文条目 |
 | v1.166.9 | 2026-12-29 | **恢复飞书 IM 渠道（App ID + App Secret 即用＋添加时自动查必要权限）＋侧栏标题行宁静号标签条 `ScopeTabs` 与认知容器徽标＋scoped「新会话」按钮＋主 agent 恢复 `send_message`＋轨迹订阅指南与文案书面化＋浏览器显示后端可见且无显示拒无头＋普通会话选中整行反白＋Desktop 0.16.0 扩展点＋sidecar 空理由不出行＋D-Bus 过滤代理默认关；test **5289**。门禁见正文条目 |
 | v1.166.8 | 2026-12-27 | **ACC 数据收发通道 Relay（`relay` 命令＋`/relay/v1/*` HTTP item 面＋同端口 WebSocket `/relay/v1/stream` 流式面＋sidecar 合并 `onRelay`/`relaySend`/`onStream`，默认关/仅回环 3083）＋修假首轮重插（`hasFakeInitialTurnHistory` 跨进程判据）＋`serenity_bash sleep` 原生命令（0..600s）；test **5197**。门禁见正文条目 |
 | v1.166.7 | 2026-12-26 | **client HMR 换包整页刷新修输入框消失＋Sidecar 流式文本增量（`onDelta`/`delta` 帧/同 id 终帧 `message`/`subscribe` 订阅闸）＋`grep` 无命中与 `test` 假不标红（`sectionFailed`）＋reconstruct 子代理存活探测走 live 会话表快路径（`liveSubagentDescendants`）；test **5111**。门禁见正文条目 |
