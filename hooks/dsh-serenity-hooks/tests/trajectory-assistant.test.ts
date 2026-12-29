@@ -12,7 +12,6 @@ import {
   ACK_PREFIX,
   ACK_SKIP_PREFIX,
   eventToken,
-  styledToken,
   HANDOVER_NOTE_HEADING,
   LOG_FILE_REL,
 } from '../src/trajectory/assistant.js'
@@ -58,19 +57,5 @@ describe('cognitive-trajectory-assistant: 交接便签落点（2026-11-16 裁定
     // 若有人把它加回来，写侧与读侧会再次分叉而无人报警。
     expect(HANDOVER_NOTE_HEADING).not.toContain('REBUILD-TODO')
     expect(LOG_FILE_REL).toContain('LOG/')
-  })
-})
-
-describe('cognitive-trajectory-assistant: 风格门面（plain 默认 / metaphor 变体）', () => {
-  it('缺省 = plain（与 eventToken 一致）', () => {
-    expect(styledToken('checkpoint')).toBe(eventToken('checkpoint'))
-    expect(styledToken('handover')).toBe('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
-  })
-
-  it('metaphor 档：仅前缀措辞变体（无 game 档——D8）', () => {
-    // metaphor 与 plain 目前对 handover 等价（星舰词库无更强变体）—— 记下来而不是假装有差别
-    expect(styledToken('handover', 'metaphor')).toBe('[COGNITIVE-TRAJECTORY-ASSISTANT · HANDOVER]')
-    // 无 metaphor 变体的事件 → 回退 plain（措辞一致）
-    expect(styledToken('checkpoint', 'metaphor')).toBe('[COGNITIVE-TRAJECTORY-ASSISTANT · CHECKPOINT]')
   })
 })

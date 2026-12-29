@@ -48,7 +48,7 @@ const ALLOWED = ['read', 'grep']
  * \`deny\` 里**还会含有其它源**（safeMode / im-bridge / schedule_*），
  * 所以断言从 \`toEqual\` 改成"包含/不包含"，并**显式说明为什么**（否则下一个人以为判据放松了）。
  */
-import { syncToolVisibility, forgetTrajectoryConstraintToolVisibility, computeVisibilitySources } from '../src/seams/guards.js'
+import { syncToolVisibility, computeVisibilitySources } from '../src/seams/guards.js'
 import { forgetToolVisibility, getToolVisibilityDiagnostics } from '../src/seams/tool-visibility.js'
 import { registerTrajectorySession, resetTrajectorySessions } from '../src/trajectory/policy/window.js'
 import { TRAJECTORY_CONSTRAINT_FILENAME } from '../src/trajectory/policy/profile.js'
@@ -111,7 +111,7 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
     //    不清的话，第二个用例起都会被判成 `unchanged`（一次 restrict 都不发），
     //    表现为"工具面根本没同步"—— 那是**测试串味**，不是实现坏（D201 同族）。
     forgetToolVisibility(SESSION)
-    forgetTrajectoryConstraintToolVisibility(SESSION)
+    forgetToolVisibility(SESSION)
     resetTrajectorySessions()
     rmSync(root, { recursive: true, force: true })
   })
@@ -211,7 +211,7 @@ describe('轨迹约束 工具面：白名单之外从 schema 移除 ＋ 改配�
       const src = computeVisibilitySources(other, root).find((s) => s.id === 'trajectoryConstraint')!
       expect([...src.deny], '普通轨迹被当成了轨迹约束').toEqual([])
     } finally {
-      forgetTrajectoryConstraintToolVisibility(other)
+      forgetToolVisibility(other)
     }
   })
 })

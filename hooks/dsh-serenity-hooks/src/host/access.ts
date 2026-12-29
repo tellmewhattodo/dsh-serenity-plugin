@@ -105,9 +105,8 @@ export interface HostWebSearchResult {
   readonly truncated: boolean
 }
 
-/** `ctx.web`（injected；v1.30.12：fetch provider 注册通道；2026-12-21：web_search 也走它的 `search`） */
+/** `ctx.web`（injected；`web_search` 走它的 `search`） */
 interface HostWeb {
-  registerFetchProvider?: (provider: unknown) => unknown
   registerSearchProvider?: (provider: unknown) => unknown
   /** 宿主 web seam 的检索执行面（宿主 tool-web 的 web_search 也走它） */
   search?: (
@@ -182,17 +181,4 @@ interface HostAgentDefaultModel {
  */
 export function hostAgentDefaultModel(ctx: unknown): HostAgentDefaultModel | undefined {
   return hostInjected<HostAgentDefaultModel>(ctx, 'agentDefaultModel')
-}
-
-/**
- * 会话 cwd 列表（live 会话；形状不符时返回空数组而非抛错）
- */
-export function hostSessionCwds(ctx: unknown): string[] {
-  try {
-    const list = hostSessions(ctx)?.list?.()
-    if (!Array.isArray(list)) return []
-    return list.map((s) => s?.header?.cwd).filter((c): c is string => typeof c === 'string')
-  } catch {
-    return []
-  }
 }

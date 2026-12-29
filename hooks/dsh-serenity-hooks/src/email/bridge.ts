@@ -593,11 +593,6 @@ export function isEmailWiredTrajectory(root: string, trajectoryCode: string | nu
   return settings.routes.some((r) => r.trajectory === wanted)
 }
 
-/** 供 status 与测试：某账号在本 CCC 是否允许（不连网） */
-export function emailAccountAllowedForCcc(account: EmailAccountSettings, root: string): boolean {
-  return isAccountAllowedForCcc(account, readCccName(root), root)
-}
-
 /** 面板「测试连接」：只做 IMAP 登录/NOOP 与 SMTP 握手认证，不发信 */
 export async function testEmailAccount(account: EmailAccountSettings): Promise<{ ok: boolean; imap?: string; smtp?: string; error?: string }> {
   try {

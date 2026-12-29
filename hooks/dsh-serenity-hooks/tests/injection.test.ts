@@ -22,7 +22,6 @@ import {
   userQuoteOf,
   type Injection,
 } from '../src/kernel/injection.js'
-import { INJECTION_SITES, MIGRATION_ORDER } from '../src/kernel/injection-sites.js'
 
 const base = { text: 'x', delivery: 'next-turn' as const }
 
@@ -168,59 +167,6 @@ describe('I3 · delivery 是意图，通道是实现', () => {
     expect(t.calls[0]!.startsWith('followup:')).toBe(true)
     // ⇒ 所以上面那条 `startsWith('steer:')` 的断言不是恒真：两种通道在 calls 里可区分。
     expect(t.calls[0]!.startsWith('steer:')).toBe(false)
-  })
-})
-
-describe('声明表 · 注入点清单（M2 的施工清单）', () => {
-  // 🔴 v1.139.11：注入点 #7（输出守卫打回）已随 `guard/` 整目录下线，清单 16 → 15。
-  //    ⚠️ 编号因此**不再连续**（1-6, 8-17）—— 这是**有意的**：id 是身份，⛔ 不重排。
-  //    重排会让所有历史记录里的「注入点 #8」指向另一个东西（`#144` 同族：按名字匹配而不按身份）。
-  const EXPECTED_IDS = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
-
-  it('恰好 16 行，编号为 1..17 去掉 7（#7 已随输出守卫退役）', () => {
-    expect(INJECTION_SITES).toHaveLength(16)
-    const ids = INJECTION_SITES.map((s) => s.id).sort((a, b) => a - b)
-    expect(ids).toEqual(EXPECTED_IDS)
-  })
-
-  it('MIGRATION_ORDER 覆盖全部 16 个且无重复（否则 M2 会漏迁）', () => {
-    expect([...MIGRATION_ORDER].sort((a, b) => a - b)).toEqual(
-      INJECTION_SITES.map((s) => s.id).sort((a, b) => a - b),
-    )
-  })
-
-  it('全部 16 处代码已迁移（migrated=true），但真机尚未核（realMachineVerified=false）', () => {
-    expect(INJECTION_SITES.every((s) => s.migrated === true)).toBe(true)
-    // 🔴 这条**刻意断言 false**：真机验证要等部署。若哪天有人把它改成 true 却没跑真机，
-    //   这条会红——它守的是"两个进度不许混"（见 InjectionSite.realMachineVerified 注释）。
-    expect(INJECTION_SITES.every((s) => s.realMachineVerified === false)).toBe(true)
-  })
-
-  it("origin:'user' 的行不得声明 form（与纠正①一致）", () => {
-    for (const s of INJECTION_SITES) {
-      if (s.origin === 'user') expect(s.form).toBeUndefined()
-    }
-  })
-
-  it('声明唤醒语义与通道不矛盾（wakes=false ⇒ 不得用唤醒型通道）', () => {
-    for (const s of INJECTION_SITES) {
-      if (!s.wakes) {
-        expect(['additionalContexts', 'waterfall', 'session-event']).toContain(s.channel)
-      }
-    }
-  })
-
-  // 🔴 反向钉：keeper 提醒那一处**必须**仍是不唤醒（失败面 #5 是最危险的）
-  it('反向钉：keeper 提醒（#2）必须 wakes=false 且走 additionalContexts', () => {
-    const keeper = INJECTION_SITES.find((s) => s.id === 2)!
-    expect(keeper.wakes).toBe(false)
-    expect(keeper.channel).toBe('additionalContexts')
-  })
-
-  // 🔴 反向钉：载体开场白（#11）的 kind 必须是 user（owner 裁决 B，⛔ 架构不得改）
-  it('反向钉：载体开场白（#11）kind 必须是 user（owner 裁决，架构无权改）', () => {
-    const carrier = INJECTION_SITES.find((s) => s.id === 11)!
-    expect(carrier.kind).toBe('user')
   })
 })
 

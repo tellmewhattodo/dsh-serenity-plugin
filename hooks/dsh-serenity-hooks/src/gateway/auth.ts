@@ -355,10 +355,20 @@ export function originAllowed(
   }
 }
 
-/** 从 Cookie 头解析指定 cookie 值（纯逻辑，可单测） */
-export function cookieValue(header: string | undefined, name: string): string | undefined {
-  if (!header) return undefined
-  for (const part of header.split(';')) {
+/**
+ * 从 Cookie 头解析指定 cookie 值（纯逻辑，可单测）。
+ *
+ * 头形态宽容：string / string[]（node 头）/ 其它 → 非字符串一律 undefined。
+ * 这是网关唯一一份 cookie 解析（`dsh-peer.ts` 的取会话 cookie 也走这里）。
+ */
+export function cookieValue(header: unknown, name: string): string | undefined {
+  const raw = Array.isArray(header)
+    ? header.join('; ')
+    : typeof header === 'string'
+      ? header
+      : undefined
+  if (!raw) return undefined
+  for (const part of raw.split(';')) {
     const idx = part.indexOf('=')
     if (idx === -1) continue
     const key = part.slice(0, idx).trim()

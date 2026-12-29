@@ -31,9 +31,7 @@ import { loadMsmEntries } from '../tools/msm/service.js'
 import { skillMsmNotice } from '../trajectory/msm-skill.js'
 import { cccRootForExec } from '../kernel/ccc-roots.js'
 import { makeInjection, toMessage } from '../kernel/injection.js'
-
-/** `skill` 工具的参数名（与 `surface/usage.ts` 的 `SKILL_NAME_KEYS` 同源；⛔ 不另行发明） */
-const SKILL_NAME_KEYS = ['name', 'skill', 'skillName'] as const
+import { SKILL_NAME_KEYS } from '../surface/usage.js'
 
 /** 从工具参数里取 skill 名（取不到 ⇒ `''`） */
 function skillNameFromArgs(args: unknown): string {

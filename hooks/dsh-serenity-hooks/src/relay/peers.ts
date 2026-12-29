@@ -7,7 +7,7 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, type Dirent } from 'node:fs'
+import { existsSync, readdirSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import { getEntry, unsetEntry, writeEntry } from '../tools/localstore/service.js'
 import { isoLocal } from '../kernel/time.js'
@@ -17,29 +17,11 @@ import {
   keyRefForPeer,
   peerFile,
   peersDir,
-  tmpDir,
   validatePeerId,
   validateTrajectoryDir,
 } from './paths.js'
 import type { PeerRecord } from './types.js'
-
-function atomicWrite(path: string, data: string, tmpBase: string): void {
-  mkdirSync(join(path, '..'), { recursive: true })
-  mkdirSync(tmpBase, { recursive: true })
-  const tmp = join(tmpBase, `${Date.now()}-${randomBytes(4).toString('hex')}.tmp`)
-  writeFileSync(tmp, data, 'utf-8')
-  renameSync(tmp, path)
-}
-
-function readJsonObject(path: string): Record<string, unknown> | null {
-  try {
-    if (!existsSync(path)) return null
-    const v = JSON.parse(readFileSync(path, 'utf-8')) as unknown
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
-  } catch {
-    return null
-  }
-}
+import { atomicWrite, readJson } from './fs.js'
 
 function genKey(): string {
   return randomBytes(32).toString('base64url')
@@ -47,7 +29,7 @@ function genKey(): string {
 
 export function readPeer(root: string, peerId: string): PeerRecord | null {
   if (!validatePeerId(peerId)) return null
-  const obj = readJsonObject(peerFile(root, peerId))
+  const obj = readJson(peerFile(root, peerId))
   if (obj === null) return null
   if (obj.peer_id !== peerId || typeof obj.key_ref !== 'string') return null
   return {
@@ -106,7 +88,7 @@ export function addPeer(
     enabled: true,
     created_at: isoLocal(),
   }
-  atomicWrite(peerFile(root, input.peerId), JSON.stringify(record, null, 2) + '\n', tmpDir(root))
+  atomicWrite(peerFile(root, input.peerId), JSON.stringify(record, null, 2) + '\n', root)
   return {
     ok: true,
     peer: record,
@@ -122,7 +104,7 @@ export function revokePeer(root: string, peerId: string): PeerMutationResult {
   const rec = readPeer(root, peerId)
   if (rec === null) return { ok: false, code: 'PEER_NOT_FOUND', detail: `peer "${peerId}" not found` }
   const next: PeerRecord = { ...rec, enabled: false, revoked_at: isoLocal() }
-  atomicWrite(peerFile(root, peerId), JSON.stringify(next, null, 2) + '\n', tmpDir(root))
+  atomicWrite(peerFile(root, peerId), JSON.stringify(next, null, 2) + '\n', root)
   try {
     unsetEntry(root, 'credential', rec.key_ref)
   } catch {
@@ -139,7 +121,7 @@ export function rotatePeer(root: string, peerId: string): PeerMutationResult {
   writeEntry(root, 'credential', rec.key_ref, key)
   const next: PeerRecord = { ...rec, enabled: true, rotated_at: isoLocal() }
   delete next.revoked_at
-  atomicWrite(peerFile(root, peerId), JSON.stringify(next, null, 2) + '\n', tmpDir(root))
+  atomicWrite(peerFile(root, peerId), JSON.stringify(next, null, 2) + '\n', root)
   return { ok: true, peer: next, key_ref: rec.key_ref, credential_key: rec.key_ref }
 }
 
@@ -153,7 +135,7 @@ function declarationsFile(root: string, dirName: string): string {
 /** 读一条轨迹声明的 relay.peers（永不抛；缺文件/坏声明 ⇒ []） */
 export function readBindingPeers(root: string, dirName: string): string[] {
   if (!validateTrajectoryDir(dirName)) return []
-  const obj = readJsonObject(declarationsFile(root, dirName))
+  const obj = readJson(declarationsFile(root, dirName))
   const relay = obj?.relay as { peers?: unknown } | undefined
   if (relay === undefined || relay === null || typeof relay !== 'object') return []
   const list = relay.peers
@@ -223,14 +205,14 @@ export function writeBinding(root: string, peerId: string, dirName: string): Bin
     }
   }
   const file = declarationsFile(root, dirName)
-  const obj = readJsonObject(file) ?? {}
+  const obj = readJson(file) ?? {}
   const relay = (obj.relay && typeof obj.relay === 'object' && !Array.isArray(obj.relay)
     ? { ...(obj.relay as Record<string, unknown>) }
     : {}) as Record<string, unknown>
   const peers = Array.isArray(relay.peers) ? relay.peers.filter((v): v is string => typeof v === 'string') : []
   const nextPeers = [...new Set([...peers, peerId])]
   const next = { ...obj, relay: { ...relay, peers: nextPeers } }
-  atomicWrite(file, JSON.stringify(next, null, 2) + '\n', tmpDir(root))
+  atomicWrite(file, JSON.stringify(next, null, 2) + '\n', root)
   return { ok: true, dir: dirName, peers: nextPeers }
 }
 
@@ -248,14 +230,14 @@ export function unbindPeer(root: string, peerId: string, dirName?: string): Unbi
     return { ok: false, code: 'NOT_FOUND', detail: `peer "${peerId}" is not declared by "${target}"` }
   }
   const file = declarationsFile(root, target)
-  const obj = readJsonObject(file) ?? {}
+  const obj = readJson(file) ?? {}
   const relay = (obj.relay && typeof obj.relay === 'object' && !Array.isArray(obj.relay)
     ? { ...(obj.relay as Record<string, unknown>) }
     : {}) as Record<string, unknown>
   const peers = Array.isArray(relay.peers) ? relay.peers.filter((v): v is string => typeof v === 'string') : []
   const nextPeers = peers.filter((p) => p !== peerId)
   const next = { ...obj, relay: { ...relay, peers: nextPeers } }
-  atomicWrite(file, JSON.stringify(next, null, 2) + '\n', tmpDir(root))
+  atomicWrite(file, JSON.stringify(next, null, 2) + '\n', root)
   return { ok: true, dir: target, peers: nextPeers }
 }
 

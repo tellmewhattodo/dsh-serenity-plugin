@@ -39,8 +39,6 @@ import {
   isBindUsable,
   listBindDeclarations,
   readBindDeclaration,
-  writeBindDeclaration,
-  BIND_FILENAME,
 } from './bind-file.js'
 import { cccRootForCwd } from '../kernel/ccc-roots.js'
 import { getActiveSessionInfo, getLastActiveSessionInfo, parseTrajectoryCode, sessionEvents, sessionsRoot } from './core.js'
@@ -101,25 +99,6 @@ function toRecord(dirName: string, decl: BindDeclaration, root: string): Session
     ...(decl.note !== undefined ? { note: decl.note } : {}),
     ...(decl.createdAsUser === true ? { createdAsUser: true } : {}),
   }
-}
-
-// ── 向后兼容的常量（旧代码里用于拼 `.bindings.json` 路径；新形态不再使用）──────────
-/** @deprecated D172：绑定已迁到轨迹目录内；保留导出只为不打断外部 import */
-export const BINDINGS_REL_PATH = 'AGENT_SESSIONS/.bindings.json'
-
-/** @deprecated D172：存储域已退役；保留为空实现，装载期调用点无需改动 */
-export function setBindingStore(_store: unknown): void {
-  /* 存储域退役（D172）：绑定真相源 = 轨迹目录里的 current.dsh_session_bind */
-}
-
-/** @deprecated D172：迁移已由一次性脚本完成；保留恒零返回 */
-export function migrateBindingsToDomain(_root: string): { migrated: number; skipped: number; failed: number } {
-  return { migrated: 0, skipped: 0, failed: 0 }
-}
-
-/** @deprecated D172：`.bindings.json` 已退役；保留返回 null */
-export function bindingsPathFor(_session: unknown): string | null {
-  return null
 }
 
 /**
@@ -225,28 +204,6 @@ export function listBoundSessionIds(
     ? isBindUsable(decl, alive).state === 'usable'
     : isBindUsable(decl, () => true).state === 'usable'
   return usable ? [decl.sessionId] : []
-}
-
-/**
- * @deprecated D172：`supersededAt` 机制整条退役。
- *
- * 旧形态里"同轨迹只留一条"靠在别的记录上**盖戳**；新形态里它是**一个文件**，
- * 写入即覆盖 ⇒ **没有"其它条"可以盖戳**。保留本函数只为不打断既有调用点，
- * 恒返回空数组（"没有需要退休的"）。
- */
-export function supersedeOtherBindings(_root: string, _dirName: string, _keepIds: ReadonlySet<string>): string[] {
-  return []
-}
-
-/**
- * @deprecated D172：**悬空清理不再需要**。
- *
- * owner 原话：「文件里写的 sessionId 可能已经不存在了，这个情况下就**视同没绑定**，就正确了」。
- * ⇒ 过期文件**自动失效**，不需要任何人去删它；保留它反而记录了"上一次由谁承载"。
- * 保留本函数只为不打断既有调用点，恒返回空数组。
- */
-export function pruneMissingBindings(_root: string, _isMissing: (sessionId: string) => boolean): string[] {
-  return []
 }
 
 /**
@@ -410,8 +367,3 @@ export function carrierState(
 export function findTrajectoryOfSession(root: string, sessionId: string): string | null {
   return findTrajectoryHolding(sessionsRoot(root), sessionId)
 }
-
-/** 可写声明（迁移脚本 / 测试直用） */
-export { writeBindDeclaration }
-export { BIND_FILENAME }
-export type { BindDeclaration }

@@ -7,8 +7,8 @@ import {
   hostToolAllocationDenyNames,
   type HostToolAllocationScope,
 } from '../src/trajectory/policy/rules.js'
-import { decideGuard, computeVisibilitySources, syncToolVisibility, getRestrictDiagnostics } from '../src/seams/guards.js'
-import { forgetToolVisibility } from '../src/seams/tool-visibility.js'
+import { decideGuard, computeVisibilitySources, syncToolVisibility } from '../src/seams/guards.js'
+import { forgetToolVisibility, getToolVisibilityDiagnostics } from '../src/seams/tool-visibility.js'
 
 /**
  * 宿主级按轨迹分配（hostToolAllocation，owner 2026-12-18）回归钉。
@@ -165,7 +165,7 @@ describe('hostToolAllocation：syncToolVisibility 真发射', () => {
         expect(calls.length).toBe(1)
         expect(calls[0]).toContain('computer_click')
         // 诊断面必须读真实发射表（旧的 safeModeRestrictions 已无人写入 ⇒ 恒空）
-        expect(getRestrictDiagnostics().denyByKey[SESSION] ?? []).toContain('computer_click')
+         expect(getToolVisibilityDiagnostics().denyByKey[SESSION] ?? []).toContain('computer_click')
       } finally {
         forgetToolVisibility(SESSION)
       }

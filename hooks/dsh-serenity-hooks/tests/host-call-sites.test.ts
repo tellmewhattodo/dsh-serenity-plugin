@@ -78,7 +78,6 @@ const READER_TO_SERVICE: Record<string, string> = {
   hostSettings: 'settings',
   hostWeb: 'web',
   hostAgentDefaultModel: 'agentDefaultModel',
-  hostSessionCwds: 'sessions',
 }
 
 interface Hit {

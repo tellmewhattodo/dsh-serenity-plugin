@@ -11,10 +11,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   buildDshPeerSource,
-  cookieFromHeader,
   registerSessionVoucher,
   type DshConnectionLike,
 } from '../src/gateway/dsh-peer.js'
+import { cookieValue } from '../src/gateway/auth.js'
 
 /** 宿主替身：`ctx.get('connection')` 返回给定对象（模拟 cordis 的 get 通道） */
 function ctxWith(connection: unknown): { get: (n: string) => unknown } {
@@ -237,29 +237,29 @@ describe('registerSessionVoucher：把 serenity_session 注册成宿主凭据', 
   })
 })
 
-describe('cookieFromHeader：从 Cookie 头取具名 cookie', () => {
+describe('cookieValue：从 Cookie 头取具名 cookie（网关唯一一份解析）', () => {
   it('取中间那一条（⛔ 不是只认第一个）', () => {
-    expect(cookieFromHeader('a=1; serenity_session=tok; b=2', 'serenity_session')).toBe('tok')
+    expect(cookieValue('a=1; serenity_session=tok; b=2', 'serenity_session')).toBe('tok')
   })
   it('值里含 `=` 时保留整段（base64 常见）', () => {
-    expect(cookieFromHeader('serenity_session=abc==', 'serenity_session')).toBe('abc==')
+    expect(cookieValue('serenity_session=abc==', 'serenity_session')).toBe('abc==')
   })
   it('名字是别的 cookie 的前缀时**不误命中**', () => {
-    expect(cookieFromHeader('serenity_session_x=nope', 'serenity_session')).toBeUndefined()
+    expect(cookieValue('serenity_session_x=nope', 'serenity_session')).toBeUndefined()
   })
   it('数组形态（node 头可能给 string[]）', () => {
-    expect(cookieFromHeader(['a=1', 'serenity_session=tok'], 'serenity_session')).toBe('tok')
+    expect(cookieValue(['a=1', 'serenity_session=tok'], 'serenity_session')).toBe('tok')
   })
   it('无 Cookie 头 / 非字符串 ⇒ undefined', () => {
-    expect(cookieFromHeader(undefined, 'serenity_session')).toBeUndefined()
-    expect(cookieFromHeader(42, 'serenity_session')).toBeUndefined()
+    expect(cookieValue(undefined, 'serenity_session')).toBeUndefined()
+    expect(cookieValue(42, 'serenity_session')).toBeUndefined()
   })
   it('🔴 正控：同一份头里用**不存在的名字**取不到（证明上面几条不是恒真）', () => {
-    expect(cookieFromHeader('a=1; serenity_session=tok', 'no-such-cookie')).toBeUndefined()
+    expect(cookieValue('a=1; serenity_session=tok', 'no-such-cookie')).toBeUndefined()
   })
 })
 
-/** 本文件内部用的窄接口（与 `src/gateway/dsh-auth.ts` 的 `DshPeerSource` 同形） */
+/** 本文件内部用的窄接口（与 `src/gateway/dsh-peer.ts` 的 `DshPeerSource` 同形） */
 interface DshPeerSourceLike {
   get(): unknown
   warm(): Promise<unknown>

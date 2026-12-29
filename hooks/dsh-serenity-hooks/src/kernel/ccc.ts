@@ -772,10 +772,3 @@ export function matchBlacklist(relPath: string, rules: BlacklistRule[]): Blackli
   }
   return null;
 }
-
-/** 写类工具名（safe-mode 下禁止） */
-const WRITE_TOOLS = new Set(['bash', 'write', 'edit', 'str_replace_editor', 'container_fs']);
-
-export function isWriteTool(toolName: string): boolean {
-  return WRITE_TOOLS.has(toolName);
-}

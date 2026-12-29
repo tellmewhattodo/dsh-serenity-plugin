@@ -8,8 +8,6 @@ import {
   __resetRelayRuntimeForTest,
   checkRateLimit,
   getRelayRuntime,
-  invalidateRootIndex,
-  relayListenerStatus,
   setRelayRoots,
 } from '../../src/relay/runtime.js'
 
@@ -88,12 +86,9 @@ afterEach(() => {
 })
 
 describe('relay runtime', () => {
-  test('根清单/监听状态/失效/限流窗口', () => {
+  test('根清单 + 限流窗口', () => {
     setRelayRoots(['/a', '/b', '/a'])
     expect(getRelayRuntime().roots).toEqual(['/a', '/b'])
-    invalidateRootIndex()
-    expect(getRelayRuntime().roots).toEqual([])
-    expect(relayListenerStatus()).toBeNull()
     const t = 1_700_000_000_000
     expect(checkRateLimit('k', 2, t)).toEqual({ ok: true, retryAfterSec: 0 })
     expect(checkRateLimit('k', 2, t + 1).ok).toBe(true)

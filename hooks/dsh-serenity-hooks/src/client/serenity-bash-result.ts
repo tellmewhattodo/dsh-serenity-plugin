@@ -10,8 +10,8 @@ import { splitCommandLines } from '../tools/serenity-bash/commands-input.js'
 import { renderableImage } from './diagram-result.js'
 import type { DiagramImageRef } from './diagram-result.js'
 
-/** 本视图认领的 wire Tool 名（= 注册键）。 */
-export const SERENITY_BASH_TOOL_NAME = 'serenity_bash'
+/** 本视图认领的 wire Tool 名（= 注册键）。唯一定义在 `diagram-result.ts`（那边不引本文件，避免环） */
+export { SERENITY_BASH_TOOL_NAME } from './diagram-result.js'
 
 /** 一条命令的展示段：调用的命令行 ＋ 它的返回。 */
 export interface SerenityBashSection {

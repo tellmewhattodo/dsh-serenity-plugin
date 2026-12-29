@@ -20,9 +20,8 @@
  * 把映射到微信 id（`…@im.wechat`）的别名喂给 QQ 通道，会把别人的 id 当成 QQ openid 发出去
  * —— API 只会回一个读不懂的错误码。⇒ 校验值的形状，错配在解析处就失败（`ALIAS_UNKNOWN`）。
  */
-import { readStore } from '../tools/localstore/service.js'
 import {
-  readQqCredential, readWeixinSettings, weixinSessionIdForTrajectory, imTrajectoryForOutbound, listImBindingRows, sanitizeFileName,
+  readQqCredential, readWeixinSettings, weixinSessionIdForTrajectory, imTrajectoryForOutbound, listImBindingRows, sanitizeFileName, credentialValue,
 } from './route.js'
 import { weixinBridgeStatus } from './bridge.js'
 import { markdownToPlainText } from './ilink.js'
@@ -56,17 +55,6 @@ export function normalizeQqUserId(raw: string): string {
 /** 该账号行是否是 QQ 账号（`channel` 缺省归一为 weixin） */
 function isQqAccount(row: { channel?: string }): boolean {
   return (row.channel ?? '').trim() === 'qq'
-}
-
-/** 读该 CCC 的一个凭据值（空/缺失 → null；与微信通道同款读法） */
-function credentialValue(root: string, key: string): string | null {
-  try {
-    const store = readStore(root, 'credential') as Record<string, string>
-    const value = store[key]
-    return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-  } catch {
-    return null
-  }
 }
 
 /** 该 CCC 里**形状对得上 QQ** 的别名 → id */

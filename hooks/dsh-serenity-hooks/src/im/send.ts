@@ -29,9 +29,7 @@ import { readAdvancedSettings } from '../kernel/config.js'
 import { faceEnabled, facePort, startFace, stopFace, type FaceSpec } from '../surface/faces.js'
 import { FACE_PORTS } from '../kernel/ports.js'
 import { sendProactiveText } from './bridge.js'
-import { setWeixinSendEndpoint, weixinSendEndpoint } from './endpoint.js'
-
-export { weixinSendEndpoint }
+import { setWeixinSendEndpoint } from './endpoint.js'
 
 /** 请求体上限（文本消息远小于此；防滥用） */
 const MAX_BODY_BYTES = 64 * 1024

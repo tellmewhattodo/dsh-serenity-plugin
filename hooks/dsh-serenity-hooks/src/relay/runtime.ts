@@ -33,14 +33,6 @@ export function setRelayListener(info: RelayListenerInfo | null, error: string |
   runtime = { ...runtime, listener: info, lastError: error }
 }
 
-export function invalidateRootIndex(): void {
-  runtime = { ...runtime, roots: [] }
-}
-
-export function relayListenerStatus(): RelayListenerInfo | null {
-  return runtime.listener
-}
-
 // ── 每 peer 滑动窗口限流（HTTP 面；流式帧不计入） ──
 
 const rateWindows = new Map<string, number[]>()

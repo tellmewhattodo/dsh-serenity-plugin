@@ -11,8 +11,7 @@
  * - `sendFile` 走 iLink 上传（`weixin-api.sendFileMessage`）+ 同一 outgoing hook（带 `file` 元数据）
  */
 
-import { readStore } from '../tools/localstore/service.js'
-import { readWeixinSettings, weixinSessionIdForTrajectory, imTrajectoryForOutbound, listImBindingRows, sanitizeFileName } from './route.js'
+import { readWeixinSettings, weixinSessionIdForTrajectory, imTrajectoryForOutbound, listImBindingRows, sanitizeFileName, credentialValue } from './route.js'
 import { findDirNameByCode } from '../trajectory/policy/profile.js'
 import { sendProactiveText, weixinBridgeStatus, resolveWeixinAccount } from './bridge.js'
 import { sendFileMessage, sendTextMessage } from './ilink.js'
@@ -32,17 +31,6 @@ import type { ImChannel, ImUserEntry, ImJson } from './channels.js'
  */
 export function weixinAliasMap(root: string): Record<string, string> {
   return readWeixinSettings(root).aliases ?? {}
-}
-
-/** 读该 CCC 的一个凭据值（空/缺失 → null） */
-function credentialValue(root: string, key: string): string | null {
-  try {
-    const store = readStore(root, 'credential') as Record<string, string>
-    const value = store[key]
-    return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-  } catch {
-    return null
-  }
 }
 
 /** 把通道层的失败码转成一句可读错误（工具面统一映射为 SEND_FAILED） */

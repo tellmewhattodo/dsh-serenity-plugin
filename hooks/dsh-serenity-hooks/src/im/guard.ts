@@ -14,8 +14,8 @@
  *
  * 本模块做三件事（全部是机制，不含任何纪律措辞——措辞归 CCC 角色提示词）：
  *  ① `noteManualOutputSession`：桥每轮把手动模式会话登记进来（含 root/account/user/role/**channel**）
- *  ② 订阅 `tools/post-execute`：观察本轮是否真的成功调用过输出工具（`im-bridge` 的
- *     `action=send|send-file`，兼容旧 `msm("weixin-send", …)`）——**只在执行成功时**计入
+ *  ② 订阅 `tools/post-execute`：观察本轮是否真的成功调用过输出工具（`serenity_bash` 的
+ *     `im-bridge` 命令，`action=send|send-file`）——**只在执行成功时**计入
  *  ③ 订阅 `agent/turn-stopping`：本轮结束仍没有成功发送 → `agent.steer` 打回一次（≤2 次），
  *     提示内容 = **标记 + 事实**（"本轮未发送，用户什么都没收到"），具体怎么做由 CCC 角色
  *     提示词定义（与 per-message 标记同名 `[serenity:im-manual-output]`，模型能对上）。
@@ -167,9 +167,8 @@ function sessionIdOf(value: unknown): string | null {
 /**
  * 工具调用是否为「本轮成功发出了一条消息」。
  *
- * v1.31.0 起有两种合法形态（标记与闸门同时认，迁移期并存）：
- * - `im-bridge({channel:"<渠道>", action:"send"|"send-file", …})` —— ACC 工具（推荐）
- * - `msm("weixin-send", ["send"|"send-file", …])` —— CCC MSM（v1.30.x 通道，逐步退役）
+ * 唯一合法形态（2026-12-21 起）：`serenity_bash` 里的 `im-bridge <渠道> send|send-file` 命令。
+ * 旧独立工具 `im-bridge` 与旧 CCC MSM `msm("weixin-send", …)` 两条兼容分支已于 2026-12-29 删除。
  *
  * 🔴 **原名为 `isSuccessfulWeixinSend`，2026-10-20 改名**（Q4 第二渠道出站）：
  * 它曾硬比 `channel !== 'weixin' ⇒ false`。接第二个渠道后，那条判据的含义变成
@@ -184,13 +183,6 @@ export function isSuccessfulImSend(exec: unknown, result: unknown, channel = 'we
   const e = exec as { name?: unknown; arguments?: unknown } | null | undefined
   const r = result as { isError?: unknown } | null | undefined
   if (r?.isError === true) return false
-  const args = e?.arguments as { name?: unknown; action?: unknown; channel?: unknown } | null | undefined
-  if (e?.name === 'im-bridge') {
-    const sent = typeof args?.channel === 'string' ? args.channel : ''
-    if (sent !== channel) return false
-    const action = typeof args?.action === 'string' ? args.action : ''
-    return action === 'send' || action === 'send-file'
-  }
   // 2026-12-21：im-bridge 并入 serenity_bash —— 从 commands[] 里认 im-bridge 发送命令
   if (e?.name === 'serenity_bash') {
     const matched = imBridgeCommandIn(e.arguments, channel)
@@ -203,8 +195,6 @@ export function isSuccessfulImSend(exec: unknown, result: unknown, channel = 'we
     if (block.includes('"ok": true')) return true
     return block.trim() !== '' && !block.startsWith('serenity_bash:')
   }
-  // 旧形态只存在于微信时代 ⇒ 只对微信渠道认它（QQ 从来没有过这个 MSM）
-  if (e?.name === 'msm') return channel === 'weixin' && args?.name === 'weixin-send'
   return false
 }
 

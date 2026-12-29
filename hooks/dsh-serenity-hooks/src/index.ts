@@ -44,7 +44,6 @@ import { registerRelay } from './relay/server.js'
 import { SerenityTrajectoryCatalog } from './trajectory/catalog-stream.js'
 import { registerRebuildTurnHook } from './trajectory/rebuild.js'
 import { registerReconstructTurnHook } from './trajectory/reconstruct.js'
-import { migrateLegacyLocalstore, globalConfigPath } from './kernel/config.js'
 import { registerWakeScheduler } from './wake/scheduler.js'
 import { disposeSidecars } from './sidecar/manager.js'
 import { registerSidecarStream } from './sidecar/stream.js'
@@ -57,7 +56,6 @@ import type { EmailAccountSettings, EmailAuth, EmailEndpoint, EmailSettings, Ema
 import { registerWeixinSendApi } from './im/send.js'
 import { registerWeixinOutputGuard } from './im/guard.js'
 import { registerLifecycle } from './seams/lifecycle.js'
-import { registerWebFetchProvider } from './patches/web-fetch.js'
 import { registerOpencodeAutoConfig } from './patches/opencode-provider.js'
 import { registerDeepseekVisionPatch } from './patches/deepseek-vision.js'
 import { registerImChannel } from './im/channels.js'
@@ -69,9 +67,6 @@ import { createSerenityBashTool } from './tools/serenity-bash/index.js'
 // 因为"浏览器进程属于谁 / 哪个会话忘了关"是跨 CCC 的问题 —— 而忘了关浏览器的代价
 // （整机功耗异常、风扇长转）是**容器级**的，不是某条轨迹的。
 import { registerSlotWatchman } from './tools/browser-slot/index.js'
-// §0L（S142 2026-09-19）：绑定载体迁到宿主存储域——装载期开域 + 注入句柄 + 一次性迁移
-import { openBindingDomain, bindingStore } from './host/storage-domain.js'
-import { setBindingStore } from './trajectory/bound.js'
 // （C4 块 A 顺带清理：`registerDisposer` 的 import 自 C2 删掉 轨迹约束 root 重试定时器后已无使用点）
 
 export const name = 'dsh-serenity-hooks'
@@ -190,8 +185,6 @@ export interface Config {
   rebuild?: { enabled?: boolean; thresholdK?: number }
   /** F4 轨迹约束（实验性）：调试服务启停（entry 默认值，运行时经 DSH settings） */
   轨迹约束?: { enabled?: boolean; debugPort?: number }
-  /** v1.30.12 web_fetch provider 接管（fake-ip / TUN 网络：宿主内置 provider 判「非公网」恒拒） */
-  webFetch?: { enabled?: boolean }
   /**
    * v1.31.7 opencode 路由自动配置（plugin 全局；S142 用户"省得用户配"）：
    * 补 `llm-pi-ai.providers.<opencode 路由>.headers` 的路由头；环境有 OPENCODE_API_KEY 时建路由。
@@ -372,7 +365,6 @@ export const Config = z.object({
   //    两个字段都只喂那个面；旧文档（cordis.yml / profile）里残留该段 ⇒ 静默忽略。
   //    🔴 与 **`轨迹约束.roles` 不是一个东西**：那段更早（v1.71.0 重做）就已退役，
   //    而**轨迹约束面**现在住 `<轨迹目录>/trajectory-constraint.json`，与这里无关。
-  webFetch: z.object({ enabled: z.boolean().default(true) }),
   opencodeProvider: z.object({ autoConfigure: z.boolean().default(true) }),
   visionPatch: z.object({ enabled: z.boolean().default(true) }),
   // ⚠️ 面 E（官方 ACP）的部署段 `acpFace` **已删除**（owner 2026-10-19 裁整面移除）。
@@ -452,27 +444,6 @@ export function apply(ctx: Context, config: Config): void {
   registerImChannel(qqChannel)
   // 飞书**出站**通道（官方飞书机器人）：同一个注册表，`im-bridge({channel:"feishu"})` 可见。
   registerImChannel(feishuChannel)
-  // §0L（S142 2026-09-19，owner「同意，开工吧，注意向前兼容」）：把「会话 ↔ 轨迹」绑定的
-  // 载体从 CCC 内 `.bindings.json` 迁到**宿主自己的存储域**（`~/.dsh/storages/`）。
-  // 形态 = **域优先 + 文件兜底 + 双写**（向前兼容：域不可用/未迁移时行为与升级前逐字一致）。
-  // 全程 **fire-and-forget + 永不抛错**：装载期开域失败不得成为启动单点（同契约探针口径）。
-  //
-  // ⚠️ **迁移不在这里做**（实测修正，R↓）：dsh 服务进程的 cwd 是**用户家目录**，**不是 CCC 根**
-  // （`acc-diag` 实测：`进程 cwd: <家目录> ｜ 进程 CCC: （无）`）⇒ 装载期按 cwd 迁移会读到
-  // 一个不存在的文件、静默迁移 0 条（首版发布的实测症状）。迁移改由
-  // `bindingsPathFor` 惰性触发（`ensureBindingsMigrated`）——那里才稳定拿得到 CCC 根。
-  void (async () => {
-    try {
-      const domain = await openBindingDomain(ctx)
-      setBindingStore(bindingStore(domain))
-      if (!domain) {
-        console.log('[serenity-hooks] §0L 存储域不可用 → 绑定继续走 CCC 内 .bindings.json（向前兼容回落）')
-      }
-    } catch {
-      /* 开域失败静默：旧文件路径仍然完整可用 */
-      setBindingStore(null)
-    }
-  })()
   if (config.tools) {
     // v1.158.0（owner 2026-12-16 19:28 令）＋ 2026-12-21 收编：ACC 的能力全是 serenity_bash 的原生命令
     // （文件操作 ＋ dashboard/praxis/ontology/git/msm/localstore/skill/trajectory/admin/diagram/browser
@@ -569,7 +540,7 @@ export function apply(ctx: Context, config: Config): void {
   //       与 2026-11-15 删掉的 `acp-` 分支是**同一种死代码**，只是当时没顺手查这一个。
   //    ② **它正是 owner 截图里那条"太浪费智能"的打回** —— 每条命中都要模型整段重写一遍。
   //    ⚠️ **连带退役**（同批，避免留半死的词表/常量）：`guard/filter.ts` ＋ `guard/seam.ts` 整目录、
-  //       注入点 #7（`injection-sites.ts`）、`tests/output-guard.test.ts`。
+  //       注入点 #7、`tests/output-guard.test.ts`。
   // 🆕 v1.137.13（owner 2026-11-20 令）：**读 SESSION.md 一次给全文**。
   //    「由于 SESSION.md 的本质，无论多大都需要一次全读，故节约的是调用次数」
   //    ⇒ 机械层无视 `limit`/`offset`，恒给全文；**模型的调用习惯不必改**。
@@ -671,13 +642,6 @@ export function apply(ctx: Context, config: Config): void {
   // review F-08（v1.30.8）：生命周期——agent/session 销毁清理 per-会话状态 +
   // 插件卸载/HMR 停掉自起资源（轨迹约束调试页/微信桥；否则端口占用与重复轮询）
   registerLifecycle(ctx)
-  // v1.30.12（S142 用户拍板 L3）：web_fetch provider 接管——fake-ip 网络下宿主内置
-  // provider（web-fetch-http）把 198.18.0.0/15 判为「非公网」恒拒；本插件用同一
-  // HttpFetchProvider 实现 + 放宽后的地址判据注册同 id（宿主内置由本包 bundle patch
-  // `disabled: true` 关闭，避免 WEB_DUPLICATE_PROVIDER）。
-  if (config.webFetch?.enabled !== false) {
-    void registerWebFetchProvider(ctx)
-  }
   // v1.31.7（S142 用户"dsp 装好就自动配上，省得用户配"）：opencode zen/go 路由头自动配置——
   // DSH 用的 pi-ai **库**本身不发 opencode 路由头（pi CLI 是应用层自己加的），
   // 缺 `x-opencode-session` 时 /zen/go 直接 400。本步经官方 settings 面补齐头；

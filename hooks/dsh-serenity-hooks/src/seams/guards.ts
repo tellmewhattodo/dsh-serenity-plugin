@@ -31,7 +31,6 @@ import { isSubagentSession } from '../trajectory/user-quotes.js'
 import {
   applyVisibilityDecision,
   collectVisibilityDecision,
-  getToolVisibilityDiagnostics,
   type VisibilitySource,
 } from './tool-visibility.js'
 
@@ -681,86 +680,6 @@ export const MAIN_AGENT_HIDDEN_SUBAGENT_TOOLS = [
   'interrupt_agent',
 ] as const
 
-/**
- * restrict 诊断（status API 暴露；排查"某工具为什么／为什么没被隐藏"）。
- *
- * 🔴 方案 C 之后六源合并且只发一次 restrict ⇒ 唯一真相源是 `seams/tool-visibility.ts`
- * 的 `getToolVisibilityDiagnostics()`；旧实现读的是已无人写入的 safeModeRestrictions
- * ⇒ denyByKey 恒空。lastKey/lastAttemptAt/lastSuccess/lastError 从未被写入，保留形状只为 wire 兼容。
- */
-interface RestrictDiagnostics {
-  lastKey: string | null
-  lastAttemptAt: string | null
-  lastSuccess: boolean | null
-  lastError: string | null
-  activeKeys: string[]
-  denyByKey: Record<string, string[]>
-}
-
-const restrictDiag: RestrictDiagnostics = {
-  lastKey: null,
-  lastAttemptAt: null,
-  lastSuccess: null,
-  lastError: null,
-  activeKeys: [],
-  denyByKey: {},
-}
-
-export function getRestrictDiagnostics(): RestrictDiagnostics {
-  const vis = getToolVisibilityDiagnostics()
-  return {
-    ...restrictDiag,
-    activeKeys: vis.keys,
-    denyByKey: vis.denyByKey,
-  }
-}
-
-
-// ── im-bridge 条件可见（v1.31.0）──
-
-/** 条件可见的 IM 工具名（与 tools/im/channels.ts 的注册名一致） */
-const IM_BRIDGE_TOOL_NAME = 'im-bridge'
-
-/** agent key → restrict disposer（im-bridge 隐藏状态；key 同安全模式 = 会话 id） */
-const imBridgeRestrictions = new Map<string, () => void>()
-
-/**
- * im-bridge 隐藏诊断（排查"工具为什么不在清单里"）。
- *
- * 🔴 方案 C 之后**唯一真相源**是 `seams/tool-visibility.ts` 的全局表。
- * 本函数只**读**它并回答"该会话当前是否隐藏了 im-bridge" ——
- * 不再自己维护第二份状态（那会让诊断与实现各说一套，D164 同族）。
- */
-export function getImBridgeVisibilityDiagnostics(): { hiddenKeys: string[] } {
-  const vis = getToolVisibilityDiagnostics()
-  return { hiddenKeys: vis.keys.filter((k) => (vis.denyByKey[k] ?? []).includes(IM_BRIDGE_TOOL_NAME)) }
-}
-
-/**
- * 会话销毁清理（lifecycle 调用）。
- *
- * ⚠️ 方案 C 后撤销动作**只在** `forgetToolVisibility` 里做一次（那一次合并 restrict）。
- * 本函数保留为语义占位：重复撤销同一条 restrict 会抛错，故这里刻意不做动作。
- */
-export function forgetImBridgeVisibility(_sessionId: string): void {
-  /* 实际撤销见 forgetToolVisibility（lifecycle 已单独调用） */
-}
-
-// ── 🆕 宿主自带「定时器」工具在 CCC 内屏蔽（v1.59.5，owner 令 2026-10-17）──
-
-const hostScheduleRestrictions = new Map<string, () => void>()
-
-/** 诊断面：本会话已屏蔽的宿主定时器工具（排查"工具为什么不见了"） */
-export function getHostScheduleHiddenDiagnostics(): { hidden: string[] } {
-  return { hidden: [...hostScheduleRestrictions.keys()] }
-}
-
-
-/** 会话销毁清理（lifecycle 调用）——方案 C 后由统一清理撤销，这里保留语义占位。 */
-export function forgetHostScheduleToolHiding(_sessionId: string): void {
-  /* 实际撤销见 forgetToolVisibility */
-}
-
 // ── 专属工具条件可见（v1.33，S142 §32.11）──
 
 /**
@@ -800,85 +719,6 @@ const HOST_SCHEDULE_TOOL_NAMES = [
  * `getExclusiveToolsDiagnostics` —— v1.106.0 随 `exclusiveTools` 机制整体删除。
  * 删除理由见 {@link computeVisibilitySources} ④ 处的注释（空表不可证伪）。
  */
-
-// ── 轨迹约束工具面：可见性同步（owner 2026-10-19 令「工具清单也要热加载」）──
-
-/**
- * `sessionId` → { signature, dispose }（角色工具面 restrict 状态）
- *
- * `signature` = 本轮实际发出的 deny 清单（排序后 join）。用它做**幂等判据**：
- * 每次 pre-step 都重算白名单，只有**算出来的结果变了**才重新发 restrict
- * —— 配置不变就不重复发（restrict 会重建 schema，没必要每步都做）。
- */
-const trajectoryConstraintRestrictions = new Map<string, { signature: string; deny: string[]; dispose: () => void }>()
-
-/** 轨迹约束工具面诊断（排查"某工具为什么不在 轨迹约束的清单里"） */
-export function getTrajectoryConstraintVisibilityDiagnostics(): { keys: string[]; denyByKey: Record<string, string[]> } {
-  return {
-    keys: [...trajectoryConstraintRestrictions.keys()],
-    denyByKey: Object.fromEntries([...trajectoryConstraintRestrictions].map(([k, v]) => [k, v.deny])),
-  }
-}
-
-
-/** 会话销毁清理（lifecycle 调用）。
- * ⚠️ 方案 C 后撤销只在 `forgetToolVisibility` 做一次；本函数保留语义占位。
- * 留着它的价值：lifecycle 的调用点表达"这条会话有轨迹约束可见性状态要清"，
- * 删掉调用点会让那件事**从代码里消失**（将来有人重加机制时找不到插点）。 */
-export function forgetTrajectoryConstraintToolVisibility(_sessionId: string): void {
-  /* 见 forgetToolVisibility */
-}
-
-
-/** 会话销毁清理（lifecycle 调用）——同上，语义占位。 */
-export function forgetExclusiveToolsVisibility(_sessionId: string): void {
-  /* 见 forgetToolVisibility */
-}
-
-// ── 🔴 非 CCC 会话：**全工具面隐藏**（v1.56.6，owner 2026-10-13 报缺陷）──
-
-/**
- * 非 CCC 会话的工具隐藏状态（sessionId → restrict disposer）。
- *
- * 🔴 **为什么需要它（缺陷根因）**：工具是 `apply()` 里 `ctx.tools.register(...)` 注册到**宿主级**的
- * ⇒ 它们出现在**每一个**会话的工具清单里，**与会话 cwd 无关**。其余各缝（身份注入 ／ guards ／
- * keeper ／ output-guard ／ bootstrap）都已有 `if (!root) return` 这道门，
- * **唯独"工具可见性"这一层没有** ⇒ 在非 CCC 目录开会话时，模型仍看得见这 14 个工具，
- * 于是会去调 —— 调了才抛 `No CCC found`。**那是运行时报错，不是事先不可见**。
- *
- * 判据（owner 原话：「宁静号所有功能在非宁静号目录不生效」）：
- * - **在 CCC 内** → 解除隐藏（本机制**一次 restrict 都不发**，既有行为零改变）
- * - **不在 CCC 内** → `restrict({ deny: [...REGISTERED_TOOLS] })` ⇒ 从模型工具清单移除
- *
- * ⚠️ **与 `syncExclusiveToolsVisibility` 的分工**：那个管"CCC 内哪个工具可见"（按 CCC 配置判）；
- * 本函数管"**这个会话配不配看到任何 ACC 工具**"（按"在不在 CCC 内"判）。二者独立、可叠加。
- *
- * ⚠️ **必须逐个名字显式列出**：宿主的 `restrict` 对**未注册的工具名**会让**整次调用失败**
- * （`dsh-tools` 契约逐字："Empty filters, unknown names … fail"）⇒ 不能写通配。
- * 但 `REGISTERED_TOOLS` 是"插件**具备**的工具面"，其中 **`diagram` 是按开关注册的**
- * （缺省关 ⇒ 缺省**并不在册**）⇒ 直接拿全表去 deny **可能整次失败**，那样就会
- * **静默退回"工具照样可见"**＝缺陷没修好。故此处走**两档尝试**（见 `hideAllFor`）。
- */
-const nonCccRestrictions = new Map<string, () => void>()
-
-/** 非 CCC 隐藏诊断（排查"工具为什么不见了"） */
-export function getNonCccHiddenDiagnostics(): { hidden: string[] } {
-  return { hidden: [...nonCccRestrictions.keys()] }
-}
-
-
-
-/** 会话销毁清理（lifecycle 调用；防 per-会话 Map 无界增长） */
-export function forgetNonCccToolVisibility(sessionId: string): void {
-  const existing = nonCccRestrictions.get(sessionId)
-  if (!existing) return
-  try {
-    existing()
-  } catch {
-    /* disposer 已失效 */
-  }
-  nonCccRestrictions.delete(sessionId)
-}
 
 /**
  * 从 exec 参数中提取常见路径字段（write/edit 工具）；宽松读取。

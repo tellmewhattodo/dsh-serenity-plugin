@@ -16,11 +16,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import {
   CRO_FAILURE_NOTICE_FILENAME,
   CRO_FAILURE_NOTICE_INTERVAL_MS,
-  markCroFailureNotified,
   markNotified,
   noticeKindFor,
   shouldNotify,
-  shouldNotifyCroFailure,
 } from '../src/cro/failure-notice.js'
 
 const DIR = '2026-01-01--S999--example'
@@ -37,37 +35,37 @@ afterEach(() => {
 
 describe('节流判定', () => {
   test('从未注入过 ⇒ 该注入', () => {
-    expect(shouldNotifyCroFailure(root, DIR, Date.now())).toBe(true)
+    expect(shouldNotify(root, DIR, Date.now(), 'failure')).toBe(true)
   })
 
   test('刚注入过 ⇒ 不再注入（防每 60s 刷一次）', () => {
     const now = 1_800_000_000_000
-    expect(markCroFailureNotified(root, DIR, now)).toBe(true)
-    expect(shouldNotifyCroFailure(root, DIR, now + 60_000)).toBe(false)
+    expect(markNotified(root, DIR, now, 'failure')).toBe(true)
+    expect(shouldNotify(root, DIR, now + 60_000, 'failure')).toBe(false)
   })
 
   test('满 6 小时 ⇒ 又可注入（给"上次没投递成功"留重试余地）', () => {
     const now = 1_800_000_000_000
-    markCroFailureNotified(root, DIR, now)
-    expect(shouldNotifyCroFailure(root, DIR, now + CRO_FAILURE_NOTICE_INTERVAL_MS)).toBe(true)
-    expect(shouldNotifyCroFailure(root, DIR, now + CRO_FAILURE_NOTICE_INTERVAL_MS - 1)).toBe(false)
+    markNotified(root, DIR, now, 'failure')
+    expect(shouldNotify(root, DIR, now + CRO_FAILURE_NOTICE_INTERVAL_MS, 'failure')).toBe(true)
+    expect(shouldNotify(root, DIR, now + CRO_FAILURE_NOTICE_INTERVAL_MS - 1, 'failure')).toBe(false)
   })
 
   test('🔴 状态文件坏了 ⇒ fail-open（宁可多提示一次，也不把坏消息咽掉）', () => {
     writeFileSync(join(root, 'AGENT_SESSIONS', DIR, CRO_FAILURE_NOTICE_FILENAME), '{ 坏 json', 'utf-8')
-    expect(shouldNotifyCroFailure(root, DIR, Date.now())).toBe(true)
+    expect(shouldNotify(root, DIR, Date.now(), 'failure')).toBe(true)
   })
 
   test('🔴 时钟回拨（now < last）⇒ 该注入（否则"永远不提示"）', () => {
     const now = 1_800_000_000_000
-    markCroFailureNotified(root, DIR, now)
-    expect(shouldNotifyCroFailure(root, DIR, now - 10_000)).toBe(true)
+    markNotified(root, DIR, now, 'failure')
+    expect(shouldNotify(root, DIR, now - 10_000, 'failure')).toBe(true)
   })
 
   test('计数会累加（仅供排查，不参与判定）', () => {
     const now = 1_800_000_000_000
-    markCroFailureNotified(root, DIR, now)
-    markCroFailureNotified(root, DIR, now + CRO_FAILURE_NOTICE_INTERVAL_MS)
+    markNotified(root, DIR, now, 'failure')
+    markNotified(root, DIR, now + CRO_FAILURE_NOTICE_INTERVAL_MS, 'failure')
     const st = JSON.parse(
       readFileSyncSafe(join(root, 'AGENT_SESSIONS', DIR, CRO_FAILURE_NOTICE_FILENAME)),
     ) as { kinds?: Record<string, { count?: number }> }
@@ -84,8 +82,8 @@ describe('节流判定', () => {
   })
 
   test('路径非法 ⇒ 不抛（写失败只返回 false）', () => {
-    expect(() => shouldNotifyCroFailure('/nonexistent-root-xyz', DIR, Date.now())).not.toThrow()
-    expect(markCroFailureNotified('/nonexistent-root-xyz', DIR, Date.now())).toBe(false)
+    expect(() => shouldNotify('/nonexistent-root-xyz', DIR, Date.now(), 'failure')).not.toThrow()
+    expect(markNotified('/nonexistent-root-xyz', DIR, Date.now(), 'failure')).toBe(false)
   })
 })
 

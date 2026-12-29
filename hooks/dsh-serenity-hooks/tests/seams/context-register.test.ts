@@ -32,7 +32,6 @@ vi.mock('@deepseek-ai/dsh-llm', () => ({
 import { registerContext } from '../../src/seams/context.js'
 import { getActiveSessionInfo } from '../../src/trajectory/core.js'
 import { REGISTERED_TOOLS } from '../../src/kernel/invariant.js'
-import { forgetNonCccToolVisibility } from '../../src/seams/guards.js'
 import { forgetToolVisibility } from '../../src/seams/tool-visibility.js'
 // 🔴 2026-10-19 轨迹约束 重做：判据 = 绑定轨迹里有 `trajectory-constraint.json`（不再是 sessionId 前缀）
 //    ⇒ "这个会话是 轨迹约束" 必须**真造一条轨迹**，统一走夹具（tests/helpers/trajectory-constraint-fixture.ts）。
@@ -262,7 +261,6 @@ describe('registerContext: 非 CCC 会话的工具面隐藏（v1.56.6 接线）'
     //    ⇒ 比较用排序后的副本；集合本身仍要求"恰好等于全部注册工具"（不是"包含"——那会放松判据）。
     expect([...restrictCalls[0]!.deny!].sort()).toEqual([...REGISTERED_TOOLS].sort())
     forgetToolVisibility('main-noccc-created')
-    forgetNonCccToolVisibility('main-noccc-created')
   })
 
   it('🔴 agent/pre-step：非 CCC ⇒ 同样发 restrict（**不能只在 `if (root)` 里**）', async () => {
@@ -276,7 +274,6 @@ describe('registerContext: 非 CCC 会话的工具面隐藏（v1.56.6 接线）'
     expect(restrictCalls).toHaveLength(1)
     expect([...restrictCalls[0]!.deny!].sort()).toEqual([...REGISTERED_TOOLS].sort())
     forgetToolVisibility('main-noccc-pre')
-    forgetNonCccToolVisibility('main-noccc-pre')
   })
 
   it('🔴 对照：CCC 内会话 ⇒ **不隐藏工具面**（既有行为零改变的机械证据）', async () => {

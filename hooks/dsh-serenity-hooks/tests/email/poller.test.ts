@@ -24,6 +24,7 @@ function fakeImap(): EmailImapLike {
     async select() { return { uidValidity: '1', exists: 0 } },
     async uidSearch() { return [] },
     async uidFetch(uid) { return { uid } },
+    async list() { return ['INBOX'] },
     async logout() {},
   }
 }

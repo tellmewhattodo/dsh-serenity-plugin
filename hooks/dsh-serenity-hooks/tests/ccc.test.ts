@@ -12,7 +12,6 @@ import {
   isSafeModeOn,
   readBlacklist,
   matchBlacklist,
-  isWriteTool,
 } from '../src/kernel/ccc.js'
 import { makeTempCcc, type TempDir } from './helpers/temp-dir.js'
 import { writeSerenityConfig, writeLegacySerenityConfig, writeSafeModeOn } from './helpers/ccc-fixture.js'
@@ -123,9 +122,4 @@ describe('ccc: 安全模式', () => {
     expect(matchBlacklist('docs/a.md', rules)).toBeNull()
   })
 
-  it('isWriteTool', () => {
-    expect(isWriteTool('bash')).toBe(true)
-    expect(isWriteTool('write')).toBe(true)
-    expect(isWriteTool('read')).toBe(false)
-  })
 })

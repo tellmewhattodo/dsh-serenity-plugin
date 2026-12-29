@@ -69,30 +69,3 @@ export const HANDOVER_NOTE_HEADING = '## Handover note'
 
 /** 交接便签在 LOG 里的相对路径（给人读的提示用） */
 export const LOG_FILE_REL = 'LOG/LOG.md'
-
-// ── 风格门面（D8：仅 plain 与 metaphor；无 game 档）──
-
-/** 风格档位：plain（默认，精确文本）/ metaphor（借星舰词——产品隐喻非游戏词） */
-type CognitiveTrajectoryStyle = 'plain' | 'metaphor'
-
-/** 星舰词变体（仅在 style=metaphor 时替换可见前缀；正文不动） */
-const METAPHOR_PREFIX: Record<keyof typeof EVENT_LABEL, string> = {
-  checkpoint: 'CHECKPOINT',
-  handover: 'HANDOVER',
-  rebuild: 'REBUILD',
-  guard: 'BOUNDARY GUARD',
-  compaction: 'LOGBOOK COMPACTION',
-  name: 'NAME',
-}
-
-/**
- * 按风格生成前缀 token。plain = eventToken()（原样）；metaphor 仅当有
- * 星舰化变体时替换用词（当前等价保留——星舰词库隐喻域的既有措辞即
- * "context limit/deck check" 类，不强制替换；扩展点留给未来实验）。
- */
-export function styledToken(event: keyof typeof EVENT_LABEL, style: CognitiveTrajectoryStyle = 'plain'): string {
-  if (style === 'metaphor' && METAPHOR_PREFIX[event]) {
-    return `[${ASSISTANT_PREFIX} · ${METAPHOR_PREFIX[event]}]`
-  }
-  return eventToken(event)
-}

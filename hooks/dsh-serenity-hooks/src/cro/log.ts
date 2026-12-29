@@ -40,17 +40,11 @@
  *
  * 🔴 **`#` 开头是注释 / 表头行，解析时跳过** —— 纯文本档案缺了表头，下一个人（或半年后的我）
  * 打开只看到一堆制表符，那是把 R 推给读者。
- * 🔴 **坏行跳过而非报错**（与 JSON 版的 `asEntry()` 同口径）：手改 / 半行 / 截断都不得让整档失效。
+ * 🔴 **坏行跳过而非报错**：手改 / 半行 / 截断都不得让整档失效。
  *
- * ## 🔴 两代并读（**不硬切**，本容器反复栽过的形态）
- *
- * 旧名 `cro-wake-log.json` **仍然读**（存量轨迹里可能正有那份）；
- * **只写新 `.log`**。读侧判据 = **「新档在就只读新档，否则回落旧档」**。
- *
- * 🔴 **首次写入 = 迁移，不是覆盖**：那一刻 `loadCroWakeLog` 读到的仍是旧档条目，
- * 它们与新条目一起过裁剪、一起落进新档 ⇒ **窗内的旧记录不会凭空消失**；
- * 而旧档此后不再被读（新档已在）⇒ **不会重复计入**，也不需要删除动作。
- * ⚠️ 这条**只能靠读源码知道**（写出来的档看不出它继承过谁）⇒ 故在此明写。
+ * 🔴 2026-12-30 减法：旧名 `cro-wake-log.json` 的并读分支（含 `croWakeLogLegacyPath`、
+ * `CRO_LOG_LEGACY_FILENAMES` 与 JSON 解析臂）已删 —— 盘上实测 0 个旧档，且只写新 `.log`。
+ * 现在读侧只认 `cro-wake-log.log` 一个名字。
  *
  * ## 🔴 轮转（所有者明示「程序化的」）
  *
@@ -77,15 +71,6 @@ import { isoLocal } from '../kernel/time.js'
 
 /** 固定文件名（所有者令：「文件名固定即可」）——与程序自建的 `cro-state.json` 并排、主语分明 */
 export const CRO_LOG_FILENAME = 'cro-wake-log.log'
-
-/**
- * 🔴 **读取族 = 新名在前、旧名在后**（认族，不认"当前叫什么"）。
- *
- * 本容器已两次栽在"上游改名、下游写死旧名"：`skiff.json` → `trajectory-constraint.json` 那次，
- * 症状是「写不进去」，而真因是「文件名对不上」，两者在读数上完全不像。
- * ⇒ 上游再改名只往族里加一项。
- */
-export const CRO_LOG_LEGACY_FILENAMES = ['cro-wake-log.json'] as const
 
 /** 保留窗 = 2 日（所有者令「只保留仅两日」）；**常量** ⇒ 「这个时间是程序化的」 */
 export const CRO_LOG_RETENTION_MS = 2 * 24 * 60 * 60 * 1000
@@ -163,11 +148,6 @@ export interface CroWakeLogInput {
 /** 日志绝对路径（**写入目标** = 新名） */
 export function croWakeLogPath(root: string, dirName: string): string {
   return join(sessionsRoot(root), dirName, CRO_LOG_FILENAME)
-}
-
-/** 旧档绝对路径（**只读**，用于两代并读） */
-export function croWakeLogLegacyPath(root: string, dirName: string, filename: string): string {
-  return join(sessionsRoot(root), dirName, filename)
 }
 
 function emptyLog(): CroWakeLog {
@@ -249,39 +229,6 @@ function parseCroLogText(text: string): CroWakeLogEntry[] {
   return entries
 }
 
-/** JSON 旧档 → 记录（字段缺失/类型不符 ⇒ 丢弃该条，不阻断整档） */
-function parseCroLogJson(text: string): CroWakeLogEntry[] {
-  const parsed = JSON.parse(text) as { entries?: unknown }
-  const raw = Array.isArray(parsed.entries) ? parsed.entries : []
-  const entries: CroWakeLogEntry[] = []
-  for (const item of raw) {
-    const e = asEntry(item)
-    if (e) entries.push(e)
-  }
-  return entries
-}
-
-/** 旧档条目形状校验（容忍手改） */
-function asEntry(value: unknown): CroWakeLogEntry | null {
-  const e = value as Partial<CroWakeLogEntry> | null | undefined
-  if (!e || typeof e !== 'object') return null
-  if (typeof e.at !== 'string' || e.at === '') return null
-  if (typeof e.ok !== 'boolean') return null
-  if (typeof e.detail !== 'string') return null
-  const digest = (e.promptDigest ?? {}) as { length?: unknown; head?: unknown }
-  return {
-    at: e.at,
-    ok: e.ok,
-    detail: e.detail,
-    tick: typeof e.tick === 'number' ? e.tick : 0,
-    reason: typeof e.reason === 'string' ? e.reason : null,
-    promptDigest: {
-      length: typeof digest.length === 'number' ? digest.length : 0,
-      head: typeof digest.head === 'string' ? digest.head : '',
-    },
-  }
-}
-
 /** 提示词摘要（长度 + 前 N 字；超长不截断标记——长度字段本身就是信号） */
 export function summarizeCroPrompt(prompt: string | undefined): { length: number; head: string } {
   const text = typeof prompt === 'string' ? prompt : ''
@@ -291,8 +238,7 @@ export function summarizeCroPrompt(prompt: string | undefined): { length: number
 /**
  * 读取日志（**永不抛**；读坏 ⇒ 当作空档 + 返回 error 文本）。
  *
- * 🔴 **两代并读的判据**：新档在 ⇒ **只读新档**；否则按族回落旧档。
- * 这样首次写入之后旧档自然退场，**不需要删除动作、也不会重复计入**。
+ * 🔴 只读 `cro-wake-log.log`（旧 JSON 并读分支已于 2026-12-30 删）。
  *
  * @param root CCC 根
  * @param dirName 轨迹目录名
@@ -302,15 +248,6 @@ export function loadCroWakeLog(root: string, dirName: string): { log: CroWakeLog
   if (existsSync(path)) {
     try {
       return { log: { version: 1, entries: parseCroLogText(readFileSync(path, 'utf-8')) }, error: null }
-    } catch (err) {
-      return { log: emptyLog(), error: `CRO 流水解析失败（${String((err as Error)?.message ?? err)}）` }
-    }
-  }
-  for (const legacy of CRO_LOG_LEGACY_FILENAMES) {
-    const legacyPath = croWakeLogLegacyPath(root, dirName, legacy)
-    if (!existsSync(legacyPath)) continue
-    try {
-      return { log: { version: 1, entries: parseCroLogJson(readFileSync(legacyPath, 'utf-8')) }, error: null }
     } catch (err) {
       return { log: emptyLog(), error: `CRO 流水解析失败（${String((err as Error)?.message ?? err)}）` }
     }

@@ -58,7 +58,8 @@ vi.mock('../src/kernel/ccc-roots.js', () => ({
   listCccs: vi.fn(),
 }))
 
-import { handleWeixinSendRequest, registerWeixinSendApi, stopWeixinSendApi, weixinSendEndpoint } from '../src/im/send.js'
+import { handleWeixinSendRequest, registerWeixinSendApi, stopWeixinSendApi } from '../src/im/send.js'
+import { weixinSendEndpoint } from '../src/im/endpoint.js'
 import { sendProactiveText } from '../src/im/bridge.js'
 import { listCccs } from '../src/kernel/ccc-roots.js'
 

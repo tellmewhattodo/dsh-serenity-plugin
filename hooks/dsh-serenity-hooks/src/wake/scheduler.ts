@@ -207,10 +207,9 @@ const clockOpts: ClockOptions<string[]> = {
   label: '认知轨迹唤醒调度器',
   ctx: undefined,
   events: ['session/created', 'serenity/settings-changed'],
-  // 🔴 无闸（2026-09-21 砍掉 `wakeSchedulerEnabled`）：**恒武装**。工厂的 `gate` 是可选能力，
-  //    本钟不再使用它 ⇒ 永不因闸跳过（`lastSkipReason` 只由 tick 内的真实原因写，如"无 CCC 可扫"）。
+  // 🔴 无闸（2026-09-21 砍掉 `wakeSchedulerEnabled`）：**恒武装**；
+  //    `lastSkipReason` 只由 tick 内的真实原因写，如"无 CCC 可扫"。
   body: () => runWakeTick(clockOpts.ctx),
-  // `countBeforeBody` 缺省 false：本钟 `ticks` = **真跑完**的 tick 数（既有语义，勿改）
   logFrom: { prefix: '[serenity-hooks] 认知轨迹唤醒 ', lines: (lines) => lines },
   startLog: () => '[serenity-hooks] ✓ 认知轨迹唤醒调度器启动（60s tick）',
 }

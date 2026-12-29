@@ -38,12 +38,10 @@ import { existsSync } from 'node:fs'
 import {
   constraintCognitiveTrajectory,
   profileMsmWhitelist,
-  profileToolWhitelist,
   buildTrajectoryBasePrompt,
-  resolveConstraintSystemPrompt,
   createProfilePromptReader,
 } from './policy/rules.js'
-import { readTrajectoryConstraintAt, readTrajectoryConstraintByCode, trajectoryConstraintForSession, findDirNameByCode, type TrajectoryConstraint } from './policy/profile.js'
+import { readTrajectoryConstraintAt, trajectoryConstraintForSession, type TrajectoryConstraint } from './policy/profile.js'
 import {
   registerTrajectorySession as registryRegister,
   unregisterTrajectorySession as registryUnregister,
@@ -819,26 +817,4 @@ export function trajectoryConstraintMsmGate(root: string, sessionId: string | un
     return { whitelist: profileMsmWhitelist(profile) }
   }
   return {} // check / guide / ccc-config：只读放行
-}
-
-/** 该轨迹约束会话的工具白名单（guards 的 schema 收窄用） */
-export function trajectoryConstraintToolWhitelist(root: string, sessionId: string | undefined): Set<string> | null {
-  if (sessionId === undefined) return null
-  const profile = trajectoryConstraintFor(root, sessionId)
-  return profile === null ? null : profileToolWhitelist(profile)
-}
-
-/** 按编码解析 轨迹约束（路由/调试页/审计用） */
-export function trajectoryConstraintByCode(root: string, code: string): TrajectoryConstraint | null {
-  return readTrajectoryConstraintByCode(root, code)
-}
-
-/** 编码 → 轨迹目录名（路由用；只做精确匹配） */
-export function trajectoryConstraintDirNameByCode(root: string, code: string): string | null {
-  return findDirNameByCode(root, code)
-}
-
-/** 一次性解析提示词全文（admin/validate 用；热路径不要用） */
-export function trajectoryConstraintSystemPrompt(root: string, profile: TrajectoryConstraint | null | undefined): string {
-  return resolveConstraintSystemPrompt(root, profile)
 }

@@ -3,9 +3,9 @@
  *
  * ## 现状 → 本模块要收掉什么（取证：`…/acc-c4c5-current-state.md` §①/§③ 3.1）
  *
- * 插件自己 spawn 了**三个** node:http 监听器（B 3081 网关 / C 3082 微信发送 / D 3099 轨迹约束调试）。
- * ⚠️ **2026-10-15 变更**：原为四个（含 **E 3100 ACP+问答**），E 已随 owner「砍掉外部问答」令**整面退役**
- * ⇒ 仍保有面 B/C/D 三个；本段保留"当年是四个"的记述，因为下方"两套拆卸"的病史由它解释。
+ * 插件自己 spawn 的 node:http 监听器 = `kernel/ports.ts` `FACE_PORTS` 里的 gateway（3081）/
+ * weixinSend（3082）/ relay（3083）三个；main（3080）是宿主主面，插件不起它的 listener。
+ * 历史上还有过 3099 轨迹约束调试面与 3100 ACP 面，均已整面退役；"两套拆卸"的病史由此而来。
  * 此前四处各写一份同款样板：`createServer` + `server.once('error')` +
  * `listen(port, host)` + 模块级 `active` 变量 + `close()`；拆卸也分裂成**两套**——
  * `seams/lifecycle.ts` 有一个聚合 disposer，而 `gateway/server.ts` 与 `im/send.ts`
@@ -25,7 +25,7 @@
  *
  * ## 面 A（3080）不在本模块之列
  * 它是**宿主 DSH 主 WebUI**，插件只往上挂 `/serenity/*` 路由（`ctx.webServer.register`），
- * **插件不起这个 listener** ⇒ 面宿主只持有 B/C/D 三个自起面。
+ * **插件不起这个 listener** ⇒ 面宿主只持有 gateway/weixinSend/relay 三个自起面。
  *
  * ## 两个入口的分工（这是本模块唯一的"抽象决策"，别混）
  *   · {@link startFace} —— **机械启动**：把一个 handler 绑到 `host:port` 上。同名面若已在监听，

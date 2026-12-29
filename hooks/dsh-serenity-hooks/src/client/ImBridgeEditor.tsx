@@ -41,7 +41,7 @@ interface ImStatusWire {
   botType?: string
   /** `channel` 是账号实现名（`weixin` / `qq` …）；缺省 ⇒ 后端按 `weixin` 归一 */
   accounts: Array<{ accountId: string; name?: string; enabled: boolean; bound: boolean; channel?: string }>
-  routes: Array<{ user: string; role: string }>
+  routes: Array<{ user: string; trajectory: string }>
   bindings?: Array<{ trajectory: string; dirName: string; accountId: string; targetExists: boolean; accountExists: boolean }>
   bridge: Array<{ accountId: string; lastPollAt: number; lastError?: string }>
 }

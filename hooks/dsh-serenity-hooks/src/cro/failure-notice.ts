@@ -114,13 +114,3 @@ export function markNotified(
     return false
   }
 }
-
-/** 旧名保留（失败注入是首个消费者）—— 语义等同 `shouldNotify(..., 'failure')` */
-export function shouldNotifyCroFailure(root: string, dirName: string, nowMs: number): boolean {
-  return shouldNotify(root, dirName, nowMs, 'failure')
-}
-
-/** 旧名保留 —— 语义等同 `markNotified(..., 'failure')` */
-export function markCroFailureNotified(root: string, dirName: string, nowMs: number): boolean {
-  return markNotified(root, dirName, nowMs, 'failure')
-}

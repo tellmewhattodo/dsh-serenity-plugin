@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { loadSerenityConfig, DEFAULT_SERENITY_CONFIG_PATHS, type WeixinSettings, type WeixinRouteConfig, type WeixinAccountConfig, type ImSettings, type ImAccountConfig, type ImRouteConfig } from '../kernel/ccc.js'
-import { writeEntry, getEntry, unsetEntry } from '../tools/localstore/service.js'
+import { writeEntry, getEntry, unsetEntry, readStore } from '../tools/localstore/service.js'
 import { readAccountBindings, lookupAccountBinding, type AccountBinding } from '../trajectory/account-binding.js'
 import type { WeixinMediaRef, WeixinMessageItem } from './ilink.js'
 
@@ -212,6 +212,21 @@ function readAliases(w: { aliases?: unknown }): Record<string, string> {
     out[alias] = v.trim()
   }
   return out
+}
+
+/**
+ * 读该 CCC 的一个凭据值（空/缺失 → null）。
+ *
+ * 三个出站通道（微信 / QQ / 飞书）原先各有一份逐字相同的副本，2026-12-29 收拢到这里。
+ */
+export function credentialValue(root: string, key: string): string | null {
+  try {
+    const store = readStore(root, 'credential') as Record<string, string>
+    const value = store[key]
+    return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+  } catch {
+    return null
+  }
 }
 
 /** 账号凭据（localstore credential scope；baseUrl 缺省 = 官方默认） */

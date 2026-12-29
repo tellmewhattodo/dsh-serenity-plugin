@@ -26,7 +26,6 @@ import {
   auditFile,
   inboxDir,
   outboxDir,
-  tmpDir as relayTmpDir,
   trajectoryRelayDir,
   trajectoriesDir,
   unboundDir,
@@ -51,28 +50,10 @@ import {
   type RelayTrajectoryState,
   type RelayUploadSession,
 } from './types.js'
-
-function atomicWrite(path: string, data: string | Buffer, root: string): void {
-  mkdirSync(dirname(path), { recursive: true })
-  const tmpRoot = relayTmpDir(root)
-  mkdirSync(tmpRoot, { recursive: true })
-  const tmp = join(tmpRoot, `${Date.now()}-${randomBytes(4).toString('hex')}.tmp`)
-  writeFileSync(tmp, data)
-  renameSync(tmp, path)
-}
+import { atomicWrite, readJson } from './fs.js'
 
 export function sha256Hex(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex')
-}
-
-function readJson(path: string): Record<string, unknown> | null {
-  try {
-    if (!existsSync(path)) return null
-    const v = JSON.parse(readFileSync(path, 'utf-8')) as unknown
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
-  } catch {
-    return null
-  }
 }
 
 // ── 进程内单写者锁（同一 key 串行；不同 key 并行） ──

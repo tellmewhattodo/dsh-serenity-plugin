@@ -40,7 +40,6 @@
     "guards.test.ts",
     "handover-note.test.ts",
     "host/deepseek-vision-probe.test.ts",
-    "host/storage-domain.test.ts",
     "human-channel-config.test.ts",
     "human-channel-machine-poller.test.ts",
     "human-channel-poller.test.ts",

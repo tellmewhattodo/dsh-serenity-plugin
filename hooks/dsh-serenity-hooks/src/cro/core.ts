@@ -812,8 +812,8 @@ export type CroOutcome =
       /** 失败也要能被轨迹看见：带注入文本（由调度器投递） */
       failureNotice?: string
     }
-  | { status: 'no-wake'; decision: CroDecision; detail: string; legacyNotice?: string }
-  | { status: 'wake'; decision: CroDecision; prompt: string; detail: string; legacyNotice?: string }
+  | { status: 'no-wake'; decision: CroDecision; detail: string }
+  | { status: 'wake'; decision: CroDecision; prompt: string; detail: string }
 
 /** 评估依赖（可注入 ⇒ 单测无需真实 spawn/fs） */
 export interface CroDeps {

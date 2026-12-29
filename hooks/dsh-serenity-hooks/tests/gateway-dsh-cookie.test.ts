@@ -1,10 +1,9 @@
 /**
- * gateway-dsh-cookie.test.ts — 面 B（3081 网关）的 **DSH BrowserAuth cookie 注入面**（⑤ 第 26 件）
+ * gateway-dsh-cookie.test.ts — 面 B（3081 网关）的反代头与身份能力缺席时的降级
  *
- * 靶 = `gateway/server.ts` 对 `gateway/dsh-auth.ts` 的**接线**（纯函数面已被 `tests/gateway-dsh-auth.test.ts` 覆盖，
- * 该文件报告里已无 `cstat-no`）：
- *   · `buildDshCookieProvider`：connection **可取／不可取**两态 ＋ **首次诊断日志** ＋ **缓存**
- *   · `upstreamHeaders`：`dshCookie !== undefined` ⇒ **合并进反代上游的 cookie 头**
+ * 2026-12-29：自造 dsh browser cookie 的通道已整条删除（`dsh-auth*.ts`，零生产消费者），
+ * 身份只走宿主 `connection.authentication`（见 `gateway-dsh-peer.test.ts`）。
+ * 本文件剩下的判据仍成立：反代**原样带出会话 cookie**，且身份能力异常不拖垮网关。
  *
  * 🔴 **为什么要钉（这是"与 DSH 的衔接面"本身）**：v1.28.2 线上 bug —— DSH 0.1.2-rc.1 加 BrowserAuth 后，
  * 3081 的反代请求**没有 dsh browser cookie** ⇒ 主端口 **401「dsh web authentication required」**（整面不可用）。
@@ -152,12 +151,7 @@ async function boot(probe: UpstreamProbe, connection: Record<string, unknown> | 
   }
 }
 
-/** 只数「本面产生的」诊断日志（启动日志等同前缀不含 `dsh browser-auth`） */
-function dshAuthLogs(spy: { mock: { calls: unknown[][] } }): string[] {
-  return spy.mock.calls.map((c) => c.join(' ')).filter((s) => s.includes('dsh browser-auth'))
-}
-
-describe('面 B：DSH BrowserAuth cookie 注入面（衔接面 —— 上游真收到的 cookie 头是判据）', () => {
+describe('面 B：反代会话 cookie 头（上游真收到的 cookie 头是判据）', () => {
   it('① **无 connection**（旧 dsh／非 web 装配）⇒ 身份能力缺席；上游只看到会话 cookie（正控）＋ 反代照常', async () => {
     const probe = await startUpstream()
     const { gwPort, token, cleanup } = await boot(probe, undefined)

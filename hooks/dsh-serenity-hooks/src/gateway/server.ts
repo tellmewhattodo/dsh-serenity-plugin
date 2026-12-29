@@ -66,8 +66,7 @@ import {
 
 /** 面名（C4 块 A：listener 生命周期归 `face-host`） */
 const FACE_GATEWAY = 'gateway'
-import { mergeCookieHeader, type DshCookieProvider, type DshPeerSource } from './dsh-auth.js'
-import { buildDshPeerSource, registerSessionVoucher } from './dsh-peer.js'
+import { buildDshPeerSource, registerSessionVoucher, type DshPeerSource } from './dsh-peer.js'
 import { hostService, hostWebServer } from '../host/access.js'
 
 // re-export 认证域 + 代理域（兼容既有 import 面；gateway-auth/gateway-proxy 为权威定义）
@@ -168,7 +167,6 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
 async function startGateway(
   config: GatewayConfig,
   getAccounts: () => readonly { id: string; user: string; passHash: string; totpSecret?: string }[],
-  cookieProvider?: DshCookieProvider,
   peerSource?: DshPeerSource,
 ): Promise<FaceHandle> {
   const { host, port, cookieName, mainPort, loginDelayMs } = config
@@ -187,24 +185,14 @@ async function startGateway(
    * 失败不阻塞启动：缺它只是上游 401，网关本身照常监听。
    */
   void peerSource?.warm()
-  void cookieProvider?.warm()
 
   /**
-   * 构造上游请求头（buildProxyHeaders 基准 + dsh browser cookie 注入）。
-   * 主端口 /api 与 index 需 dsh browser cookie（0.3.0 起路由默认 auth:'required'）。
-   * 反代 Host 已改写 loopback（过信任栅栏）→ 只缺 cookie → 注入内存换取的 cookie。
-   * 🔴 缓存未热好时**顺带发起下一次热身**（fire-and-forget）：`get()` 是同步的，
-   *    这条请求先不带 cookie 照常发出，下一个请求就有机会带上。
-   * 无 cookie（旧宿主 / 换取失败）→ 不注入，保持向后兼容。
+   * 构造上游请求头（buildProxyHeaders 基准）。
+   * 身份走宿主 `connection.authentication` 的会话校验（`registerSessionVoucher`），
+   * ⛔ 不再注入自造的 dsh browser cookie（那条路已被真机否定，2026-12-13 删除）。
    */
   const upstreamHeaders = (req: IncomingMessage, bodyOverride?: string): Record<string, string | number | string[]> => {
-    const headers = buildProxyHeaders(req.headers as Record<string, string | string[] | undefined>, mainPort, bodyOverride)
-    const dshCookie = cookieProvider?.get()
-    if (dshCookie === undefined) void cookieProvider?.warm()
-    if (dshCookie !== undefined) {
-      headers.cookie = mergeCookieHeader(headers.cookie, dshCookie)
-    }
-    return headers
+    return buildProxyHeaders(req.headers as Record<string, string | string[] | undefined>, mainPort, bodyOverride)
   }
 
   /**
@@ -690,7 +678,6 @@ export function registerGateway(ctx: Context): void {
       // 🔴 v1.141.2 起真正的接线在**本函数上方**的 `registerSessionVoucher`：
       // 这里传 Peer 只为让 `startGateway` 启动时 warm 一次，让第一个请求不必等 Peer 就绪。
       // ⛔ 别再指望"传进来就会自动带上身份" —— v1.141.1 正是这么想的，而反代没读它。
-      undefined,
       gatewayPeer,
     )
     current = handle

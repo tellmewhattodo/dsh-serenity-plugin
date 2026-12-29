@@ -29,6 +29,7 @@ import { dirname, join } from 'node:path'
 import { injectVoyageVocab, injectVoyageVersion, scanVoyageLiveVocab } from './vocab.js'
 import { findPackageRoot, ACC_VERSION } from '../../kernel/constants.js'
 import { withRouteDisposal } from '../../host/effect.js'
+import { sendJson } from '../http-io.js'
 // 类型引用：拉入 webserver 的 cordis 声明增强（ctx.webServer）；运行时擦除
 import type {} from '@deepseek-ai/dsh-host-webserver'
 
@@ -73,13 +74,6 @@ export function loadVoyageHtml(assetPath: string = voyageAssetPath()): string {
 /** 清缓存（测试用） */
 export function resetVoyageCache(): void {
   cachedHtml = null
-}
-
-/** 发 JSON（错误分支用；与 surface/http.ts 的 sendJson 同形，但本模块不依赖它，保持零耦合） */
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.statusCode = status
-  res.setHeader('content-type', 'application/json; charset=utf-8')
-  res.end(JSON.stringify(body))
 }
 
 /**

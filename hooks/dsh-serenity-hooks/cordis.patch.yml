@@ -14,19 +14,6 @@
       config:
         serenityConfigPaths: ['.dsh/serenity.json', '.opencode/serenity.json']
 
-# ── v1.30.12（S142 用户拍板 L3）：web_fetch 在 fake-ip/TUN 网络下恒失败 ────────────
-# 宿主内置 provider `@deepseek-ai/dsh-web-fetch-http` 用 ipaddr.js 判「公网单播」，
-# 而本网络 DNS 走 Clash fake-ip（域名→198.18.0.0/15，实证 cdn.jsdelivr.net→198.18.1.85）
-# → 恒抛 WEB_BLOCKED_URL，且该包 Config 无开关（只有 5 个配额字段）。
-# 屏蔽：禁用宿主内置 provider，改由本插件注册的 provider 接管**同一 id**（`http`，
-# HttpFetchProvider 的实例字段 LOCAL_FETCH_PROVIDER_ID）——宿主 `web` 的既有配置
-# `fetchProvider: http` 因此无需改动（也就不会覆盖 searchProvider）。
-# 需要恢复宿主原行为：把下面两行删除或改 `disabled: false`，并同时关掉插件配置
-# `serenity-hooks.webFetch.enabled`（否则会 WEB_DUPLICATE_PROVIDER）。
-- id: web-fetch-http
-  name: '@deepseek-ai/dsh-web-fetch-http'
-  disabled: true
-
 # ── v1.151.0：左侧会话列表由本插件 fork 的 ui-workspace 接管（单 dsp 插件）────────────
 # 官方行定义在 @deepseek-ai/dsh-web-app：id ui-workspace / name @deepseek-ai/dsh-client-ui-workspace。
 # 官方包的 client 半与本插件 client 半都会声明同一批 sidebar.workspaces 子槽 ⇒ 不能并存，

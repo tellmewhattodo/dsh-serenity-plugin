@@ -54,8 +54,6 @@ async function bootApi(opts: {
   sessionGetThrows?: boolean
   /** 🆕 同上：让 `workspaceRegistry.list()` 抛错 —— 覆盖 config GET 的"工作区服务不可用"支线 */
   registryListThrows?: boolean
-  /** 🆕 v1.142.8：工作区台账（id → path ＋ sessionIds）—— 旧客户端兼容档要用它翻译 workspaceId */
-  workspaceById?: Record<string, { path: string; sessionIds: string[] }>
   /** 🆕 ⑤ 第 18 件：让 `sessions.list()` 抛错 —— 它在 `session-cleanup` 里是**裸调用**（不被收口层吞） */
   sessionListThrows?: boolean
   /** 轨迹清单变化通知（写动作落盘后调）——用来证端点确实唤醒了 catalog 流 */
@@ -85,16 +83,6 @@ async function bootApi(opts: {
     get: (name: string) => {
       if (name === 'workspaceRegistry' && opts.registryListThrows) {
         return { list: () => { throw new Error('workspaceRegistry.list boom') } }
-      }
-      if (name === 'workspaceRegistry' && opts.workspaceById !== undefined) {
-        const entries = Object.entries(opts.workspaceById)
-        return {
-          get: (id: string) => {
-            const hit = opts.workspaceById![id]
-            return hit === undefined ? undefined : { id, path: hit.path, sessionIds: hit.sessionIds }
-          },
-          list: () => entries.map(([id, v]) => ({ id, path: v.path, sessionIds: v.sessionIds })),
-        }
       }
       if (name === 'workspaceRegistry' && opts.archiveSession !== undefined) {
         const log = opts.archiveSession
@@ -331,43 +319,7 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
     }
   })
 
-  /**
-   * 🔴🔴 v1.142.8 —— **旧客户端兼容档**（owner 报「完全没好」的真因）。
-   *
-   * v1.142.6 把 `?workspaceId=` / `?workspace=` 入口整个删掉了，而浏览器**子资源走 HTTP 缓存**
-   * ⇒ owner 那次 `F5` 之后加载的仍是旧 bundle ⇒ 旧 bundle 发 `?workspaceId=` ⇒ 新端点答
-   * `root:null` ⇒ **一条都不装饰**。⇒ 删旧入口等于让在途页面变成废物。
-   *
-   * 兼容档**不是留旧实现**：它把旧参数**翻译成 sessionId 列表**，判归属仍走
-   * 「每条会话自己的 header.cwd 上溯 CCC 根」—— 判据没退化。
-   */
-  it('🔴 旧客户端 ?workspaceId= ⇒ 翻译成该工作区的会话，再按会话身份判归属（不是 root:null）', async () => {
-    const api = await bootApi({
-      sessionCwdById: { s1: ccc },
-      workspaceById: { 'ws-1': { path: ccc, sessionIds: ['s1'] } },
-    })
-    try {
-      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?workspaceId=ws-1' })
-      expect(r.status).toBe(200)
-      const body = JSON.parse(r.body) as { root: string | null }
-      expect(body.root, '⛔ 旧客户端不许拿到 root:null —— 那会让整屏失去装饰').not.toBeNull()
-    } finally {
-      await api.close()
-    }
-  })
-
-  it('🔴 正控：旧客户端给的 workspaceId 解析不出 ⇒ 报「无法判定」而不是「不在 CCC」', async () => {
-    const api = await bootApi({ workspaceById: {} })
-    try {
-      const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?workspaceId=ghost' })
-      const body = JSON.parse(r.body) as { root: string | null; reason?: string }
-      expect(body.reason, '⛔ 判不出归属必须说"无法判定"，客户端据此保留界面').toBe('multi-root')
-    } finally {
-      await api.close()
-    }
-  })
-
-  it('🔴 正控：新客户端 sessionIds 仍走原路（兼容档不抢新路）', async () => {
+  it('🔴 正控：sessionIds 走「按会话身份判归属」（非 CCC 会话 ⇒ 确定性否定）', async () => {
     const api = await bootApi({ sessionCwdById: { s1: plain } })
     try {
       const r = await raw({ port: api.port, method: 'GET', path: '/serenity/trajectories?sessionIds=s1' })
@@ -1144,7 +1096,7 @@ describe('src/api.ts：weixin 的三个写动作（只写 CCC 配置）', () => 
     mkdirSync(join(ccc, '.opencode'), { recursive: true })
     writeFileSync(join(ccc, '.opencode', 'serenity.json'), JSON.stringify(cfg, null, 2))
   }
-  // 🔴 2026-10-19：路由行的字段是 `trajectory`（旧字段 `role` 读侧仍作过渡别名，落盘统一写 `trajectory`）
+  // 🔴 2026-10-19：路由行的字段是 `trajectory`
   function readCccConfig(): { weixin?: { enabled?: boolean; routes?: Array<{ user: string; trajectory: string }> } } {
     return JSON.parse(readFileSync(join(ccc, '.opencode', 'serenity.json'), 'utf-8')) as never
   }
@@ -1178,11 +1130,6 @@ describe('src/api.ts：weixin 的三个写动作（只写 CCC 配置）', () => 
       makeTrajectory(ccc, 'qa', 轨迹约束Json({}), '桥接目标')
       await postWeixin(api.port, { action: 'save-routes', routes: [{ user: 'u1', trajectory: 'qa' }] })
       expect(readCccConfig().weixin?.routes).toEqual([{ user: 'u1', trajectory: 'qa' }])
-
-      // 🔴 过渡别名（存量面板/脚本仍在发旧 `role` 字段）：**读侧接受，落盘统一写 `trajectory`**
-      const viaAlias = await postWeixin(api.port, { action: 'save-routes', routes: [{ user: 'u1', role: 'qa' }] })
-      expect(viaAlias.status).toBe(200)
-      expect(readCccConfig().weixin?.routes, '旧 role 字段必须被归一为 trajectory').toEqual([{ user: 'u1', trajectory: 'qa' }])
 
       const cleared = await postWeixin(api.port, { action: 'save-routes' })
       expect(cleared.status).toBe(200)
@@ -1448,7 +1395,7 @@ describe('src/api.ts：错误与边界分支（⑤ 第 17 件）', () => {
   it('🔴 `remove-account` 成功路径：账号与凭据**都从盘上消失**（此前只测了缺参 400）', async () => {
     mkdirSync(join(ccc, '.opencode'), { recursive: true })
     writeFileSync(join(ccc, '.opencode', 'serenity.json'), JSON.stringify({
-      weixin: { accounts: [{ accountId: 'wechat-1' }], routes: [{ user: 'u1', role: 'qa' }] },
+      weixin: { accounts: [{ accountId: 'wechat-1' }], routes: [{ user: 'u1', trajectory: 'qa' }] },
     }, null, 2))
     writeFileSync(join(ccc, 'localstore.json'), JSON.stringify({
       credentials: { WEIXIN_WECHAT_1_TOKEN: 'tok-1', WEIXIN_WECHAT_1_BASEURL: 'https://x.invalid' },

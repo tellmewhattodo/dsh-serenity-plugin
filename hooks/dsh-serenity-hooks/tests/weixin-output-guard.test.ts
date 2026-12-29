@@ -58,16 +58,6 @@ function sendExec(sessionId = SESSION, args: Record<string, unknown> = {}, actio
   }
 }
 
-/** 兼容形态：v1.30.x 的 CCC MSM 通道（迁移期闸门同时认） */
-function legacyMsmExec(sessionId = SESSION, turn?: number) {
-  return {
-    name: 'msm',
-    arguments: { name: 'weixin-send', args: ['send', '--ccc', MANUAL.root] },
-    ...(turn !== undefined ? { turn } : {}),
-    agent: { session: { id: sessionId } },
-  }
-}
-
 /** 其它工具调用（msm 但非 weixin-send / 完全别的工具） */
 function otherExec(name: string, args: Record<string, unknown> = {}, sessionId = SESSION) {
   return { name, arguments: args, agent: { session: { id: sessionId } } }
@@ -133,13 +123,6 @@ describe('weixin-output-guard: 成功发送判定（isSuccessfulImSend）', () =
     expect(isSuccessfulImSend(sendExec(), undefined)).toBe(true) // 宿主成功结果无 isError 字段时也算成功
   })
 
-  it('旧独立工具形态仍计入（兼容旧会话/旧日志的回放夹具）', () => {
-    expect(isSuccessfulImSend(
-      { name: 'im-bridge', arguments: { channel: 'weixin', action: 'send' } },
-      { isError: false },
-    )).toBe(true)
-  })
-
   it('serenity_bash 结果正文：含 "[exit code:" ⇒ 不算送达；含 "ok": true ⇒ 算', () => {
     const exec = sendExec()
     const failed = { isError: false, content: [{ type: 'text', text: '[stderr]\nserenity_bash: COMMAND_FAILED: SEND_FAILED: x\n[exit code: 1]' }] }
@@ -156,13 +139,8 @@ describe('weixin-output-guard: 成功发送判定（isSuccessfulImSend）', () =
     expect(isSuccessfulImSend(exec, { isError: false, content: [{ type: 'text', text: badText }] })).toBe(false)
   })
 
-  it('兼容形态 msm("weixin-send") 仍计入（迁移期并存，逐步退役）', () => {
-    expect(isSuccessfulImSend(legacyMsmExec(), { isError: false })).toBe(true)
-  })
-
   it('调用失败（isError:true）→ 不计入（从未送达）', () => {
     expect(isSuccessfulImSend(sendExec(), { isError: true })).toBe(false)
-    expect(isSuccessfulImSend(legacyMsmExec(), { isError: true })).toBe(false)
   })
 
   it('im-bridge 但别的通道 / 别的动作（users/status）→ 不计入', () => {
@@ -174,16 +152,11 @@ describe('weixin-output-guard: 成功发送判定（isSuccessfulImSend）', () =
   it('🔴 QQ 渠道：`channel:"qq"` 的成功发送**要计入**（Q4 的反向钉）', () => {
     // 旧实现硬比 `channel !== 'weixin' ⇒ false` ⇒ 非微信会话**永远**被判"未发送"
     // ⇒ 打回 ≤2 次；若 CCC 开了 fallbackOnNoSend 还会再兜底转发一遍 = **重复投递**。
-    const qqExec = { name: 'im-bridge', arguments: { channel: 'qq', action: 'send', user: 'c2c:abc', text: 'hi' }, agent: { session: { id: SESSION } } }
+    const qqExec = sendExec(SESSION, { channel: 'qq' })
     expect(isSuccessfulImSend(qqExec, { isError: false }, 'qq')).toBe(true)
     // 通道不匹配两个方向都不成立（不因为"给了 channel 参数"就放宽）
     expect(isSuccessfulImSend(qqExec, { isError: false }, 'weixin')).toBe(false)
     expect(isSuccessfulImSend(sendExec(), { isError: false }, 'qq')).toBe(false)
-  })
-
-  it('🔴 旧 MSM 形态只对微信渠道成立（QQ 从来没有过 weixin-send 这个 MSM）', () => {
-    expect(isSuccessfulImSend(legacyMsmExec(), { isError: false }, 'weixin')).toBe(true)
-    expect(isSuccessfulImSend(legacyMsmExec(), { isError: false }, 'qq')).toBe(false)
   })
 
   it('非目标工具 / msm 但别的 MSM → 不计入', () => {

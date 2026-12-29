@@ -19,7 +19,7 @@ import { cccRootForCwd } from '../kernel/ccc-roots.js'
 import { ACC_VERSION } from '../kernel/constants.js'
 import { listActiveTrajectories, type TrajectorySummary } from '../trajectory/core.js'
 import { listOpencodeSkillDirs } from '../skills/opencode-scan.js'
-import { getRestrictDiagnostics } from '../seams/guards.js'
+import { getToolVisibilityDiagnostics } from '../seams/tool-visibility.js'
 import { isoLocal } from '../kernel/time.js'
 
 /** 宿主包名 —— 从运行入口反推包根时的**身份核对**用（见 {@link dshVersionFromEntry}） */
@@ -119,8 +119,6 @@ interface SerenityStatus {  root: string | null
   /** 黑名单条目（string 或 {pattern, message}，对齐 osp） */
   blacklist: { pattern: string; message?: string }[]
   threshold: number | null
-  // 🔴 `cheapWorkerModel` 已于 2026-10-28 删除（cheap-worker 下线，owner 令「完全删掉」）：
-  //   它是面板上「杂工用的哪个模型」那一格的唯一数据源，工具没了 ⇒ 这一格没有指称对象。
   /**
    * 活跃轨迹清单（owner 2026-10-18：CCC 状态面板要展示"所有没有归档的轨迹"）。
    * 🔴 判据源 = `listActiveTrajectories`（它内含 `_` 前缀跳过 ⇒ 归档区自动不在域内）；
@@ -153,7 +151,16 @@ export function getStatus(
   alive?: (sessionId: string, root?: string) => boolean,
 ): SerenityStatus {
   const root = cccRootForCwd(cwd)
-  const restrict = getRestrictDiagnostics()
+  const vis = getToolVisibilityDiagnostics()
+  // 只读诊断面（wire 形状保留旧四字段，恒为 null；真实数据来自统一可见性表）
+  const restrict = {
+    lastKey: null,
+    lastAttemptAt: null,
+    lastSuccess: null,
+    lastError: null,
+    activeKeys: vis.keys,
+    denyByKey: vis.denyByKey,
+  }
   const common = {
     accVersion: ACC_VERSION,
     dshVersion: readDshVersion(),

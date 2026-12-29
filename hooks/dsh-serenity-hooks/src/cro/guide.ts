@@ -58,16 +58,6 @@ export function renderCroSampleSnapshot(): string {
 }
 
 /**
- * 供指南与测试共用的常量来源。
- *
- * 🔴 2026-12-09：这里曾导出 `CRO_FILENAME`（= 旧名 `continuous-re-occurrence.ts`），
- * 于是**测试反过来钉住了旧世界** —— 指南改对就变红（D338 同族：测试的域停在旧语义上）。
- * ⇒ 现在导出的是**唯一形态**的名字；旧名只作为"该改门了"的信号，测试改成**禁止**它出现。
- */
-export { CRO_RULE_FILENAME, CRO_LEGACY_FILENAME } from './runner.js'
-export { CRO_TIMEOUT_MS } from './core.js'
-
-/**
  * CRO 编写指南正文（ACC 内置手册；由工具的 guide 动作输出）。
  *
  * 结构照既有 guide 惯例（`MSM_GUIDE` ／ `container_admin config guide`）：
@@ -284,8 +274,3 @@ ${'```'}
 ## 9. 一句话
 **只写一个纯函数：吃 \`{snap, state, lib}\`，吐一个决策对象。先自测，绿了再改名为 \`cro-rule.ts\`。**
 `
-
-/** 供工具动作取用（与 `MSM_GUIDE` 同款出口） */
-export function croGuidePayload(): { guide: string } {
-  return { guide: CRO_GUIDE }
-}

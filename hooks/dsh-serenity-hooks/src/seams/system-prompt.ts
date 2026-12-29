@@ -896,6 +896,21 @@ function boundDirNameFor(session: unknown): string | undefined {
   }
 }
 
+/** 入口 skill section 的唯一装配路径（全局与 agent scoped 两个入口共用）。 */
+function composePromptFor(
+  host: Context,
+  session: unknown,
+  scope: string,
+  root: string,
+  promptScope?: unknown,
+): string {
+  const base = isSubagentSession(session)
+    ? subagentSystemPrompt(root, scope)
+    : serenitySystemPrompt(root, scope, boundDirNameFor(session))
+  const codeLine = codeModeAdaptationLine(host, promptScope)
+  return codeLine ? `${base}\n${codeLine}` : base
+}
+
 /**
  * 全局注册系统提示词 section（osp system.transform 的 DSH 等价）。
  * text 回调按 context.agent 的 cwd 上溯 .serenity → 返回该 CCC 的完整注入文本；
@@ -924,15 +939,7 @@ export function registerEntrySkillSectionGlobal(ctx: Context): void {
         //
         // ⚠️ 兼容期：`PROMPT.md` 不存在时，轨迹约束的旧 `systemPromptFile` 仍由
         // `trajectory/session.ts` 自己的 section 追加（见那里的说明）——存量 CCC 不会静默失去章程。
-        const base = isSubagentSession(context.agent?.session)
-          ? subagentSystemPrompt(root, scope)
-          : serenitySystemPrompt(
-              root,
-              scope,
-              boundDirNameFor(context.agent?.session),
-            )
-        const codeLine = codeModeAdaptationLine(ctx, context.scope)
-        return codeLine ? `${base}\n${codeLine}` : base
+        return composePromptFor(ctx, context.agent?.session, scope, root, context.scope)
       },
     })
     console.log('[serenity-hooks] ✓ 全局入口 skill section 已注册（systemPrompt 就绪）')
@@ -967,15 +974,7 @@ export function registerEntrySkillSection(agent: Agent, root: string): boolean {
       text: (context) => {
         // 🔴 T2（2026-10-19）：这里原先也有 `if (isTrajectoryConstrained(...)) return ''` 的防御性旁路，
         // 与全局版一起**删除** —— 装配只剩一条路径（理由见全局版的同段注释）。
-        const base = isSubagentSession(agent.session)
-          ? subagentSystemPrompt(root, scope)
-          : serenitySystemPrompt(
-              root,
-              scope,
-              boundDirNameFor(agent.session),
-            )
-        const codeLine = codeModeAdaptationLine(agent.ctx, context.scope)
-        return codeLine ? `${base}\n${codeLine}` : base
+        return composePromptFor(agent.ctx, agent.session, scope, root, context.scope)
       },
     })
     sectionedAgents.add(key)

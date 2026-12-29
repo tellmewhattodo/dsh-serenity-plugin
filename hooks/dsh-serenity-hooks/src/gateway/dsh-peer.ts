@@ -56,8 +56,15 @@
  */
 
 import { hostService } from '../host/access.js'
+import { cookieValue } from './auth.js'
 
-import type { DshPeerSource } from './dsh-auth.js'
+/** 能给出"代表本网关的进程内 Peer"的东西（宿主 `connection.createPeer` 的窄接口） */
+export interface DshPeerSource {
+  /** 取一个可用的 Peer；宿主未装配 / 申请失败 → undefined（调用方降级为匿名反代） */
+  get(): unknown
+  /** 幂等申请：并发调用共享同一次，失败不缓存（下次可重试） */
+  warm(): Promise<unknown>
+}
 
 /** 宿主 `connection` 的最小可测面（只用 createPeer；避免硬依赖官方类型） */
 export interface DshConnectionLike {
@@ -119,22 +126,6 @@ export function buildDshPeerSource(ctx: unknown, interactions: 'answer' | 'none'
   }
 }
 
-/** 从 Cookie 头取一个具名 cookie（与 `gateway/auth.ts` 的 `cookieValue` 同语义，此处自持以可单测） */
-export function cookieFromHeader(headerValue: unknown, name: string): string | undefined {
-  const raw = Array.isArray(headerValue)
-    ? headerValue.join('; ')
-    : typeof headerValue === 'string'
-      ? headerValue
-      : undefined
-  if (raw === undefined) return undefined
-  for (const segment of raw.split(';')) {
-    const at = segment.indexOf('=')
-    if (at === -1) continue
-    if (segment.slice(0, at).trim() === name) return segment.slice(at + 1).trim()
-  }
-  return undefined
-}
-
 /** 读请求头（Headers 与 node:http 两种形态都吃） */
 function readHeader(headers: unknown, name: string): unknown {
   if (headers instanceof Headers) return headers.get(name) ?? undefined
@@ -171,7 +162,7 @@ export function registerSessionVoucher(
   const provider = {
     authenticate: (request: unknown): unknown => {
       const headers = (request as { headers?: unknown } | undefined)?.headers
-      const token = cookieFromHeader(readHeader(headers, 'cookie'), cookieName)
+      const token = cookieValue(readHeader(headers, 'cookie'), cookieName)
       // ⛔ 无凭证就静默让位给下一个 provider（宿主 Token 认的是 dsh-auth-*）
       if (token === undefined) return undefined
       if (validate(token) === undefined) return undefined

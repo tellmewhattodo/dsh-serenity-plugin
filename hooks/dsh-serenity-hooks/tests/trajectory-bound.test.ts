@@ -35,11 +35,16 @@ import {
   listBoundSessionIds,
   carrierState,
   resolveSessionCognitiveTrajectoryLabel,
+} from '../src/trajectory/bound.js'
+import {
+  claimBinding,
+  isBindUsable,
+  releaseBinding,
+  readBindDeclaration,
   BIND_FILENAME,
   writeBindDeclaration,
   type BindDeclaration,
-} from '../src/trajectory/bound.js'
-import { claimBinding, isBindUsable, releaseBinding, readBindDeclaration } from '../src/trajectory/bind-file.js'
+} from '../src/trajectory/bind-file.js'
 import { resetActiveSessionStore, setActiveSessionInfo } from '../src/trajectory/core.js'
 
 const DIR = '2026-09-05--S142--dsp'

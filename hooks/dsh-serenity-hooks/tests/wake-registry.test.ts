@@ -23,7 +23,6 @@ import {
   newWakeId,
   parseWakeAt,
   purgeFinalizedWakes,
-  removeWake,
   splitDueWakes,
   updateWake,
   wakeRegistryPath,
@@ -265,7 +264,7 @@ describe('splitDueWakes（到期切分：due vs expired）', () => {
   })
 })
 
-describe('updateWake / removeWake / listWakes', () => {
+describe('updateWake / finalizeWake / listWakes', () => {
   it('状态推进 + 移除 + 按 at 升序', () => {
     const now = Date.now()
     const a = addWake(root, { target: DIR_NAME, at: '+2h', message: 'A', createdBy: 'S1', nowMs: now })
@@ -280,8 +279,8 @@ describe('updateWake / removeWake / listWakes', () => {
     expect(after).toHaveLength(1)
     expect(after[0]?.id).toBe(b.entry.id)
 
-    expect(removeWake(root, b.entry.id).ok).toBe(true)
-    expect(removeWake(root, 'w-none').ok).toBe(false)
+    expect(finalizeWake(root, b.entry.id, 'cancelled', '测试终态').ok).toBe(true)
+    expect(finalizeWake(root, 'w-none', 'cancelled', '测试终态').ok).toBe(false)
     expect(listWakes(root).entries).toHaveLength(1)
   })
 
@@ -1506,12 +1505,11 @@ describe('wake-registry: 读面容错 / 写面失败 / 结案清理（⑤ 第 29
     expect(r.registry.entries).toEqual([])
   })
 
-  it('② 坏表之下：五个动作各自回**稳定错误**（不抛、不半改、一个字节都不许改）', () => {
+  it('② 坏表之下：四个动作各自回**稳定错误**（不抛、不半改、一个字节都不许改）', () => {
     const path = writeRegistryRaw('{ nope')
     const before = readFileSync(path, 'utf-8')
     expect(addWake(root, { target: DIR_NAME, at: '+1h', message: 'x', createdBy: 'S142', nowMs: Date.now() }).ok).toBe(false)
     expect(updateWake(root, 'w-any', { state: 'delivered' }).ok).toBe(false)
-    expect(removeWake(root, 'w-any').ok).toBe(false)
     expect(finalizeWake(root, 'w-any', 'delivered', 'x').ok).toBe(false)
     const purged = purgeFinalizedWakes(root)
     expect(purged.ok).toBe(false)
@@ -1585,16 +1583,6 @@ describe('wake-registry: 读面容错 / 写面失败 / 结案清理（⑤ 第 29
     mkdirSync(`${path}.tmp`, { recursive: true })
     expect(updateWake(root, 'w-1', { state: 'delivered', attempts: 1 }).ok).toBe(false)
     expect(readFileSync(path, 'utf-8'), '失败不得"看起来已改"').toBe(body)
-  })
-
-  it('⑧ 写盘失败 ⇒ removeWake 回 ok:false，且那条**仍在盘上**', () => {
-    const body = JSON.stringify({ version: 1, entries: [rawEntry('w-1')] })
-    const path = writeRegistryRaw(body)
-    mkdirSync(`${path}.tmp`, { recursive: true })
-    const res = removeWake(root, 'w-1')
-    expect(res.ok).toBe(false)
-    expect(res.removed).toBeNull()
-    expect(readFileSync(path, 'utf-8')).toBe(body)
   })
 
   it('⑨ 写盘失败 ⇒ finalizeWake 回 ok:false，且那条**仍在盘上**（结案不能"半结"）', () => {

@@ -82,7 +82,7 @@ type _ToolsRegister = Expect<Extends<Ret<HostContext['tools']['register']>, unkn
 /** 机械守卫（`src/seams/guards.ts` safe-mode/路径/白名单——缺则守卫失效） */
 type _ToolsGuard = Expect<Extends<Ret<HostContext['tools']['guard']>, unknown>>
 
-/** 会话定位/rebuild/CCC 解析（`access.ts` `hostSessionCwds`、`surface/debug.ts`、`surface/http.ts`） */
+/** 会话定位/rebuild/CCC 解析（`access.ts`、`surface/http.ts`） */
 type _SessionsList = Expect<Extends<Ret<HostContext['sessions']['list']>, readonly unknown[]>>
 type _SessionsGet = Expect<Extends<Ret<HostContext['sessions']['get']>, unknown>>
 // 🔴 2026-12-12（0.3.0-rc.1 适配）：`sessionStore.create` **已从宿主删除**。
@@ -145,9 +145,6 @@ type _SettingsUpdate = Expect<Extends<Ret<HostContext['settings']['update']>, Pr
 
 /** Induction 注入（`seams/system-prompt.ts:561` 全局 + `:604` per-agent） */
 type _SystemPromptSection = Expect<Extends<Ret<HostContext['systemPrompt']['section']>, unknown>>
-
-/** web_fetch provider 接管（`patches/web-fetch.ts`，v1.30.12 fake-ip 网络） */
-type _WebRegisterFetchProvider = Expect<Extends<Ret<HostContext['web']['registerFetchProvider']>, unknown>>
 
 /** 状态接口/网关端口发现（`surface/http.ts`、`gateway/server.ts`） */
 type _WebServerRegister = Expect<Extends<Ret<HostContext['webServer']['register']>, unknown>>

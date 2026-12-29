@@ -20,22 +20,20 @@
  *   L1 :45  `unregisterTrajectorySession` 抛
  *   L2 :50  `clearActiveSessionInfo` 抛
  *   L3 :56  `forgetManualOutputSession` 抛
- *   L4 :62  `forgetImBridgeVisibility` 抛
- *   L5 :68  `forgetExclusiveToolsVisibility` 抛
  *   L6 :74  `forgetLogbookCompactionState` 抛
  *   L9 :111 `stopAllFaces` 抛（**且 `stopAllBridges` 仍须执行**）
  *   L10 :117 `stopAllBridges` 抛
  *   （L7/L8 = `ctx.on` 抛 —— 既有 `lifecycle.test.ts:137` 已覆盖，本件不重复）
  *
  * ── 本件测的不是"没抛"，而是**两条更强的语义**──────────────────────────────
- *   ① **独立性**：`cleanupSessionState` 的六步清理中**任一步抛错，其余各步仍须全部执行**
+ *   ① **独立性**：`cleanupSessionState` 的四步清理中**任一步抛错，其余各步仍须全部执行**
  *      （这是"吞异常"的真实价值——不是"别崩"，而是"别互相拖累"）。
  *   ② **同理性**：`disposeAll` 里 `stopAllFaces` 抛错时，`stopAllBridges` **仍须被调用**
  *      （端口漏关比"少关一个轮询器"严重，但两者都不该因对方失败而丧失）。
  *   ⇒ 只断言"不抛"的测试是**弱**的：它无法区分"吞掉后继续"与"吞掉后中断"。
  *
  * ── 纪律 ──────────────────────────────────────────────────────────────────
- *  · **夹具先有正控**（累积纪律 10）：本文件第一条即"六步全成功"的 happy path，
+ *  · **夹具先有正控**（累积纪律 10）：本文件第一条即"四步全成功"的 happy path，
  *    证明 mock 装配不瞎，之后"抛错时其它步仍跑"才有意义。
  *  · **真故障形态注入**：让被调方**真抛**（不用 spy 空转）。
  *  · `it()` 标题内不用直引号（用「」）。
@@ -70,8 +68,8 @@ vi.mock('@deepseek-ai/schemastery', () => {
   }
 })
 
-// ── 🔴 把六个被调方换成"可注入抛错"的桩 ──────────────────────────────────────
-// 用 importActual 保留其余真实实现，只替换这六个 —— 这样被测模块 lifecycle.ts
+// ── 🔴 把四个被调方换成"可注入抛错"的桩 ──────────────────────────────────────
+// 用 importActual 保留其余真实实现，只替换这四个 —— 这样被测模块 lifecycle.ts
 // 的**真实代码路径**仍在跑（不是把 lifecycle 整体 mock 掉）。
 const calls: string[] = []
 const throwSet = new Set<string>()
@@ -108,23 +106,6 @@ vi.mock('../../src/im/guard.js', async (orig) => {
       calls.push('forgetManualOutputSession')
       if (throwSet.has('forgetManualOutputSession')) throw new Error('boom: manual-output')
       return actual.forgetManualOutputSession(id)
-    },
-  }
-})
-
-vi.mock('../../src/seams/guards.js', async (orig) => {
-  const actual = await orig<typeof import('../../src/seams/guards.js')>()
-  return {
-    ...actual,
-    forgetImBridgeVisibility: (id: string) => {
-      calls.push('forgetImBridgeVisibility')
-      if (throwSet.has('forgetImBridgeVisibility')) throw new Error('boom: im-bridge')
-      return actual.forgetImBridgeVisibility(id)
-    },
-    forgetExclusiveToolsVisibility: (id: string) => {
-      calls.push('forgetExclusiveToolsVisibility')
-      if (throwSet.has('forgetExclusiveToolsVisibility')) throw new Error('boom: exclusive')
-      return actual.forgetExclusiveToolsVisibility(id)
     },
   }
 })
@@ -168,13 +149,11 @@ vi.mock('../../src/im/bridge.js', async (orig) => {
 import { cleanupSessionState } from '../../src/seams/lifecycle.js'
 import { registerLifecycle } from '../../src/seams/lifecycle.js'
 
-/** 六步清理的名字（顺序与源码一致；本件用它做"全部执行"的判据） */
-const SIX_STEPS = [
+/** 四步清理的名字（顺序与源码一致；本件用它做"全部执行"的判据） */
+const FOUR_STEPS = [
   'unregisterTrajectorySession',
   'clearActiveSessionInfo',
   'forgetManualOutputSession',
-  'forgetImBridgeVisibility',
-  'forgetExclusiveToolsVisibility',
   'forgetLogbookCompactionState',
 ] as const
 
@@ -188,56 +167,44 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('lifecycle 吞异常面: cleanupSessionState 的六步（L1~L6）', () => {
+describe('lifecycle 吞异常面: cleanupSessionState 的四步（L1~L3, L6）', () => {
   // ── 🔵 夹具正控（累积纪律 10）───────────────────────────────────────────
-  it('【夹具正控】六步全成功 ⇒ 六个被调方**都被调到**（证明 mock 装配不瞎）', () => {
+  it('【夹具正控】四步全成功 ⇒ 四个被调方**都被调到**（证明 mock 装配不瞎）', () => {
     cleanupSessionState('s-ok')
-    expect(calls).toEqual([...SIX_STEPS])
+    expect(calls).toEqual([...FOUR_STEPS])
   })
 
   // ── 逐处：某一步抛 ⇒ 吞掉，且**其余各步仍全部执行** ──────────────────────
 
-  it('L1 `unregisterTrajectorySession` 抛 ⇒ 吞掉，其余五步仍全跑', () => {
+  it('L1 `unregisterTrajectorySession` 抛 ⇒ 吞掉，其余三步仍全跑', () => {
     throwSet.add('unregisterTrajectorySession')
     expect(() => cleanupSessionState('s-l1')).not.toThrow()
-    expect(calls).toEqual([...SIX_STEPS])
+    expect(calls).toEqual([...FOUR_STEPS])
   })
 
-  it('L2 `clearActiveSessionInfo` 抛 ⇒ 吞掉，其余五步仍全跑', () => {
+  it('L2 `clearActiveSessionInfo` 抛 ⇒ 吞掉，其余三步仍全跑', () => {
     throwSet.add('clearActiveSessionInfo')
     expect(() => cleanupSessionState('s-l2')).not.toThrow()
-    expect(calls).toEqual([...SIX_STEPS])
+    expect(calls).toEqual([...FOUR_STEPS])
   })
 
-  it('L3 `forgetManualOutputSession` 抛 ⇒ 吞掉，其余五步仍全跑', () => {
+  it('L3 `forgetManualOutputSession` 抛 ⇒ 吞掉，其余三步仍全跑', () => {
     throwSet.add('forgetManualOutputSession')
     expect(() => cleanupSessionState('s-l3')).not.toThrow()
-    expect(calls).toEqual([...SIX_STEPS])
-  })
-
-  it('L4 `forgetImBridgeVisibility` 抛 ⇒ 吞掉，其余五步仍全跑', () => {
-    throwSet.add('forgetImBridgeVisibility')
-    expect(() => cleanupSessionState('s-l4')).not.toThrow()
-    expect(calls).toEqual([...SIX_STEPS])
-  })
-
-  it('L5 `forgetExclusiveToolsVisibility` 抛 ⇒ 吞掉，其余五步仍全跑', () => {
-    throwSet.add('forgetExclusiveToolsVisibility')
-    expect(() => cleanupSessionState('s-l5')).not.toThrow()
-    expect(calls).toEqual([...SIX_STEPS])
+    expect(calls).toEqual([...FOUR_STEPS])
   })
 
   it('L6 `forgetLogbookCompactionState` 抛 ⇒ 吞掉（**它是最后一步**，无后续可验）', () => {
     throwSet.add('forgetLogbookCompactionState')
     expect(() => cleanupSessionState('s-l6')).not.toThrow()
-    expect(calls).toEqual([...SIX_STEPS])
+    expect(calls).toEqual([...FOUR_STEPS])
   })
 
-  it('🔴 六步**同时**抛 ⇒ 仍然六步全被调到（独立性最强的形态）', () => {
-    for (const s of SIX_STEPS) throwSet.add(s)
+  it('🔴 四步**同时**抛 ⇒ 仍然四步全被调到（独立性最强的形态）', () => {
+    for (const s of FOUR_STEPS) throwSet.add(s)
     expect(() => cleanupSessionState('s-all-throw')).not.toThrow()
-    // 判据 = 六步都进过；若某步吞掉了却**中断**了后续，这里会短
-    expect(calls).toEqual([...SIX_STEPS])
+    // 判据 = 四步都进过；若某步吞掉了却**中断**了后续，这里会短
+    expect(calls).toEqual([...FOUR_STEPS])
   })
 })
 

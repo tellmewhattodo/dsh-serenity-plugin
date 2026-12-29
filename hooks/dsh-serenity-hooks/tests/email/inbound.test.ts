@@ -68,6 +68,7 @@ class FakeImap implements EmailImapLike {
     if (!f) return { uid }
     return { uid, ...f }
   }
+  async list(): Promise<string[]> { return ['INBOX'] }
   async logout(): Promise<void> {}
 }
 

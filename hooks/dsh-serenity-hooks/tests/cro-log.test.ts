@@ -13,8 +13,8 @@
  * 4. 🔴 **不是第二真相源**：断言本档**不含**判定细节（无 `lastDecision` / 阈值 / 谓词），
  *    只存"投递面"（成败 / 方式 / tick / 摘要）——这是与程序 `cro-state.json` 的分工边界。
  * 5. **固定文件名 + 落在该轨迹目录**（所有者令「写结构化文件到 cognitive trajectory 目录，文件名固定」）。
- * 6. 🆕 **形态 = 纯文本行**（owner 2026-10-19 裁 Q1「日志不要写 json，不合适」）
- *    ＋ **两代并读**（旧 `cro-wake-log.json` 仍读、**只写新 `.log`**）。
+ * 6. 🆕 **形态 = 纯文本行**（owner 2026-10-19 裁 Q1「日志不要写 json，不合适」）。
+ *    （旧 `cro-wake-log.json` 并读分支已于 2026-12-30 删除。）
  *
  * ## 判据纪律（本文件自己也遵守）
  *
@@ -30,10 +30,8 @@ import {
   appendCroWakeLog,
   CRO_LOG_FILENAME,
   CRO_LOG_HEADER,
-  CRO_LOG_LEGACY_FILENAMES,
   CRO_LOG_RETENTION_MS,
   CRO_PROMPT_HEAD_MAX,
-  croWakeLogLegacyPath,
   croWakeLogPath,
   formatCroLogLine,
   loadCroWakeLog,
@@ -73,11 +71,6 @@ describe('落点与文件名（所有者令：写进 cognitive trajectory 目录
   it('路径 = <CCC 根>/AGENT_SESSIONS/<轨迹目录>/cro-wake-log.log（纯文本，owner Q1）', () => {
     expect(croWakeLogPath('/ccc', DIR)).toBe(join('/ccc', 'AGENT_SESSIONS', DIR, CRO_LOG_FILENAME))
     expect(CRO_LOG_FILENAME).toBe('cro-wake-log.log')
-  })
-
-  it('旧名进**读取族**（不硬切）：cro-wake-log.json 仍可读，但不作为写入目标', () => {
-    expect(CRO_LOG_LEGACY_FILENAMES).toContain('cro-wake-log.json')
-    expect(CRO_LOG_FILENAME).not.toBe('cro-wake-log.json')
   })
 
   it('文件名固定：不含日期 / 版本 / 轨迹号（无任何滑动成分）', () => {
@@ -143,69 +136,6 @@ describe('🆕 形态 = 纯文本行（owner Q1「日志不要写 json」）', (
     const e = parseCroLogLine('2026-09-20T08:00:00+08:00\tok\ttick=1\td\treason=\tprompt=0:')
     expect(e!.reason).toBeNull()
     expect(e!.promptDigest).toEqual({ length: 0, head: '' })
-  })
-})
-
-describe('🆕 两代并读（旧 cro-wake-log.json 仍读、只写新 .log）', () => {
-  it('只有旧档 ⇒ 读得到旧档的条目', () => {
-    const legacy = croWakeLogLegacyPath(root, DIR, 'cro-wake-log.json')
-    mkdirSync(dirname(legacy), { recursive: true })
-    writeFileSync(
-      legacy,
-      JSON.stringify({
-        version: 1,
-        entries: [{ at: '2026-09-20T07:00:00+08:00', ok: true, detail: '旧档', tick: 5, reason: null }],
-      }),
-      'utf-8',
-    )
-    expect(loadCroWakeLog(root, DIR).log.entries.map((e) => e.detail)).toEqual(['旧档'])
-  })
-
-  it('🔴 新档在 ⇒ **只读新档**（旧档不再参与，也不会重复计入）', () => {
-    const legacy = croWakeLogLegacyPath(root, DIR, 'cro-wake-log.json')
-    mkdirSync(dirname(legacy), { recursive: true })
-    writeFileSync(
-      legacy,
-      JSON.stringify({
-        version: 1,
-        entries: [{ at: '2026-09-20T07:00:00+08:00', ok: true, detail: '旧档', tick: 5, reason: null }],
-      }),
-      'utf-8',
-    )
-    // 首次写入：旧档**窗内**条目被搬进新档（见下一条用例），随后新档接管
-    appendCroWakeLog(root, DIR, { ok: true, detail: '新档', tick: 6, reason: null }, NOW)
-    appendCroWakeLog(root, DIR, { ok: true, detail: '再一条', tick: 7, reason: null }, NOW)
-    // 🔴 判据：旧档里的条目**不得再被计入第二次**（数 = 新档实际行数）
-    expect(loadCroWakeLog(root, DIR).log.entries.map((e) => e.detail)).toEqual(['旧档', '新档', '再一条'])
-    expect(loadCroWakeLog(root, DIR).log.entries).toHaveLength(2 + 1)
-  })
-
-  it('🆕 迁移不丢数据：首次写入把旧档**窗内**条目搬进新档，窗外条目照裁', () => {
-    const legacy = croWakeLogLegacyPath(root, DIR, 'cro-wake-log.json')
-    mkdirSync(dirname(legacy), { recursive: true })
-    writeFileSync(
-      legacy,
-      JSON.stringify({
-        version: 1,
-        entries: [
-          { at: new Date(NOW - 60_000).toISOString(), ok: true, detail: '窗内旧条', tick: 4, reason: null },
-          { at: new Date(NOW - CRO_LOG_RETENTION_MS - 60_000).toISOString(), ok: true, detail: '窗外旧条', tick: 3, reason: null },
-        ],
-      }),
-      'utf-8',
-    )
-    const res = appendCroWakeLog(root, DIR, { ok: true, detail: '新档', tick: 6, reason: null }, NOW)
-    expect(res.pruned, '窗外旧条照常被裁').toBe(1)
-    expect(loadCroWakeLog(root, DIR).log.entries.map((e) => e.detail)).toEqual(['窗内旧条', '新档'])
-  })
-
-  it('旧档坏掉（非法 JSON）⇒ 结构化失败，不 throw', () => {
-    const legacy = croWakeLogLegacyPath(root, DIR, 'cro-wake-log.json')
-    mkdirSync(dirname(legacy), { recursive: true })
-    writeFileSync(legacy, '{ 这不是 JSON', 'utf-8')
-    const { log, error } = loadCroWakeLog(root, DIR)
-    expect(error).toContain('解析失败')
-    expect(log.entries).toEqual([])
   })
 })
 
@@ -355,4 +285,3 @@ describe('summarizeCroPrompt（纯函数边界）', () => {
     expect([...r.head].length).toBe(CRO_PROMPT_HEAD_MAX)
   })
 })
-

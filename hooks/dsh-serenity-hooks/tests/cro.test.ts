@@ -402,7 +402,6 @@ describe('CRO: 评估四态（§5）', () => {
       // 🔴 prompt 必须是**判据原话**，一个字都不许多 ——
       //    曾把迁移提示拼进去，实测让流水里的 promptDigest 记录一句用户没说过的话。
       expect(out.prompt).toBe('该醒了')
-      expect('legacyNotice' in out).toBe(false)
     }
   })
 

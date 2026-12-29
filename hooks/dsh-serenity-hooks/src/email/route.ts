@@ -206,11 +206,6 @@ export function decideEmailRoute(input: EmailRouteMatchInput): EmailRouteDecisio
   return { kind: 'ccc', target: first.target, hits: top, defects }
 }
 
-export function emailRouteForTrajectory(root: string, trajectory: string, paths?: string[]): EmailRouteConfig | null {
-  const settings = readCccEmailSettings(root, paths)
-  return settings.routes.find((r) => r.trajectory === trajectory) ?? null
-}
-
 /** 写入 CCC 的 email 段（保留同文件其它键；面板保存用） */
 export function saveCccEmailSettings(
   root: string,

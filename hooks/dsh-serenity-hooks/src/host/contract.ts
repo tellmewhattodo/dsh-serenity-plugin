@@ -95,7 +95,7 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     access: 'injected',
     callSites: ['index', 'seams/guards', 'seams/system-prompt', 'seams/tool-visibility'],
     members: [{ name: 'register', kind: 'function' }, { name: 'guard', kind: 'function' }],
-    impact: '10 个 ACC 工具无法注册 / 机械守卫失效',
+    impact: 'ACC 工具无法注册（serenity_bash 不可用）/ 机械守卫失效',
     required: true,
   },
   {
@@ -192,13 +192,12 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     required: true,
   },
   {
-    // v1.30.12：web_fetch provider 接管（fake-ip 网络下宿主内置 provider 恒拒）
     id: 'web',
     name: 'web',
     access: 'injected',
-    callSites: ['host/access', 'patches/web-fetch'],
-    members: [{ name: 'registerFetchProvider', kind: 'function' }],
-    impact: 'web_fetch provider 无法注册 → fake-ip 网络下 web_fetch 不可用',
+    callSites: ['host/access', 'tools/serenity-bash/host-commands'],
+    members: [{ name: 'search', kind: 'function' }],
+    impact: 'web_search 无法执行（serenity_bash 的 web_search 命令恒报宿主 web 服务不可用）',
     required: false,
   },
   {
@@ -434,36 +433,6 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     impact: 'diagram 图片无法落盘为宿主附件（降级为不产图，不影响文本交付）',
     required: false,
   },
-  {
-    // §0L（S142 2026-09-19）：「会话 ↔ 轨迹」绑定的宿主侧载体。
-    //
-    // 为什么登记（R↓）：§0L 实施后，**轨迹身份映射改存宿主的存储域**
-    // （`~/.dsh/storages/`，与宿主自己的 `workspace.json` 同处同类），
-    // 不再放 CCC 的 `.bindings.json`（owner 裁「放 CCC 不合适」）。
-    // ⇒ storageDomain 由**可选**变为**真实依赖**，故与 tools/sessions 同级进表：
-    //   将来宿主改名/移除时，`dashboard health` 与装载期告警会**响亮报出**，
-    //   而不是让绑定读写静默失效。
-    //
-    // access 取 `lazy` 的依据（实测，非推测）：dsp 的 `inject` 列表
-    // （src/index.ts L68）**不含** storageDomain ⇒ 属性直读 `ctx.storageDomain`
-    // 在真实 cordis 下会**抛错** `cannot get property ... without inject`
-    // （同 v1.31.4 的 subagents 陷阱）；产品侧必须走 `hostService`（= `ctx.get`）。
-    // 实测（`tests/host/storage-domain.test.ts`，真实 cordis **兄弟 fiber** 拓扑）：
-    // `hostService(ctx,'storageDomain')` 取到 `DomainFacility`。
-    // 🔴 **引用更正（2026-09-25）**：原文写 `storage-domain-probe.test.ts` —— 那是**一次性探针**，
-    //    已于 2026-09-19 **转化**为长期契约用例 `storage-domain.test.ts`（该文件头部第 10 行自述此事）
-    //    ⇒ 原引用指向**已不存在的对象**。本处**只修引用**，结论与语义逐字未动。
-    //
-    // 域名约束（实测，实施时勿违）：`UNIT_NAME_RE = /^[a-z][a-z0-9_]*$/`
-    // ⇒ 域名为 `serenity_bindings`（**下划线**；连字符 `serenity-bindings` 非法）。
-    id: 'storageDomain',
-    name: 'storageDomain',
-    access: 'lazy',
-    callSites: ['host/storage-domain'],
-    members: [{ name: 'open', kind: 'function' }],
-    impact: '轨迹绑定无处可存 → §0L 整体不可用（须退回"写会话日志"备选方案）',
-    required: false,
-  },
   // ── 浏览器半依赖的宿主 client 服务（2026-12-16 vendored ui-workspace 入账）──────────
   // 它们不在 node 宿主 ctx 上 ⇒ surface:'client' ⇒ probeHostContract 跳过。
   {
@@ -613,17 +582,17 @@ type HostEventName = (typeof HOST_EVENT_NAMES)[number]
  * dsp 订阅的宿主事件清单（与 HOST_EVENT_NAMES 同源；impact/site 供 health 报告与文档）。
  */
 export const HOST_EVENTS: readonly HostEventContract[] = [
-  { name: 'agent/created', site: 'seams/context.ts, gateway.ts, index.ts, seams/no-compaction.ts', impact: 'ACC 身份播种失效（identity + 工具可见性/restrict 不播种）', required: true },
+  { name: 'agent/created', site: 'seams/context.ts, gateway/server.ts, index.ts, seams/no-compaction.ts', impact: 'ACC 身份播种失效（identity + 工具可见性/restrict 不播种）', required: true },
   { name: 'agent/pre-step', site: 'seams/context.ts, seams/bootstrap.ts, seams/no-compaction.ts', impact: '上下文注入/首轮锚定失效', required: true },
   { name: 'agent/assistant-stream', site: 'sidecar/stream.ts', impact: 'sidecar 流式文本增量转发失效（sidecar 收不到 delta / 终帧 message）', required: false },
   { name: 'agent/turn-stopping', site: 'rebuild.ts', impact: 'rebuild 不执行', required: true },
-  { name: 'agent/status', site: 'trajectory-session.ts, cro-turns.ts, seams/no-compaction.ts', impact: '等待空闲逻辑失效 / CRO「在跑」表恒空', required: false },
+  { name: 'agent/status', site: 'trajectory/session.ts, cro/turns.ts, seams/no-compaction.ts', impact: '等待空闲逻辑失效 / CRO「在跑」表恒空', required: false },
   { name: 'agent/inbox/inserted', site: 'seams/bootstrap.ts', impact: 'fake-initial-turns 注入失效', required: false },
   { name: 'agent/disposed', site: 'seams/lifecycle.ts', impact: 'per-会话内存态不清理（长跑泄漏）', required: false },
   { name: 'session/event', site: 'seams/bootstrap.ts', impact: '晋升状态失效', required: false },
-  { name: 'session/created', site: 'weixin-bridge.ts', impact: '定时器/桥同步失效', required: false },
+  { name: 'session/created', site: 'im/bridge.ts', impact: '定时器/桥同步失效', required: false },
   { name: 'session/disposed', site: 'seams/lifecycle.ts', impact: 'per-会话内存态不清理（长跑泄漏）', required: false },
-  { name: 'settings/document-updated', site: 'opencode-provider.ts, deepseek-vision-patch.ts（ns 过滤复评）', impact: 'opencode 路由 / 多模态补丁热改不再自愈（自动配置仍覆盖首次）', required: false },
+  { name: 'settings/document-updated', site: 'patches/opencode-provider.ts, patches/deepseek-vision.ts（ns 过滤复评）', impact: 'opencode 路由 / 多模态补丁热改不再自愈（自动配置仍覆盖首次）', required: false },
   { name: 'tools/pre-execute', site: 'seams/guards.ts', impact: '机械守卫（safe-mode/路径/白名单）失效', required: true },
   { name: 'tools/post-execute', site: 'seams/cognitive-trajectory-lifecycle.ts, seams/trajectory-name-hint.ts, seams/msm-skill-notice.ts, seams/session-md-full-read.ts, seams/uncapped-result-restore.ts', impact: 'cognitive-trajectory-assistant 计分失效 / 轨迹命名提示与 MSM 清单不注入 / praxis 全文被宿主折叠', required: false },
   { name: 'system-prompt/assemble', site: 'seams/bootstrap.ts', impact: '工具目录两阶段装配失效', required: false },

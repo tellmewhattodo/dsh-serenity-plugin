@@ -26,12 +26,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildCroSnapshot, CRO_TIMEOUT_MS } from '../src/cro/core.js'
+import { CRO_LEGACY_FILENAME, CRO_RULE_FILENAME } from '../src/cro/runner.js'
 import {
   CRO_GUIDE,
   CRO_SAMPLE_SNAPSHOT_INPUT,
-  CRO_LEGACY_FILENAME,
-  CRO_RULE_FILENAME,
-  croGuidePayload,
   renderCroSampleSnapshot,
 } from '../src/cro/guide.js'
 import { COGNITIVE_TRAJECTORY_ACTIONS } from '../src/trajectory/core.js'
@@ -49,12 +47,6 @@ function getPath(obj: unknown, path: string): unknown {
 const SAMPLE_TEXT = renderCroSampleSnapshot()
 
 describe('CRO 指南: 出口形状（guide 老套路，设计 §8.1）', () => {
-  it('croGuidePayload() = { guide }，与 MSM_GUIDE 同款出口', () => {
-    const payload = croGuidePayload()
-    expect(Object.keys(payload)).toEqual(['guide'])
-    expect(payload.guide).toBe(CRO_GUIDE)
-  })
-
   it('🔴 指南真的**够得到**（2026-09-20 前它是"够不到的代码"）', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cro-guide-act-'))
     writeFileSync(join(root, '.serenity'), '')

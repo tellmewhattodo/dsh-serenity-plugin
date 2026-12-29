@@ -15,8 +15,6 @@ import {
   trajectorySessionSnapshot,
   getTrajectoryAgent,
   trajectoryConstraintFor,
-  trajectoryConstraintByCode,
-  trajectoryConstraintToolWhitelist,
   trajectoryWorkspaceMdPath,
   ensureWorkspacePromptSection,
   workspaceCognitiveTrajectoryLine,
@@ -37,7 +35,7 @@ import {
   TRAJECTORY_CONSTRAINT_HINT,
 } from '../src/trajectory/policy/rules.js'
 import { appendBound } from '../src/trajectory/bound.js'
-import { TRAJECTORY_CONSTRAINT_FILENAME } from '../src/trajectory/policy/profile.js'
+import { TRAJECTORY_CONSTRAINT_FILENAME, readTrajectoryConstraintByCode } from '../src/trajectory/policy/profile.js'
 import { makeTrajectory, make轨迹约束Session, 轨迹约束Json, profileFor } from './helpers/trajectory-constraint-fixture.js'
 
 /**
@@ -93,12 +91,18 @@ function writeCCCConfig(cfg: unknown): void {
   writeFileSync(join(root, '.opencode', 'serenity.json'), JSON.stringify(cfg))
 }
 
-/** 建一条轨迹并按编码取它的约束面（= 生产代码里 `trajectoryConstraintByCode` 的路径） */
+/** 建一条轨迹并按编码取它的约束面（= 生产代码里 `readTrajectoryConstraintByCode` 的路径） */
 function profileOf(code: string, json: Record<string, unknown>): TrajectoryConstraint {
   makeTrajectory(root, code, json)
-  const p = trajectoryConstraintByCode(root, code)
+  const p = readTrajectoryConstraintByCode(root, code)
   if (p === null) throw new Error(`fixture: trajectory "${code}" has no trajectory-constraint.json`)
   return p
+}
+
+/** 会话工具白名单（生产消费 = policy/profile + policy/rules 两层，测试直连原函数） */
+function toolWhitelistOf(root: string, sessionId: string | undefined): Set<string> | null {
+  const p = trajectoryConstraintFor(root, sessionId)
+  return p === null ? null : profileToolWhitelist(p)
 }
 
 /**
@@ -200,13 +204,13 @@ describe('trajectory-session: 判据入口（core 只转发，不另立判据）
     expect(trajectoryConstraintFor(root, undefined)).toBeNull()
   })
 
-  it('trajectoryConstraintByCode：按轨迹编码取（只精确匹配），普通轨迹 / 未知编码 → null', () => {
+  it('readTrajectoryConstraintByCode：按轨迹编码取（只精确匹配），普通轨迹 / 未知编码 → null', () => {
     makeTrajectory(root, 'bycode', 轨迹约束Json({ msms: ['m1'] }))
     makeTrajectory(root, 'plain', null)
-    expect(trajectoryConstraintByCode(root, 'bycode')?.msms).toEqual(['m1'])
-    expect(trajectoryConstraintByCode(root, 'byc'), '前缀不算命中').toBeNull()
-    expect(trajectoryConstraintByCode(root, 'plain')).toBeNull()
-    expect(trajectoryConstraintByCode(root, 'ghost')).toBeNull()
+    expect(readTrajectoryConstraintByCode(root, 'bycode')?.msms).toEqual(['m1'])
+    expect(readTrajectoryConstraintByCode(root, 'byc'), '前缀不算命中').toBeNull()
+    expect(readTrajectoryConstraintByCode(root, 'plain')).toBeNull()
+    expect(readTrajectoryConstraintByCode(root, 'ghost')).toBeNull()
   })
 })
 
@@ -604,7 +608,7 @@ describe('trajectory-session: 提示词热生效（文件 mtime / JSON 每轮 �
     const { ctx } = recordingCtx()
     const ref = await createTrajectoryAgent(ctx as never, root, profile, 'sess-hot-json')
     // 正控：创建时的约束面
-    expect([...trajectoryConstraintToolWhitelist(root, ref.sessionId)!].sort()).toEqual(['read', 'serenity_bash'])
+    expect([...toolWhitelistOf(root, ref.sessionId)!].sort()).toEqual(['read', 'serenity_bash'])
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm2').reject, '白名单外').toBeDefined()
     // CCC 改了约束面：不重建 agent，不重启
     // 🔴 文件名**必须用常量**（不写死字面量）：它是"写入目标"，改名后写死会写到族里的旧名上，
@@ -614,7 +618,7 @@ describe('trajectory-session: 提示词热生效（文件 mtime / JSON 每轮 �
       tools: ['grep'],
       cognitiveTrajectory: { keeper: false },
     }), 'utf-8')
-    expect([...trajectoryConstraintToolWhitelist(root, ref.sessionId)!].sort()).toEqual(['grep', 'serenity_bash'])
+    expect([...toolWhitelistOf(root, ref.sessionId)!].sort()).toEqual(['grep', 'serenity_bash'])
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm2'), '新的白名单成员').toEqual({})
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm1').reject, '旧的已被移出').toBeDefined()
     expect(trajectoryConstraintParticipates(root, ref.sessionId, 'keeper')).toBe(false)
@@ -965,21 +969,21 @@ describe('trajectory-session: trajectoryConstraintMsmGate msm 白名单门控', 
   })
 })
 
-describe('trajectory-session: trajectoryConstraintToolWhitelist 工具面收窄', () => {
+describe('trajectory-session: 工具面收窄（profileToolWhitelist 路径）', () => {
   it('轨迹约束：tools ∪ {serenity_bash}（msms 非空 ⇒ serenity_bash 自动可达；MSM 走它的 msm 命令）', () => {
     make轨迹约束Session(root, 'sess-tools', 'tools', 轨迹约束Json({ tools: ['read', 'grep'], msms: ['x'] }))
-    const w = trajectoryConstraintToolWhitelist(root, 'sess-tools')
+    const w = toolWhitelistOf(root, 'sess-tools')
     expect([...w!].sort()).toEqual(['grep', 'read', 'serenity_bash'])
   })
 
   it('msms 为空 ⇒ 不加 msm（并集不是覆盖：显式写的 tools 照旧生效）', () => {
     make轨迹约束Session(root, 'sess-nom', 'nom', 轨迹约束Json({ tools: ['read'] }))
-    expect([...trajectoryConstraintToolWhitelist(root, 'sess-nom')!].sort()).toEqual(['read'])
+    expect([...toolWhitelistOf(root, 'sess-nom')!].sort()).toEqual(['read'])
   })
 
   it('非 轨迹约束 ⇒ null（调用方据此不收窄 schema）', () => {
-    expect(trajectoryConstraintToolWhitelist(root, 'normal')).toBeNull()
-    expect(trajectoryConstraintToolWhitelist(root, undefined)).toBeNull()
+    expect(toolWhitelistOf(root, 'normal')).toBeNull()
+    expect(toolWhitelistOf(root, undefined)).toBeNull()
   })
 })
 

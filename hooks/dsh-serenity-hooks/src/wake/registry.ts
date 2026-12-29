@@ -197,23 +197,6 @@ export function addWake(
 }
 
 /**
- * 物理移除一条（`wake rm`）。审计由 SESSION.md 与工具输出承担——注册表只保留在办项。
- * @param root CCC 根
- * @param id 条目 id
- * @returns 移除结果（不存在 → 稳定错误码文案）
- */
-export function removeWake(root: string, id: string): { ok: boolean; error: string | null; removed: WakeEntry | null } {
-  const { registry, error } = loadWakeRegistry(root)
-  if (error) return { ok: false, error, removed: null }
-  const idx = registry.entries.findIndex((e) => e.id === id)
-  if (idx < 0) return { ok: false, error: `wake_not_found: ${id}`, removed: null }
-  const [removed] = registry.entries.splice(idx, 1)
-  const saved = saveWakeRegistry(root, registry)
-  if (!saved.ok) return { ok: false, error: saved.error, removed: null }
-  return { ok: true, error: null, removed: removed ?? null }
-}
-
-/**
  * 到期切分（纯函数，可单测）：
  *  - `due`：`state === 'pending'` 且 `now >= at`（在补跑窗口内）→ 应投递
  *  - `expired`：`state === 'pending'` 且 `now - at > catchUpMs` → 应置 missed（不投递）
@@ -246,7 +229,7 @@ export function splitDueWakes(
  * 本模块原本是「`pending` → 终态」但**终态条目永不移除** ⇒ 文件**只增**（实测 308 KB / 143+ 条）。
  * owner 明令「应当**唤醒后就清理**的」⇒ 终态即删。
  *
- * **审计不丢**：由 **SESSION.md 与工具输出**承担——这正是本文件 `removeWake` 的既有注释承诺
+ * **审计不丢**：由 **SESSION.md 与工具输出**承担——注册表只保留在办项
  * （*"审计由 SESSION.md 与工具输出承担——注册表只保留在办项"*）。
  * ⚠️ 此前该承诺**并未兑现**（`updateWake` 只改 state 从不删行）⇒ 本次是**把承诺做实**。
  *
@@ -255,7 +238,7 @@ export function splitDueWakes(
  * - `updateWake`：**仍在办**的推进（失败重试 `state:'pending'` + `attempts+1`）⇒ **保留行**；
  * - `finalizeWake`：**不再办**的归宿（投递成功 / 超窗 missed）⇒ 写终态后**同一笔事务里删掉**。
  *
- * 🔴 **为什么两个动作要同一次写盘**：若先 `updateWake(delivered)` 再 `removeWake`，
+ * 🔴 **为什么两个动作要同一次写盘**：若先 `updateWake(delivered)` 再物理删除，
  * 中间被打断会留下一条"已终结但没删"的条目 ⇒ 又回到只增。
  * 故本函数**读一次、改一次、删一次、写一次**（单次原子落盘）。
  *

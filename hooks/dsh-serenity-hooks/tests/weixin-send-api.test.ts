@@ -32,10 +32,10 @@ import {
   registerWeixinSendApi,
   startWeixinSendApi,
   stopWeixinSendApi,
-  weixinSendEndpoint,
   weixinSendSpec,
   type CccCandidate,
 } from '../src/im/send.js'
+import { weixinSendEndpoint } from '../src/im/endpoint.js'
 import { sendProactiveText } from '../src/im/bridge.js'
 import { listCccs } from '../src/kernel/ccc-roots.js'
 

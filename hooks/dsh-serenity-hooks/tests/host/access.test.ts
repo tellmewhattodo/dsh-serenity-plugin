@@ -16,7 +16,6 @@ import {
   hostAgents,
   hostWebServer,
   hostSettings,
-  hostSessionCwds,
 } from '../../src/host/access.js'
 
 describe('host/access: 通用读取', () => {
@@ -102,25 +101,4 @@ describe('host/access: 类型化读取器', () => {
     expect(hostSettings({})).toBeUndefined()
   })
 
-  it('hostSessionCwds：取 header.cwd；非数组/元素缺 header → 过滤为空数组', () => {
-    const ctx = {
-      sessions: {
-        list: () => [
-          { id: 'a', header: { cwd: '/ccc/a' } },
-          { id: 'b' },
-          { id: 'c', header: { cwd: 42 } },
-          { id: 'd', header: { cwd: '/ccc/d' } },
-        ],
-      },
-    }
-    expect(hostSessionCwds(ctx)).toEqual(['/ccc/a', '/ccc/d'])
-  })
-
-  it('hostSessionCwds：list 缺失/非数组/抛错 → 空数组（不抛）', () => {
-    expect(hostSessionCwds({})).toEqual([])
-    expect(hostSessionCwds({ sessions: { list: () => undefined } })).toEqual([])
-    expect(hostSessionCwds({ sessions: { list: () => 'nope' } })).toEqual([])
-    expect(() => hostSessionCwds({ sessions: { list: () => { throw new Error('boom') } } })).not.toThrow()
-    expect(hostSessionCwds({ sessions: { list: () => { throw new Error('boom') } } })).toEqual([])
-  })
 })

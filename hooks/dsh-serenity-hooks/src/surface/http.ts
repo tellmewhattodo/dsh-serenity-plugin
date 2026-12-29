@@ -44,6 +44,7 @@ import { subscriptionStats, subscriptionEval } from '../trajectory/subscriptions
 import { cccRootForCwd, listCccs } from '../kernel/ccc-roots.js'
 import { readAdvancedSettings, toWire, applyWirePatch, projectKnownWorkspaces } from '../kernel/config.js'
 import { isoLocal, localFileStamp } from '../kernel/time.js'
+import { sendJson } from './http-io.js'
 
 const ROUTE_PATH = '/serenity/status' // 非 /api：/api 前缀由 connection 路由拥有
 const FILE_UPLOAD_PATH = '/serenity/file-upload'
@@ -133,12 +134,6 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
     req.on('end', () => resolve(data))
     req.on('error', reject)
   })
-}
-
-function sendJson(res: ServerResponse, code: number, body: unknown): void {
-  const payload = JSON.stringify(body)
-  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-  res.end(payload)
 }
 
 /**
@@ -231,34 +226,6 @@ export function resolveWorkspaceCore(
 }
 
 /**
- * 解析本次请求所属的 workspace。
- * 🔴 2026-10-18：导出给 `registerVoyageApi` 复用（航行页词表按当前 CCC 注入）——
- * **单一真相源**，⛔ 不让调用方另写一份"找 CCC"的逻辑。
- */
-/**
- * 某个工作区**管着哪些会话** —— 只服务**旧客户端兼容档**（见端点里的 `legacyWsId` 段）。
- *
- * ⚠️ 它不是 v1.142.6 删掉的那个 `ownedSessionIdsOf` 复活：那个函数当时是**归属判据本身**，
- * 而"当前工作区"这个输入只能由客户端从 DOM 反推（那正是「又消失」的病根）。
- * 这里它只是**把旧参数翻译成 sessionId 列表**，最终判归属仍走
- * 「每条会话自己的 `header.cwd` 上溯 CCC 根」—— 判据没退化。
- *
- * @returns 该工作区管的会话 id；台账不可用 / 工作区不在台账 ⇒ `null`（= 无法判定）
- */
-function sessionIdsOwnedByWorkspace(ctx: Context, workspace: string): string[] | null {
-  if (!workspace) return null
-  try {
-    const registry = hostService<HostWorkspaceRegistryLike>(ctx, 'workspaceRegistry')
-    const rows = registry?.list?.() ?? []
-    const hit = rows.find((w) => workspaceDirectoryOf(registry, w) === workspace)
-    if (hit === undefined) return null
-    return [...(hit.sessionIds ?? [])]
-  } catch {
-    return null
-  }
-}
-
-/**
  * 按宿主的**工作区 id** 取它的规范目录。取不到 ⇒ `undefined`（调用方回落既有链路）。
  *
  * 🔴 为什么需要这一档（v1.142.3，owner 裁 A144=① 之后的最后一环）：
@@ -288,6 +255,11 @@ export function pathOfWorkspaceId(ctx: Context, workspaceId: string): string | u
   return undefined
 }
 
+/**
+ * 解析本次请求所属的 workspace。
+ * 🔴 2026-10-18：导出给 `registerVoyageApi` 复用（航行页词表按当前 CCC 注入）——
+ * **单一真相源**，⛔ 不让调用方另写一份"找 CCC"的逻辑。
+ */
 export function resolveWorkspace(
   ctx: Context,
   params: { sessionId?: string; workspace?: string; workspaceId?: string },
@@ -545,7 +517,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
   const configPaths = opts.configPaths ?? DEFAULT_SERENITY_CONFIG_PATHS
   const notifyCatalog = opts.notifyCatalog ?? (() => {})
 
-  // 🔴 2026-11-24 真机事故修复：本函数注册 9 条路由，此前**全部丢弃 disposer**
+  // 🔴 2026-11-24 真机事故修复：本函数注册的 14 条路由此前**全部丢弃 disposer**
   //    ⇒ 插件卸下时无人摘除，同进程再装配即撞宿主那条 duplicate route throw（整份插件判失败）。
   //    修法 = 经 withRouteDisposal 转发，路由定义一字未改。见 host/effect.ts 的成因全文。
   const webServer = withRouteDisposal(ctx, 'serenity status api routes', ctx.webServer)
@@ -747,35 +719,6 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
         const idsParam = url.searchParams.get('sessionIds') ?? ''
         const wanted = idsParam.split(',').map((s: string) => s.trim()).filter((s: string) => s !== '')
-
-        /**
-         * 🔴🔴 **v1.142.8 兼容档：旧客户端仍在用 `?workspaceId=` / `?workspace=` 打这个端点。**
-         *
-         * 真机事实（2026-12-13 14:5x，owner 报「完全没好」）：v1.142.6 把这个入口**整个删掉**了，
-         * 而浏览器子资源走 HTTP 缓存 ⇒ owner 那次 `F5` 之后**加载的仍是旧 bundle**，
-         * 旧 bundle 发 `?workspaceId=<uuid>` ⇒ 新端点只认真 `sessionIds` ⇒ 答 `root:null`
-         * ⇒ **客户端一条都不装饰**。实测三档同一页面：
-         *   `?workspaceId=<uuid>` ⇒ root:null / 0 条     （旧客户端，坏）
-         *   无 query                ⇒ root:null / 0 条      （旧客户端，坏）
-         *   `?sessionIds=<id>`      ⇒ root 有值 / 正常     （新客户端，好）
-         *
-         * ⇒ **删旧入口等于让在途页面变成废物**。兼容档不是"留旧实现"，而是把旧参数
-         * **翻译成新判据**：`?workspaceId=` ⇒ 该工作区路径 ⇒ `ownedSessionIdsOfWorkspace`
-         * 拿到它管的会话 ⇒ 再走同一条「按会话身份判归属」的链路。
-         * ⚠️ 它只服务"还开着的旧页面"，新客户端不会走这里；一旦确认无人使用即可再删。
-         */
-        const legacyWsId = url.searchParams.get('workspaceId') ?? undefined
-        const legacyWsPath = url.searchParams.get('workspace') ?? undefined
-        if (wanted.length === 0 && (legacyWsId !== undefined || legacyWsPath !== undefined)) {
-          const wsPath = legacyWsId !== undefined ? pathOfWorkspaceId(ctx, legacyWsId) : legacyWsPath
-          const legacyIds = wsPath === undefined ? null : sessionIdsOwnedByWorkspace(ctx, wsPath)
-          if (legacyIds === null) {
-            // 判不出这个工作区管着谁 ⇒ 无法判定，⛔ 不冒充"不在 CCC"
-            sendJson(res, 200, { root: null, sessions: [], reason: 'multi-root' })
-            return
-          }
-          wanted.push(...legacyIds)
-        }
 
         // 客户端把侧栏现存的会话行 id 一次报上来；空 ⇒ 没行可装饰（不是"不在 CCC"）
         if (wanted.length === 0) {
@@ -1218,7 +1161,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           action?: string
           ccc?: string
           accountId?: string
-          routes?: Array<{ user: string; role: string }>
+          routes?: Array<{ user: string; trajectory: string }>
           enabled?: boolean
           /** add-qq-account：QQ 开放平台机器人 appId */
           appId?: string
@@ -1272,15 +1215,11 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
             sendJson(res, 400, { error: 'invalid routes (expected [{user, trajectory}, ...])' })
             return
           }
-          // 🔴 2026-10-19：路由目标从「轨迹约束角色名」改为**认知轨迹编码**（owner 重做令：
-          //    「微信桥的路由表修改为 user → 认知轨迹的映射」）。
-          //    读侧接受旧 `role` 作过渡别名（面板/脚本存量），但**落盘统一写 `trajectory`**。
+          // 路由目标 = 认知轨迹编码（owner 2026-10-19 令：微信桥路由表为 user → 认知轨迹的映射）。
           const routes: Array<{ user: string; trajectory: string }> = []
-          for (const r of raw as Array<{ user?: unknown; trajectory?: unknown; role?: unknown }>) {
+          for (const r of raw as Array<{ user?: unknown; trajectory?: unknown }>) {
             const user = typeof r?.user === 'string' ? r.user : ''
-            const code = typeof r?.trajectory === 'string' && r.trajectory !== ''
-              ? r.trajectory
-              : (typeof r?.role === 'string' ? r.role : '')
+            const code = typeof r?.trajectory === 'string' ? r.trajectory : ''
             if (user === '' || code === '') {
               sendJson(res, 400, { error: 'invalid routes (each row needs non-empty user and trajectory)' })
               return

@@ -25,7 +25,6 @@ import { stopAllFaces } from '../surface/faces.js'
 import { stopAllBridges } from '../im/bridge.js'
 import { stopAllEmailPollers } from '../email/poller.js'
 import { forgetManualOutputSession } from '../im/guard.js'
-import { forgetImBridgeVisibility, forgetExclusiveToolsVisibility, forgetNonCccToolVisibility, forgetHostScheduleToolHiding, forgetTrajectoryConstraintToolVisibility } from './guards.js'
 import { forgetToolVisibility } from './tool-visibility.js'
 import { forgetLogbookCompactionState } from './cognitive-trajectory-lifecycle.js'
 import { registerDisposer } from '../host/effect.js'
@@ -64,36 +63,6 @@ export function cleanupSessionState(sessionId: string): void {
     //    为什么这一条不可省：合并后只有**一份** restrict，若不在销毁时撤销，
     //    它持有的 disposer 永远不会被调用 —— 会话没了，状态表还在（这正是 review F-08 那类泄漏）。
     forgetToolVisibility(sessionId)
-  } catch {
-    /* 无状态 */
-  }
-  try {
-    // v1.31.0：im-bridge 可见性隐藏状态（同上——防 per-会话 Map 无界增长）
-    forgetImBridgeVisibility(sessionId)
-  } catch {
-    /* 无状态 */
-  }
-  try {
-    // v1.33：专属工具（acc-diag）可见性隐藏状态（同上）
-    forgetExclusiveToolsVisibility(sessionId)
-  } catch {
-    /* 无状态 */
-  }
-  try {
-    // v1.56.6：非 CCC 会话的全工具面隐藏状态（同上——防 per-会话 Map 无界增长）
-    forgetNonCccToolVisibility(sessionId)
-  } catch {
-    /* 无状态 */
-  }
-  try {
-    // 🆕 v1.59.5：宿主定时器工具（schedule_*）的屏蔽状态（同上——防 per-会话 Map 无界增长）
-    forgetHostScheduleToolHiding(sessionId)
-  } catch {
-    /* 无状态 */
-  }
-  try {
-    // 🆕 v1.69.3：轨迹约束工具面（白名单之外从 schema 移除）的 restrict 状态（同上）
-    forgetTrajectoryConstraintToolVisibility(sessionId)
   } catch {
     /* 无状态 */
   }

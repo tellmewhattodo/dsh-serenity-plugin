@@ -18,7 +18,8 @@ import { headerMap, parseMessage } from './mime.js'
 import { buildInboundEmailText } from './marker.js'
 import { decideEmailRoute, readCccEmailSettings, resolveCccByAlias, type EmailRouteDecision } from './route.js'
 import { buildEmailIncomingHookEvent, runEmailHook } from './hook.js'
-import { ImapClient, type ImapFetchResult } from './imap.js'
+import { ImapClient } from './imap.js'
+import type { EmailImapLike } from './bridge.js'
 import {
   appendJournal,
   ensureAccountState,
@@ -36,13 +37,8 @@ import type { EmailAccountSettings, EmailSettings, ParsedEmail } from './types.j
 const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 const ATTACHMENT_TOTAL_MAX_BYTES = 50 * 1024 * 1024
 
-export interface EmailImapLike {
-  select(folder: string, readOnly?: boolean): Promise<{ uidValidity: string | null; exists: number }>
-  uidSearch(criteria: string): Promise<number[]>
-  uidFetch(uid: number, items: string): Promise<ImapFetchResult>
-  logout(): Promise<void>
-  close?(): void
-}
+/** IMAP 窄接口的唯一真源在 `bridge.ts`（多 `list()`）；此处 re-export 供既有 import 面与测试使用 */
+export type { EmailImapLike } from './bridge.js'
 
 export interface EmailInboundDeps {
   cccs?: Array<{ name: string; root: string }>

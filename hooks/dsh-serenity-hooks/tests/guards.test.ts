@@ -4,9 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   decideGuard,
-  getRestrictDiagnostics,
-  getNonCccHiddenDiagnostics,
-  getHostScheduleHiddenDiagnostics,
   computeVisibilitySources,
   ALWAYS_DENY_TOOLS,
   SUBAGENT_FAMILY_TOOL_NAMES,

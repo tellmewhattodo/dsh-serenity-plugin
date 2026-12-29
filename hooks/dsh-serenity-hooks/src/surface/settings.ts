@@ -53,7 +53,6 @@ import type {
   EmailSubscriptionSettings,
 } from '../email/types.js'
 // C4 块 B：端口默认值只从集中端口表取（不再散写）
-// ⚠️ 2026-10-19：`RETIRED_SK_DEBUG_PORT` 随 轨迹约束调试面（3099）退役而不再被本文件使用。
 
 /**
  * 面板层布尔键的**两种来法**（v1.47.2）：
@@ -73,8 +72,6 @@ interface SimpleConfigFragment {
   rebuild?: { thresholdK?: number }
   /** F4 轨迹约束（实验性）：调试服务启停（人工） */
   轨迹约束?: { enabled?: boolean; debugPort?: number }
-  /** F4 轨迹约束（实验性）：调试服务启停（人工） */
-  // ⚠️ `acpFace?` **已删除**（owner 2026-10-19 裁整面移除 ACP）。旧配置残留 ⇒ 静默忽略。
   /** human-channel（人机信道；**机器级**；2026-09-26 owner 定案）：账号 ／ 订阅表 ／ 主控 ／ 出站白名单 */
   humanChannel?: HumanChannelConfigFragment
   /** email（ACC 全局邮箱桥；机器级结构化表；凭据在账号行；面板可读写 ⇒ volatile 包装） */
@@ -85,12 +82,7 @@ interface SimpleConfigFragment {
   gatewayEnabled?: PanelBoolean
   // 🔴 v1.49.0：`rebuildEnabled` 面板键已砍掉（超限重建恒开、无总闸；owner 2026-09-26 裁决）
   rebuildThresholdK?: PanelNumber
-  // ⛔ 2026-10-19：`轨迹约束Enabled` / `轨迹约束DebugPort` 面板键已删（轨迹约束调试面 3099 整条退役）。
-  //    旧配置残留 ⇒ 静默忽略（同 `rebuildEnabled` / `unattendedEnabled` 的处置）。
   croEnabled?: PanelBoolean
-  // 🔴 v1.63.3：`unattendedEnabled` 面板键已砍掉（无人值守功能整条退役；owner 2026-10-18 裁决）
-  // ⛔ 2026-12-16：`diagramEnabled` 面板键已删（diagram 并入 serenity_bash 成为常驻原生命令，无开关）。
-  //    旧配置残留 ⇒ 静默忽略（schemastery 非 strict），与 `rebuildEnabled` 同款处置。
 }
 
 /**
@@ -109,12 +101,6 @@ interface SerenitySimpleSettings {
   // 触发阈值 `rebuildThresholdK` **仍在**（面板那个滑块不动）⇒ 要调敏感度改阈值即可。
   /** F2 触发阈值（需求① S142 用户拍板：百分比比例 → K 数值；projectedTokens ≥ thresholdK*1000 触发） */
   rebuildThresholdK: number
-  // ⛔ 2026-10-19：`轨迹约束Enabled` / `轨迹约束DebugPort` 已随 轨迹约束调试面（3099）整条退役删除。
-  //    🔴 注意区分：退役的是**调试 HTTP 面**；`trajectory-constraint.json` 的**轨迹约束面机制**仍在用
-  //    （判据 = `trajectory/policy/profile.ts`），它本来也不经这两个键。
-  // 🔴 2026-10-15（owner 裁「砍掉外部问答」）：面 E 三个键（`acpEnabled`／`acpHttpPort`／
-  // `publicAskEnabled`）**已整组退役** —— 自造 ACP 面被官方 `dsh --profile acp` ＋ 现成客户端取代。
-  // 旧配置残留这些键 ⇒ **静默忽略**（schemastery 非 strict，同 `rebuildEnabled` 的处置）。
   /** **CRO（轨迹自编程唤起）总开关**（2026-09-21 所有者令新增；**缺省开**）。
    *
    *  CRO = 轨迹目录下放一个 `cro-rule.ts`（只写一个纯函数），由 ACC 的 5min tick spawn，
@@ -125,14 +111,6 @@ interface SerenitySimpleSettings {
    *  **只关 CRO 阶段**：`send-later` / `send-now` / 唤醒表投递**照常**。
    *  ⚠️ 与它**同时废止**的键：`wakeSchedulerEnabled`（唤醒调度器现恒开、无闸；旧键静默忽略）。 */
   croEnabled: boolean
-  // 🔴 v1.63.3（owner 2026-10-18 裁「砍掉无人值守功能，整个砍掉，已经证实没意义了」）：
-  //    原 `unattendedEnabled`（无人值守代理回复，D77）**已整条退役** —— 机制层 `unattended-ops.ts`
-  //    与其拦截缝 `unattended-seam.ts` 一并删除。⚠️ **与它同批消失的还有**：出站发送账本
-  //    （`noteOutboundSend` 的唯一消费者就是它的"假完成核验"）、`agent/inbox/claimed` 订阅、
-  //    面板「无人值守」组。旧配置残留该键 ⇒ 静默忽略。
-  // ⚠️ `acpFaceEnabled` / `acpFacePort` **已删除**（owner 2026-10-19 裁「完整删除整个 ACP 的实现」）。
-  //    理由实测：`dsh-acp` 无 `session/load` 且 `session/resume` 不回放历史 ⇒ 客户端只能新建会话
-  //    （上游 discussion #6324 同证）⇒ 对长期轨迹系统不可接受。旧配置残留 ⇒ 静默忽略。
   /** **human-channel（人机信道）机器级配置**（2026-09-26 owner 定案；P0-1 立 schema ＋ 投影）。
    *  三张表（账号 ／ 订阅 ／ 主控）＋ 出站白名单；**跨 CCC** ⇒ 归机器级，CCC 侧 `weixin.*` 随之退役
    *  （退役动作在 P0-2~P0-4；本版**只立机器级面**，旧面照旧）。缺省与归一规则见
@@ -483,14 +461,7 @@ export function simpleSettingsFromConfig(config: SimpleConfigFragment): Serenity
     // 🔴 v1.49.0（owner 2026-09-26 裁决）：`rebuildEnabled` **已砍掉** —— 超限重建恒开、无总闸。
     // 旧配置残留该键 ⇒ 不进本结构、无人读（静默忽略）。
     rebuildThresholdK: unwrapVolatile(config.rebuildThresholdK) ?? config.rebuild?.thresholdK ?? d.rebuildThresholdK,
-    // ⛔ 2026-10-19：`轨迹约束Enabled` / `轨迹约束DebugPort` 已随 轨迹约束调试面（3099）整条退役，
-    // 不再进本结构（旧配置残留 ⇒ 静默忽略，无人读）。
-    // 🔴 2026-10-15：面 E 三个键（`acpEnabled`／`acpHttpPort`／`publicAskEnabled`）**已整组退役**，
-    // 不再进本结构（旧配置残留 ⇒ 静默忽略，无人读）。
     croEnabled: unwrapVolatile(config.croEnabled) ?? d.croEnabled,
-    // 🔴 v1.63.3：`unattendedEnabled` 已砍掉（无人值守功能整条退役）⇒ 不进本结构、无人读。
-    // ⛔ 2026-12-16：`diagramEnabled` / `diagram.enabled` 已删（diagram 是 serenity_bash 常驻原生命令）⇒ 不进本结构。
-    // ⚠️ 面 E（官方 ACP）的 `acpFace*` 两键**已删除**（owner 2026-10-19 整面退役）⇒ 不进本结构。
     // human-channel（机器级）：结构化表**不经 volatile**（volatile 是面板层开关的约定）
     humanChannel: humanChannelSettingsFromConfig(config.humanChannel),
     email: emailSettingsFromConfig(unwrapVolatile<EmailConfigFragment>(config.email)),

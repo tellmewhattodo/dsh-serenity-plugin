@@ -12,10 +12,9 @@
  * 🔴 别名表跨渠道危险：`im.aliases` 是全体渠道共用的一张表；值不是飞书 id 形状时
  * 在解析处就失败（`ALIAS_UNKNOWN`），不把错误 id 送进 API。
  */
-import { readStore } from '../tools/localstore/service.js'
 import {
   readFeishuCredential, readWeixinSettings, weixinSessionIdForTrajectory, imTrajectoryForOutbound,
-  listImBindingRows, sanitizeFileName,
+  listImBindingRows, sanitizeFileName, credentialValue,
 } from './route.js'
 import { weixinBridgeStatus } from './bridge.js'
 import { markdownToPlainText } from './ilink.js'
@@ -40,17 +39,6 @@ export function isFeishuUserId(raw: string): boolean {
 /** 该账号行是否是飞书账号（`channel` 缺省归一为 weixin） */
 function isFeishuAccount(row: { channel?: string }): boolean {
   return (row.channel ?? '').trim() === 'feishu'
-}
-
-/** 读该 CCC 的一个凭据值（空/缺失 → null；与微信通道同款读法） */
-function credentialValue(root: string, key: string): string | null {
-  try {
-    const store = readStore(root, 'credential') as Record<string, string>
-    const value = store[key]
-    return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-  } catch {
-    return null
-  }
 }
 
 /** 该 CCC 里**形状对得上飞书**的别名 → id（形状不符的不出现，免得教模型一个用不了的别名） */
