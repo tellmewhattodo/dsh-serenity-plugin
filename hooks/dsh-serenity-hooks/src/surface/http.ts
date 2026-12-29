@@ -19,6 +19,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { hostService, hostSessions } from '../host/access.js'
 import { withRouteDisposal } from '../host/effect.js'
+import { workspaceDirectoryOf, type HostWorkspaceRegistryLike } from '../host/workspace-path.js'
 import { getStatus, setSafeMode } from './status.js'
 import { environmentRoute } from './session-worktrees/route.js'
 import { DEFAULT_SERENITY_CONFIG_PATHS, readTrajectorySubscriptions } from '../kernel/ccc.js'
@@ -247,11 +248,9 @@ export function resolveWorkspaceCore(
 function sessionIdsOwnedByWorkspace(ctx: Context, workspace: string): string[] | null {
   if (!workspace) return null
   try {
-    const registry = hostService<{
-      list?: () => Array<{ path?: string; sessionIds?: readonly string[] }>
-    }>(ctx, 'workspaceRegistry')
+    const registry = hostService<HostWorkspaceRegistryLike>(ctx, 'workspaceRegistry')
     const rows = registry?.list?.() ?? []
-    const hit = rows.find((w) => typeof w.path === 'string' && w.path === workspace)
+    const hit = rows.find((w) => workspaceDirectoryOf(registry, w) === workspace)
     if (hit === undefined) return null
     return [...(hit.sessionIds ?? [])]
   } catch {
@@ -274,16 +273,15 @@ function sessionIdsOwnedByWorkspace(ctx: Context, workspace: string): string[] |
 export function pathOfWorkspaceId(ctx: Context, workspaceId: string): string | undefined {
   if (!workspaceId) return undefined
   try {
-    const registry = hostService<{
-      get?: (id: string) => { path?: string } | undefined
-      list?: () => Array<{ id?: string; path?: string }>
-    }>(ctx, 'workspaceRegistry')
+    const registry = hostService<HostWorkspaceRegistryLike>(ctx, 'workspaceRegistry')
     // ① 宿主有 get(id)（`WorkspaceRegistry` 逐字有，见 dsh-workspace 的 d.ts）
     const one = registry?.get?.(workspaceId)
-    if (one && typeof one.path === 'string' && one.path !== '') return one.path
+    const byGet = workspaceDirectoryOf(registry, one)
+    if (byGet !== undefined) return byGet
     // ② 回落：按 id 在 list() 里找（不同宿主版本形状可能不同，⛔ 不因此判死）
     const hit = (registry?.list?.() ?? []).find((w) => w.id === workspaceId)
-    if (hit && typeof hit.path === 'string' && hit.path !== '') return hit.path
+    const byList = workspaceDirectoryOf(registry, hit)
+    if (byList !== undefined) return byList
   } catch {
     /* 台账不可用 ⇒ 回落既有链路（与 ownedSessionIdsOf 的保守方向一致） */
   }
@@ -657,8 +655,12 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
           const settings = readAdvancedSettings()
           let known: Array<{ path: string; title: string }> = []
           try {
-            const registry = hostService<{ list?: () => Array<{ path?: string; title?: string }> }>(ctx, 'workspaceRegistry')
-            known = projectKnownWorkspaces(registry?.list?.() ?? [], settings.gateway.workspaces)
+            const registry = hostService<HostWorkspaceRegistryLike>(ctx, 'workspaceRegistry')
+            const rows = (registry?.list?.() ?? []).map((w) => ({
+              path: workspaceDirectoryOf(registry, w),
+              title: w.title,
+            }))
+            known = projectKnownWorkspaces(rows, settings.gateway.workspaces)
           } catch {
             /* workspace 服务不可用 → 空列表（面板显示"暂无可选工作区"） */
           }

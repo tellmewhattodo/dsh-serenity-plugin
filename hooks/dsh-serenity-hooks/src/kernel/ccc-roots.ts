@@ -32,6 +32,7 @@
 
 import { basename } from 'node:path'
 import { hostService, hostSessions } from '../host/access.js'
+import { workspaceDirectoryOf, type HostWorkspaceRegistryLike } from '../host/workspace-path.js'
 import { findSerenityRoot, readCccName } from './ccc.js'
 
 // ── L1：agent/exec → cwd → 根 ──
@@ -136,9 +137,10 @@ function makeCollector(): { push(cwd: string | undefined): void; roots: string[]
 function workspaceRegistryPaths(ctx: unknown): string[] {
   const out: string[] = []
   try {
-    const registry = hostService<{ list?: () => Array<{ path?: string }> }>(ctx, 'workspaceRegistry')
+    const registry = hostService<HostWorkspaceRegistryLike>(ctx, 'workspaceRegistry')
     for (const ws of registry?.list?.() ?? []) {
-      if (typeof ws?.path === 'string') out.push(ws.path)
+      const dir = workspaceDirectoryOf(registry, ws)
+      if (dir !== undefined) out.push(dir)
     }
   } catch {
     /* workspace 服务不可用忽略 */

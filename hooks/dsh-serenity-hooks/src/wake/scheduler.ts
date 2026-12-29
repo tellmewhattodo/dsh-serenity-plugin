@@ -61,6 +61,7 @@ import { describeGoalRearm, rearmActiveGoal } from '../trajectory/goal-continuit
 import { armQuietRebuildIntent } from '../trajectory/quiet-intent.js'
 import { hostAgents, hostService, hostSessions } from '../host/access.js'
 import { registerDisposer } from '../host/effect.js'
+import { workspaceDirectoryOf, type HostWorkspaceRegistryLike, type HostWorkspaceRow } from '../host/workspace-path.js'
 import { readSimpleSettings, resolveQuietRebuild, QUIET_REBUILD_IDLE_MINUTES } from '../surface/settings.js'
 import { readContextPressure } from '../seams/cognitive-trajectory-lifecycle.js'
 import { createClock, type ClockOptions, type ClockRuntime } from './clock.js'
@@ -98,13 +99,11 @@ import { toMessage, makeInjection, deliver } from '../kernel/injection.js'
  *   "这个文件的所有宿主 import 都是真依赖"。
  */
 
-/** 宿主 `workspaceRegistry.list()` 条目的最小形状（只用本模块真要的那几个字段） */
-interface WorkspaceLike {
-  id?: string
-  path?: string
-  sessionIds?: readonly string[]
-  attachSession?: (id: string) => Promise<void>
-}
+/**
+ * 宿主 `workspaceRegistry.list()` 条目的最小形状（只用本模块真要的那几个字段）。
+ * 0.4.0-rc.1 起 `path` 已不在记录上，主目录经 `environments.mainDirectory(defaultEnvironmentId)`。
+ */
+type WorkspaceLike = HostWorkspaceRow
 
 /** 宿主 sessionController 的最小形态（`resolveAgent`：live 优先，否则 resume） */
 interface HostSessionController {
@@ -678,7 +677,7 @@ export async function createAndBindTarget(
     }
   }
   // 🔴 **与用户同一条分支**：能查到工作区 id 就传 workspaceId（宿主自己挂），查不到才退回 cwd。
-  const ws = findWorkspaceByPath(listWorkspaces(ctx) ?? [], root)
+  const ws = findWorkspaceByPath(workspaceRegistryOf(ctx), listWorkspaces(ctx) ?? [], root)
   const workspaceId = typeof ws?.id === 'string' && ws.id !== '' ? ws.id : undefined
   let sessionId = ''
   try {
@@ -817,7 +816,7 @@ export async function createAndBindTarget(
 async function attachToWorkspace(ctx: unknown, root: string, sessionId: string): Promise<string> {
   const workspaces = listWorkspaces(ctx)
   if (workspaces === undefined) return ', ⚠️ 工作区未挂载（workspaceRegistry 不可用）'
-  const match = findWorkspaceByPath(workspaces, root)
+  const match = findWorkspaceByPath(workspaceRegistryOf(ctx), workspaces, root)
   // 没有登记该目录的工作区是**正常状态**（宿主只为见过的目录建工作区）⇒ 不是错误
   if (match === undefined) return ''
   if (typeof match.attachSession !== 'function') return ', ⚠️ 工作区未挂载（attachSession 不可用）'
@@ -832,12 +831,18 @@ async function attachToWorkspace(ctx: unknown, root: string, sessionId: string):
   }
 }
 
+/** `ctx.workspaceRegistry` 的读取收口（带 0.4.0 的 `environments`；不可用返回 `undefined`） */
+function workspaceRegistryOf(ctx: unknown): HostWorkspaceRegistryLike | undefined {
+  const reg = hostService<HostWorkspaceRegistryLike>(ctx, 'workspaceRegistry')
+  return typeof reg?.list === 'function' ? reg : undefined
+}
+
 /** `workspaceRegistry.list()` 的读取收口（不可用返回 `undefined`，**与"空列表"区分**） */
 function listWorkspaces(ctx: unknown): WorkspaceLike[] | undefined {
-  const reg = hostService<{ list?: () => WorkspaceLike[] }>(ctx, 'workspaceRegistry')
-  if (typeof reg?.list !== 'function') return undefined
+  const reg = workspaceRegistryOf(ctx)
+  if (reg === undefined) return undefined
   try {
-    return reg.list() ?? []
+    return reg.list?.() ?? []
   } catch {
     return undefined
   }
@@ -859,8 +864,13 @@ function listWorkspaces(ctx: unknown): WorkspaceLike[] | undefined {
  * @param root CCC 根
  * @returns 命中的工作区，无则 undefined
  */
-function findWorkspaceByPath<T extends { path?: string }>(workspaces: readonly T[], root: string): T | undefined {
-  const direct = workspaces.find((ws) => ws?.path === root)
+function findWorkspaceByPath<T extends HostWorkspaceRow>(
+  registry: HostWorkspaceRegistryLike | undefined,
+  workspaces: readonly T[],
+  root: string,
+): T | undefined {
+  const dirOf = (ws: T): string | undefined => workspaceDirectoryOf(registry, ws)
+  const direct = workspaces.find((ws) => dirOf(ws) === root)
   if (direct !== undefined) return direct
   const canonical = (p: string): string => {
     try {
@@ -870,7 +880,10 @@ function findWorkspaceByPath<T extends { path?: string }>(workspaces: readonly T
     }
   }
   const want = canonical(root)
-  return workspaces.find((ws) => typeof ws?.path === 'string' && canonical(ws.path) === want)
+  return workspaces.find((ws) => {
+    const dir = dirOf(ws)
+    return typeof dir === 'string' && canonical(dir) === want
+  })
 }
 
 /**

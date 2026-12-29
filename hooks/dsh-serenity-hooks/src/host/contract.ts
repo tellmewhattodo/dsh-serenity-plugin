@@ -282,6 +282,9 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     members: [
       { name: 'list', kind: 'function' },
       { name: 'archivedSessionIds', kind: 'value' },
+      // 0.4.0-rc.1 起 Workspace 记录不再带 `path`，主目录经 environments.mainDirectory 读
+      // （`host/workspace-path.ts`）；缺它 ⇒ 工作区按路径匹配恒失败（会话落「未分组」）。
+      { name: 'environments', kind: 'value' },
     ],
     impact: 'CCC 自动发现回落失效 ＋ **归档状态不可知**（已归档会话会被误判成活载体）',
     required: false,

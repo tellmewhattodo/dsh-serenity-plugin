@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAbsolute, join } from 'node:path'
 import { readEnvironment, refreshIssue } from './index.js'
 import type { Options, Scope, Snapshot } from './types.js'
+import { workspaceDirectoryOf, type HostWorkspaceEnvironments } from '../../host/workspace-path.js'
 
 interface Session {
   header?: { id?: string; cwd?: string; parentSession?: unknown; origin?: string; delegationDepth?: number }
@@ -14,7 +15,11 @@ interface Workspace {
   path?: string
   sessionIds: readonly string[]
 }
-interface Registry { list(): Workspace[]; archivedSessionIds: readonly string[] }
+interface Registry {
+  list(): Workspace[]
+  archivedSessionIds: readonly string[]
+  environments?: HostWorkspaceEnvironments
+}
 interface Peer { principal: { kind: string }; signal: AbortSignal }
 
 export interface Host {
@@ -47,7 +52,7 @@ async function resolveScope(host: Host, workspaceId: string, sessionId: string, 
   const root = host.rootFor(header.cwd)
   if (!root || !isAbsolute(root) || await realpath(root) !== root ||
       await realpath(header.cwd) !== header.cwd || !(await lstat(join(root, '.serenity'))).isFile()) return null
-  const wsPath = host.workspacePath?.(workspaceId) ?? ws.path ?? ''
+  const wsPath = host.workspacePath?.(workspaceId) ?? workspaceDirectoryOf(registry, ws) ?? ''
   if (wsPath !== root && host.rootFor(wsPath) !== root) return null
   return { workspaceId, sessionId, cwd: header.cwd, root, dirName }
 }
