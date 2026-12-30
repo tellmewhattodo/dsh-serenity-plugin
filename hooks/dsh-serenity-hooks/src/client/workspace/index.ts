@@ -1,4 +1,4 @@
-import { IconEditOutlineRegular, IconTrashOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconUnarchiveOutlineRegular, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular, IconMailReadOutlineRegular, IconMailUnreadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconEditOutlineRegular, IconTrashOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconUnarchiveOutlineRegular, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular, IconMailReadOutlineRegular, IconMailUnreadOutlineRegular, IconInfoOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SessionMenu } from './session-actions/SessionMenu.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
@@ -71,7 +71,9 @@ import {
   createTrajectoryCatalogRuntime, EMPTY_TRAJECTORY_CATALOG_STATE, type TrajectoryCatalogState,
 } from '../trajectory-catalog-stream.ts'
 import { createTrajectoryPanel, registerTrajectoryMenu, type SidebarTrajectory } from '../trajectory-panel.ts'
+import { createCccDetailPanel, registerCccDetailMenu } from '../ccc-panel.ts'
 import { postCreateAndBindTrajectory } from './trajectory-actions.ts'
+import { isCognitiveContainer } from './trajectory-catalog.ts'
 import type { TrajectoryCatalogEntry } from './trajectory-catalog.ts'
 
 export type { StartSessionOptions, UiWorkspace } from './navigation.ts'
@@ -424,6 +426,21 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       panel.dispose()
     }
   }, 'ui-workspace: trajectory detail panel')
+  // 「查看 CCC 详情」：工作区右键（target `workspace`）只在认知容器上贡献。
+  // 判定读轨迹清单流同一份事实（根非空 = CCC），⛔ 不另算一遍。
+  ctx.effect(() => {
+    const panel = createCccDetailPanel()
+    const stop = registerCccDetailMenu(
+      ctx.contextMenus as never,
+      (workspaceId) => isCognitiveContainer(trajectoryCatalogStore.getSnapshot().catalogs, workspaceId),
+      ctx.locale.bind(NS)('menu.cccDetail'),
+      (target) => { panel.show(target) },
+    )
+    return () => {
+      stop()
+      panel.dispose()
+    }
+  }, 'ui-workspace: ccc detail panel')
   // 「创建并绑定轨迹」：普通会话行（`session` 族）多出的一项；只有该会话所在工作区是 CCC
   // 且轨迹清单已到（root 非空）时才贡献 —— 写成功后由流推回一帧，同一行当场变轨迹行。
   const createTrajectoryRequest = createSnapshotStore<CreateTrajectoryRequest | null>(null)
@@ -483,6 +500,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       'workspace.archive': IconArchiveOutlineRegular, 'workspace.unarchive': IconUnarchiveOutlineRegular,
       'workspace.fork': IconBranchOutlineRegular, 'workspace.copy': IconCopyOutlineRegular,
       'workspace.markRead': IconMailReadOutlineRegular, 'workspace.markUnread': IconMailUnreadOutlineRegular,
+      'workspace.info': IconInfoOutlineRegular,
     })) yield ctx.slots.register({ name: 'contextMenu.icon', key }, Icon)
   })
   ctx.effect(() => ctx.contextMenus.register({

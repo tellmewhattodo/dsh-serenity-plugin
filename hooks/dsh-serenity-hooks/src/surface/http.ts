@@ -60,7 +60,7 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
   registerFileUploadRoute(webServer, ctx)
   registerStatusRoute(webServer, ctx, { configPaths, notifyCatalog })
   registerConfigRoute(webServer, ctx)
-  registerCccsRoute(webServer, ctx)
+  registerCccsRoute(webServer, ctx, { configPaths })
   registerTrajectoriesRoutes(webServer, ctx, { configPaths, notifyCatalog })
   registerSubscriptionsRoute(webServer, ctx)
   registerWeixinRoute(webServer, ctx)

@@ -201,7 +201,7 @@ export interface PanelHandle {
 const PANEL_CLS = 'sr-panel'
 const PANEL_STYLE_ID = 'serenity-trajectory-panel-style'
 /** 窄屏断点（px）—— 与 `PANEL_CSS` 里的 `@media (max-width: 560px)` **必须同值** */
-const PANEL_NARROW_PX = 560
+export const PANEL_NARROW_PX = 560
 export const PANEL_CSS = `
 .sr-panel{position:fixed;z-index:1200;width:460px;max-width:calc(100vw - 24px);
   background:var(--dsw-alias-bg-base,#1e1f22);border:1px solid var(--dsw-alias-border-l2,#ffffff1f);

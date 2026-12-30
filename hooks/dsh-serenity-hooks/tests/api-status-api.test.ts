@@ -250,6 +250,8 @@ describe('src/api.ts：HTTP 对外面（真 listener ＋ 真往返）', () => {
           '/serenity/trajectory-detail',
           // 2026-12-16：轨迹行右键菜单的写面（置顶/重命名/归档）
           '/serenity/trajectory-action',
+          // 2026-12-31：工作区右键「查看 CCC 详情」面板的只读数据源
+          '/serenity/ccc-detail',
         ]
         for (const p of expected) expect(api.routes, `未注册：${p}`).toContain(p)
         // 🔴 否定面：退场端点不得残留（否则前端会拿到一个"永远空表"的假读数）
