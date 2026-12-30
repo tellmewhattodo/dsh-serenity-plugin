@@ -6,7 +6,19 @@
 > 结构约定（`msm dsp-develop version` 的机械钉）：
 > - 正文取首个 `^## v<版本号>` 段为「最新版」；`## 二、跨版本索引` 表必须含该版本一行（`| v<版本号> | ... |`）。
 > - 开发轨 `-dev.N` 只用于本地构建/装机，**不进本文件**；发正式版时补一节并在索引表加一行。
-> - 2026-12-30 的大重构（拆五块巨石、解反向依赖、重写文档与 CHANGELOG）**未升版本号**，记录见 commit `d5be895` 与 `docs/01-architecture.md` §7。
+> - 2026-12-30 的大重构（拆五块巨石、解反向依赖、死代码删除、文档与 CHANGELOG 重写）随 **v1.166.11** 正式发布；
+>   过程记录见 commit `b17a774`／`12aa34c`／`ccf8225`／`d5be895`／`8599c66` 与 `docs/01-architecture.md` §7。
+
+---
+
+## v1.166.11 — 2026-12-30（**ACC 重构（理解·减法·重组·文档重生）：五块巨石拆分＋反向依赖解环＋死代码/退役能力删除＋README/CHANGELOG/五卷文档重生；修 DSH 0.4.0-rc.1 下 `send-now`／活化／硬重建载体落「未分组」（工作区目录改读 `environments.mainDirectory`，存量载体一次性补挂）；侧栏轨迹行布局 C（首行右档号章、次行右时间）**）
+
+- **未分组修复（DSH 0.4.0-rc.1 形状漂移）**：`Workspace` 记录不再带 `path` ⇒ 新 `src/host/workspace-path.ts` `workspaceDirectoryOf`（`workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)`）＋5 处接线（`scheduler`／`kernel/ccc-roots`／`surface/http`／`surface/session-worktrees`／`host/contract` 增 `environments` 成员）；新 `repairCarrierWorkspaceAttach`（`wake/scheduler.ts`：每 CCC 根只扫一遍、只对有绑定且判活的载体、幂等、失败下拍再试）把已落「未分组」的存量载体会话补挂回该 CCC 工作区（`runWakeTick` 调用）。
+- **死代码与退役能力删除**：`host/storage-domain` 契约、`kernel/injection-sites`、`web-fetch` patch、`gateway/dsh-auth*`、多处零调用导出与旧兼容路径（hostContract 服务 32→31、checked 52→50）。
+- **结构重构**：五块巨石拆为职责文件——`wake/scheduler.ts` 2296→482 行、`ontology/engine.ts` 123 KB→201 行、`surface/http.ts` 1642→70 行、`WorkspaceBrowser`/`Rows` 各拆 5 件、`src/index.ts` 692→364 行（schema 段搬 `src/config-schema.ts`）；域间反向依赖解环（helper 下沉＋`kernel` 注入 `rolesOf`／订阅投递由 `index` 注入）；新 `tests/architecture-boundaries.test.ts` 护栏（运行时 import 方向、文件级无环、唯一装配根、client 面）；`docs/01-architecture.md` 更新（真相源卡、债务账、不拆包决策）。
+- **文档重生**：`README.md`／`README.en.md` 重写（`readme-sync` 同步进包）；`docs/` 只留 `README.md`＋五卷（`01-architecture`／`02-host`／`03-tools-and-commands`／`04-lifecycle`／`05-operations`），旧 ~95 份文档与 `CHANGELOG-archive.md` 删除（`docs/_archive/` 保留）；`CHANGELOG.md` 重写；tests／注释／运行期字符串里的旧 docs 引用改指新卷。
+- **侧栏轨迹行布局 C**（owner 选定）：首行右＝轨迹档号章、次行右＝时间（`RowsSession.tsx`＋`Rows.module.css` 新增 `.trajResting`/`.trajHead`；`trajectory-row-text.ts` `codeOnSecondLine`→`codeBadgeOf`）；bar-plaque ⑧⑨ 判据。
+- **验收**：gate 10/10 绿（360 files / 5202 tests；coverage 91.52/83.58/92.52；build node 1,743,370 B / client 845,267 B；pack-check 345；typecheck-host 0.4.0-rc.1 node 186 / client 431 零错）；docker bench PASS=33 / FAIL=12（同上一版已知 12 项）；行为差账单 `artifacts/2026-12-30T0050-a3f1-acc-refactor-behavior-diff.md`（差异仅 2 处已批准：契约 32→31 ／ checked 52→50，命令数按真相源修正 37）；本机 dev `1.166.11-dev.1` 部署＋真机复核（侧栏 scope-tabs／treeitem／serenity_bash 卡／版本号）；本版为正式发布。
 
 ---
 
@@ -42,23 +54,13 @@
 
 ---
 
-## v1.166.7 — 2026-12-26（**修 client 半 HMR 换包时输入框消失；Sidecar 流式文本增量（`channel.onDelta` ＋ `delta` 帧）；`grep` 无命中 / `test` 假不再显示为错误（`sectionFailed`）；`trajectory rebuild` 子代理存活探测改走 live 会话表快路径**）
-
-- **HMR 换包输入框消失**：非初次启动的整页刷新改成保留页面状态的重载路径。
-- **Sidecar 流式文本增量**：`channel.onDelta` ＋ `delta` 帧 ＋ 同 id 终帧 message ＋ `subscribe` 订阅闸。
-- **工具回执判定**：`grep` 无命中 / `test` 假不再显示为错误（`sectionFailed` 判据）。
-- **子代理存活探测**：`trajectory rebuild` 改走进程内 live 会话表快路径（`liveSubagentDescendants`）。
-- **验收**：gate 10 步全绿；变异靶全红并还原；真机复核见 git 提交。
-
----
-
 ## 二、跨版本索引
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.11 | 2026-12-30 | ACC 重构（五巨石拆分＋反向边解环＋死代码删除＋文档重生）＋未分组修复（0.4.0 工作区目录＋存量补挂）＋侧栏行布局 C |
 | v1.166.10 | 2026-12-29 | DSH 0.4.0-rc.1 单档适配（searchStream／listedWorkingDirectory／dsh-llm/types／冒号服务键／host-fetch 传递依赖补齐） |
 | v1.166.9 | 2026-12-29 | 飞书 IM 恢复＋侧栏标题行标签条 ScopeTabs＋认知容器徽标＋恢复 send_message＋订阅指南＋浏览器后端可见＋选中态反白＋Desktop 0.16 扩展点＋D-Bus 代理默认关 |
 | v1.166.8 | 2026-12-27 | ACC Relay 数据通道（HTTP item＋WS 流式＋sidecar 合并）＋假首轮持久判据＋sleep 原生命令 |
-| v1.166.7 | 2026-12-26 | HMR 换包输入框修复＋Sidecar 流式文本增量＋grep/test 假不再报错＋子代理存活探测快路径 |
 
-> 更早版本（< v1.166.7）的条目已随 2026-12-30 重构删除；从 git 历史（`git log`/`git show`）查阅。
+> 更早版本（< v1.166.8）的条目已随 2026-12-30 重构删除；从 git 历史（`git log`/`git show`）查阅。
