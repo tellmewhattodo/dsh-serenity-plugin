@@ -452,7 +452,6 @@ export async function handleInboundEvent(
       path: '',
       tools: [],
       msms: [],
-      cognitiveTrajectory: { session: true, keeper: true, rebuild: true },
     }
     const ref = existing
       ? { agent: existing, sessionId, resumed: true }

@@ -432,7 +432,7 @@ function preflight(
             kind: 'result',
             command,
             outcome: indexed(fail(
-              'COMMAND_DENIED: im-bridge is only available to IM-wired trajectories (write an im-account binding file in the trajectory directory, or add this trajectory to legacy im.routes)',
+              'COMMAND_DENIED: im-bridge is only available to IM-wired trajectories (declare im.account in trajectory.yaml in the trajectory directory — legacy im-account file still read — or add this trajectory to legacy im.routes)',
               126,
             )),
           })
@@ -447,7 +447,7 @@ function preflight(
             kind: 'result',
             command,
             outcome: indexed(fail(
-              'COMMAND_DENIED: email-bridge is only available to email-wired trajectories (write an email-account binding file in the trajectory directory, or add this trajectory to legacy email.routes)',
+              'COMMAND_DENIED: email-bridge is only available to email-wired trajectories (declare email.account in trajectory.yaml in the trajectory directory — legacy email-account file still read — or add this trajectory to legacy email.routes)',
               126,
             )),
           })

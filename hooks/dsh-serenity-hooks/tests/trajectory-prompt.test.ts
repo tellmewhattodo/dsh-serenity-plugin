@@ -75,7 +75,7 @@ describe('resolveTrajectoryPrompt —— 一次性解析与优先级', () => {
     writePrompt('新章程')
     const r = resolveTrajectoryPrompt(root, DIR, {
       dirName: DIR, code: 'probe', path: '/dev/null',
-      tools: [], msms: [], cognitiveTrajectory: { session: true, keeper: true, rebuild: true },
+      tools: [], msms: [],
       systemPrompt: '旧内嵌章程',
     })
     expect(r.text).toBe('新章程')
@@ -85,7 +85,7 @@ describe('resolveTrajectoryPrompt —— 一次性解析与优先级', () => {
   it('只有旧内嵌 systemPrompt ⇒ 兼容期仍认（source=轨迹约束-legacy）', () => {
     const r = resolveTrajectoryPrompt(root, DIR, {
       dirName: DIR, code: 'probe', path: '/dev/null',
-      tools: [], msms: [], cognitiveTrajectory: { session: true, keeper: true, rebuild: true },
+      tools: [], msms: [],
       systemPrompt: '旧内嵌章程',
     })
     expect(r.text).toBe('旧内嵌章程')

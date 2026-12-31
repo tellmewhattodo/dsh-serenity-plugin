@@ -274,7 +274,7 @@ server.ts 里没有口令参与判定）；会话双 TTL（滑动 24 h ＋ 绝�
 
 - `relay` 原生命令与 3083 监听都**默认关**：未开时报 `RELAY_DISABLED` 并指路到
   `~/.dsh/serenity-hooks.json` 的 `relay.enabled`。peer key 只在 localstore（`relay status` 只给
-  `key_ref`，绝不输出 key 值）；绑定在 `trajectory.json` 的 `relay.peers`。
+  `key_ref`，绝不输出 key 值）；绑定在 `trajectory.yaml` 的 `relay.peers`（`relay bind/unbind` 写 yaml 并同步旧 `trajectory.json` 镜像）。
 - 设置面板（宿主原生表单）由插件 `Config` schema 投影，命名空间 = profile 条目 id `serenity-hooks`。
   面板层是**扁平键**（`gatewayEnabled` 等），部署层是嵌套段（`gateway.enabled`）；
   读取优先级 = 面板层 > 部署层 > 内建缺省，由 `simpleSettingsFromConfig` 实现，

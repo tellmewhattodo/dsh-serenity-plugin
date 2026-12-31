@@ -14,7 +14,8 @@ ACC 持有标准邮箱协议（IMAP/SMTP）与全局账号；各 CCC 的轨迹�
 \`email-bridge\` 收发邮件。账号与凭据只在 **ACC 全局配置**（plugin Config 的 \`email\` 段），
 CCC 不配账号、不碰凭据。设置面板「全局设置 → 邮箱桥（ACC 全局）」直接配置全局账号与凭据；
 「按 CCC 设置 → 邮箱桥（本 CCC）」显示账号状态、可测试连接，并编辑本 CCC 的开关与 hook。
-收件路由不在面板配置：**轨迹目录里的 \`email-account\` 绑定文件**（一行账号 id）就是路由。
+收件路由不在面板配置：**轨迹声明 \`trajectory.yaml\` 的 \`email.account\`**（账号 id）就是路由
+（旧形态仍读：轨迹目录里的 \`email-account\` 绑定文件，yaml 字段优先）。
 
 - 收件：ACC 按账号轮询 IMAP（默认 60s，只读 \`BODY.PEEK\`），解析后按路由投递到指定 CCC 的指定轨迹
 - 发件：轨迹主动运行 \`email-bridge send\`（桥**不会**替你自动回复）
@@ -62,20 +63,21 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
 - \`allowCccs\`：账号级授权名单（CCC 名或绝对路径；缺省 \`["*"]\`）。不在名单内的 CCC 不能发、其路由也不命中该账号。
 - \`status\` 只回 \`bound\` 布尔，不回凭据值；凭据不进日志与错误文案。
 
-## 四、收件路由：轨迹目录 \`email-account\` 绑定文件（账号 1:1）
+## 四、收件路由：\`trajectory.yaml\` 的 \`email.account\`（旧 \`email-account\` 绑定文件仍读，账号 1:1）
 
-**新形态（推荐，文件即配置）**：在轨迹目录放 \`email-account\`，第一行有效内容写**邮箱账号 id**（如 \`qq-main\`）：
+**新形态（推荐，声明即配置）**：在轨迹目录的 \`trajectory.yaml\` 里写 \`email.account\` 为**邮箱账号 id**（如 \`qq-main\`）：
 
-    AGENT_SESSIONS/<轨迹目录>/email-account
+    email:
+      account: qq-main
 
-    qq-main
+**旧形态仍读（向前兼容）**：轨迹目录放 \`email-account\`，第一行有效内容写邮箱账号 id；yaml 字段优先于旧文件。
 
-- 空行与 \`#\` 开头的行跳过；第一条有效行 = 账号 id；多余的写行会被告警（只认第一条）。
+- 文件形态的解析：空行与 \`#\` 开头的行跳过；第一条有效行 = 账号 id；多余的写行会被告警（只认第一条）。
 - 1:1：一个账号至多绑一条轨迹；多轨迹绑同一账号 ⇒ **冲突**：不投递、响亮日志、不推进游标。
 - 生效前提：本 CCC \`.opencode/serenity.json\` 的 \`email.enabled: true\` 且该账号 \`allowCccs\` 允许本 CCC。
-- 命中绑定文件即由绑定决定目标（优先于机器级 \`email.subscriptions\` 与旧 CCC 级 \`email.routes\`）。
+- 命中 \`email.account\`（或旧绑定文件）即由绑定决定目标（优先于机器级 \`email.subscriptions\` 与旧 CCC 级 \`email.routes\`）。
 
-**旧形态（向前兼容）**：\`.opencode/serenity.json\` 的 \`email\` 段（\`routes\` 与 \`hook\`）在没有绑定文件时仍然生效：
+**旧形态（向前兼容）**：\`.opencode/serenity.json\` 的 \`email\` 段（\`routes\` 与 \`hook\`）在没有 \`email.account\` / 旧绑定文件时仍然生效：
 
     {
       "email": {
@@ -95,7 +97,7 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
 - 路由优先级：**机器级 \`email.subscriptions\` 优先**（配置顺序第一条命中即生效）→ CCC 级 routes
   按特异度打分（\`from\` 精确 4 / \`*@domain\` 2 / \`*\` 1；\`account\`/\`to\`/\`subject\` 每个 +1）。
   最高分多行且目标不同 ⇒ **冲突**：不投递、响亮日志、\`status\` 可见、不推进游标。
-- \`status\` 的 \`bindings[]\` 列出绑定文件（\`accountExists\` / \`targetExists\`），\`routes[]\` 列出旧路由表。
+- \`status\` 的 \`bindings[]\` 列出 \`email.account\` / 旧绑定文件解析出的绑定（\`accountExists\` / \`targetExists\`），\`routes[]\` 列出旧路由表。
 - \`hook\`：相对 CCC 根的脚本路径；入站投递成功 / 出站发送成功后 spawn，事件 JSON 单行经 stdin 传入。
 
 ## 五、给本容器新建一条「邮件桥集成」轨迹（完整配方）
@@ -126,11 +128,14 @@ ACC 全局 plugin Config 的 \`email\` 段（设置面板「全局设置 → 邮
        把 --body 换成回复内容即可。
     3. 桥不会替你转发最终文本：不发 = 对方收不到。
 
-### 第 3 步：在轨迹目录写绑定文件 \`email-account\`
+### 第 3 步：把账号写进轨迹声明 \`trajectory.yaml\` 的 \`email.account\`
 
-在 \`AGENT_SESSIONS/<轨迹目录>/\` 下新建 \`email-account\`，一行写邮箱账号 id（同时本 CCC \`email.enabled: true\`）：
+在 \`AGENT_SESSIONS/<轨迹目录>/trajectory.yaml\` 写（同时本 CCC \`email.enabled: true\`）：
 
-    qq-main
+    email:
+      account: qq-main
+
+旧形态仍读：在轨迹目录新建 \`email-account\` 文件，一行写邮箱账号 id（yaml 字段优先）。
 
 - 账号 id = ACC 全局 \`email.accounts[].accountId\`（\`email-bridge status\` 的 \`accounts[].accountId\` 同源）。
 - 1:1：一个邮箱账号只绑一条轨迹；多条轨迹绑同一账号 ⇒ 冲突（不投递、不推进游标）。
@@ -192,7 +197,7 @@ ACC 日志里的 \`unrouted\`/\`conflict\`/\`target-missing\`；\`contacts\` 可
 ## 八、边界（明确不做）
 
 - ⛔ 跨 CCC 发送（只作用于本容器）
-- ⛔ Web 邮箱/通用邮件客户端 UI（面板只做账号、开关与 hook 配置；路由走轨迹目录绑定文件）
+- ⛔ Web 邮箱/通用邮件客户端 UI（面板只做账号、开关与 hook 配置；路由走 \`trajectory.yaml\` 的 \`email.account\`，旧 \`email-account\` 绑定文件仍读）
 - ⛔ 自动回复/兜底转发（出站只来自轨迹主动调用）
 - ⛔ 标记已读/删除/移动/归档（默认只读 \`BODY.PEEK\`；\`markRead\` 是账号级可选开关）
 - ⛔ PGP/S/MIME、Exchange/EWS、CalDAV、HTML 渲染（HTML 一律转纯文本）

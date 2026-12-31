@@ -1,8 +1,8 @@
 /**
- * relay/peers.ts — peer 档案、key 与 peer↔轨迹绑定（trajectory.json 的 relay.peers）。
+  * relay/peers.ts — peer 档案、key 与 peer↔轨迹绑定（trajectory.yaml 的 relay.peers；旧 trajectory.json 镜像仍读）。
  *
  * key 只存 localstore credential（`RELAY_KEY_<PEER_ID>`）；回执/错误永不包含 key 值。
- * 绑定声明由轨迹自己交代（延续 D172）：读 `trajectory.json` 的 `relay.peers`，
+  * 绑定声明由轨迹自己交代（延续 D172）：读 `trajectory.yaml` 的 `relay.peers`（旧 `trajectory.json` 仍读），
  * 写回时原子替换且保留其它键；同一 peer 被多条轨迹点名 ⇒ 冲突（fail-closed）。
  */
 
@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { getEntry, unsetEntry, writeEntry } from '../tools/localstore/service.js'
 import { isoLocal } from '../kernel/time.js'
 import { sessionsRoot } from '../trajectory/core.js'
-import { findTrajectoryFile, TRAJECTORY_FILENAME } from '../trajectory/policy/files.js'
+import { readDeclaration, stripRetiredDeclarationKeys, writeDeclaration } from '../trajectory/declaration.js'
 import {
   keyRefForPeer,
   peerFile,
@@ -125,18 +125,13 @@ export function rotatePeer(root: string, peerId: string): PeerMutationResult {
   return { ok: true, peer: next, key_ref: rec.key_ref, credential_key: rec.key_ref }
 }
 
-// ── 绑定声明：trajectory.json 的 relay.peers ──────────────────────────────
-
-function declarationsFile(root: string, dirName: string): string {
-  const dir = join(sessionsRoot(root), dirName)
-  return findTrajectoryFile(dir) ?? join(dir, TRAJECTORY_FILENAME)
-}
+// ── 绑定声明：trajectory.yaml（及旧 json）的 relay.peers ──────────────────────
 
 /** 读一条轨迹声明的 relay.peers（永不抛；缺文件/坏声明 ⇒ []） */
 export function readBindingPeers(root: string, dirName: string): string[] {
   if (!validateTrajectoryDir(dirName)) return []
-  const obj = readJson(declarationsFile(root, dirName))
-  const relay = obj?.relay as { peers?: unknown } | undefined
+  const decl = readDeclaration(join(sessionsRoot(root), dirName))
+  const relay = decl.data?.relay as { peers?: unknown } | undefined
   if (relay === undefined || relay === null || typeof relay !== 'object') return []
   const list = relay.peers
   if (!Array.isArray(list)) return []
@@ -204,15 +199,19 @@ export function writeBinding(root: string, peerId: string, dirName: string): Bin
       detail: `peer "${peerId}" is already declared by: ${others.join(', ')}`,
     }
   }
-  const file = declarationsFile(root, dirName)
-  const obj = readJson(file) ?? {}
+  const dirAbs = join(sessionsRoot(root), dirName)
+  const obj = stripRetiredDeclarationKeys(readDeclaration(dirAbs).data ?? {})
   const relay = (obj.relay && typeof obj.relay === 'object' && !Array.isArray(obj.relay)
     ? { ...(obj.relay as Record<string, unknown>) }
     : {}) as Record<string, unknown>
   const peers = Array.isArray(relay.peers) ? relay.peers.filter((v): v is string => typeof v === 'string') : []
   const nextPeers = [...new Set([...peers, peerId])]
   const next = { ...obj, relay: { ...relay, peers: nextPeers } }
-  atomicWrite(file, JSON.stringify(next, null, 2) + '\n', root)
+  try {
+    writeDeclaration(dirAbs, next, { root })
+  } catch (err) {
+    return { ok: false, code: 'INVALID_DECLARATION', detail: String((err as Error)?.message ?? err) }
+  }
   return { ok: true, dir: dirName, peers: nextPeers }
 }
 
@@ -229,15 +228,19 @@ export function unbindPeer(root: string, peerId: string, dirName?: string): Unbi
   if (!dirs.includes(target)) {
     return { ok: false, code: 'NOT_FOUND', detail: `peer "${peerId}" is not declared by "${target}"` }
   }
-  const file = declarationsFile(root, target)
-  const obj = readJson(file) ?? {}
+  const dirAbs = join(sessionsRoot(root), target)
+  const obj = stripRetiredDeclarationKeys(readDeclaration(dirAbs).data ?? {})
   const relay = (obj.relay && typeof obj.relay === 'object' && !Array.isArray(obj.relay)
     ? { ...(obj.relay as Record<string, unknown>) }
     : {}) as Record<string, unknown>
   const peers = Array.isArray(relay.peers) ? relay.peers.filter((v): v is string => typeof v === 'string') : []
   const nextPeers = peers.filter((p) => p !== peerId)
   const next = { ...obj, relay: { ...relay, peers: nextPeers } }
-  atomicWrite(file, JSON.stringify(next, null, 2) + '\n', root)
+  try {
+    writeDeclaration(dirAbs, next, { root })
+  } catch (err) {
+    return { ok: false, code: 'INVALID_DECLARATION', detail: String((err as Error)?.message ?? err) }
+  }
   return { ok: true, dir: target, peers: nextPeers }
 }
 

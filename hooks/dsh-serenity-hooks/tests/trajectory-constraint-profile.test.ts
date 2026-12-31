@@ -21,7 +21,7 @@ import { BIND_FILENAME } from '../src/trajectory/bind-file.js'
  *
  * 本文件的判据重心（每条都对应一个真实的失败形态）：
  *  ① **J1 文件存在性**：无该文件 ⇒ null（不是 轨迹约束），且**不产生任何告警**（常态）；
- *  ② **缺省值语义**：`cognitiveTrajectory.*` 缺省为 **true**（工作台就是它自己的身体）；
+ *  ② **退役键不读出**：轨迹级 `cognitiveTrajectory` / `model` 已于 2026-12-31 删除 ⇒ 写了也读不出；
  *  ③ **坏 JSON ⇒ 按普通轨迹处理 ＋ 响亮告警**（权限面不能带着半份读不懂的配置运行）；
  *  ④ **J2 会话判据两来源并取**：持久绑定窗口期由注册表兜（只取一个就有真 bug）。
  */
@@ -62,12 +62,11 @@ describe('轨迹约束-profile: J1 —— 判据是「目录里有 trajectory-co
   })
 
   it('有该文件 ⇒ 拿到约束面，且带出轨迹编码（身份 = 编码，不是角色名）', () => {
-    const { dir, dirName } = mkTraj('my-role', { model: 'p/m', tools: ['read'], msms: ['x'] })
+    const { dir, dirName } = mkTraj('my-role', { tools: ['read'], msms: ['x'] })
     const p = readTrajectoryConstraintAt(dir, root)
     expect(p).not.toBeNull()
     expect(p!.code).toBe('my-role')
     expect(p!.dirName).toBe(dirName)
-    expect(p!.model).toBe('p/m')
     expect(p!.tools).toEqual(['read'])
     expect(p!.msms).toEqual(['x'])
     expect(p!.path.endsWith(TRAJECTORY_CONSTRAINT_FILENAME)).toBe(true)
@@ -89,16 +88,11 @@ describe('轨迹约束-profile: J1 —— 判据是「目录里有 trajectory-co
 })
 
 describe('轨迹约束-profile: 缺省值与容错', () => {
-  it('🔴 cognitiveTrajectory 缺省全 true（工作台就是它自己的 SESSION.md）', () => {
-    const { dir } = mkTraj('defaults', {})
-    const p = readTrajectoryConstraintAt(dir, root)!
-    expect(p.cognitiveTrajectory).toEqual({ session: true, keeper: true, rebuild: true })
-  })
-
-  it('显式 false 被尊重（逐项独立）', () => {
-    const { dir } = mkTraj('partial', { cognitiveTrajectory: { keeper: false } })
-    const p = readTrajectoryConstraintAt(dir, root)!
-    expect(p.cognitiveTrajectory).toEqual({ session: true, keeper: false, rebuild: true })
+  it('🔴 已退役的键（model / cognitiveTrajectory）写进文件也不读出', () => {
+    const { dir } = mkTraj('retired', { model: 'p/m', cognitiveTrajectory: { keeper: false } })
+    const p = readTrajectoryConstraintAt(dir, root)! as unknown as Record<string, unknown>
+    expect(p.model).toBeUndefined()
+    expect(p.cognitiveTrajectory).toBeUndefined()
   })
 
   it('数组里的非字符串项被丢弃（不整份作废）', () => {
@@ -106,11 +100,6 @@ describe('轨迹约束-profile: 缺省值与容错', () => {
     const p = readTrajectoryConstraintAt(dir, root)!
     expect(p.tools).toEqual(['read', 'grep'])
     expect(p.msms).toEqual(['ok'])
-  })
-
-  it('model 空白 ⇒ undefined（⇒ 不动会话当前模型，不回退任何缺省）', () => {
-    const { dir } = mkTraj('nomodel', { model: '   ' })
-    expect(readTrajectoryConstraintAt(dir, root)!.model).toBeUndefined()
   })
 
   it('🔴 writes：缺省 ⇒ undefined（不收窄）、显式 [] ⇒ 保留空数组（判据是字段在不在）', () => {
@@ -169,8 +158,8 @@ describe('轨迹约束-profile: 缺省值与容错', () => {
     expect(await readTrajectoryConstraintAtAsync(plain.dir, root)).toBeNull()
 
     const filled = mkTraj('async-filled', {
-      model: 'p/m', tools: ['read'], msms: [], commands: ['ls'], writes: ['docs/'],
-      cognitiveTrajectory: { keeper: false }, resident: { serves: '演示' },
+      tools: ['read'], msms: [], commands: ['ls'], writes: ['docs/'],
+      resident: { serves: '演示' },
       prompt: { injection: 'replace', replaces: ['eap'] }, systemPrompt: '内嵌',
       systemPromptFile: 'docs/old.md',
     })
@@ -185,7 +174,7 @@ describe('轨迹约束-profile: 缺省值与容错', () => {
     )
 
     const legacy = mkTraj('async-legacy')
-    writeFileSync(join(legacy.dir, 'skiff.json'), JSON.stringify({ model: 'old/m' }), 'utf-8')
+    writeFileSync(join(legacy.dir, 'skiff.json'), JSON.stringify({ tools: ['read'] }), 'utf-8')
     expect(await readTrajectoryConstraintAtAsync(legacy.dir, root)).toEqual(
       readTrajectoryConstraintAt(legacy.dir, root),
     )

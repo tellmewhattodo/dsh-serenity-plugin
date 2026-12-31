@@ -91,7 +91,6 @@ async function defaultDeliver(
     path: '',
     tools: [],
     msms: [],
-    cognitiveTrajectory: { session: true, keeper: true, rebuild: true },
   }
   try {
     const existing = getTrajectoryAgent(input.sessionId)

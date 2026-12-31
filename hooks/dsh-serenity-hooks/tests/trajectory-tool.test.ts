@@ -233,7 +233,8 @@ describe('trajectory：能力面（v1.158.0 起是 serenity_bash 的原生命令
     //    ACC 的自动兜底（scheduler 60s tick）已足够可靠，工具上再挂一份能起 agent 的入口
     //    = 第二真相源，且它把一件已自动化的事重新变成人的义务。
     //    ⚠️ **能力没删**（scheduler 仍在用 `scanInterruptedSessions`/`createResumeOne`），只删入口。
-    expect(COGNITIVE_TRAJECTORY_ACTIONS).toHaveLength(11)
+    // 11 → 14（2026-12-31 新增 `sweep` / `validate` / `migrate`：遗留物扫除与 trajectory.yaml 声明迁移）
+    expect(COGNITIVE_TRAJECTORY_ACTIONS).toHaveLength(14)
     expect(COGNITIVE_TRAJECTORY_ACTIONS).toContain('archive')
     expect(COGNITIVE_TRAJECTORY_ACTIONS).toContain('uid')
     expect(COGNITIVE_TRAJECTORY_ACTIONS).toContain('resident')

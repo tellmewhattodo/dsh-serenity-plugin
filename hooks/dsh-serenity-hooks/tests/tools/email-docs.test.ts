@@ -7,6 +7,8 @@ import { EMAIL_BRIDGE_ACTIONS } from '../../src/email/bridge.js'
 describe('tools/email-docs 手册', () => {
   it('覆盖七个动作、配置形状、新建轨迹配方与回复标记', () => {
     for (const action of EMAIL_BRIDGE_ACTIONS) expect(EMAIL_BRIDGE_GUIDE).toContain(action)
+    expect(EMAIL_BRIDGE_GUIDE).toContain('trajectory.yaml')
+    expect(EMAIL_BRIDGE_GUIDE).toContain('email.account')
     expect(EMAIL_BRIDGE_GUIDE).toContain('email-account')
     expect(EMAIL_BRIDGE_GUIDE).toContain('email.routes')
     expect(EMAIL_BRIDGE_GUIDE).toContain('向前兼容')

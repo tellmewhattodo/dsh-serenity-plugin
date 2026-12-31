@@ -272,7 +272,8 @@ describe('config docs：两层说明菜单（P3）', () => {
     expect(res.docs).toContain('config docs trajectory-constraint')
     expect(res.docs).not.toContain('Two whitelists, both default-deny')
     // ④ 三个载体都点名（想改哪件事 → 写哪个文件）
-    for (const f of ['SESSION.md', 'PROMPT.md', 'trajectory.json']) expect(res.docs).toContain(f)
+    for (const f of ['SESSION.md', 'PROMPT.md', 'trajectory.yaml']) expect(res.docs).toContain(f)
+    expect(res.docs).toContain('trajectory.json')
     // ⑤ 写完怎么验（判据比描述重要）
     expect(res.docs).toContain('config validate')
   })

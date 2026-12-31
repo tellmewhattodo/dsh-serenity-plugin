@@ -78,7 +78,7 @@ export const RELAY_CAPABILITY: SerenityCapability = {
       'ACC data relay: a generic bidirectional binary channel bound to cognitive trajectories (/relay/v1/* HTTP items + '
       + 'same-port WebSocket /relay/v1/stream). Peer credentials are keys stored in localstore '
       + '(RELAY_KEY_<PEER_ID>); requests use `Authorization: Bearer <key>`. Binding is declared by the trajectory in '
-      + 'trajectory.json `relay.peers`. The trajectory\'s own sidecar.ts is the data processor '
+       + 'trajectory.yaml `relay.peers` (legacy trajectory.json mirror still read). The trajectory\'s own sidecar.ts is the data processor '
       + '(`channel.onRelay` / `channel.relaySend` / `channel.onStream`); ACC never processes data on its behalf — '
       + 'with no sidecar or no subscription, inbound items stay quietly in the trajectory inbox. '
       + '`relay status|peers|inbox|guide` are read-only; `relay send` writes to the outbox of the calling trajectory; '

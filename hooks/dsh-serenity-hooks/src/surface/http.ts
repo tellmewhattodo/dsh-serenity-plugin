@@ -24,6 +24,8 @@ import { registerSubscriptionsRoute } from './routes/subscriptions.js'
 import { registerWeixinRoute, registerWeixinLoginRoute } from './routes/weixin.js'
 import { registerEmailRoute } from './routes/email.js'
 import { registerSessionCleanupRoute } from './routes/session-cleanup.js'
+import { registerMeetingRoute } from './routes/meeting.js'
+import { createMeetingManager } from '../meeting/manager.js'
 
 export { FILE_UPLOAD_DIR, saveFileToTmp, sanitizeFileName } from './routes/file-upload.js'
 export {
@@ -67,4 +69,5 @@ export function registerStatusApi(ctx: Context, opts: StatusApiRegistration = {}
   registerEmailRoute(webServer)
   registerWeixinLoginRoute(webServer, ctx)
   registerSessionCleanupRoute(webServer, ctx)
+  registerMeetingRoute(webServer, ctx, createMeetingManager(ctx))
 }

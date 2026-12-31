@@ -52,6 +52,7 @@ import type {
   EmailSettings,
   EmailSubscriptionSettings,
 } from '../email/types.js'
+import type { MeetingSettings } from '../meeting/types.js'
 // C4 块 B：端口默认值只从集中端口表取（不再散写）
 
 /**
@@ -78,6 +79,8 @@ interface SimpleConfigFragment {
   email?: EmailConfigFragment | Volatile<EmailConfigFragment>
   /** 按 CCC 的生命周期配置（机器级结构化表；CCC 名 = `.serenity` 首行；面板层 volatile 包装） */
   cccLifecycle?: Record<string, CccLifecycleConfigFragment> | Volatile<Record<string, CccLifecycleConfigFragment>>
+  /** 会议记录（机器级结构化表；面板层 volatile 包装） */
+  meeting?: MeetingConfigFragment | Volatile<MeetingConfigFragment>
   // ── 面板层（扁平键；无默认值 ⇒ "未设置"可观测；**0.1.7 起运行期是 `Volatile<T>` 包装**）──
   gatewayEnabled?: PanelBoolean
   // 🔴 v1.49.0：`rebuildEnabled` 面板键已砍掉（超限重建恒开、无总闸；owner 2026-09-26 裁决）
@@ -120,6 +123,59 @@ interface SerenitySimpleSettings {
   email: EmailSettings
   /** 按 CCC 的生命周期配置（已归一；缺键名 ⇒ 无覆盖 = 回落全局） */
   cccLifecycle: Record<string, CccLifecycleSettings>
+  /** 会议记录配置（已归一，含默认值） */
+  meeting: MeetingSettings
+}
+
+/** 会议记录 config 片段（Config 里的可选字段；归一在 meetingSettingsFromConfig） */
+export interface MeetingConfigFragment {
+  engine?: string
+  language?: string
+  chunkSeconds?: number
+  injectMinutes?: number
+  keepAudio?: boolean
+  localGpuEnginePath?: string
+  localGpuModelPath?: string
+}
+
+export const MEETING_ENGINE_CHOICES = ['auto', 'os-native', 'local-gpu', 'sensevoice-local', 'deepseek-asr'] as const
+
+export function defaultMeetingSettings(): MeetingSettings {
+  return {
+    engine: 'auto',
+    language: 'zh',
+    chunkSeconds: 60,
+    injectMinutes: 5,
+    keepAudio: false,
+    localGpuEnginePath: '',
+    localGpuModelPath: '',
+  }
+}
+
+export function meetingSettingsFromConfig(fragment: MeetingConfigFragment | undefined): MeetingSettings {
+  const d = defaultMeetingSettings()
+  if (fragment === undefined || fragment === null || typeof fragment !== 'object') return d
+  const engine = typeof fragment.engine === 'string' && MEETING_ENGINE_CHOICES.includes(fragment.engine as never)
+    ? fragment.engine
+    : d.engine
+  const language = typeof fragment.language === 'string' && fragment.language.trim() !== ''
+    ? fragment.language.trim()
+    : d.language
+  const chunkSeconds = typeof fragment.chunkSeconds === 'number' && Number.isFinite(fragment.chunkSeconds)
+    ? Math.min(110, Math.max(30, Math.round(fragment.chunkSeconds)))
+    : d.chunkSeconds
+  const injectMinutes = typeof fragment.injectMinutes === 'number' && Number.isFinite(fragment.injectMinutes)
+    ? Math.min(60, Math.max(1, Math.round(fragment.injectMinutes)))
+    : d.injectMinutes
+  return {
+    engine,
+    language,
+    chunkSeconds,
+    injectMinutes,
+    keepAudio: fragment.keepAudio === true,
+    localGpuEnginePath: typeof fragment.localGpuEnginePath === 'string' ? fragment.localGpuEnginePath.trim() : '',
+    localGpuModelPath: typeof fragment.localGpuModelPath === 'string' ? fragment.localGpuModelPath.trim() : '',
+  }
 }
 
 /** 进程级默认（无 Config 可读时的兜底；与 Config 各字段的缺省一致） */
@@ -131,6 +187,7 @@ export function defaultSimpleSettings(): SerenitySimpleSettings {
     humanChannel: defaultHumanChannelSettings(),
     email: defaultEmailSettings(),
     cccLifecycle: {},
+    meeting: defaultMeetingSettings(),
   }
 }
 
@@ -469,6 +526,7 @@ export function simpleSettingsFromConfig(config: SimpleConfigFragment): Serenity
     cccLifecycle: cccLifecycleSettingsFromConfig(
       unwrapVolatile<Record<string, CccLifecycleConfigFragment>>(config.cccLifecycle),
     ),
+    meeting: meetingSettingsFromConfig(unwrapVolatile<MeetingConfigFragment>(config.meeting)),
   }
 }
 

@@ -22,7 +22,7 @@ Sidecar = ACC 挂在一条轨迹旁的一件机械外挂：一个由 ACC 托管�
   · 位置：<CCC 根>/AGENT_SESSIONS/<轨迹目录>/sidecar.ts
   · 文件在 = 启用；删掉 = 停（无注册表、无 enabled 字段）。
   · 文件内容变化（mtime / 哈希）= 重启该轨迹的常驻子进程。
-  · 门禁：机器绑定沿用 CRO 的 resolveCroHostBinding（trajectory.json 的 cro.host，回落 cro-host-binding 文件）；没绑 = 不跑。不沿用 croEnabled。
+  · 门禁：机器绑定沿用 CRO 的 resolveCroHostBinding（trajectory.yaml 的 cro.host，旧 trajectory.json 仍读，再回落 cro-host-binding 文件）；没绑 = 不跑。不沿用 croEnabled。
   · 启动/对账：ACC apply 后扫一次；每次唤醒调度 tick 对账（新增 ⇒ spawn，文件没了 ⇒ kill，变了 ⇒ 重启）。
 
 ## 2 写程序（CCC 侧）

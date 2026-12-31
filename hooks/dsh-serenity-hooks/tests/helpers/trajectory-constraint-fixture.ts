@@ -51,7 +51,7 @@ export function make轨迹约束Session(
   return dirName
 }
 
-/** 常用约束面形状（工具/ MSM 白名单 + 纪律） */
+/** 常用约束面形状（工具/ MSM 白名单 + 写路径/命令） */
 export function 轨迹约束Json(opts: {
   tools?: string[]
   msms?: string[]
@@ -59,20 +59,16 @@ export function 轨迹约束Json(opts: {
   writes?: string[]
   /** 命令级白名单（v1.154.0，owner Q2）：三态同 writes */
   commands?: string[]
-  model?: string
   systemPrompt?: string
   systemPromptFile?: string
-  cognitiveTrajectory?: { session?: boolean; keeper?: boolean; rebuild?: boolean }
 }): Record<string, unknown> {
   return {
-    ...(opts.model !== undefined ? { model: opts.model } : {}),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.msms !== undefined ? { msms: opts.msms } : {}),
     ...(opts.writes !== undefined ? { writes: opts.writes } : {}),
     ...(opts.commands !== undefined ? { commands: opts.commands } : {}),
     ...(opts.systemPrompt !== undefined ? { systemPrompt: opts.systemPrompt } : {}),
     ...(opts.systemPromptFile !== undefined ? { systemPromptFile: opts.systemPromptFile } : {}),
-    ...(opts.cognitiveTrajectory !== undefined ? { cognitiveTrajectory: opts.cognitiveTrajectory } : {}),
   }
 }
 

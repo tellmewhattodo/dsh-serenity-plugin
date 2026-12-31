@@ -134,8 +134,10 @@ describe('im-docs：IM 桥手册（手册描述的必须是已建成的东西，
     expect(IM_BRIDGE_GUIDE.match(/^## /gm)?.length ?? 0).toBeGreaterThanOrEqual(5)
   })
 
-  it('🔴 ⑧ 主形态 = 轨迹目录 im-account 绑定文件（旧 im.routes 向前兼容），且不再教「未配渠道就不可见」', () => {
+  it('🔴 ⑧ 主形态 = trajectory.yaml 的 im.account（旧 im-account 文件与 im.routes 向前兼容），且不再教「未配渠道就不可见」', () => {
     const g = IM_BRIDGE_GUIDE
+    expect(g).toContain('trajectory.yaml')
+    expect(g).toContain('im.account')
     expect(g).toContain('im-account')
     expect(g).toContain('向前兼容')
     expect(g).toContain('COMMAND_DENIED')

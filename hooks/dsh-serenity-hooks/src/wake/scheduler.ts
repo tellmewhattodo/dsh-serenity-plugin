@@ -48,6 +48,7 @@ import { runCroPhase } from './cro-phase.js'
 import { runSidecarPhase } from './sidecar-phase.js'
 import { runInterruptedSafetyNet } from './interrupted-net.js'
 import { runQuietRebuildPhase } from './quiet-rebuild.js'
+import { runLegacySweepPhase } from './legacy-phase.js'
 import type { WakeDeliveryResult } from './types.js'
 
 /**
@@ -377,6 +378,8 @@ async function runWakeTick(ctx: unknown): Promise<string[]> {
     }
     // 续 769 存量修复：未挂工作区的轨迹载体补挂（幂等，每 tick 顺手扫；无命中时零写）
     for (const line of await repairCarrierWorkspaceAttach(ctx, root)) log.push(line)
+    // 遗留物扫除（方案稿 §3）：幂等、无命中时零写盘零日志；放在注册表读坏分支之前，坏 JSON 也照跑
+    runLegacySweepPhase(root, log)
     const { registry, error } = loadWakeRegistry(root)
     if (error) {
       log.push(`✗ ${root}: ${error}`)

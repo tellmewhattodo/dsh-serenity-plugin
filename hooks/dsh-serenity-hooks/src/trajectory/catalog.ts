@@ -34,7 +34,6 @@ export interface TrajectoryCatalogEntry {
   cro: boolean
   hasPrompt: boolean
   resident: boolean
-  model?: string
   /** 轨迹级置顶（`.trajectory-pins.json`；与宿主的 session pin 是两套） */
   pinned: boolean
 }
@@ -42,7 +41,6 @@ export interface TrajectoryCatalogEntry {
 interface TrajectoryCatalogFacts {
   name: string
   resident: boolean
-  model?: string
   cro: boolean
   hasPrompt: boolean
 }
@@ -89,7 +87,6 @@ function buildCatalogEntry(
     hasPrompt: facts.hasPrompt,
     resident: facts.resident,
     pinned: pins.has(t.dirName),
-    ...(facts.model !== undefined ? { model: facts.model } : {}),
     ...(wakeOk ? { nextWakeAt, pendingWakes: at?.length ?? 0 } : {}),
   }
 }
@@ -118,20 +115,17 @@ export function describeActiveTrajectories(root: string, ctx: Context): Trajecto
   const { wakesByDir, wakeOk } = collectWakesByDir(root)
   return listActiveTrajectories(root, alive).map((t) => {
     let resident = false
-    let model: string | undefined
     try {
       const prof = readTrajectoryConstraintAt(join(root, 'AGENT_SESSIONS', t.dirName), root)
       resident = prof?.resident?.serves !== undefined
-      if (prof?.model !== undefined) model = prof.model
     } catch {
-      /* 约束文件读不到 ⇒ 两项按"没有"报 */
+      /* 约束文件读不到 ⇒ 该项按"没有"报 */
     }
     return buildCatalogEntry(t, {
       name: t.name,
       cro: isCroEnabled(root, t.dirName),
       hasPrompt: hasTrajectoryPrompt(root, t.dirName),
       resident,
-      ...(model !== undefined ? { model } : {}),
     }, pins, wakesByDir, wakeOk)
   })
 }
@@ -147,20 +141,17 @@ export async function describeActiveTrajectoriesAsync(
   const out: TrajectoryCatalogEntry[] = []
   for (const t of summaries) {
     let resident = false
-    let model: string | undefined
     try {
       const prof = await readTrajectoryConstraintAtAsync(join(root, 'AGENT_SESSIONS', t.dirName), root)
       resident = prof?.resident?.serves !== undefined
-      if (prof?.model !== undefined) model = prof.model
     } catch {
-      /* 约束文件读不到 ⇒ 两项按"没有"报 */
+      /* 约束文件读不到 ⇒ 该项按"没有"报 */
     }
     out.push(buildCatalogEntry(t, {
       name: t.name,
       cro: await isCroEnabledAsync(root, t.dirName),
       hasPrompt: await hasTrajectoryPromptAsync(root, t.dirName),
       resident,
-      ...(model !== undefined ? { model } : {}),
     }, pins, wakesByDir, wakeOk))
   }
   return out

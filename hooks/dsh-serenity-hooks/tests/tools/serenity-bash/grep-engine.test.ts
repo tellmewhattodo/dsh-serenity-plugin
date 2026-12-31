@@ -255,6 +255,52 @@ describe('grep 回退路径', () => {
     expect(countArgv).not.toContain('-m')
   })
 
+  it('rg 调用固定带 --threads 4（CPU 并发预算 4）', async () => {
+    const fake = join(root, 'fake-rg-threads.sh')
+    const argvFile = join(root, 'argv-threads.txt')
+    writeFileSync(fake, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argvFile}'\nexit 1\n`, { mode: 0o755 })
+    await runGrep({ pattern: 'alpha', path: 'docs' }, env(), { rgPath: fake })
+    const argv = readFileSync(argvFile, 'utf8').split('\n')
+    expect(argv).toContain('--threads')
+    expect(argv[argv.indexOf('--threads') + 1]).toBe('4')
+  })
+
+  it('并发两个 runGrep 各自给出正确结果（1 槽 FIFO 串行不互相损坏）', async () => {
+    const [a, b] = await Promise.all([
+      runGrep({ pattern: 'alpha', path: 'docs' }, env(), { rgPath: rgPath! }),
+      runGrep({ pattern: 'alpha', path: 'docs', count: true }, env(), { rgPath: rgPath! }),
+    ])
+    expect(a.__exit).toBe(0)
+    expect(b.__exit).toBe(0)
+    expect(a.text).toContain('docs/a.ts:1: const alpha = 1')
+    expect(b.text).toContain('docs/')
+  })
+
+  it('8 个 runGrep 并发调用经 1 槽 FIFO 串行（rg 进程不重叠）', async () => {
+    const logFile = join(root, 'concurrency.log')
+    const scripts = Array.from({ length: 8 }, (_, i) => {
+      const script = join(root, `fake-rg-slot-${i}.sh`)
+      writeFileSync(
+        script,
+        `#!/bin/sh\necho "start-${i}" >> '${logFile}'\nsleep 0.03\necho "end-${i}" >> '${logFile}'\nexit 1\n`,
+        { mode: 0o755 },
+      )
+      return script
+    })
+    const results = await Promise.all(scripts.map((script) =>
+      runGrep({ pattern: 'alpha', path: 'docs' }, env(), { rgPath: script })))
+    for (const r of results) expect(r.__exit).toBe(1)
+    const lines = readFileSync(logFile, 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(16)
+    for (let k = 0; k < 8; k += 1) {
+      const start = lines[2 * k]!
+      const end = lines[2 * k + 1]!
+      const id = start.replace('start-', '')
+      expect(end).toBe(`end-${id}`)
+    }
+    expect(new Set(lines.filter((l) => l.startsWith('start-'))).size).toBe(8)
+  })
+
   it('取消信号会杀掉 rg 子进程并抛 aborted', async () => {
     const pidFile = join(root, 'rg.pid')
     const fake = join(root, 'fake-rg-sleep.sh')

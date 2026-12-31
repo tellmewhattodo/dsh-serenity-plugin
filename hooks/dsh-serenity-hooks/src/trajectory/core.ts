@@ -53,12 +53,17 @@ import {
 import { join, basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { pathInside } from '../kernel/ccc.js'
 import { localDate, localDateTimeMinutes } from '../kernel/time.js'
-import { readTrajectoryFile } from './policy/files.js'
+import {
+  readDeclaration,
+  readDeclarationAsync,
+  stripRetiredDeclarationKeys,
+  writeDeclaration,
+} from './declaration.js'
 // 🔴 从 `bind-file.js` 取，⛔ 不从 `bound.js` 取 —— 后者 import 了本文件（`./core.js`），
 //    反向 import 会成环。`bind-file.ts` 是**零依赖层**（只用 node:fs / node:path），
 //    正是为了"谁 import 它都不会成环"而设计的。
 import { readBindDeclaration } from './bind-file.js'
-import { readBindDeclarationAsync, readTrajectoryFileAsync } from './read-async.js'
+import { readBindDeclarationAsync } from './read-async.js'
 
 /**
  * `cognitive_trajectory` 工具的动作集合（v1.33，S142 §32 用户裁决后的收敛结果）。
@@ -115,10 +120,11 @@ import { readBindDeclarationAsync, readTrajectoryFileAsync } from './read-async.
  *   加回本数组 ＋ 加回 `tools/cognitive-trajectory.ts` 的 `switch`（那两个 case 的正文当时整段删除，
  *   重建时照 `trajectory/interrupted.ts` 的现有导出写即可——它从没动过）。
  */
-type CognitiveTrajectoryAction = 'list' | 'show' | 'create' | 'use' | 'rebuild' | 'archive' | 'uid' | 'send-now' | 'send-later' | 'cro-guide' | 'resident'
+type CognitiveTrajectoryAction = 'list' | 'show' | 'create' | 'use' | 'rebuild' | 'archive' | 'uid' | 'send-now' | 'send-later' | 'cro-guide' | 'resident' | 'sweep' | 'validate' | 'migrate'
 
 export const COGNITIVE_TRAJECTORY_ACTIONS: readonly CognitiveTrajectoryAction[] = [
   'list', 'show', 'create', 'use', 'rebuild', 'archive', 'uid', 'send-now', 'send-later', 'cro-guide', 'resident',
+  'sweep', 'validate', 'migrate',
 ]
 
 /**
@@ -467,8 +473,8 @@ export function isValidUid(uid: string): boolean {
 export function readTrajectoryUid(sessionPath: string): string | null {
   // ① 声明文件（新形态）：`trajectory.json` 族的 `uid` 字段
   try {
-    const decl = readTrajectoryFile(sessionPath)
-    const fromJson = decl?.data?.['uid']
+    const decl = readDeclaration(sessionPath)
+    const fromJson = decl.data?.['uid']
     if (typeof fromJson === 'string') {
       const trimmed = fromJson.trim()
       if (isValidUid(trimmed)) return trimmed
@@ -487,8 +493,8 @@ export function readTrajectoryUid(sessionPath: string): string | null {
 
 export async function readTrajectoryUidAsync(sessionPath: string): Promise<string | null> {
   try {
-    const decl = await readTrajectoryFileAsync(sessionPath)
-    const fromJson = decl?.data?.['uid']
+    const decl = await readDeclarationAsync(sessionPath)
+    const fromJson = decl.data?.['uid']
     if (typeof fromJson === 'string') {
       const trimmed = fromJson.trim()
       if (isValidUid(trimmed)) return trimmed
@@ -1256,6 +1262,18 @@ export const TRAJECTORY_NAME_FILENAME = 'name.md'
  * 一律返回 `null`（调用方回退旧的目录名派生规则），**不抛**。
  */
 export function readTrajectoryName(root: string, dirName: string): string | null {
+  // yaml 声明的 `name` 优先（2026-12-31 起 yaml 吸收 name.md）
+  try {
+    const declared = readDeclaration(join(sessionsRoot(root), dirName)).data?.name
+    if (typeof declared === 'string' && declared.trim() !== '') return declared.trim()
+  } catch {
+    /* 声明读不懂 ⇒ 回落 name.md */
+  }
+  return readTrajectoryNameFile(root, dirName)
+}
+
+/** 只读旧的 `name.md`（不读 yaml；供迁移/漂移校验用） */
+export function readTrajectoryNameFile(root: string, dirName: string): string | null {
   try {
     return parseTrajectoryNameText(readFileSync(join(sessionsRoot(root), dirName, TRAJECTORY_NAME_FILENAME), 'utf-8'))
   } catch {
@@ -1274,6 +1292,12 @@ function parseTrajectoryNameText(raw: string): string | null {
 }
 
 export async function readTrajectoryNameAsync(root: string, dirName: string): Promise<string | null> {
+  try {
+    const declared = (await readDeclarationAsync(join(sessionsRoot(root), dirName))).data?.name
+    if (typeof declared === 'string' && declared.trim() !== '') return declared.trim()
+  } catch {
+    /* 声明读不懂 ⇒ 回落 name.md */
+  }
   try {
     const raw = await readFileAsync(join(sessionsRoot(root), dirName, TRAJECTORY_NAME_FILENAME), 'utf-8')
     return parseTrajectoryNameText(raw)
@@ -1375,6 +1399,15 @@ export function writeTrajectoryName(root: string, dirName: string, name: string)
   const normalized = normalizeTrajectoryName(name)
   const dir = activeTrajectoryDirPath(root, dirName)
   if (dir === null) throw new Error(`Trajectory not found: "${dirName}"`)
+  // 有声明文件（且读得懂）⇒ 写 yaml 正本＋name.md 镜像；否则只写 name.md
+  // （不替普通轨迹新建声明文件 —— 「有声明文件 = 轨迹约束」这条判据不能被动扩面）
+  const decl = readDeclaration(dir)
+  if (decl.file !== null && decl.data !== null) {
+    const next = stripRetiredDeclarationKeys(decl.data)
+    next.name = normalized
+    writeDeclaration(dir, next, { root })
+    return normalized
+  }
   const file = join(dir, TRAJECTORY_NAME_FILENAME)
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`
   writeFileSync(tmp, `${normalized}\n`, 'utf-8')

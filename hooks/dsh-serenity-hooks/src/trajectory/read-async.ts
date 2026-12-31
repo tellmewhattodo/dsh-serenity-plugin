@@ -12,7 +12,7 @@ import {
   BIND_FILENAME_FAMILY,
   type BindDeclaration,
 } from './bind-file.js'
-import { TRAJECTORY_FILENAME_FAMILY } from './policy/files.js'
+import { findDeclarationFileAsync, readDeclarationAsync } from './declaration.js'
 
 function asDeclaration(value: unknown): BindDeclaration | null {
   const d = value as Partial<BindDeclaration> | null | undefined
@@ -43,32 +43,15 @@ export async function readBindDeclarationAsync(trajectoryDir: string): Promise<B
 
 /** {@link findTrajectoryFile} 的异步版：族内第一个存在的声明文件。 */
 export async function findTrajectoryFileAsync(trajectoryDir: string): Promise<string | null> {
-  for (const name of TRAJECTORY_FILENAME_FAMILY) {
-    const p = join(trajectoryDir, name)
-    try {
-      await access(p)
-      return p
-    } catch {
-      /* 单条查不到 ⇒ 试下一个（不抛） */
-    }
-  }
-  return null
+  const found = await findDeclarationFileAsync(trajectoryDir)
+  return found?.file ?? null
 }
 
 /** {@link readTrajectoryFile} 的异步版（返回值形状与错误文案与同步版一致）。 */
 export async function readTrajectoryFileAsync(
   trajectoryDir: string,
 ): Promise<{ file: string; data: Record<string, unknown> | null; error: string | null } | null> {
-  const file = await findTrajectoryFileAsync(trajectoryDir)
-  if (file === null) return null
-  let raw: unknown
-  try {
-    raw = JSON.parse(await readFile(file, 'utf-8'))
-  } catch (err) {
-    return { file, data: null, error: `JSON 解析失败（${String((err as Error)?.message ?? err)}）` }
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { file, data: null, error: '顶层不是对象' }
-  }
-  return { file, data: raw as Record<string, unknown>, error: null }
+  const decl = await readDeclarationAsync(trajectoryDir)
+  if (decl.file === null) return null
+  return { file: decl.file, data: decl.data, error: decl.parseError }
 }

@@ -11,6 +11,15 @@
 
 ---
 
+## v1.166.12 — 2026-12-31（**会议记录：轨迹展开区一键录音＋分片转写＋定时注入；ACC grep CPU 预算 4；轨迹声明 `trajectory.yaml`＋遗留物自动清理＋`model`/`cognitiveTrajectory` 退役**）
+
+- **会议记录**（新 `src/meeting/`＋`src/surface/routes/meeting.ts`＋`src/client/meeting/`）：轨迹展开区「开始会议记录」按钮用浏览器麦克风采集 16 kHz mono PCM，按 60 s 切分 16-bit WAV（低能量点优先切），IndexedDB 暂存＋按 seq 幂等重传（退避 2/5/15/30 s）；服务端状态机＋队列（并发 ≤3）＋ASR 引擎层——复用宿主 `speechToText` 的 `sensevoice-local` / `deepseek-asr`，自动链 `os-native → local-gpu → sensevoice-local → deepseek-asr`（P1 前两档报不可用；auto 失败重试 2 次后换下一家，手动不换家）；静音片跳过 ASR；每 5 分钟把新增转写注入该轨迹（`sendToCognitiveTrajectory`）并要求写 `MEETINGS/<id>/notes.md`，`transcript.md` 为 ACC 追加原文；停止/心跳超时（60 s）收尾注入；注入失败记台账、内容累积到下一窗口；插件重载按 `meeting.json` 恢复；`/serenity/meeting/*` 六个路由（start/active/probe/chunk/heartbeat/stop，均需 `x-serenity-ui`）；插件 Config 新增 volatile `meeting` 段（engine/language/chunkSeconds/injectMinutes/keepAudio/localGpu*），设置页新增「会议记录」组与 probe 读数；`host/contract.ts` 登记 `speechToText`（lazy，members snapshot/resolve/transcribe）。
+- **ACC grep CPU 预算 4**：`grep-rg.ts` `baseArgs()` 加 `--threads 4`；新 `grep-slot.ts` 跨调用 1 槽 FIFO 信号量（排队取消抛 `grep: aborted`，60 s 超时预算拿槽后起算），`grep-command.ts` `runGrep` 用 `withGrepSlot` 包整段。
+- **轨迹声明 `trajectory.yaml`**：声明层（三键 `cognitiveTrajectory` / `model` 退役）＋ `declaration-ops` ＋ `trajectory validate` / `migrate` / `sweep`；`src/trajectory/legacy.ts` 遗留物自动清理（wake tick 自动删 `REBUILD-TODO.md` 入台账）。
+- **验收**：全量 367 files / 5236 tests 绿；新 `tests/meeting/*` 3 文件 16 例；变异检验 5 靶（幂等分片、注入失败累积、110 s 上限、心跳超时、手动不换家）均红并还原；本机 dev 装机真机验证 probe（选 `deepseek-asr`）、start → 合成 WAV chunk → DeepSeek 转写 → stop → 结束注入进本周 SESSION；gate 全绿（见发布记录）。
+
+---
+
 ## v1.166.11 — 2026-12-30（**ACC 重构（理解·减法·重组·文档重生）：五块巨石拆分＋反向依赖解环＋死代码/退役能力删除＋README/CHANGELOG/五卷文档重生；修 DSH 0.4.0-rc.1 下 `send-now`／活化／硬重建载体落「未分组」（工作区目录改读 `environments.mainDirectory`，存量载体一次性补挂）；侧栏轨迹行布局 C（首行右档号章、次行右时间）**）
 
 - **未分组修复（DSH 0.4.0-rc.1 形状漂移）**：`Workspace` 记录不再带 `path` ⇒ 新 `src/host/workspace-path.ts` `workspaceDirectoryOf`（`workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)`）＋5 处接线（`scheduler`／`kernel/ccc-roots`／`surface/http`／`surface/session-worktrees`／`host/contract` 增 `environments` 成员）；新 `repairCarrierWorkspaceAttach`（`wake/scheduler.ts`：每 CCC 根只扫一遍、只对有绑定且判活的载体、幂等、失败下拍再试）把已落「未分组」的存量载体会话补挂回该 CCC 工作区（`runWakeTick` 调用）。
@@ -45,22 +54,13 @@
 
 ---
 
-## v1.166.8 — 2026-12-27（**ACC 数据收发通道 Relay（`relay` 原生命令 ＋ `/relay/v1/*` HTTP item 面 ＋ 同端口 WebSocket `/relay/v1/stream` 流式面 ＋ sidecar 合并 `channel.onRelay`/`relaySend`/`onStream`）；修子会话/无真人会话进程重启后被重插假首轮；`serenity_bash` 新增 `sleep <seconds>`**）
-
-- **Relay**（`src/relay/`，默认关，3083）：HTTP item 面（分片上传／一步提交／event／messages pull-ack／health-info；sha256 原子落盘、幂等、审计 jsonl 无 key）；同端口 WS 全双工流式面（任意二进制瞬态、不落盘；`Authorization: Bearer <key>`）；每 peer 独立 key（`RELAY_KEY_*` 存 localstore，timingSafeEqual，吊销即时）；新 face `relay`；sidecar 合并 `onRelay`/`relaySend`/`onStream`；新原生命令 `relay`。
-- **假首轮持久判据**（`seams/bootstrap.ts hasFakeInitialTurnHistory`）：进程重启后已跑过的子会话/无真人会话不再重插假首轮。
-- **`sleep` 原生命令**（`src/tools/sleep.ts`）：`sleep <seconds>` 0..600 秒，非阻塞、`exec.signal` 中止即退；越界/非数字拒 `INVALID_ARGS` exit 2。
-- **验收**：全量 354 files / 5197 tests 绿；P1 实现 P2 真机验收（AC1–AC15／WS 5b）；gate 10 步全绿；docker 测试台与真机读数见 git 提交。
-
----
-
 ## 二、跨版本索引
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| v1.166.12 | 2026-12-31 | 会议记录（录音/分片转写/定时注入）＋grep CPU 预算 4＋轨迹声明 trajectory.yaml＋遗留物自动清理＋两键退役 |
 | v1.166.11 | 2026-12-30 | ACC 重构（五巨石拆分＋反向边解环＋死代码删除＋文档重生）＋未分组修复（0.4.0 工作区目录＋存量补挂）＋侧栏行布局 C |
 | v1.166.10 | 2026-12-29 | DSH 0.4.0-rc.1 单档适配（searchStream／listedWorkingDirectory／dsh-llm/types／冒号服务键／host-fetch 传递依赖补齐） |
 | v1.166.9 | 2026-12-29 | 飞书 IM 恢复＋侧栏标题行标签条 ScopeTabs＋认知容器徽标＋恢复 send_message＋订阅指南＋浏览器后端可见＋选中态反白＋Desktop 0.16 扩展点＋D-Bus 代理默认关 |
-| v1.166.8 | 2026-12-27 | ACC Relay 数据通道（HTTP item＋WS 流式＋sidecar 合并）＋假首轮持久判据＋sleep 原生命令 |
 
 > 更早版本（< v1.166.8）的条目已随 2026-12-30 重构删除；从 git 历史（`git log`/`git show`）查阅。

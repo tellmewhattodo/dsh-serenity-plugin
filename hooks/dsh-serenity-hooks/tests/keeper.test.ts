@@ -290,23 +290,9 @@ describe('keeper: LOGBOOK COMPACTION（SESSION.md 体积超限重写提醒，v1.
     expect(await fire()).toHaveLength(0)
   })
 
-  it('轨迹约束轨迹（cognitiveTrajectory.session 关）→ 不提醒（纪律子集控权）', async () => {
-    // 🔴 2026-10-19 重做：身份判据 = 绑定的轨迹有没有 `trajectory-constraint.json`（不再是 `serenity.json` 的角色表）。
-    //    纪律缺省也翻成了 **true** ⇒ 要"关"必须显式写 false（旧夹具靠缺省 false 拿到关闭）。
-    const QUIET = '轨迹约束-quiet-1'
-    make轨迹约束Session(dir, QUIET, 'quiet', 轨迹约束Json({ msms: [], cognitiveTrajectory: { session: false } }))
-    // ⚠️ 活跃绑定挂在**同一个** sessionId 上：否则路径解析不到 ⇒ 恒零注入 ⇒ 断言测不到门控
-    bindSession(4096, QUIET)
-    const exec = { name: 'read', agent: { session: { id: QUIET, header: { cwd: dir } } } }
-    const result = (await handler!(exec, {}, async () => ({ kind: 'enter' }))) as { additionalContexts?: unknown[] }
-    expect(result.additionalContexts ?? []).toHaveLength(0)
-    unregisterTrajectorySession(QUIET)
-  })
-
-  it('对照组：同一超限体积、cognitiveTrajectory.session 开 ⇒ 提醒（唯一变量 = 纪律开关）', async () => {
-    // ↑ 没有这条，上面那条就可能是"因为路径解析不到而恒零注入"的假绿（本条给出反证）
+  it('轨迹约束轨迹、SESSION.md 超限 ⇒ 提醒（session 纪律恒参与）', async () => {
     const LOUD = '轨迹约束-loud-1'
-    make轨迹约束Session(dir, LOUD, 'loud', 轨迹约束Json({ msms: [], cognitiveTrajectory: { session: true } }))
+    make轨迹约束Session(dir, LOUD, 'loud', 轨迹约束Json({ msms: [] }))
     bindSession(4096, LOUD)
     const exec = { name: 'read', agent: { session: { id: LOUD, header: { cwd: dir } } } }
     const texts = (await handler!(exec, {}, async () => ({ kind: 'enter' }))) as {
@@ -445,25 +431,9 @@ describe('keeper: 轨迹约束轨迹纪律子集旁路（F4b ⑩）', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('轨迹约束轨迹（keeper 子集显式关）→ 计分不触发提醒（完全独立）', async () => {
-    make轨迹约束Session(dir, '轨迹约束-qa-1', 'qa', 轨迹约束Json({ msms: ['x'], cognitiveTrajectory: { keeper: false } }))
-    const exec = { name: 'read', agent: { session: { id: '轨迹约束-qa-1', header: { cwd: dir } } } }
-    const result = (await handler!(exec, {}, async () => ({ kind: 'enter' }))) as { additionalContexts?: unknown[] }
-    expect(result.additionalContexts ?? []).toHaveLength(0)
-  })
-
-  it('轨迹约束轨迹（keeper 子集开）→ 计分提醒生效（按 trajectory-constraint.json）', async () => {
-    make轨迹约束Session(dir, '轨迹约束-tracked-1', 'tracked', 轨迹约束Json({ msms: ['y'], cognitiveTrajectory: { keeper: true } }))
+  it('轨迹约束轨迹 → 计分提醒生效（keeper 纪律恒参与）', async () => {
+    make轨迹约束Session(dir, '轨迹约束-tracked-1', 'tracked', 轨迹约束Json({ msms: ['y'] }))
     const exec = { name: 'read', agent: { session: { id: '轨迹约束-tracked-1', header: { cwd: dir } } } }
-    const result = (await handler!(exec, {}, async () => ({ kind: 'enter' }))) as { additionalContexts?: unknown[] }
-    expect(result.additionalContexts ?? []).toHaveLength(1)
-  })
-
-  it('🔴 轨迹约束轨迹未声明 cognitiveTrajectory ⇒ 缺省参与 keeper（重做后缺省翻成 true）', async () => {
-    // 回归钉：旧模型里 轨迹约束的纪律缺省全 false（工作台是外挂的）；新模型工作台就是它自己的
-    // SESSION.md ⇒ 缺省全 true。若哪天又翻回 false，这条会红。
-    make轨迹约束Session(dir, '轨迹约束-default-1', 'defaults', 轨迹约束Json({ msms: ['z'] }))
-    const exec = { name: 'read', agent: { session: { id: '轨迹约束-default-1', header: { cwd: dir } } } }
     const result = (await handler!(exec, {}, async () => ({ kind: 'enter' }))) as { additionalContexts?: unknown[] }
     expect(result.additionalContexts ?? []).toHaveLength(1)
   })

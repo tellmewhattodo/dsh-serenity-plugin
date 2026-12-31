@@ -24,7 +24,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AccountsEditor } from './AccountsEditor.js'
 import { PersonaEditor } from './PersonaEditor.js'
 import { ImBridgeEditor } from './ImBridgeEditor.js'
@@ -33,6 +33,7 @@ import { EmailBridgeEditor } from './EmailBridgeEditor.js'
 import { LifecycleEditor } from './LifecycleEditor.js'
 import type { CccLifecycleWire } from './lifecycle-model.js'
 import type { EmailSettings } from '../email/config-types.js'
+import type { ProbeWire } from './meeting/types.js'
 import './SettingsSection.css'
 
 /** 一个 CCC 的生命周期配置（host Config `cccLifecycle` 的一行；与 settings.ts 同形） */
@@ -50,7 +51,27 @@ export interface SerenitySimpleWire {
   cccLifecycle?: Record<string, CccLifecycleWire>
   /** ACC 全局邮箱桥（机器级结构化表；凭据在账号行；owner 2026-12-21 令：面板直接配置全局账号） */
   email?: Partial<EmailSettings>
+  /** 会议记录（机器级结构化配置；全局生效） */
+  meeting?: Partial<{
+    engine: string
+    language: string
+    chunkSeconds: number
+    injectMinutes: number
+    keepAudio: boolean
+    localGpuEnginePath: string
+    localGpuModelPath: string
+  }>
   // ⚠️ `acpFaceEnabled` / `acpFacePort` **已删除**（owner 2026-10-19 裁整面移除 ACP）。
+}
+
+const MEETING_DEFAULTS = {
+  engine: 'auto',
+  language: 'zh',
+  chunkSeconds: 60,
+  injectMinutes: 5,
+  keepAudio: false,
+  localGpuEnginePath: '',
+  localGpuModelPath: '',
 }
 
 /** 本 section 的注入面（apply 闭包提供表单源与写回调；组件不含任何订阅机制） */
@@ -267,6 +288,13 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         />
       </Group>
 
+      <Group title="会议记录">
+        <MeetingSettingsRows
+          meeting={{ ...MEETING_DEFAULTS, ...(value?.meeting ?? {}) }}
+          onChange={(patch) => set('meeting', { ...MEETING_DEFAULTS, ...(value?.meeting ?? {}), ...patch })}
+        />
+      </Group>
+
       <ul className="ss-rows">
         <li>
           <RowCard
@@ -440,6 +468,154 @@ function SessionCleanupBlock(): React.JSX.Element {
         )}
         {done && <button type="button" className="ss-wakeBtn" onClick={() => { setPreview(null); setDone(null) }}>完成</button>}
       </div>
+    </div>
+  )
+}
+
+type MeetingSettingsForm = typeof MEETING_DEFAULTS
+
+/** 「会议记录」组的行卡（全局设置；写整个 meeting 结构化字段）。 */
+function MeetingSettingsRows(props: {
+  meeting: MeetingSettingsForm
+  onChange: (patch: Partial<MeetingSettingsForm>) => void
+}): React.JSX.Element {
+  const { meeting, onChange } = props
+  return (
+    <>
+      <li>
+        <RowCard
+          title="识别方式"
+          desc="自动 = 系统原生 → 本机 GPU → SenseVoice 本地 → DeepSeek 云端"
+          control={
+            <select
+              className="ss-select"
+              value={meeting.engine}
+              title="会议记录的 ASR 引擎"
+              onChange={(e) => onChange({ engine: e.target.value })}
+            >
+              <option value="auto">自动</option>
+              <option value="os-native">系统原生</option>
+              <option value="local-gpu">本机 GPU</option>
+              <option value="sensevoice-local">SenseVoice 本地</option>
+              <option value="deepseek-asr">DeepSeek 云端</option>
+            </select>
+          }
+        />
+      </li>
+      <li>
+        <RowCard
+          title="语言"
+          desc="传给 ASR 的语言提示"
+          control={
+            <select className="ss-select" value={meeting.language} title="会议记录语言"
+              onChange={(e) => onChange({ language: e.target.value })}>
+              <option value="zh">中文</option>
+              <option value="auto">自动</option>
+            </select>
+          }
+        />
+      </li>
+      <li>
+        <RowCard
+          title="分片时长（秒）"
+          desc="每片录音转写一次（30~110 秒）"
+          control={
+            <input
+              className="ss-portInput"
+              type="number"
+              min={30}
+              max={110}
+              step={1}
+              value={meeting.chunkSeconds}
+              title="分片时长（30~110 秒）"
+              onChange={(e) => onChange({ chunkSeconds: Math.min(110, Math.max(30, Math.round(Number(e.target.value) || 60))) })}
+            />
+          }
+        />
+      </li>
+      <li>
+        <RowCard
+          title="注入间隔（分钟）"
+          desc="每隔多少分钟把已转写内容注入该轨迹（1~60）"
+          control={
+            <input
+              className="ss-portInput"
+              type="number"
+              min={1}
+              max={60}
+              step={1}
+              value={meeting.injectMinutes}
+              title="注入间隔（1~60 分钟）"
+              onChange={(e) => onChange({ injectMinutes: Math.min(60, Math.max(1, Math.round(Number(e.target.value) || 5))) })}
+            />
+          }
+        />
+      </li>
+      <li>
+        <RowCard
+          title="保留音频"
+          desc="关闭：转写成功后删除 _tmp 分片（只留文字）"
+          control={<Toggle checked={meeting.keepAudio} onChange={(on) => onChange({ keepAudio: on })} />}
+        />
+      </li>
+      <li>
+        <RowCard
+          title="本机 GPU 引擎/模型路径"
+          desc="P2 启用后使用；当前留空即可"
+          control={
+            <input
+              className="ss-portInput"
+              type="text"
+              value={meeting.localGpuEnginePath}
+              placeholder="引擎路径"
+              title="本机 GPU 引擎路径"
+              onChange={(e) => onChange({ localGpuEnginePath: e.target.value })}
+            />
+          }
+        />
+      </li>
+      <li>
+        <MeetingProbeBlock />
+      </li>
+    </>
+  )
+}
+
+/** 「会议记录」组的引擎探测读数（GET /serenity/meeting/probe）。 */
+function MeetingProbeBlock(): React.JSX.Element {
+  const [probe, setProbe] = useState<ProbeWire | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await fetch('/serenity/meeting/probe', {
+        headers: { accept: 'application/json', 'x-serenity-ui': '1' },
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      setProbe((await res.json()) as ProbeWire)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+  useEffect(() => { void load() }, [load])
+  return (
+    <div className="ss-detailStack">
+      <div className="ss-switchRow">
+        <button type="button" className="ss-wakeBtn" disabled={busy} onClick={() => void load()}>
+          {busy ? '探测中…' : '刷新 ASR 引擎可用性'}
+        </button>
+      </div>
+      {error !== null && <p className="ss-error">{error}</p>}
+      {probe !== null && (
+        <div className="ss-detailIntro">
+          {probe.engines.map((e) => `${e.id}：${e.available ? '可用' : '不可用'} — ${e.reason}`).join('\n')}
+          {'\n'}当前自动链会选：{probe.chosen ?? '无可用引擎'}
+        </div>
+      )}
     </div>
   )
 }

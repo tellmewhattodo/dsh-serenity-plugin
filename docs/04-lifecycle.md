@@ -28,16 +28,48 @@
 |---|---|---|
 | `SESSION.md` | 轨迹自己的模型 | 持久身体；跨 rebuild/reconstruct 不动（`trajectory/rebuild.ts:6-10`） |
 | `LOG/LOG.md` + 冻结代 `LOG-<stamp>.md` | `rotateCarrierLog`（rebuild 执行时） | 交接便签住在 `LOG.md` 的 `## Handover note` 节；轮转**回读校验**，目标已存在则改名避让，绝不覆盖（`trajectory/carrier-log.ts:40-50`） |
-| `PROMPT.md` | 人 / 轨迹 | 轨迹提示词正文；注入模式由 `trajectory.json` 的 `prompt` 段决定（见 §8.2） |
-| `trajectory.json`（读族：`trajectory.json` → `trajectory-constraint.json` → `skiff.json`） | `trajectory-constraint-admin` MSM / 人 | 声明面：约束、`model`、`resident`、`cro.host`、`prompt`。**写只写新名**，读认族（`trajectory/policy/files.ts:54-66`） |
+| `PROMPT.md` | 人 / 轨迹 | 轨迹提示词正文；注入模式由 `trajectory.yaml` 的 `prompt` 段决定（见 §8.2） |
+| `trajectory.yaml`（正本）；旧镜像族 `trajectory.json` → `trajectory-constraint.json` → `skiff.json` 仍读 | `writeDeclaration` / 人 | 声明面：约束、`name`、`resident`、`prompt`、`cro.host`、`relay.peers`、`im.account`、`email.account`。**写 yaml 正本**并同步旧镜像；退役键 `model` / `cognitiveTrajectory` 写了也不读（`trajectory/declaration.ts`、`declaration-ops.ts`） |
 | `current.dsh_session_bind` | 唯一写入口 `claimBinding`（§2） | 当前载体声明（单槽位） |
-| `name.md` | `writeTrajectoryName` | 显示名，首行有效，≤80 字（`core.ts:1250-1310`） |
+| `name.md` | `writeTrajectoryName` | 旧显示名文件，首行有效，≤80 字（`core.ts:1250-1310`）；有 `trajectory.yaml` 时 `name` 字段优先，改名同步写 yaml + `name.md` 镜像 |
 | `cro-rule.ts` | 人 / 轨迹 | CRO 判据（§5）；**文件在 = 启用** |
 | `sidecar.ts` | 人 / 轨迹 | Sidecar 常驻程序（§6）；**文件在 = 启用** |
 | `cro-wake-log.log` / `sidecar-log.log` | ACC | 纯文本、tab 分隔、保留 2 日、写入时裁剪（`cro/log.ts:73`、`sidecar/log.ts:13`） |
 | `cro-failure-notice.json` | ACC | CRO 通知节流账，**按 kind 各记一桶**（`cro/failure-notice.ts:30`） |
-| `cro-host-binding` | 人 | 旧形态机器绑定（一行机器名），**只读兼容**；新形态是 `trajectory.json` 的 `cro.host`（§5.2） |
+| `cro-host-binding` | 人 | 旧形态机器绑定（一行机器名），**只读兼容**；新形态是 `trajectory.yaml` 的 `cro.host`（§5.2） |
 | `TRAJECTORY-UID` | 已退役（只读） | 旧标识；写已退役，仍可用来指名一条轨迹（`core.ts:431`、`tools/cognitive-trajectory.ts:820-826`） |
+
+### 1.3 声明正本与兼容族（2026-12-31 起）
+
+- **读优先级**：`trajectory.yaml` → `trajectory.json` → `trajectory-constraint.json` → `skiff.json`（后三个是旧名族，仍读）。
+  坏 YAML / 坏 JSON ⇒ 按普通轨迹处理并告警（同旧行为）；schema 有问题 ⇒ 告警一次（合规字段仍生效）。
+- **写（`writeDeclaration`，原子写）**：落 `trajectory.yaml`，并同步旧镜像——`trajectory.json`（yaml 去掉 `name`/`im`/`email` 后，
+  旧版 ACC 仍能读）、`name.md`（有 `name` 时）、`im-account` / `email-account`（有 `im.account` / `email.account` 时）、
+  `cro-host-binding`（仅该文件本就存在时刷新）。
+- **单值字段读优先级**：yaml `name` ＞ `name.md`；`im.account` ＞ `im-account`；`email.account` ＞ `email-account`；`cro.host` ＞ `cro-host-binding`。
+- **yaml 字段**（全部可选）：`name`、`tools`、`msms`、`commands`、`writes`、`resident: { serves }`、
+  `prompt: { injection, replaces }`、`cro: { host }`、`relay: { peers }`、`im: { account }`、`email: { account }`；
+  兼容期旧字段 `systemPrompt` / `systemPromptFile` 仍读。**未知键会报错**（validate / 读时告警）。
+- **已退役的键**（写了也不读，validate 会报并指名）：`model`（指定轨迹模型能力整体下掉，载体恒用宿主默认模型 `agentDefaultModel`；
+  热切换模块已删）、`cognitiveTrajectory: { session, keeper, rebuild }`（轨迹级三项纪律恒参与）。
+  ⚠️ CCC 级 `.opencode/serenity.json` 的 `cognitiveTrajectory.skills` 是另一个键（CCC 级 skill 供给），仍然有效。
+- 写入点：`writeTrajectoryName`（改显示名）在有声明文件时写 yaml 正本 + `name.md`/`trajectory.json` 镜像，普通轨迹（无声明文件）只写 `name.md`；
+  `relay writeBinding/unbindPeer` 写 yaml `relay.peers` + json 镜像。新增依赖 `yaml` 已内联进 `lib/index.js`。
+
+### 1.4 声明校验 / 迁移 / 遗留物扫除（`trajectory` 命令）
+
+- `trajectory validate [<dir|code>]`：校验声明（yaml / 旧 json 的 schema；yaml↔旧镜像 drift：`trajectory.json` / `name.md` /
+  `im-account` / `email-account` / `cro-host-binding` 不一致；解析失败）。省略目标 = 全部活跃轨迹；`ok:false` 表示有问题。
+  `admin config validate` 也汇总这些声明问题（每条 `declaration <dir>: ...`）。
+- `trajectory migrate [<dir|code>] [--all] [--dry-run]`：把旧 JSON 声明迁成 `trajectory.yaml`。迁移即验证：normalize 前后约束面相等才落盘；
+  幂等（已是 yaml ⇒ `already-yaml`）；无声明文件 ⇒ `no-declaration` 跳过。丢弃退役键：`cognitiveTrajectory`（全 true ≡ 缺省，含 false 则 blocked 待确认）、
+  `model`（空串；非空 blocked 待确认）；`uid` 不在 schema（blocked）。吸收 `name.md` → `name`、`im-account` → `im.account`、
+  `email-account` → `email.account`、`cro-host-binding` → `cro.host`。`--all` 与指定目标互斥。
+- `trajectory sweep [--dry-run]`：扫全部活跃轨迹目录，删已无读者无写者的遗留物——`REBUILD-TODO.md`（交接便签已改住 `LOG/LOG.md`）、
+  以及**没有 `cro-rule.ts` 时**的 `cro-state.json` / `cro-failure-notice.json`；删除前把一行台账追加到
+  `AGENT_SESSIONS/.legacy-sweep.jsonl`（`{at,dir,file,size,sha256,ruleId}`）。`TRAJECTORY-UID` 只报告不删（有只读兼容读者）；
+  有效轨迹一级文件精确名匹配、不递归、不跟软链，`.bak-*` / 归档区 / 其它文件永不自动删。`--dry-run` 只列将删、不落盘。
+  同一规则也挂在唤醒调度器 60s tick 上（`wake/legacy-phase.ts`，无命中零日志）。
 
 ## 2. 载体绑定：一轨迹至多一载体
 
@@ -156,7 +188,7 @@
    钉成与 `use` 同形。
    `send-later` 到点投递**不走**这条自建路（预约的前提是目标已存在；给从未存在的轨迹预约多半是写错名字）。
 - **载体无可用模型时响亮报错**（`trajectory/session.ts:274-305`，`createTrajectoryAgent` 路径）：
-  模型来源只有两个——轨迹声明的 `model`，或宿主承认的默认模型（`agentDefaultModel`）；两者皆空 ⇒ `console.warn`
+  轨迹级 `model` 声明已于 2026-12-31 退役，模型唯一来源 = 宿主承认的默认模型（`agentDefaultModel`）；取不到 ⇒ `console.warn`
   写明「谁没给、试过什么、后果（每一轮都会以 `prompt variable "{{model}}" has no value` 失败）」与修法。
 
 ## 4. 唤醒与投递
@@ -242,7 +274,7 @@ CCC 根集合来自 `kernel/ccc-roots.listCccs` 的**并集**（工作区注册�
 ### 5.2 机器绑定（fail-closed）
 
 `resolveCroHostBinding`（`trajectory/cro-host.ts:105`）在 spawn **之前**判：这是本机的活吗？
-读取两代并读——先 `trajectory.json` 族的 `cro.host`，没有再回落独立文件 `cro-host-binding`（一行机器名，首条有效行，
+读取两代并读——先 `trajectory.yaml` 的 `cro.host`（旧 `trajectory.json` 仍读），没有再回落独立文件 `cro-host-binding`（一行机器名，首条有效行，
 支持 `#` 注释，>1024 B 判写错）。四态稳定码：`bound-to-self`（allowed）/ `not-bound` / `bound-to-other` / `read-error`
 （后三者 allowed=false，日志逐条分开写——「没绑」与「绑给别人」是两件事）。
 绑定键 = 机器名（`os.hostname()`；取不到 ⇒ 空串 ⇒ 全部不通过）。绑定文件**随 CCC git 入库**（第二台机器要读得到、
@@ -318,12 +350,12 @@ CCC 根集合来自 `kernel/ccc-roots.listCccs` 的**并集**（工作区注册�
 安全与 localstore；不含 Metaphor、CCE、persona、入口 skill、Session、轨迹提示词。
 
 另外两个 section 层块：
-- **轨迹约束节**（`trajectory/prompt.ts` + `trajectory/prompt-injection.ts`）：`trajectory.json` 的 `prompt` 段给
+- **轨迹约束节**（`trajectory/prompt.ts` + `trajectory/prompt-injection.ts`）：`trajectory.yaml` 的 `prompt` 段给
   `injection: append | replace` 与 `replaces[]`；`replace` 的合法块闭集 `['metaphor','principles','cce','eap']`
   （`prompt-injection.ts:47`）；`replace` 但无 `PROMPT.md` ⇒ 降级 append 并告警；`append` 写了 `replaces` ⇒ 忽略并告警。
   每次装配重读盘（改设定下一轮生效）；`PROMPT.md` 另有按 mtime/size 的重载。
 - **技能供给节**（`trajectory/skill-section.ts`，`name: 'serenity-trajectory-skills'`，order `-45`）：
-  由 `trajectory/skills.ts buildCognitiveTrajectorySkillsSection` 装配——CCC 级 `cognitiveTrajectorySkills` ∪
+  由 `trajectory/skills.ts buildCognitiveTrajectorySkillsSection` 装配——CCC 级 `cognitiveTrajectory.skills` ∪
   SESSION.md frontmatter 声明的技能（`extractFrontmatter` / `parseDeclaredSkills`），上限 32KB；
   `alwaysLoadedSkills` 决定无条件装载项。入口 skill section 与轨迹技能节同源但不同层。
 
@@ -364,13 +396,13 @@ CCC 根集合来自 `kernel/ccc-roots.listCccs` 的**并集**（工作区注册�
 
 | 文件 | 谁写 / 谁读 | 可手改？ | 单一真相源 |
 |---|---|---|---|
-| `<CCC>/.opencode/serenity.json`（回退 `.dsh/serenity.json`） | 面板写 / `kernel/ccc.ts` 读 | 可 | CCC 配置：安全模式黑名单、`im`、`email`、`trajectorySubscriptions`、`gitPreCommitHook`、`userQuotes`、`cognitiveTrajectorySkills`、`localstore.gitTrack` |
+| `<CCC>/.opencode/serenity.json`（回退 `.dsh/serenity.json`） | 面板写 / `kernel/ccc.ts` 读 | 可 | CCC 配置：安全模式黑名单、`im`、`email`、`trajectorySubscriptions`、`gitPreCommitHook`、`userQuotes`、`cognitiveTrajectory.skills`、`localstore.gitTrack` |
 | `~/.dsh/serenity-hooks.json`（`$DSH_HOME` 下，**0600**） | 面板写 / `kernel/config.ts` 读 | 可 | 机器级设置：gateway、relay、persona、workRegister、`croEnabled` 等 |
 | 宿主 profile Config（`serenity-hooks` 命名空间） | 面板写 / `readSimpleSettings()` 读 | 否 | 面板简单开关、`cccLifecycle[<CCC 名>]`（`rebuildThresholdK`、`quietRebuild`） |
 | `<CCC>/localstore.json` | `localstore` 命令写 | 可（敏感） | 凭据与凭据型配置；秘密只住这里，不进回执/日志（I14） |
-| `<轨迹>/trajectory.json` | `trajectory-constraint-admin` MSM / 人 | 可 | 轨迹声明面（§1.2） |
+| `<轨迹>/trajectory.yaml`（旧镜像族 `trajectory.json` / `trajectory-constraint.json` / `skiff.json` 仍读） | `trajectory-constraint-admin` MSM / 人 | 可 | 轨迹声明面（§1.2、§1.3） |
 | `AGENT_SESSIONS/wake-registry.json` | `addWake` / `updateWake` / `finalizeWake` | 可（坏条目被丢弃，不阻整表） | 待办唤醒；只存 pending |
-| `<轨迹>/cro-host-binding` 或 `trajectory.json` 的 `cro.host` | 人 | 可 | CRO 机器绑定（声明优先，文件回落） |
+| `<轨迹>/cro-host-binding` 或 `trajectory.yaml` 的 `cro.host`（旧 `trajectory.json` 仍读） | 人 | 可 | CRO 机器绑定（yaml 字段优先，旧文件回落） |
 | `<CCC>/.serenity` | 人 / 初始化 | 可 | 标记文件（CCC 根判据；首条非空行为 CCC 名） |
 | `<CCC>/.serenity-safe-on` | 面板 / 人 | 可 | 安全模式开（安全模式块与守卫读它；CCC 治理文件，代理写被拦） |
 | `<CCC>/_tmp/acc-usage.json` | `kernel/usage.ts` 累计写 | 否 | 技能装载/注入与 MSM 用量统计（有键数上限） |

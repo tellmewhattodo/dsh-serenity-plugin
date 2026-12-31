@@ -104,16 +104,16 @@ export const MANUALS: readonly ManualEntry[] = [
     id: 'trajectory-self',
     title: '一条轨迹怎么描述自己',
     audience: '要写自己的 PROMPT.md ／ 声明常驻 ／ 给自己设限制的轨迹',
-    when: '新建一条轨迹、要改自己的章程与常驻声明、或要给自己设工具／模型白名时',
-    summary: '章程 PROMPT.md ／ 常驻声明（resident.serves）／ 三个载体的分工 ＋ 写完怎么验',
+    when: '新建一条轨迹、要改自己的章程与常驻声明、或要给自己设工具／写路径／命令白名时',
+    summary: '章程 PROMPT.md ／ 常驻声明（trajectory.yaml 的 resident.serves）／ 三个载体的分工 ＋ 写完怎么验',
     carrier: { kind: 'local', render: () => TRAJECTORY_SELF_GUIDE },
   },
   {
     id: 'trajectory-constraint',
     title: '轨迹约束（只讲限制面）',
     audience: '要限制某条轨迹能做什么的管理者／轨迹本身',
-    when: '要给某条轨迹设工具白名单、限模型、或配 IM 路由时',
-    summary: 'trajectory.json 的双白名单 ／ commands ／ 模型 ／ 纪律参与项 ／ IM 路由（toolAllocation 是 CCC 级分配 → config 章）',
+    when: '要给某条轨迹设工具白名单、配 IM 路由、或校验/迁移声明时',
+    summary: 'trajectory.yaml 的双白名单 ／ commands ／ IM 路由 ／ validate-migrate-sweep（旧 trajectory.json 镜像仍读；model/cognitiveTrajectory 已退役；toolAllocation 是 CCC 级分配 → config 章）',
     carrier: { kind: 'local', render: () => TRAJECTORY_CONSTRAINT_GUIDE },
   },
   {
@@ -129,7 +129,7 @@ export const MANUALS: readonly ManualEntry[] = [
     title: 'IM 桥：怎么用、怎么配路由',
     audience: '要让某条轨迹收发微信／QQ 消息的 agent',
     when: '要给某个家庭成员接一条消息路由、要给本容器新建一条 IM 桥集成轨迹、或消息"发不出去／收不到"要排查时',
-    summary: 'send/send-file/users/status/contacts/recent 六个动作 ＋ 路由三步法（contacts → 写 → status 自检）＋ 新建 IM 桥集成轨迹完整配方（trajectory create → PROMPT.md → im-account 绑定文件 → 验证）',
+    summary: 'send/send-file/users/status/contacts/recent 六个动作 ＋ 路由三步法（contacts → 写 → status 自检）＋ 新建 IM 桥集成轨迹完整配方（trajectory create → PROMPT.md → trajectory.yaml 的 im.account（旧 im-account 文件仍读）→ 验证）',
     carrier: { kind: 'local', render: () => IM_BRIDGE_GUIDE },
   },
   {
@@ -137,7 +137,7 @@ export const MANUALS: readonly ManualEntry[] = [
     title: '邮件桥：怎么用、怎么配路由',
     audience: '要让某条轨迹收发标准邮件的 agent',
     when: '要给本容器配邮件收件路由、新建一条邮件桥集成轨迹、或邮件「发不出去／收不到」要排查时',
-    summary: 'send/list/read/search/folders/status/contacts 七个动作 ＋ 账号与路由配置 ＋ 新建邮件桥集成轨迹完整配方 ＋ 排障',
+    summary: 'send/list/read/search/folders/status/contacts 七个动作 ＋ 账号与路由配置（trajectory.yaml 的 email.account，旧 email-account 文件仍读）＋ 新建邮件桥集成轨迹完整配方 ＋ 排障',
     carrier: { kind: 'local', render: () => EMAIL_BRIDGE_GUIDE },
   },
   {

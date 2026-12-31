@@ -237,6 +237,7 @@ export function SafeModePanel(props: SafeModePanelProps): React.JSX.Element {
   return (
     <SerenityPanel
       project={project}
+      root={status.root}
       version={status.accVersion}
       active={active}
       safeModeOn={status.safeModeOn}

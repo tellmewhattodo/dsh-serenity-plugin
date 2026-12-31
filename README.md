@@ -33,13 +33,14 @@ AI 的长任务常常毁在同一处：上下文一满，先前定下的规矩�
 ## 3 能力总览
 
 - **唯一工具**：`serenity_bash` 是唯一注册的 ACC 工具，37 条原生命令覆盖文件、仪表、git、MSM、凭据、技能、轨迹、容器管理、浏览器、本体、图表、IM、邮件与 relay（§5）。
-- **轨迹生命周期**：`trajectory create / use / rebuild / archive`；`rebuild` 原地换代并把工作日志冻结归档；`quiet rebuild` 在绑定轨迹空闲 10 分钟且上下文达到阈值时注入一次安静重建提示（按 CCC 配置，默认关）。
+- **轨迹生命周期**：`trajectory create / use / rebuild / archive`；`rebuild` 原地换代并把工作日志冻结归档；`quiet rebuild` 在绑定轨迹空闲 10 分钟且上下文达到阈值时注入一次安静重建提示（按 CCC 配置，默认关）。声明管理：`trajectory validate`（schema/drift）、`migrate`（旧 JSON → `trajectory.yaml`）、`sweep`（遗留物自动扫除，同时挂在 60 秒唤醒 tick 上）。
 - **投递与唤醒**：`send-now` / `send-later` 写唤醒注册表，60 秒时钟取件；CRO 由轨迹自带的 `cro-rule.ts` 每拍自判；sidecar 是常驻子进程信道；轨迹订阅在成员一轮结束时通知观察者。
 - **对外通讯**：IM 桥（微信 / QQ / 飞书，`im-bridge`）、邮箱桥（IMAP / SMTP，`email-bridge`）、数据中继 relay（`/relay/v1/*` item 面与同端口 WebSocket 流，端口 3083，默认关）。
 - **浏览器槽位**：最多 20 个独立 Chrome profile 的槽位，带占用归属；占用会话忘了归还时由看门狗提醒。
 - **本体与图表**：`ontology`（Turtle 判据集引擎：init / check / explain / verify / review / compliance / viz）、`diagram`（标签源码 → 进程内光栅化 → 贴进对话）。
 - **安全模式与守卫**：路径围墙、读写黑名单、治理文件保护、凭据守卫、轨迹写白名单、符号链接逃逸拒绝、对外输出守卫、按轨迹的工具分配；安全模式只决定原生 `bash` 是否隐藏。
 - **面板与设置**：会话状态胶囊（SAFE 开关）、以轨迹为主体的左侧栏、设置节、容器内 `dashboard` 读数；`/serenity/*` 本地 HTTP 面。
+- **会议记录**：轨迹展开区点「开始会议记录」用本机麦克风采集、分片转写（宿主 `speechToText` 的 SenseVoice 本地 / DeepSeek 云端，可设自动链）并按 5 分钟注入该轨迹写纪要；采集/上传/转写/注入解耦，录制不中断；原文进 `AGENT_SESSIONS/<轨迹>/MEETINGS/<id>/transcript.md`。详见 [docs/06-meeting-recording.md](docs/06-meeting-recording.md)。
 
 ## 4 安装与启用
 
@@ -78,7 +79,7 @@ my-container/
 ├── AGENT_SESSIONS/            # 轨迹库；_archived/ 是只读归档区
 │   └── 2026-01-01--S001--example/
 │       ├── SESSION.md         # 轨迹的身体
-│       ├── trajectory.json    # 轨迹声明
+│       ├── trajectory.yaml    # 轨迹声明正本（旧 trajectory.json 镜像仍读）
 │       └── PROMPT.md          # 轨迹章程
 ├── _tmp/                      # 临时产物与超长输出落盘
 └── localstore.json            # 凭据与本地配置（§6.4）
@@ -177,11 +178,11 @@ my-container/
 
 ### 6.2 轨迹声明（轨迹目录内）
 
-- `trajectory.json` —— 轨迹约束面：`tools` 与 `commands` 白名单（`serenity_bash` 命令级，条目可细到子动作，如 `"browser shot"`），以及旧标识 `uid`、CRO 机器绑定 `cro.host`、`relay.peers` 等。
+- `trajectory.yaml` —— 轨迹声明**正本**（全部字段可选，不写 = 不收窄）：`name`、`tools` / `msms` / `commands` 白名单（`serenity_bash` 命令级，条目可细到子动作，如 `"browser shot"`）、`writes`、`resident.serves`、`prompt: { injection, replaces }`、`cro.host`、`relay.peers`、`im.account`、`email.account`；兼容期仍读 `systemPrompt` / `systemPromptFile`。**未知键会报错**；读优先级 `trajectory.yaml` → `trajectory.json` → `trajectory-constraint.json` → `skiff.json`（后三个是旧名族，仍读）；写 yaml 正本并同步旧镜像（`trajectory.json`、`name.md`、`im-account`、`email-account`、`cro-host-binding`）。
+- **已退役（2026-12-31）**：`model`（不再支持指定轨迹模型，载体恒用宿主默认模型）与轨迹级 `cognitiveTrajectory: { session, keeper, rebuild }`（三项纪律恒参与）；写进文件也不读出。CCC 级 `.opencode/serenity.json` 的 `cognitiveTrajectory.skills` 是另一个键（CCC 级技能供给），仍然有效。
 - `PROMPT.md` —— 轨迹章程（append / replace 模式闭集），追加在容器层与质量层之后。
 - `SESSION.md` —— 轨迹身体：目标、边界、决策与理由、里程碑、当前状态、待决问题。
-- `cro-rule.ts` 存在即启用 CRO；`sidecar.ts` 存在即启用 sidecar；`name.md` 首行是显示名；`im-account` / `email-account` 是渠道绑定文件。
-- 旧名 `trajectory-constraint.json` / `skiff.json` 仍在读取族里，写只写新名。
+- `cro-rule.ts` 存在即启用 CRO；`sidecar.ts` 存在即启用 sidecar；`name.md` / `im-account` / `email-account` / `cro-host-binding` 是旧形态单值文件，仍读（yaml 的 `name` / `im.account` / `email.account` / `cro.host` 优先）。
 
 ### 6.3 机器级配置与设置面板
 
@@ -207,8 +208,12 @@ cccLifecycle:
 
 - 会话标题旁的状态胶囊：绿点 + SAFE 滑块，安全模式开关只在人这一侧；打开时原生 `bash` 从模型工具清单消失，`serenity_bash` 始终可用。
 - 左侧栏以轨迹为主体：轨迹行的第一行是显示名、第二行是代号与下次唤醒；右键是轨迹生命周期动作（查看详情、置顶、重命名、复制标识、归档）；普通会话行可「创建并绑定轨迹」。
-- 置顶写 `AGENT_SESSIONS/.trajectory-pins.json`（轨迹级，跨载体保留）；改名写 `name.md`；归档单向移入 `AGENT_SESSIONS/_archived/`，界面无还原入口。
+- 置顶写 `AGENT_SESSIONS/.trajectory-pins.json`（轨迹级，跨载体保留）；改名写声明 `name`（有 `trajectory.yaml` 时同步 `name.md`；普通轨迹只写 `name.md`）；归档单向移入 `AGENT_SESSIONS/_archived/`，界面无还原入口。
 - 写动作的本地 HTTP 面在 `/serenity/*`，只收带 `x-serenity-ui: 1` 头的请求。
+
+### 6.6 会议记录配置（插件 Config `meeting`，volatile 结构化段）
+
+设置页「会议记录」组直接读写 `meeting` 段：`engine`（`auto`/`os-native`/`local-gpu`/`sensevoice-local`/`deepseek-asr`，默认 `auto`）、`language`（默认 `zh`）、`chunkSeconds`（30–110，默认 60）、`injectMinutes`（1–60，默认 5）、`keepAudio`（默认关）、`localGpuEnginePath`/`localGpuModelPath`。会议记录 HTTP 面与存储布局见 [docs/06-meeting-recording.md](docs/06-meeting-recording.md)。
 
 ## 7 文档索引
 
@@ -220,6 +225,7 @@ cccLifecycle:
 | [docs/03-tools-and-commands.md](docs/03-tools-and-commands.md) | 唯一工具与 37 条命令的完整参考 |
 | [docs/04-lifecycle.md](docs/04-lifecycle.md) | 轨迹生命周期、载体、重建、投递与唤醒 |
 | [docs/05-operations.md](docs/05-operations.md) | 运维、门禁、发布、排障 |
+| [docs/06-meeting-recording.md](docs/06-meeting-recording.md) | 会议记录：录音采集、ASR 引擎、注入与存储 |
 | [CHANGELOG.md](CHANGELOG.md) | 变更记录与版本历史 |
 | [LICENSE](LICENSE) | MIT 许可证 |
 

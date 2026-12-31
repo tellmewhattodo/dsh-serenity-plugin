@@ -275,6 +275,30 @@ export const cccLifecycleSchema: SchemaOf<Record<string, CccLifecycleConfig>> = 
   }),
 })).default({})
 
+/** 会议记录的机器级配置（volatile 结构化段；面板「会议记录」组读写）。 */
+export interface MeetingConfig {
+  /** 'auto' 或引擎 id：os-native / local-gpu / sensevoice-local / deepseek-asr */
+  engine: string
+  /** 'zh' 或 'auto' */
+  language: string
+  /** 分片时长（秒） */
+  chunkSeconds: number
+  /** 注入间隔（分钟） */
+  injectMinutes: number
+  keepAudio: boolean
+  localGpuEnginePath: string
+  localGpuModelPath: string
+}
+export const meetingSchema: SchemaOf<MeetingConfig> = z.object({
+  engine: z.string().default('auto'),
+  language: z.string().default('zh'),
+  chunkSeconds: z.number().min(30).max(110).default(60),
+  injectMinutes: z.number().min(1).max(60).default(5),
+  keepAudio: z.boolean().default(false),
+  localGpuEnginePath: z.string().default(''),
+  localGpuModelPath: z.string().default(''),
+})
+
 export const Config = z.object({
   serenityConfigPaths: z.array(z.string()).default([...DEFAULT_SERENITY_CONFIG_PATHS]),
   tools: z.boolean().default(true),
@@ -331,6 +355,8 @@ export const Config = z.object({
   // 按 CCC 的生命周期配置（owner 2026-12-19，实验性）—— 机器级结构化表；面板写入。
   // 🔴 `.volatile()` 是面板可读写的硬前提（宿主 settings.write 拒非 volatile 路径）。
   cccLifecycle: cccLifecycleSchema.volatile(),
+  // 会议记录的机器级配置（面板「会议记录」组读写；全局生效，新会议按此选引擎/时长/间隔）。
+  meeting: meetingSchema.volatile(),
   // ── 设置面板层（v1.47 A 案；**v1.47.2 起补 `.volatile()`**）：旧 `settings.yaml` 的扁平键，**刻意无默认值** ──
   // 无默认 ⇒ "用户没设过"在**语义上**是 `undefined` ⇒ 部署层（嵌套段）才有机会生效。
   // 🔴 **必须标 `.volatile()`**（0.1.7 设置面硬约定）：宿主 `settings.describe()` 只收录

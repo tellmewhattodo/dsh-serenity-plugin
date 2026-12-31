@@ -78,7 +78,7 @@ ACC 对模型只暴露 **1 个注册工具 `serenity_bash`**（`REGISTERED_TOOLS
 5. **外部消息进来**：微信/QQ/飞书/邮件 poller → 中立入站事件 `im/inbound-event` → 路由到轨迹 → 注入会话。
 6. **人看进来**：客户端调 `/serenity/status|trajectories|trajectory-catalog|…`（服务端判归属、客户端只渲染）。
 7. **治理**：`.opencode/serenity.json`（CCC 配置）+ `~/.dsh/serenity-hooks.json`（机器级设置）+
-   `localstore.json`（凭据）+ `serenity.json`/`trajectory.json`（轨迹声明）。
+   `localstore.json`（凭据）+ `serenity.json`/`trajectory.yaml`（轨迹声明；旧 `trajectory.json` 仍读）。
 
 ## 5. 状态与真相源（一处事实只有一处写）
 
@@ -86,11 +86,11 @@ ACC 对模型只暴露 **1 个注册工具 `serenity_bash`**（`REGISTERED_TOOLS
 |---|---|---|
 | 轨迹身份/边界 | `AGENT_SESSIONS/<YYYY-MM-DD--S###--…>/` 目录 + `SESSION.md` | `_`/`.` 前缀不算轨迹；`_archived/` 只读归档区 |
 | 轨迹 ↔ 会话绑定 | `<轨迹>/current.dsh_session_bind` | 唯一写入口 `bind-file.ts claimBinding`；旧 `.bindings.json`/日志事件已退役 |
-| 轨迹声明（约束/模型/账号） | `<轨迹>/trajectory.json` | 旧名 `trajectory-constraint.json`/`skiff.json` 只读族 |
+| 轨迹声明（约束/resident/账号/绑定） | `<轨迹>/trajectory.yaml` | 旧镜像族 `trajectory.json` → `trajectory-constraint.json` → `skiff.json` 仍读；`model`/`cognitiveTrajectory` 已退役 |
 | 轨迹提示词 | `<轨迹>/PROMPT.md` | append/replace 模式闭集 |
 | 载体会话 | DSH 会话（`<DSH_HOME>/sessions/<project>/…`）＋ `workspace.attachSession` | 归属真相=工作区 `sessionIds`；`workspaceDirectoryOf` 读主目录 |
 | 待办唤醒 | `AGENT_SESSIONS/wake-registry.json` | 只有 `pending` 落盘；终态即删 |
-| CRO 启用 | `<轨迹>/cro-rule.ts` 文件存在 | 无注册表；`cro-host-binding` 机器绑定 fail-closed |
+| CRO 启用 | `<轨迹>/cro-rule.ts` 文件存在 | 无注册表；`trajectory.yaml` 的 `cro.host`（旧 `cro-host-binding` 仍读）机器绑定 fail-closed |
 | 轨迹订阅 | CCC `serenity.json` 的 `trajectorySubscriptions` | 只覆盖同一 CCC 根 |
 | 面板简单开关 | 宿主 profile Config（`settings`） | `readSimpleSettings()` 唯一读口 |
 | 机器级设置 | `~/.dsh/serenity-hooks.json`（0600） | gateway/relay/persona 等 |

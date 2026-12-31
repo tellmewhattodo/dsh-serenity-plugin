@@ -36,7 +36,6 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import {
-  constraintCognitiveTrajectory,
   profileMsmWhitelist,
   buildTrajectoryBasePrompt,
   createProfilePromptReader,
@@ -207,6 +206,9 @@ const TRAJECTORY_PRESET = 'standard'
 /**
  * 解析「这条轨迹的载体该用哪个模型」—— **不能只返回 `''`**（v1.105.0，P0 回归修复）。
  *
+ * 唯一来源 = **宿主承认的默认模型**（`agentDefaultModel`）；轨迹级 `model` 声明已于
+ * 2026-12-31 退役（owner 令下掉），故这里不再看 `trajectory.json`。
+ *
  * ## 上一版错在哪（v1.102.0 → v1.104.0 之间的真实故障）
  *
  * v1.102.0 我删掉了「未声明 model ⇒ 回落到全局默认模型」这条回落，理由是它会让轨迹
@@ -239,10 +241,8 @@ const TRAJECTORY_PRESET = 'standard'
  * @returns `provider/model` 串；拿不到宿主默认时返回 `''`（此时仍不传 agentOptions —— 那种宿主
  *          自己也没有默认模型，结果是宿主自己的问题，不该由我们编一个值出来）。
  */
-function resolveAgentModel(ctx: Context, profile: TrajectoryConstraint): string {
-  const declared = profile.model?.trim()
-  if (declared) return declared
-  // 未声明 ⇒ 问宿主「没指定时该用什么」。服务可选（不在 inject 里）⇒ 缺失时返回 undefined。
+function resolveAgentModel(ctx: Context): string {
+  // 问宿主「没指定时该用什么」。服务可选（不在 inject 里）⇒ 缺失时返回 undefined。
   try {
     const sel = hostAgentDefaultModel(ctx)?.currentSelection?.()
     const provider = typeof sel?.provider === 'string' ? sel.provider.trim() : ''
@@ -272,11 +272,11 @@ export async function createTrajectoryAgent(
 ): Promise<TrajectoryAgentRef> {
   if (!ctx.agents) throw new Error('trajectory constraint: ctx.agents unavailable')
   // 🔴 **判据（v1.105.0）：载体必须拿到一个「非空」的模型。**
-  //    来源优先级：① 轨迹自己声明的 `model` ② **宿主承认的默认模型**（`agentDefaultModel`）。
+  //    唯一来源 = **宿主承认的默认模型**（`agentDefaultModel`）。
   //    ⛔ 绝不回落到「CCC 里某个工具段的配置」（v1.102.0 已删，那是第二真相源）；
   //    ⛔ 也绝不"什么都不传"（v1.102.0 的错误：宿主 persona 模板要 `{{model}}`，缺失即整轮失败）。
   //    完整根因与宿主出处见 `resolveAgentModel` 的 docstring。
-  const model = resolveAgentModel(ctx, profile)
+  const model = resolveAgentModel(ctx)
   const id = (sessionId ?? `轨迹约束-${profile.code}-${randomUUID()}`) as SessionId
   const setup = async (agentCtx: Context) => {
     try {
@@ -290,17 +290,16 @@ export async function createTrajectoryAgent(
   }
   const handle = await createOrResumeAgent(ctx, id, root, model, setup, sessionId !== undefined)
   const agent = handle.agent
-  // 🔴 响亮而非静默（v1.105.0）：两个来源都空 ⇒ 载体**注定**在第一次装配时炸，而报出来的是
+  // 🔴 响亮而非静默（v1.105.0）：宿主默认取不到 ⇒ 载体**注定**在第一次装配时炸，而报出来的是
   //    宿主那句 `prompt variable "{{model}}" has no value` —— **它指不到根因**（看上去像宿主的 bug）。
   //    ⇒ 在**我们的**这一层先把真因说清楚：谁没给、我们试过什么、后果是什么。
   if (model === '') {
     console.warn(
       `[serenity-hooks] ✗ 轨迹「${profile.code}」的载体没有可用模型：`
-      + `trajectory.json 未声明 model，宿主 agentDefaultModel 也取不到选择`
+      + `宿主 agentDefaultModel 取不到选择`
       + `（服务缺失或 currentSelection() 返回空）⇒ 该轨迹每一轮都会以 `
       + `prompt variable "{{model}}" has no value 失败。`
-      + ` 修法：在 trajectory.json 里给这条轨迹写一个 model（provider/model），`
-      + `或修好宿主 agent-default-model 那一行的配置。`,
+      + ` 修法：修好宿主 agent-default-model 那一行的配置（轨迹级 model 声明已退役）。`,
     )
   }
   // scoped 系统提示词：基础段（动态发现路径）+ CCC 的提示词段。
@@ -723,25 +722,6 @@ export async function askTrajectory(
 }
 
 // ── 守门查询（seams / guards 用；全部走 profile.ts 的单一判据）──
-
-/**
- * 轨迹约束会话的轨迹纪律参与判定：**不是 轨迹约束恒 true**（正常参与）；
- * 轨迹约束 按 `trajectory-constraint.json` 的 `cognitiveTrajectory` 子集决定。
- *
- * 注册表缺失（进程刚重启、绑定还没读）⇒ 由 `trajectoryConstraintForSession` 回落持久绑定；
- * 两者都不中 ⇒ 判"不是 轨迹约束" ⇒ 恒 true（正常参与）。**fail-open 是有意的**：
- * 纪律参与项的失败不该让会话失去 keeper/rebuild（那是能力倒退，比多跑一次更糟）。
- */
-export function trajectoryConstraintParticipates(
-  root: string,
-  sessionId: string | undefined,
-  key: 'session' | 'keeper' | 'rebuild',
-): boolean {
-  if (sessionId === undefined) return true
-  const profile = trajectoryConstraintFor(root, sessionId)
-  if (profile === null) return true
-  return constraintCognitiveTrajectory(profile)[key]
-}
 
 interface TrajectoryConstraintMsmGate {
   /** 拒绝原因（有则拒绝执行） */

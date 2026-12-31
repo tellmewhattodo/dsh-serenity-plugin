@@ -66,7 +66,6 @@ function profile(tools: string[], msms: string[] = []): TrajectoryConstraint {
     path: '/nowhere/trajectory-constraint.json',
     tools,
     msms,
-    cognitiveTrajectory: { session: true, keeper: true, rebuild: true },
   }
 }
 

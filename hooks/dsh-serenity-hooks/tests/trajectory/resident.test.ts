@@ -80,11 +80,6 @@ describe('resident: 名单收集（D173）', () => {
     expect(collectResident(dir).entries.map((e) => e.code)).toEqual(['S910', 'S920'])
   })
 
-  it('同时声明 model ⇒ 名单里一并带出（找人时知道它跑在什么模型上）', () => {
-    makeTrajectory('S904', { resident: { serves: 'x' }, model: 'p/m' })
-    expect(collectResident(dir).entries[0]!.model).toBe('p/m')
-  })
-
   it('`_` 前缀目录不算轨迹（归档区不是候选）', () => {
     const abs = join(dir, 'AGENT_SESSIONS', '_archived', '2026-10-19--S905--old')
     mkdirSync(abs, { recursive: true })
@@ -102,7 +97,7 @@ describe('resident: 名单收集（D173）', () => {
 
   it('名单文案含"怎么写"——照做即可，且点明只写这一个字段不影响默认行为', () => {
     const text = listResident(dir)
-    expect(text).toContain('"resident"')
+    expect(text).toContain('resident:')
     expect(text).toContain('不影响任何默认行为')
   })
 })

@@ -18,7 +18,6 @@ import {
   trajectoryWorkspaceMdPath,
   ensureWorkspacePromptSection,
   workspaceCognitiveTrajectoryLine,
-  trajectoryConstraintParticipates,
   trajectoryConstraintMsmGate,
   askTrajectory,
   createTrajectoryAgent,
@@ -28,7 +27,6 @@ import { resetTrajectorySessions } from '../src/trajectory/policy/window.js'
 import {
   profileToolWhitelist,
   profileMsmWhitelist,
-  constraintCognitiveTrajectory,
   resolveConstraintSystemPrompt,
   constraintSystemPromptSource,
   createProfilePromptReader,
@@ -54,7 +52,7 @@ import { makeTrajectory, make轨迹约束Session, 轨迹约束Json, profileFor }
  * | `ensureTrajectorySession` 专属 SESSION 整组（自动创建 / 幂等 / 每用户隔离 / 旧 bound 不认 / 跨消息恢复 / bindings 自愈 / `persistent=false` 零熵增） | **删** | `ensureTrajectorySession` 已删除：工作台**就是该轨迹自己的 SESSION.md**，没有"另建"这个动作，也没有 per-轨迹约束-session 的工作台 |
  * | `kind: temporary`（建快照提示词、不建工作台） | **删** | 临时/持久二分已删：轨迹约束 永远是轨迹、永远有 SESSION.md ⇒ 该二分**没有指称对象** |
  * | `kind: persistent`（无 sessionId 也建工作台 + 热更） | **删** | 同上；且"热不热更"现在**不再按身份二分**，而是提示词**文件按 mtime 热重载 / JSON 每轮重读**（见下方"提示词热生效"组） |
- * | `trajectoryConstraintParticipates`「未注册 ⇒ 保守旁路 false」 | **改写** | 语义**翻转**：现在"不是 轨迹约束"⇒ 恒 true（fail-open，正常参与纪律）。旧实现靠 sessionId 前缀猜身份，前缀命中却没登记 ⇒ 判成 轨迹约束 并拒绝；新判据是"绑定的轨迹有没有 `trajectory-constraint.json`"，查不到就是普通轨迹 ⇒ 放行 |
+ * | `trajectoryConstraintParticipates` 整组 | **删** | 该函数连同轨迹级 `cognitiveTrajectory` 三键已于 2026-12-31 退役 ⇒ 三项纪律恒参与，没有可测的维度 |
  * | `trajectoryConstraintMsmGate`「轨迹约束会话未注册 ⇒ 拒绝」 | **改写** | 同上（fail-open 的一致后果）：查不到 `trajectory-constraint.json` = 不是 轨迹约束 = 门控不生效 |
  * | `askTrajectory` 结果里的 `cognitiveTrajectory` 断言 | **删** | 该字段已从返回类型移除（返回只剩 `{answer, sessionId}`）；断言改为**钉返回形状** |
  * | `createTrajectoryAgent` 的 `serenity-轨迹约束-workspace` 段「有/无工作台」对比 | **改写** | 不再由"建不建工作台"决定，而由**会话有没有登记轨迹**决定（`trajectoryWorkspaceMdPath(root, id)` 非空才挂） |
@@ -64,7 +62,7 @@ import { makeTrajectory, make轨迹约束Session, 轨迹约束Json, profileFor }
  *  ② 工作台 = 该轨迹自己的 `SESSION.md`（**纯查询，零创建**）；
  *  ③ `createTrajectoryAgent` 吃 **约束面**（不是角色名 + 角色配置），并把它登记进注册表；
  *  ④ 提示词**文件**按 mtime 热重载、**JSON** 每轮重读（两个热路径，别混）；
- *  ⑤ 纪律子集默认**全 true**（工作台就是它自己的身体 ⇒ 拿得到自己）；
+ *  ⑤ （2026-12-31 起）三项纪律**恒参与** —— 无纪律子集可声明；
  *  ⑥ 守门查询一律**单一判据**（`trajectoryConstraintForSession`），且 **fail-open**；
  *  ⑦ `askTrajectory` 的本轮判据 = assistant 计数**增长**（不复读上一轮）。
  *
@@ -348,18 +346,16 @@ function recordingCtx(withPreset = true, hostDefaultModel?: { provider?: string;
 }
 
 describe('trajectory-session: createTrajectoryAgent（preset 挂载 + 约束面注入 + 注册表）', () => {
-  it('挂 standard preset + 约束面的模型 + scoped 提示词 + 注册表登记（身份 = 轨迹）', async () => {
-    // ⛔ 旧用例的入参是 `(ctx, root, 'qa', {model,msms,tools,systemPrompt})`（角色名 + 角色配置）；
+  it('挂 standard preset + scoped 提示词 + 注册表登记（身份 = 轨迹）', async () => {
+    // ⛔ 旧用例的入参是 `(ctx, root, 'qa', {msms,tools,systemPrompt})`（角色名 + 角色配置）；
     //    新入参是 `(ctx, root, profile)` —— 约束面整体来自轨迹里的 `trajectory-constraint.json`。
-    const profile = profileOf('main', 轨迹约束Json({ model: 'p/m', msms: ['x'], tools: ['read'], systemPrompt: '轨迹人格' }))
+    const profile = profileOf('main', 轨迹约束Json({ msms: ['x'], tools: ['read'], systemPrompt: '轨迹人格' }))
     const { ctx, sections, mounted, created } = recordingCtx()
     const ref = await createTrajectoryAgent(ctx as never, root, profile)
     // preset 挂载（平台工具面——read/grep/glob/web_search 可用的关键）
     expect(mounted).toEqual([{ id: 'standard' }])
     // meta 记录 agentPreset（重建恢复工具面）
     expect(created[0]?.meta).toEqual({ cwd: root, agentPreset: 'standard' })
-    // 模型来自约束面
-    expect(created[0]?.agentOptions).toEqual({ provider: 'p', model: 'm' })
     // scoped 系统提示词（基础段含轨迹编码 + CCC 段）
     expect(sections[0]?.name).toBe('serenity-轨迹约束')
     expect(sections[0]?.order).toBe(-60)
@@ -384,29 +380,26 @@ describe('trajectory-session: createTrajectoryAgent（preset 挂载 + 约束面�
    * **每一轮装配都抛 `prompt variable "{{model}}" has no value` ⇒ 该轨迹完全不可用**
    * （实测：本容器两条 IM 轨迹，2026-10-28）。
    *
-   * ⇒ 现在的判据：**未声明 model ⇒ 必须回落到「宿主承认的默认模型」，不许留空**。
-   *   回落来源是 `agentDefaultModel.currentSelection()` —— 宿主契约逐字
+   * ⇒ 现在的判据：**必须用「宿主承认的默认模型」，不许留空**（轨迹级 `model` 声明已于
+   *   2026-12-31 退役 ⇒ 这是唯一来源）。来源是 `agentDefaultModel.currentSelection()` —— 宿主契约逐字
    *   *"Default model selection for Agents created **without an explicit model**"*。
-   *
-   * ⚠️ 与旧回落（`cheap-worker.defaultModel`）的区别不是"谁的值更好"，而是：
-   *   **旧的是我们自己的一份猜测且已退役，新的是宿主自己承认的默认**。
    */
-  it('🔴 未声明 model ⇒ 回落到宿主默认模型（⛔ 绝不留空 —— 留空必炸每一轮）', async () => {
+  it('🔴 载体模型 = 宿主默认模型（⛔ 绝不留空 —— 留空必炸每一轮）', async () => {
     const profile = profileOf('nomodel', 轨迹约束Json({ systemPrompt: '人格' }))
     const { ctx, created } = recordingCtx(true, { provider: 'host-prov', model: 'host-model' })
     const ref = await createTrajectoryAgent(ctx as never, root, profile)
     expect(
       created[0]?.agentOptions,
-      '未声明 model ⇒ 必须带上宿主默认模型（留空 ⇒ persona 模板 {{model}} 无值 ⇒ 整轮失败）',
+      '必须带上宿主默认模型（留空 ⇒ persona 模板 {{model}} 无值 ⇒ 整轮失败）',
     ).toEqual({ provider: 'host-prov', model: 'host-model' })
     unregisterTrajectorySession(ref.sessionId)
   })
 
-  it('🔴 声明了 model ⇒ 用声明的那个（不被宿主默认取代）', async () => {
-    const profile = profileOf('withmodel', 轨迹约束Json({ model: 'mine/m1', systemPrompt: '人格' }))
+  it('🔴 轨迹里写 model 也不再生效（该键 2026-12-31 退役）⇒ 仍用宿主默认', async () => {
+    const profile = profileOf('withmodel', { model: 'mine/m1', systemPrompt: '人格' })
     const { ctx, created } = recordingCtx(true, { provider: 'host-prov', model: 'host-model' })
     const ref = await createTrajectoryAgent(ctx as never, root, profile)
-    expect(created[0]?.agentOptions).toEqual({ provider: 'mine', model: 'm1' })
+    expect(created[0]?.agentOptions).toEqual({ provider: 'host-prov', model: 'host-model' })
     unregisterTrajectorySession(ref.sessionId)
   })
 
@@ -562,7 +555,7 @@ describe('trajectory-session: 提示词热生效（文件 mtime / JSON 每轮 �
   //    新答案：**永远不用重启**，但热更分两条路（别把它们混成一句）：
   //      ① `systemPromptFile` 指向的**文件**：按 mtime+size 缓存重读（改文件即生效）；
   //         连**路径本身**改了也生效（读取器按路径缓存，路径变则重建）。
-  //      ② `trajectory-constraint.json` 的**其余部分**（tools / msms / cognitiveTrajectory）：守门每调用一次
+  //      ② `trajectory-constraint.json` 的**其余部分**（tools / msms / writes / commands）：守门每调用一次
   //         重读一次 ⇒ 改白名单下一轮就生效（owner 2026-10-19「工具清单也要热加载」令）。
   //    ⚠️ **内嵌 `systemPrompt` 是创建时快照**：JSON 没有 mtime 可比，这是 config.ts 的既定取舍；
   //    它的热更入口是"改用 systemPromptFile"（本组最后一条用例钉的就是这条路径）。
@@ -616,13 +609,10 @@ describe('trajectory-session: 提示词热生效（文件 mtime / JSON 每轮 �
     writeFileSync(join(root, 'AGENT_SESSIONS', profile.dirName, TRAJECTORY_CONSTRAINT_FILENAME), JSON.stringify({
       msms: ['m2'],
       tools: ['grep'],
-      cognitiveTrajectory: { keeper: false },
     }), 'utf-8')
     expect([...toolWhitelistOf(root, ref.sessionId)!].sort()).toEqual(['grep', 'serenity_bash'])
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm2'), '新的白名单成员').toEqual({})
     expect(trajectoryConstraintMsmGate(root, ref.sessionId, 'exec', 'm1').reject, '旧的已被移出').toBeDefined()
-    expect(trajectoryConstraintParticipates(root, ref.sessionId, 'keeper')).toBe(false)
-    expect(trajectoryConstraintParticipates(root, ref.sessionId, 'rebuild'), '未写的项缺省 true').toBe(true)
     unregisterTrajectorySession(ref.sessionId)
   })
 
@@ -833,42 +823,6 @@ describe('trajectory-session: createTrajectoryAgent resume-or-create（v1.27.2 �
   })
 })
 
-// ── ⑥ 轨迹纪律子集（fail-open） ───────────────────────────────────────────────
-
-describe('trajectory-session: trajectoryConstraintParticipates 轨迹纪律子集', () => {
-  it('非 轨迹约束会话恒 true（fail-open：正常参与所有轨迹机制）', () => {
-    expect(trajectoryConstraintParticipates(root, 'normal-session', 'keeper')).toBe(true)
-    expect(trajectoryConstraintParticipates(root, 'cheap-worker-x', 'rebuild')).toBe(true)
-    expect(trajectoryConstraintParticipates(root, undefined, 'session')).toBe(true)
-  })
-
-  it('登记了但轨迹没有 trajectory-constraint.json ⇒ 判"不是 轨迹约束" ⇒ 恒 true（不因缺登记而失去 keeper/rebuild）', () => {
-    // ⛔ 旧用例是"轨迹约束会话未注册 → 保守旁路 false"。新模型里**没有**"轨迹约束 但没登记"这回事：
-    //    身份判据是"绑定的轨迹有没有 trajectory-constraint.json"，查不到就是普通轨迹 ⇒ 放行（fail-open 是有意的）。
-    make轨迹约束Session(root, 'sess-noreg', 'noreg', 轨迹约束Json({}))
-    rmSync(join(root, 'AGENT_SESSIONS', '2026-10-19--noreg--traj', TRAJECTORY_CONSTRAINT_FILENAME)) // 删掉判据文件 = 当场退化为普通轨迹
-    expect(trajectoryConstraintParticipates(root, 'sess-noreg', 'keeper')).toBe(true)
-    expect(trajectoryConstraintParticipates(root, 'sess-noreg', 'rebuild')).toBe(true)
-  })
-
-  it('🔴 轨迹约束 缺省全 true（工作台就是它自己的身体 ⇒ 拿得到自己）', () => {
-    make轨迹约束Session(root, 'sess-default', 'defaults', 轨迹约束Json({ msms: ['x'] }))
-    expect(trajectoryConstraintParticipates(root, 'sess-default', 'keeper')).toBe(true)
-    expect(trajectoryConstraintParticipates(root, 'sess-default', 'rebuild')).toBe(true)
-    expect(trajectoryConstraintParticipates(root, 'sess-default', 'session')).toBe(true)
-  })
-
-  it('显式子集：逐项独立生效（关掉的不参与，开着的照常）', () => {
-    make轨迹约束Session(root, 'sess-review', 'review', 轨迹约束Json({
-      msms: ['y'],
-      cognitiveTrajectory: { session: false, keeper: true, rebuild: false },
-    }))
-    expect(trajectoryConstraintParticipates(root, 'sess-review', 'keeper')).toBe(true)
-    expect(trajectoryConstraintParticipates(root, 'sess-review', 'rebuild')).toBe(false)
-    expect(trajectoryConstraintParticipates(root, 'sess-review', 'session')).toBe(false)
-  })
-})
-
 // ── ⑦ 守门：MSM 门控 + 工具白名单 ────────────────────────────────────────────
 
 describe('trajectory-session: trajectoryConstraintMsmGate msm 白名单门控', () => {
@@ -988,28 +942,26 @@ describe('trajectory-session: 工具面收窄（profileToolWhitelist 路径）',
 })
 
 describe('trajectory-session: 约束面派生纯函数（config 层）', () => {
-  it('profileToolWhitelist / profileMsmWhitelist / constraintCognitiveTrajectory 对齐读盘结果', () => {
+  it('profileToolWhitelist / profileMsmWhitelist 对齐读盘结果', () => {
     const profile = profileOf('derived', 轨迹约束Json({
       tools: ['read'],
       msms: ['m1'],
-      cognitiveTrajectory: { session: true, keeper: false, rebuild: true },
     }))
     expect([...profileToolWhitelist(profile)].sort()).toEqual(['read', 'serenity_bash'])
     expect([...profileMsmWhitelist(profile)]).toEqual(['m1'])
-    expect(constraintCognitiveTrajectory(profile)).toEqual({ session: true, keeper: false, rebuild: true })
   })
 
-  it('无约束面（null）⇒ 白名单 **null**（= 不收窄）/ MSM 空集 / 全 false', () => {
+  it('无约束面（null）⇒ 白名单 **null**（= 不收窄）/ MSM 空集', () => {
     // 🔴 D181：`profileToolWhitelist` 的返回类型改成 `Set<string> | null`，
     //    `null` 专门表示"不限制工具面"。这里钉的是"没有约束面 ⇒ 也不限制"。
     expect(profileToolWhitelist(null)).toBeNull()
     expect([...profileMsmWhitelist(null)]).toEqual([])
-    expect(constraintCognitiveTrajectory(null)).toEqual({ session: false, keeper: false, rebuild: false })
   })
 
   it('🔴 D181：字段**缺省** ⇒ 白名单 null（不收窄）；**显式空数组** ⇒ 空集（全隐藏）', () => {
     // 同一个"空"，两种意思 —— 这是 owner 2026-10-20 那条令的机械判据。
-    const unset = profileOf('unset', 轨迹约束Json({ model: 'p/m' }))
+    // 只写 resident：tools/msms 都没写 ⇒ 工具面不收窄（其余字段不影响白名单）
+    const unset = profileOf('unset', { resident: { serves: 'x' } })
     expect(profileToolWhitelist(unset)).toBeNull()
 
     const explicitEmpty = profileOf('explicit-empty', 轨迹约束Json({ tools: [], msms: [] }))

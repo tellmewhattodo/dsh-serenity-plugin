@@ -33,7 +33,7 @@ A few terms (used consistently below):
 ## 3 Capability overview
 
 - **One tool**: `serenity_bash` is the only registered ACC tool; 37 native commands cover files, instruments, git, MSM, credentials, skills, trajectories, container administration, browser, ontology, diagrams, IM, email and relay (§5).
-- **Trajectory lifecycle**: `trajectory create / use / rebuild / archive`; `rebuild` swaps the carrier in place and freezes the work log; `quiet rebuild` injects one quiet rebuild prompt when a bound trajectory has been idle for 10 minutes and its context reaches the threshold (configured per CCC, off by default).
+- **Trajectory lifecycle**: `trajectory create / use / rebuild / archive`; `rebuild` swaps the carrier in place and freezes the work log; `quiet rebuild` injects one quiet rebuild prompt when a bound trajectory has been idle for 10 minutes and its context reaches the threshold (configured per CCC, off by default). Declaration management: `trajectory validate` (schema/drift), `migrate` (legacy JSON → `trajectory.yaml`), `sweep` (automatic legacy-file sweep, also on the 60-second wake tick).
 - **Delivery and wake-ups**: `send-now` / `send-later` write the wake registry and a 60-second clock collects them; CRO is judged each tick by the trajectory's own `cro-rule.ts`; sidecar is a resident subprocess channel; trajectory subscriptions notify a watcher when a member finishes a turn.
 - **Outbound communication**: IM bridge (WeChat / QQ / Feishu, `im-bridge`), email bridge (IMAP / SMTP, `email-bridge`), data relay (HTTP item surface `/relay/v1/*` plus a WebSocket stream on the same port, port 3083, off by default).
 - **Browser slots**: up to 20 slots, each an independent Chrome profile, with ownership; a watchdog reminds the owning session when it forgets to release one.
@@ -78,7 +78,7 @@ my-container/
 ├── AGENT_SESSIONS/            # trajectory store; _archived/ is the read-only archive area
 │   └── 2026-01-01--S001--example/
 │       ├── SESSION.md         # the body of the trajectory
-│       ├── trajectory.json    # trajectory declaration
+│       ├── trajectory.yaml    # trajectory declaration (primary; legacy trajectory.json mirror still read)
 │       └── PROMPT.md          # trajectory charter
 ├── _tmp/                      # temporary artifacts and spilled long output
 └── localstore.json            # credentials and local configuration (§6.4)
@@ -177,11 +177,11 @@ Inside a CCC session the host tools `read`, `grep`, `read_image`, `web_fetch`, `
 
 ### 6.2 Trajectory declaration (inside the trajectory directory)
 
-- `trajectory.json` — the trajectory constraint surface: `tools` and `commands` whitelists (`serenity_bash` command level, entries may narrow to sub-actions such as `"browser shot"`), plus the legacy id `uid`, the CRO machine binding `cro.host`, `relay.peers` and similar.
+- `trajectory.yaml` — the trajectory declaration **primary** (every field optional; unset means unrestricted): `name`, `tools` / `msms` / `commands` whitelists (`serenity_bash` command level, entries may narrow to sub-actions such as `"browser shot"`), `writes`, `resident.serves`, `prompt: { injection, replaces }`, `cro.host`, `relay.peers`, `im.account`, `email.account`; in the compatibility period `systemPrompt` / `systemPromptFile` are still read. **Unknown keys are reported as errors**; read precedence `trajectory.yaml` → `trajectory.json` → `trajectory-constraint.json` → `skiff.json` (the last three are the legacy family, still read); writes go to the yaml primary and refresh the legacy mirrors (`trajectory.json`, `name.md`, `im-account`, `email-account`, `cro-host-binding`).
+- **Retired (2026-12-31)**: `model` (a trajectory can no longer choose its model; the carrier always uses the host default model) and trajectory-level `cognitiveTrajectory: { session, keeper, rebuild }` (the three disciplines always participate); writing them into a file is ignored. The CCC-level `.opencode/serenity.json` `cognitiveTrajectory.skills` is a different key (CCC-level skill supply) and remains valid.
 - `PROMPT.md` — the trajectory charter (append / replace closed set), appended after the container layer and the quality layer.
 - `SESSION.md` — the trajectory body: goal, boundaries, decisions with reasons, milestones, current state, open questions.
-- `cro-rule.ts` present enables CRO; `sidecar.ts` present enables the sidecar; the first line of `name.md` is the display name; `im-account` / `email-account` are channel binding files.
-- Legacy names `trajectory-constraint.json` / `skiff.json` are still read, but writes only use the new name.
+- `cro-rule.ts` present enables CRO; `sidecar.ts` present enables the sidecar; `name.md` / `im-account` / `email-account` / `cro-host-binding` are legacy single-value files that are still read (the yaml fields `name` / `im.account` / `email.account` / `cro.host` take precedence).
 
 ### 6.3 Machine-level configuration and settings panel
 
@@ -207,7 +207,7 @@ Every secret lives only in the CCC's `localstore.json`: `localstore list / get /
 
 - The status capsule beside the session title: a green dot and the SAFE slider; the safe-mode switch is on the human side. When it is on, native `bash` disappears from the model's tool list while `serenity_bash` stays available.
 - The sidebar is trajectory-centric: the first line of a trajectory row is the display name, the second is the code and next wake-up; right-click offers trajectory lifecycle actions (details, pin, rename, copy id, archive); an ordinary session row offers "create and bind trajectory".
-- Pins go to `AGENT_SESSIONS/.trajectory-pins.json` (trajectory-level, survive carrier swaps); renaming writes `name.md`; archiving moves the directory one way into `AGENT_SESSIONS/_archived/` with no restore entry in the UI.
+- Pins go to `AGENT_SESSIONS/.trajectory-pins.json` (trajectory-level, survive carrier swaps); renaming writes the declaration `name` (with a `trajectory.yaml` present it also refreshes `name.md`; an ordinary trajectory writes only `name.md`); archiving moves the directory one way into `AGENT_SESSIONS/_archived/` with no restore entry in the UI.
 - The local HTTP write surface lives under `/serenity/*` and accepts only requests carrying the `x-serenity-ui: 1` header.
 
 ## 7 Documentation index

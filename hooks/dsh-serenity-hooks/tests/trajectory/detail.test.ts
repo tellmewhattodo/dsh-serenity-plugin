@@ -26,12 +26,10 @@ describe('trajectory/detail: 轨迹详情取数', () => {
       sessionId: 's-1', at: 1766160000000, action: 'create', note: '建载体',
     })
     t.writeJSON(trajectoryPath('trajectory.json'), {
-      model: 'p/m',
       tools: ['read'],
       msms: [],
       commands: ['ls', 'cat'],
       writes: ['docs/'],
-      cognitiveTrajectory: { session: false, keeper: true },
       resident: { serves: '演示用' },
       prompt: { injection: 'replace', replaces: ['eap'] },
       systemPrompt: '内嵌提示词',
@@ -70,12 +68,10 @@ describe('trajectory/detail: 轨迹详情取数', () => {
     expect(d!.bind).toMatchObject({ sessionId: 's-1', action: 'create', note: '建载体' })
     expect(d!.constraint).toMatchObject({
       file: 'trajectory.json',
-      model: 'p/m',
       tools: ['read'],
       msms: [],
       commands: ['ls', 'cat'],
       writes: ['docs/'],
-      cognitiveTrajectory: { session: false, keeper: true, rebuild: true },
       resident: { serves: '演示用' },
       promptInjection: { injection: 'replace', replaces: ['eap'] },
       systemPromptFile: 'docs/old.md',
@@ -125,9 +121,7 @@ describe('trajectory/detail: 轨迹详情取数', () => {
       sessionId: 's-1', at: 1766160000000, action: 'create', note: '建载体',
     })
     t.writeJSON(trajectoryPath('trajectory.json'), {
-      model: 'p/m',
       tools: ['read'],
-      cognitiveTrajectory: { keeper: false },
       resident: { serves: '演示用' },
     })
     expect(await buildTrajectoryDetailAsync(t.path, DIR)).toEqual(buildTrajectoryDetail(t.path, DIR))

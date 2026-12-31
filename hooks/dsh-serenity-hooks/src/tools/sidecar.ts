@@ -30,7 +30,7 @@ export const SIDECAR_CAPABILITY: SerenityCapability = {
       'Mechanical sidecar attached to THIS trajectory: a resident child process that talks both ways with the trajectory '
       + 'over stdin/stdout NDJSON (no port, no token, no LLM, no decisions — see docs/04-lifecycle.md). '
       + 'Opt-in: `' + SIDECAR_FILENAME + '` in the trajectory directory enables it; the machine binding '
-      + '(`cro.host` in trajectory.json or the cro-host-binding file) must allow this host. '
+      + '(`cro.host` in trajectory.yaml — legacy trajectory.json still read — or the cro-host-binding file) must allow this host. '
       + '`sidecar status` reports file/host/running/pid/restarts/lastError; '
       + '`sidecar send <text>` writes one message frame to the child (no queue; no connection ⇒ SIDECAR_NOT_CONNECTED). '
       + '`sidecar guide` prints the ACC built-in authoring guide (how to write sidecar.ts). '

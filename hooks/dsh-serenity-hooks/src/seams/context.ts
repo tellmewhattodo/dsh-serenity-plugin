@@ -26,13 +26,9 @@ import { parseSessionContextFromEvents, getActiveSessionInfo, setActiveSessionIn
 import { readLastBound, appendBound } from '../trajectory/bound.js'
 import { isTrajectoryConstrained, replacesDefaultIdentity } from '../trajectory/policy/profile.js'
 import { trajectoryConstraintFor } from '../trajectory/session.js'
-import { syncTrajectoryModel } from '../trajectory/model-runtime.js'
 import type { HostToolAllocation } from '../trajectory/policy/rules.js'
 import { PLUGIN_SOURCE } from '../kernel/message-source.js'
 import { recordUserQuotes, isSubagentSession } from '../trajectory/user-quotes.js'
-
-/** 最小 agent 形状（本文件只需 session.id 与 ctx） */
-type AgentLike = { session?: { id?: string }; ctx?: unknown }
 
 /**
  * 该会话的轨迹**是否自带章程**（= 该不该旁路 ACC 身份类默认行为）。D183。
@@ -49,36 +45,6 @@ function hasTrajectoryOwnCharter(root: string, sessionId: string | undefined): b
     return false
   }
 }
-
-/**
- * 该 agent 绑定的轨迹目录名（没有 ⇒ `null`）。
- *
- * 🔴 判据唯一入口 = `trajectoryConstraintFor`（它内部并取"持久绑定 + 内存注册表"两来源，
- * 见 `policy/profile.ts` 的 R↓）。⛔ 不要在这里另写一套解析 —— 两份判据会漂。
- */
-function trajectoryDirNameOf(agent: AgentLike, root: string): string | null {
-  const sessionId = agent.session?.id
-  if (typeof sessionId !== 'string' || sessionId === '') return null
-  try {
-    return trajectoryConstraintFor(root, sessionId)?.dirName ?? null
-  } catch {
-    return null
-  }
-}
-
-/**
- * 同步该 agent 的**模型热切换**（D182）。
- *
- * 🔴 把它做成"按 agent 解析目录名 ⇒ 交给 `trajectory/model-runtime`"的薄适配，
- * 是为了让 `model-runtime` 保持**零 seams 依赖**（可独立单测）。
- */
-function syncTrajectoryModelForSession(agent: AgentLike, root: string): void {
-  const dirName = trajectoryDirNameOf(agent, root)
-  if (dirName === null) return
-  syncTrajectoryModel(agent as never, root, dirName)
-}
-
-
 
 const DEFAULT_ENTRY_SKILL_MAX_CHARS = 30000
 
@@ -381,14 +347,6 @@ export function registerContext(ctx: Context, opts: ContextRegistration = {}): v
     } catch {
       /* 可见性同步失败不阻断播种（最坏：工具可见，调用时仍被各工具自身判据拒绝） */
     }
-    // 🆕 v1.78.0（D182）：模型运行时热切换 —— 只有该轨迹**声明了 model** 才装缝。
-    //    为什么放在播种处：`agent/created` 是**我们唯一能拿到 agent.ctx** 的时机，
-    //    而 `installModelSelection` 是 agent-scoped 的（装进 agent.ctx 才随会话销毁）。
-    try {
-      syncTrajectoryModelForSession(agent, root)
-    } catch {
-      /* 装配失败不阻断播种：模型不切换 ≠ 会话不可用（内部已告警） */
-    }
   }
 
   // agent/created：serial 事件（监听器被 await、抛错会使创建失败）⇒ CCC 内新会话播种。
@@ -467,16 +425,6 @@ export function registerContext(ctx: Context, opts: ContextRegistration = {}): v
         syncToolVisibility(agent, root, hostToolAllocation)
       } catch {
         /* 可见性同步失败不阻断 step（守卫仍兜底拦截） */
-      }
-      if (root) {
-        // 🆕 v1.78.0（D182）：**每轮**重读 `trajectory.json` 的 model 并刷新选择。
-        //    这是"运行时热加载"的落点：改文件 ⇒ 下一轮 `agent/request` 就拿到新路由，
-        //    与该会话"是谁创建的/什么时候创建的"**无关**（owner 2026-10-20 令）。
-        try {
-          syncTrajectoryModelForSession(agent, root)
-        } catch {
-          /* 模型刷新失败不阻断 step（保持上一轮的选择） */
-        }
       }
       // 轨迹：只有**自带章程**才旁路身份注入（D183；见上方 seed 处同段说明）
       // ⚠️ 本行不可省：它决定"这条轨迹还要不要拿 ACC 身份"。方案 C 只合并**可见性发射**，

@@ -13,7 +13,7 @@
  * | 面 | 谁需要 | 性质 |
  * |---|---|---|
  * | **描述自己**（我是谁、我擅长什么、我是否欢迎来麻烦我） | **所有轨迹** | 常态 |
- * | **限制自己**（工具白名单、模型、MSM 白名单） | 只有需要限权的轨迹 | 特例 |
+ * | **限制自己**（工具白名单、写路径、MSM 白名单） | 只有需要限权的轨迹 | 特例 |
  *
  * ⇒ 把「描述」独立成章。**普通轨迹不必为了写一段自述而变成受约束的轨迹** ——
  *   这是本章存在的**唯一理由**，也是 D173「常驻 = 自我声明」的落点。
@@ -37,7 +37,11 @@ const CARRIERS = `── 三个载体：想改哪件事，就写进哪个文件 
 
   <trajectory>/SESSION.md     ← 我的**身体**（认知轨迹本体；持久、永不移动）
   <trajectory>/PROMPT.md      ← 我的**章程**（我是谁、按什么工作；**所有轨迹都可以有**）
-  <trajectory>/trajectory.json ← 我的**声明**（结构化字段；有它才成为"轨迹约束"，见下）
+  <trajectory>/trajectory.yaml ← 我的**声明**（结构化字段；**正本**，有它才成为"轨迹约束"，见下）
+
+  🔴 声明正本 = \`trajectory.yaml\`。双轨期旧文件仍读：\`trajectory.json\`（约束面旧镜像）、
+     \`name.md\`（显示名）、\`im-account\` / \`email-account\`（渠道账号）、\`cro-host-binding\`（机器绑定）。
+     单值字段在 yaml 里写作 \`name\` / \`im.account\` / \`email.account\` / \`cro.host\`，yaml 优先、旧文件回落。
 
   ⚠️ 三者主语相同（都是这条轨迹）、生命周期相同（随 git 走）、写入频率相同（人偶尔改）
   ⇒ 这正是它们**该分开而不该合并**的理由：每一项都对应一种**不同的意图**。`
@@ -65,7 +69,7 @@ const CHARTER = `── PROMPT.md：我的章程（推荐所有轨迹都写）�
  *
  * 🔴 这是本章最容易被误解的一格，必须把「不是」写在前面。
  */
-const RESIDENT = `── 常驻：自己声明"欢迎别人来麻烦我"（trajectory.json 的 resident 字段）──
+const RESIDENT = `── 常驻：自己声明"欢迎别人来麻烦我"（trajectory.yaml 的 resident 字段）──
 
   🔴 先排除一个误解：**常驻不是资源状态**。
      它不是"永不休眠"、不是"常驻内存"、不是"不许销毁我的会话"。
@@ -75,7 +79,8 @@ const RESIDENT = `── 常驻：自己声明"欢迎别人来麻烦我"（traje
      别的轨迹要找人干活时，先查这份名单，而不是靠猜谁可能懂。
 
   写法：
-    { "resident": { "serves": "一句话说清我擅长什么、能帮上什么忙" } }
+    resident:
+      serves: "一句话说清我擅长什么、能帮上什么忙"
 
   ⚠️ 两个门槛，缺一不可：
      ① 写了 \`resident\` ⇒ 我进得了别人的候选名单（**可被发现**）
@@ -95,8 +100,10 @@ const RESIDENT = `── 常驻：自己声明"欢迎别人来麻烦我"（traje
  *
  * 这一节存在的理由：**读者最需要的不是"有哪些字段"，而是"不写某字段会怎样"**。
  * 旧版手册在这里写错过两件事（`空白名单 = 不收窄` 当时代码里是"全隐藏"；
- * 没写 model 当时会"回退杂工模型"）⇒ 这两条现在都已在**实现里**改对了，
+ * 没写 model 当时会"回退杂工模型"）⇒ 前者已在**实现里**改对了，
  * 本节按**改完的实现**逐字写。
+ * ⚠️ `model` 与 `cognitiveTrajectory` 两键已于 2026-12-31 退役（`model` 不再支持指定轨迹模型；
+ * 三项纪律恒参与）⇒ 已从下表删掉，写进文件也不读出。
  */
 const ALL_KEYS_OPTIONAL = `── 🔴 所有 key 都是可选的：不写 = 不设定 = 不影响默认行为 ──
 
@@ -104,12 +111,13 @@ const ALL_KEYS_OPTIONAL = `── 🔴 所有 key 都是可选的：不写 = 不
 
   | 字段 | 不写它 | 生效时机 |
   |---|---|---|
-  | \`model\` | 用会话当前的模型（**不会**回退到任何别处） | **每轮**（改文件下一轮即生效） |
   | \`tools\` | **不收窄**工具面 | 每轮 |
   | \`msms\` | **不收窄** MSM 面 | 每轮 |
   | \`writes\` | **不收窄**写路径（写权限 = 路径守卫那几条） | 每轮 |
   | \`resident\` | 不出现在常驻名单里（不参与"被找"） | 每轮 |
-  | \`cognitiveTrajectory\` | 三项纪律全参与（true） | 每轮 |
+  | \`name\` | 显示名回落到目录名 desc/编码（旧 \`name.md\` 仍读） | 读时 |
+  | \`im.account\` / \`email.account\` | 不绑定渠道账号（旧 \`im-account\` / \`email-account\` 仍读） | 每轮 |
+  | \`cro.host\` | 未绑机器 ⇒ CRO/sidecar 不跑（旧 \`cro-host-binding\` 仍读） | 每次判定 |
   | \`systemPromptFile\` / \`systemPrompt\` | 用 ACC 的通用身份（**不替换**） | 保存即生效 |
   | \`prompt\` | 追加模式：宁静号各块照常注入，章程排在它们之后 | **每轮**（改文件下一轮即生效） |
 
@@ -118,7 +126,7 @@ const ALL_KEYS_OPTIONAL = `── 🔴 所有 key 都是可选的：不写 = 不
       **不写 \`tools\`** = **不收窄** ⇒ 工具面完全不变。
       ⇒ 想只声明常驻？那就**只写 resident**，别的键一个都不要写。
 
-  🔴 **写 \`trajectory.json\` 本身不改任何默认行为** —— 它只是"我把设定放这儿了"。
+  🔴 **写 \`trajectory.yaml\` 本身不改任何默认行为** —— 它只是"我把设定放这儿了"。
       只有当某个 key **真的取代了默认**时才改变装配，目前只有两处：
       ① 自带章程 \`systemPromptFile\` / \`systemPrompt\`（取代 ACC 身份）；
       ② \`prompt.injection = "replace"\`（**只**取代四个约束块，**不动**身份块）。
@@ -132,15 +140,12 @@ const ALL_KEYS_OPTIONAL = `── 🔴 所有 key 都是可选的：不写 = 不
  */
 const PROMPT_INJECTION = `── 我的章程怎么进来：追加（缺省）还是替换 ──
 
-  \`trajectory.json\` 的 \`prompt\` 段（**不写它 = 追加**，既有行为逐字不变）：
+  \`trajectory.yaml\` 的 \`prompt\` 段（**不写它 = 追加**，既有行为逐字不变）：
 
-  \`\`\`jsonc
-  {
-    "prompt": {
-      "injection": "replace",                       // append（缺省）| replace
-      "replaces": ["metaphor", "principles", "cce", "eap"]   // 可选；不写 = 四块全换
-    }
-  }
+  \`\`\`yaml
+  prompt:
+    injection: replace                          # append（缺省）| replace
+    replaces: [metaphor, principles, cce, eap]  # 可选；不写 = 四块全换
   \`\`\`
 
   | 模式 | 结果 |
@@ -156,7 +161,7 @@ const PROMPT_INJECTION = `── 我的章程怎么进来：追加（缺省）�
   ① \`replace\` 需要**真的有一份 \`PROMPT.md\`** —— 没有替代物的替换 = 静默清空纪律；
   ② \`append\` 下写 \`replaces\` 不生效（会告诉你，别以为它管用）。
 
-  ⚠️ 想表达"我一块都不想换" ⇒ 写 \`"replaces": []\`（显式空数组），它**不等于**不写（不写 = 四块全换）。`
+  ⚠️ 想表达"我一块都不想换" ⇒ 写 \`replaces: []\`（显式空数组），它**不等于**不写（不写 = 四块全换）。`
 
 /**
  * 约束面 —— 只讲"怎么开启"，正文指向另一章。
@@ -167,7 +172,7 @@ const CONSTRAINT_POINTER = `── 想限制自己（白名单 / 模型 / 纪律
 
 ── 想「某个工具只给我用」（分配 / 独占）──
 
-  这不是 trajectory.json 的事：按轨迹分配工具（toolAllocation）是 CCC 级配置
+  这不是 trajectory.yaml 的事：按轨迹分配工具（toolAllocation）是 CCC 级配置
   （.opencode/serenity.json），表内工具只有列它的轨迹能看见+调用，其余轨迹与未绑定会话隐藏+拒。
   想申请一把独占工具 → 找容器管理者改配置；写法与判据 → admin config docs config 的 toolAllocation 节。
   跨 CCC 的宿主级分配（hostToolAllocation，插件配置）由宿主管理者设，不在容器配置里。`
@@ -178,11 +183,13 @@ const CONSTRAINT_POINTER = `── 想限制自己（白名单 / 模型 / 纪律
 const VERIFY = `── 写完之后怎么验（别只看文档，要能机械判定）──
 
   章程生效了吗    改 PROMPT.md 后**在同一会话里**看下一轮的系统提示词段是否变化（保存即生效）
-  注入模式生效了吗 改 trajectory.json 的 prompt 段后，**同一会话下一轮**：replace 下四块消失、
+  注入模式生效了吗 改 trajectory.yaml 的 prompt 段后，**同一会话下一轮**：replace 下四块消失、
                   我的章程紧跟身份块；⛔ 不需要重启（这两者都是每轮现读）
-  我声明了什么    admin config list  —— 逐轨迹列出 model/tools/msms/writes 的**生效值**；
+   我声明了什么    admin config list  —— 逐轨迹列出 tools/msms/writes 的**生效值**；
                   没写的字段印 \`(unchanged)\` / \`(unrestricted)\`，不是伪装成某个默认值
-  配置合法吗      admin config validate  —— msms 均已注册 / model 在可用表里
+   配置合法吗      admin config validate  —— msms 均已注册 / 路径不越界
+   声明合规吗      trajectory validate  —— yaml/旧 json schema ＋ yaml↔旧镜像 drift
+   还是旧 json 吗  trajectory migrate --all --dry-run  —— 预演迁成 trajectory.yaml（不落盘）
   常驻被看见了吗  trajectory resident —— 我出现在名单里，且 serves 可读
 
   ⚠️ 以上四项都是**读取当前真实状态**，不是"保存成功"的回执。保存成功 ≠ 生效（本仓反复踩过）。`

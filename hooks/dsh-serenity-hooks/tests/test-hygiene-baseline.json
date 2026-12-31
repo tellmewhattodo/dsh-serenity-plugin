@@ -96,7 +96,6 @@
     "trajectory-tool.test.ts",
     "trajectory/interrupted-cross-check.test.ts",
     "trajectory/interrupted.test.ts",
-    "trajectory/model-runtime.test.ts",
     "trajectory/resident.test.ts",
     "usage-stats-branches.test.ts",
     "usage-stats.test.ts",

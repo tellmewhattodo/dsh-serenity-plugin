@@ -167,7 +167,8 @@ interface SerenityConfig {
    *
    * 迁移路径 = 把 `轨迹约束.roles.<name>` 的内容原样搬进对应轨迹目录的声明文件
    * （判据与步骤见 `trajectory/policy/profile.ts` 头注释）。
-   * 🔴 2026-10-19：声明文件已收拢为 **`trajectory.json`**（旧名仍在**读取族**里，写只写新名）。
+   * 🔴 2026-10-19：声明文件已收拢为 **`trajectory.json`**；2026-12-31 起正本改为 **`trajectory.yaml`**
+   *    （`trajectory.json` 及其旧名族仍在读取族里，写 yaml 并同步旧镜像）。
    */
   /**
    * 认知轨迹族配置（D58，S142 2026-09-13；2026-10-18 更名 `cognitiveTrajectory`）。
@@ -274,7 +275,7 @@ interface SerenityConfig {
    * 轨迹能看见/调用它；其它轨迹（含未绑定轨迹的会话）一律隐藏 + 拒绝。未出现在表里的工具
    * 不受影响（默认照旧）。多条轨迹列同一个工具 ⇒ 这些轨迹共享。
    *
-   * 为什么不是复用轨迹自身的 `trajectory.json.tools`：那是**白名单**（列什么只剩什么），
+   * 为什么不是复用轨迹自身的 `trajectory.yaml` 的 `tools`（旧 `trajectory.json` 仍读）：那是**白名单**（列什么只剩什么），
    * 这里是**分配**（只让指定轨迹拿到某个工具，其余轨迹不受其它影响）——两种方向，
    * 「只有一个轨迹可以操作桌面」要的是后者。
    * 归属（D23）：**机制在 ACC**（怎么读、怎么判、隐藏与拒绝），**内容在 CCC**（本键）。
@@ -492,9 +493,9 @@ export interface WeixinRouteConfig {
  * | `tools/trajectory-constraint-admin.ts` 的 `model ∈ cheap-worker.models` 校验 | **校验整条移除** |
  *
  * ⚠️ 最后一条要说清（R↓）：那条校验原本是「轨迹约束声明的 model 必须在 CCC 白名单里」。
- * 白名单随 cheap-worker 一起消失 ⇒ **它失去了判据来源**。而模型合法性本来就有
- * **更权威的判据**（`trajectory/model-runtime.ts`：宿主报非法模型 ⇒ 不切＋响亮告警）
- * ⇒ 删掉它**不是丢了一个保护，而是去掉一份与权威判据并行的第二真相源**（D131 同族）。
+ * 白名单随 cheap-worker 一起消失 ⇒ **它失去了判据来源**；且轨迹级 `model` 声明本身已于
+ * 2026-12-31 退役（载体恒用宿主默认模型）⇒ 那条校验不再有对象。删它**不是丢了一个保护，
+ * 而是去掉一份与权威判据并行的第二真相源**（D131 同族）。
  */
 
 /**

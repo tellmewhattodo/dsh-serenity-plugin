@@ -7,7 +7,7 @@ import { existsSync, statSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveInside } from '../kernel/ccc.js'
 import { sessionsRoot } from './core.js'
-import { readTrajectoryFile, TRAJECTORY_FILENAME } from './policy/files.js'
+import { readDeclaration } from './declaration.js'
 
 /**
  * 机器绑定文件名（**全写**，与 `CRO_FILENAME` 同风格）。
@@ -89,7 +89,7 @@ export interface CroHostVerdict {
  *
  * ## 🆕 2026-10-19 owner 裁 Q2：**声明文件里的 `cro.host` 优先，独立文件回落**
  *
- * 收拢后机器名住在 `<轨迹目录>/trajectory.json` 的 `cro.host` 字段里。
+  * 收拢后机器名住在 `<轨迹目录>/trajectory.yaml` 的 `cro.host` 字段里（旧 `trajectory.json` 仍读）。
  * 判据（**两代并读，不硬切**）：**声明面里有合法 `cro.host` ⇒ 用它；否则回落 `cro-host-binding` 文件**。
  *
  * 🔴 **为什么这里绝不能硬切**（比别处更硬的一条，逐字保留原裁定）：
@@ -118,7 +118,7 @@ export function resolveCroHostBinding(root: string, dirName: string, selfHost: s
     }
   }
 
-  // ① 声明文件（新形态）：`trajectory.json` 族的 `cro.host`
+   // ① 声明文件（新形态）：`trajectory.yaml` 的 `cro.host`（旧 `trajectory.json` 族仍读）
   const fromJson = readCroHostFromDeclaration(root, dirName)
   if (fromJson !== null) {
     return verdictFor(fromJson, self)
@@ -133,7 +133,7 @@ export function resolveCroHostBinding(root: string, dirName: string, selfHost: s
         bound: null,
         self,
         code: 'not-bound',
-        detail: `未绑定机器（缺 ${CRO_HOST_FILENAME}，且 ${TRAJECTORY_FILENAME} 里也没有 cro.host）⇒ 按"必须指定"不运行`,
+        detail: `未绑定机器（缺 ${CRO_HOST_FILENAME}，且 trajectory.yaml / trajectory.json 里也没有 cro.host）⇒ 按"必须指定"不运行`,
       }
     }
     const st = statSync(fileAbs)
@@ -173,7 +173,7 @@ export function resolveCroHostBinding(root: string, dirName: string, selfHost: s
 }
 
 /**
- * 从**声明文件**（`trajectory.json` 族）里取 `cro.host`（取不到 ⇒ `null`）。
+  * 从**声明文件**（`trajectory.yaml`，旧 `trajectory.json` 族仍读）里取 `cro.host`（取不到 ⇒ `null`）。
  *
  * 🔴 **永不抛**：本函数跑在 tick 内（旁路容忍铁律）；坏 JSON / 结构不符一律按"没给"处理，
  * 于是**自然回落到独立文件那条路** —— 这正是两代并读想要的降级方向。
@@ -184,8 +184,8 @@ export function resolveCroHostBinding(root: string, dirName: string, selfHost: s
  */
 function readCroHostFromDeclaration(root: string, dirName: string): string | null {
   try {
-    const decl = readTrajectoryFile(join(sessionsRoot(root), dirName))
-    const cro = decl?.data?.['cro']
+    const decl = readDeclaration(join(sessionsRoot(root), dirName))
+    const cro = decl.data?.['cro']
     if (!cro || typeof cro !== 'object' || Array.isArray(cro)) return null
     const host = (cro as Record<string, unknown>)['host']
     if (typeof host !== 'string') return null

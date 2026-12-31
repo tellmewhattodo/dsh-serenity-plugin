@@ -98,8 +98,8 @@ describe('ccc: 配置', () => {
   // 🔴 2026-10-28（cheap-worker 下线）：原两条 `readCheapWorkerConfig` 用例已**整段删除** ——
   //    读取器本身不存在了，留着这两条只能是"调一个不存在的函数"（第一版的形态）或
   //    假绿（把断言改成 `toBeUndefined()`）。两者都不如直接删。
-  //    ⇒ 白名单这件事现在**没有载体**：`model` 的合法性由 `trajectory/model-runtime.ts`
-  //      在运行时判（宿主报非法 ⇒ 不切 ＋ 响亮告警），它有自己的测试。
+  //    ⇒ 白名单这件事现在**没有载体**；轨迹级 `model` 声明本身也已于 2026-12-31 退役
+  //      （载体恒用宿主默认模型）⇒ 这一维整体消失。
 
   it('无配置返回空对象', () => {
     expect(loadSerenityConfig(dir)).toEqual({})

@@ -12,11 +12,10 @@ import {
   ensureWorkspacePromptSection,
   trajectoryWorkspaceMdPath,
   workspaceCognitiveTrajectoryLine,
-  trajectoryConstraintParticipates,
   trajectoryConstraintMsmGate,
 } from '../src/trajectory/session.js'
-import { resetTrajectorySessions, registerTrajectorySession } from '../src/trajectory/policy/window.js'
-import { make轨迹约束Session, makeTrajectory, 轨迹约束Json } from './helpers/trajectory-constraint-fixture.js'
+import { resetTrajectorySessions } from '../src/trajectory/policy/window.js'
+import { make轨迹约束Session, 轨迹约束Json } from './helpers/trajectory-constraint-fixture.js'
 import { resetActiveSessionStore } from '../src/trajectory/core.js'
 
 /**
@@ -39,7 +38,7 @@ import { resetActiveSessionStore } from '../src/trajectory/core.js'
  * ## 与既有 `trajectory-session.test.ts` 的分工（互补不重叠）
  *
  * 既有文件走**正路**：`createTrajectoryAgent` 的 resume-or-create、`askTrajectory` 的成功往返、
- * `trajectoryConstraintParticipates` 与 `trajectoryConstraintMsmGate` 的三态主路。
+ * `trajectoryConstraintMsmGate` 的三态主路。
  * 本文件补它**全部没碰**的降级面与事件形态兼容。
  *
  * ## 🔴 本件的硬前置（纪律 22/23/⑬ 同族）
@@ -314,7 +313,7 @@ describe('trajectory-session: trajectoryWorkspaceMdPath 的退化形态', () => 
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// D. trajectoryConstraintParticipates / trajectoryConstraintMsmGate 的边角
+// D. trajectoryConstraintMsmGate 的边角
 //
 // 🔴 2026-10-19：身份判据换了 —— 不再是「`serenity.json` 里配没配这个角色」，
 //    而是「**会话绑定的轨迹目录里有没有 `trajectory-constraint.json`**」（`trajectory/policy/profile.ts`）。
@@ -322,31 +321,6 @@ describe('trajectory-session: trajectoryWorkspaceMdPath 的退化形态', () => 
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('trajectory-session: 门控函数的边角（轨迹没有 trajectory-constraint.json / 无 msms 声明）', () => {
-  it('🔴 D1：会话绑定到**没有 trajectory-constraint.json 的普通轨迹** ⇒ 判「不是 轨迹约束」⇒ 纪律**恒参与**（fail-open）', () => {
-    // 新语义（R↓ 见 core.ts 的 `trajectoryConstraintParticipates` 注释）：拿不到约束面 ⇒
-    // 按"不是 轨迹约束"处理 ⇒ **正常参与**。旧模型这里判的是 `false`（保守旁路）——
-    // 那是旧"角色可能被删"场景的产物；新模型里"约束面不存在"只意味着"这条轨迹是普通轨迹"。
-    // ⚠️ 夹具要点：`make轨迹约束Session(root, sid, code, null)` 内部是 `profile ?? {}`
-    //    ⇒ 仍会落一个空 `trajectory-constraint.json`，那样测的是"约束面全默认 true"而不是 fail-open。
-    //    要造真正的普通轨迹必须用 `makeTrajectory(root, code, null)`（不写文件）＋ 手工登记。
-    const { dirName } = makeTrajectory(dir, 'plain-trajectory', null)
-    registerTrajectorySession('sess-plain', dirName, dir)
-    expect(trajectoryConstraintParticipates(dir, 'sess-plain', 'session')).toBe(true)
-    expect(trajectoryConstraintParticipates(dir, 'sess-plain', 'keeper')).toBe(true)
-    expect(trajectoryConstraintParticipates(dir, 'sess-plain', 'rebuild')).toBe(true)
-  })
-
-  it('🔴 D1b：`trajectory-constraint.json` 显式写 `session:false` ⇒ 那一条**不参与**（真 轨迹约束的开关仍有效）', () => {
-    // 与 D1 成对：D1 证明"不是 轨迹约束 ⇒ 恒参与"，这条证明"是 轨迹约束 时开关读得到"
-    // （否则 D1 会退化成"这函数恒 true"的空断言）。
-    make轨迹约束Session(dir, 'sess-explicit', 'qa', 轨迹约束Json({
-      tools: ['read'],
-      cognitiveTrajectory: { session: false, keeper: true, rebuild: true },
-    }))
-    expect(trajectoryConstraintParticipates(dir, 'sess-explicit', 'session')).toBe(false)
-    expect(trajectoryConstraintParticipates(dir, 'sess-explicit', 'keeper')).toBe(true)
-  })
-
   it('🔴 D181/D183 取代 D2：**没写 msms 键** ⇒ 不设定 ⇒ `exec` 放行（不是"缺省空表=拒绝"）', () => {
     // 🔴 **这条判据被 owner 2026-10-20 的令取代了，不是被"放宽"**：
     //    旧 D2 的前提是"写了 trajectory.json 就是来限制的" ⇒ 于是把"缺 msms"读成"一个都不给"。

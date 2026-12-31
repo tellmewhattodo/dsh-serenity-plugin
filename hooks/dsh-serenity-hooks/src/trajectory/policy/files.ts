@@ -8,21 +8,22 @@
  * `cro-host-binding`（一行机器名）／`cro-wake-log.json`（CRO 流水）。
  * 后两个里，**「声明」性质的那两个现在并进一个 JSON**（流水不并 —— 见 `cro/log.ts` 的理由）。
  *
- * ⇒ 收拢后的形态：
+ * ⇒ 收拢后的形态（2026-12-31 起 **`trajectory.yaml` 是正本**；下表 JSON 是双轨期旧镜像，仍读）：
  *
  * ```text
  * <轨迹目录>/
  *   SESSION.md                 ← 轨迹的身体（不动）
  *   PROMPT.md                  ← 章程（不动）
  *   cro-rule.ts                ← CRO 判据（纯函数，不动）
- *   trajectory.json            ← 🆕 声明面：约束 ＋ 旧标识(code) ＋ cro.host
+ *   trajectory.yaml            ← 声明面正本：约束 ＋ 名称/账号/cro.host/relay.peers …
+ *   trajectory.json            ← 旧镜像（读仍认；去掉了 name / im / email，旧版 ACC 仍能读）
  *   cro-wake-log.log           ← CRO 流水（高频追加，**刻意不并入**）
  * ```
  *
  * ## 🔴 为什么不硬切（本容器已两次栽在"上游改名、下游写死旧名"）
  *
- * 读取侧认**族**：`trajectory.json`（新）→ `trajectory-constraint.json`（v1.74 名）→
- * `skiff.json`（v1.71 名）。**任一存在即成立**。上游再改名只往族里加一项，不再单点写死。
+ * 读取侧认**族**：`trajectory.yaml`（正本）→ `trajectory.json`（旧镜像）→ `trajectory-constraint.json`（v1.74 名）→
+ * `skiff.json`（v1.71 名）。**任一存在即成立**（路经 declaration 门面）。上游再改名只往族里加一项，不再单点写死。
  *
  * 🔴 **`cro-host-binding` 必须两代并读，这一条是有行为后果的**
  * （理由逐字保留在 `cro/core.ts` 的 `resolveCroHostBinding` 头注）：
@@ -32,7 +33,7 @@
  *
  * ## 归属（D23）
  * 本模块只管**机制**（文件叫什么、按什么顺序找、怎么读）；**内容归 CCC**
- * （JSON 里填什么：模型 / 白名单 / 提示词路径 / 机器名）。
+ * （声明里填什么：白名单 / 提示词路径 / 机器名 / 账号 / peer …）。
  *
  * ## 边界与铁律
  * 本模块**零本地依赖**（只用 `node:fs` / `node:path`）⇒ 谁 import 它都不会成环。
@@ -56,11 +57,12 @@ export const TRAJECTORY_FILENAME = 'trajectory.json'
 /**
  * **判据族**：任一存在 ⇒ 这条轨迹有声明面（= 旧模型说的"它是一个轨迹约束"）。
  *
- * ⚠️ **顺序即优先级**（第一个找到的胜过后面的）：新名优先，两个旧名按代际倒序。
+ * ⚠️ **顺序即优先级**（第一个找到的胜过后面的）：本族内按代际倒序；但 `trajectory.yaml` 由 declaration
+ *    门面先查（它才是正本）——本族是旧镜像/旧名。写走 `trajectory.yaml`，本族按需同步刷新。
  * ⚠️ **准入面宽于约束面是有意的**：约束文件缺失的轨迹仍需要能被当作轨迹处理。
  */
 export const TRAJECTORY_FILENAME_FAMILY = [
-  TRAJECTORY_FILENAME, // 新（写只写它）
+  TRAJECTORY_FILENAME, // 旧镜像（双轨期仍读；写走 trajectory.yaml 并同步本镜像）
   'trajectory-constraint.json', // v1.74
   'skiff.json', // v1.71（更早）
 ] as const

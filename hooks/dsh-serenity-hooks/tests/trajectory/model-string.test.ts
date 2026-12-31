@@ -2,8 +2,9 @@
  * trajectory/model-string.test.ts — `splitModel` 的解析判据
  *
  * 本模块是 2026-10-28 从 `trajectory/delegate/core.ts` 抽出时**新建**的
- * （cheap-worker 下线，但它有两个跨域消费者：`trajectory/session.ts` 的 agentOptions 装配
- *  与 `trajectory/model-runtime.ts` 的模型热切换）。所以这份镜像测试也必须存在 ——
+ * （cheap-worker 下线，但它有一个跨域消费者：`trajectory/session.ts` 的 agentOptions 装配；
+ *  另一个消费者 `trajectory/model-runtime.ts` 已于 2026-12-31 随轨迹级 `model` 声明退役删除）。
+ * 所以这份镜像测试也必须存在 ——
  * SQC 的镜像门禁查的就是"src 模块有没有测试引用"。
  */
 import { describe, it, expect } from 'vitest'

@@ -146,7 +146,7 @@ const ONTOLOGY_COMMANDS = ['init', 'check', 'explain', 'verify', 'review', 'comp
 const GIT_ACTIONS = ['status', 'log', 'diff', 'commit', 'preview', 'merge', 'push', 'pull'] as const
 const LOCALSTORE_ACTIONS = ['list', 'get', 'set', 'unset', 'show', 'doc'] as const
 const SKILL_ACTIONS = ['guide', 'create', 'check', 'review', 'index', 'status'] as const
-const TRAJECTORY_ACTIONS = ['list', 'show', 'create', 'use', 'rebuild', 'archive', 'uid', 'send-now', 'send-later', 'cro-guide', 'resident'] as const
+const TRAJECTORY_ACTIONS = ['list', 'show', 'create', 'use', 'rebuild', 'archive', 'uid', 'send-now', 'send-later', 'cro-guide', 'resident', 'sweep', 'validate', 'migrate'] as const
 const ADMIN_DOMAINS = ['config', 'msm'] as const
 const ADMIN_CONFIG_ACTIONS = ['docs', 'view', 'guide', 'validate', 'apply', 'list'] as const
 const ADMIN_MSM_ACTIONS = ['register', 'deregister', 'check', 'guide', 'catalog', 'ccc-config'] as const
@@ -510,7 +510,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
         return invalid(`trajectory: unknown subcommand: ${sub} (${TRAJECTORY_ACTIONS.join('|')})`)
       }
       const p = parseArgs(args.slice(1), {
-        bool: ['--force', '--dry-run', '--reply-requested'],
+        bool: ['--force', '--dry-run', '--reply-requested', '--all'],
         value: ['--name', '--id', '--desc', '--issue', '--goal', '--note', '--target', '--at', '--message'],
       })
       if (typeof p === 'string') return invalid(`trajectory ${sub}: ${p}`)
@@ -529,8 +529,9 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       if (p.flags.has('--force')) a.force = true
       if (p.flags.has('--dry-run')) a.dryRun = true
       if (p.flags.has('--reply-requested')) a.replyRequested = true
+      if (p.flags.has('--all')) a.all = true
       // 位置参数的约定（与 flags 并存；显式 flag 优先）
-      if (sub === 'show' || sub === 'use' || sub === 'archive') {
+      if (sub === 'show' || sub === 'use' || sub === 'archive' || sub === 'validate' || sub === 'migrate') {
         if (a.name === undefined && pos[0] !== undefined) a.name = pos[0]
         if (pos.length > 1) return invalid(`trajectory ${sub}: too many positional arguments`)
       } else if (sub === 'rebuild') {
@@ -547,7 +548,7 @@ export function planSerenityCommand(command: string, args: string[]): SerenityCo
       } else if (pos.length > 0) {
         return invalid(`trajectory ${sub}: takes no positional arguments`)
       }
-      const write = sub === 'create' || sub === 'use' || sub === 'archive' || sub === 'rebuild' || sub === 'send-now' || sub === 'send-later'
+      const write = sub === 'create' || sub === 'use' || sub === 'archive' || sub === 'rebuild' || sub === 'send-now' || sub === 'send-later' || sub === 'sweep' || sub === 'migrate'
       return {
         ok: true,
         plan: {

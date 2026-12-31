@@ -17,9 +17,10 @@ import { readdirSync } from 'node:fs'
 import type { JsonValue } from '../kernel/json.js'
 import { loadSerenityConfig, resolveInside } from '../kernel/ccc.js'
 import { parseTrajectoryCode, sessionsRoot } from '../trajectory/core.js'
-import { constraintSystemPromptSource, constraintCognitiveTrajectory, resolveConstraintSystemPrompt, TRAJECTORY_CONSTRAINT_HINT } from '../trajectory/policy/rules.js'
+import { constraintSystemPromptSource, resolveConstraintSystemPrompt, TRAJECTORY_CONSTRAINT_HINT } from '../trajectory/policy/rules.js'
 import { listTrajectoryConstraints, TRAJECTORY_CONSTRAINT_FILENAME } from '../trajectory/policy/profile.js'
 import { TRAJECTORY_FILENAME, TRAJECTORY_LEGACY_FILENAMES } from '../trajectory/policy/files.js'
+import { validateTrajectoryDeclarations } from '../trajectory/declaration-ops.js'
 import { hasTrajectoryPrompt, TRAJECTORY_PROMPT_FILENAME } from '../trajectory/prompt.js'
 import { loadMsmEntries } from './msm/service.js'
 import { checkCommandWhitelistEntry } from './serenity-bash/plan.js'
@@ -34,9 +35,18 @@ import { checkCommandWhitelistEntry } from './serenity-bash/plan.js'
  */
 export const TRAJECTORY_CONSTRAINT_GUIDE = `═══ 轨迹约束 Guide（限制面；2026-10-20 split）═══
 
-**A 轨迹约束 IS a cognitive trajectory — the one whose directory contains \`${TRAJECTORY_CONSTRAINT_FILENAME}\`.**
+**A 轨迹约束 IS a cognitive trajectory — the one whose directory contains a declaration.** 
 That is the whole rule. No role table, no name registry: put the file there and the trajectory
 becomes a 轨迹约束; delete it and it goes back to being an ordinary trajectory (takes effect at once).
+
+  🔴 **声明正本 = \`trajectory.yaml\`（双轨期 \`trajectory.json\` 是它的旧镜像，仍读）。**
+  读优先级：\`trajectory.yaml\` → \`trajectory.json\` → \`trajectory-constraint.json\` → \`skiff.json\`
+  （后三个是旧名族，向后兼容、仍读）。写（\`writeDeclaration\`，原子写）落 \`trajectory.yaml\`，
+  并同步旧镜像：\`trajectory.json\`（yaml 去掉 \`name\`/\`im\`/\`email\` 后的内容，旧版 ACC 仍能读）、
+  \`name.md\`（有 \`name\` 时）、\`im-account\` / \`email-account\`（有 \`im.account\` / \`email.account\` 时）、
+  \`cro-host-binding\`（仅在该文件本就存在时刷新）。
+  单值字段读优先级：yaml \`name\` ＞ \`name.md\`；\`im.account\` ＞ \`im-account\` 文件；
+  \`email.account\` ＞ \`email-account\` 文件；\`cro.host\` ＞ \`cro-host-binding\` 文件。
 
 ⚠️ **本章只讲"限制自己"。** 想写章程（PROMPT.md）或声明常驻（resident）?
    → \`admin config docs trajectory-self\`（那是**所有轨迹**都用得上的自述手册）。
@@ -44,24 +54,55 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   AGENT_SESSIONS/<YYYY-MM-DD--<code>--<desc>>/
     ├─ SESSION.md      ← its persistent body (this IS the workspace — nothing is auto-created)
     ├─ PROMPT.md       ← its charter (see trajectory-self; NOT copied here)
-    ├─ ${TRAJECTORY_CONSTRAINT_FILENAME}          ← its declaration (this file is what makes it a 轨迹约束)
+    ├─ trajectory.yaml   ← its declaration (primary; this file is what makes it a 轨迹约束)
+    ├─ trajectory.json   ← legacy mirror of the same declaration during the dual-track period (still READ)
     └─ cro-rule.ts       ← optional CRO rule (spawned as a pure function, never imported)
 
-  The older names ${TRAJECTORY_LEGACY_FILENAMES.map((n) => `\`${n}\``).join(' / ')} are still READ
-  (the family is checked in that order) — writing goes to \`${TRAJECTORY_FILENAME}\` only.
+  The older names ${TRAJECTORY_LEGACY_FILENAMES.map((n) => `\`${n}\``).join(' / ')} and their
+  predecessor \`${TRAJECTORY_FILENAME}\` are still READ (the family is checked in that order) —
+  writing goes to \`trajectory.yaml\`, and the legacy files are refreshed as mirrors.
 
-── ${TRAJECTORY_CONSTRAINT_FILENAME} schema（限制面部分）──
-  {
-    "model": "provider/model",          // optional; **不写 = 用会话当前模型**（不会回退到任何别处；每轮生效）
-    "tools": ["read","grep","serenity_bash",...], // optional; **不写 = 不收窄**。显式 [] = 全隐藏（除 skill）
-    "msms":  ["msm-a","msm-b"],         // optional; **不写 = 不收窄**。显式 [] 或非空 = register/deregister 拒
-    "writes": ["AGENT_SESSIONS/<我的目录>/"], // optional; **不写 = 不收窄**。显式 [] = 一个写都落不下
-    "commands": ["ls","tree","info"],   // optional; serenity_bash 命令级白名单（v1.154.0）。不写 = 不收窄；显式 [] = 除 help 外全拒
-    "cognitiveTrajectory": { "session": true, "keeper": true, "rebuild": true },  // 缺省 TRUE（见下）
-    "resident": { "serves": "..." },    // optional; 对外用途自述（见 trajectory-self 章）
-    "cro": { "host": "<machine name>" },// optional: which machine may run this trajectory's CRO program
-    "prompt": { "injection": "replace", "replaces": ["metaphor","cce"] } // optional; 注入面（见下）
-  }
+── trajectory.yaml schema（限制面部分）──
+  tools: [read, grep, serenity_bash]        # optional; **不写 = 不收窄**。显式 [] = 全隐藏（除 skill）
+  msms: [msm-a, msm-b]                      # optional; **不写 = 不收窄**。显式 [] 或非空 = register/deregister 拒
+  writes: [AGENT_SESSIONS/<我的目录>/]      # optional; **不写 = 不收窄**。显式 [] = 一个写都落不下
+  commands: [ls, tree, info]                # optional; serenity_bash 命令级白名单（v1.154.0）。不写 = 不收窄；显式 [] = 除 help 外全拒
+  resident: { serves: "..." }               # optional; 对外用途自述（见 trajectory-self 章）
+  cro: { host: "<machine name>" }           # optional: which machine may run this trajectory's CRO program
+  prompt: { injection: replace, replaces: [metaphor, cce] }  # optional; 注入面（见下）
+  name: "我的显示名"                          # optional; 取代 name.md 首行（旧 name.md 仍读）
+  im: { account: "qq-1" }                   # optional; IM 路由账号（旧 im-account 文件仍读）
+  email: { account: "qq-main" }             # optional; 邮件路由账号（旧 email-account 文件仍读）
+  relay: { peers: [peer-1] }                # optional; relay peer 绑定（relay bind/unbind 写这里）
+  systemPrompt: "..."                       # legacy; 兼容期仍读，推荐用 PROMPT.md
+  systemPromptFile: "..."                   # legacy; 兼容期仍读，推荐用 PROMPT.md
+
+  ⚠️ **未知键会报错**（validate / 读时告警）：上面没列的顶层键一律视为写错。
+
+  ⚠️ 两个键**已退役（2026-12-31，owner 裁「无用的配置不保留」）**：\`model\` —— 不再支持指定轨迹模型，
+     载体恒用宿主默认模型；\`cognitiveTrajectory\` —— 三项纪律恒参与，无区分力。写进文件也不读出。
+
+── 声明管理：validate / migrate / sweep（2026-12-31 新增，trajectory 命令）──
+  trajectory validate [<dir|code>]
+      校验轨迹声明：yaml / 旧 json 的 schema 问题（未知键、类型、三态、writes 围栏、
+      prompt 枚举、relay.peers 形状、name 长度）＋ yaml↔旧镜像 drift（trajectory.json /
+      name.md / im-account / email-account / cro-host-binding 不一致）＋ 解析失败。
+      省略目标 = 全部活跃轨迹；\`ok:false\` 表示有问题。
+      \`admin config validate\` 也汇总这些声明问题（每条形如 \`declaration <dir>: ...\`）。
+  trajectory migrate [<dir|code>] [--all] [--dry-run]
+      把旧 JSON 声明迁成 \`trajectory.yaml\`（迁移即验证：normalize 前后约束面相等才落盘；
+      幂等：已是 yaml 则 \`already-yaml\`；无声明文件 = \`no-declaration\` 跳过）。
+      丢弃退役键：\`cognitiveTrajectory\`（全 true ≡ 缺省；含 false 则 blocked 待确认）、
+      \`model\`（空串；非空 blocked 待确认）；\`uid\` 不在 schema（blocked）。
+      吸收 \`name.md\` → \`name\`、\`im-account\` → \`im.account\`、\`email-account\` → \`email.account\`、
+      \`cro-host-binding\` → \`cro.host\`。\`--all\` 与指定目标互斥。
+  trajectory sweep [--dry-run]
+      扫全部活跃轨迹目录，删已无读者无写者的遗留物：\`REBUILD-TODO.md\`（交接便签已改住
+      \`LOG/LOG.md\`），以及没有 \`cro-rule.ts\` 时的 \`cro-state.json\` / \`cro-failure-notice.json\`；
+      删除前把一行台账追加到 \`AGENT_SESSIONS/.legacy-sweep.jsonl\`（at/dir/file/size/sha256/ruleId）。
+      \`TRAJECTORY-UID\` 只报告不删（有只读兼容读者）。有效轨迹一级文件精确名匹配、不递归、不跟软链；
+      \`.bak-*\` / 归档区 / 其它文件永不自动删。\`--dry-run\` 只列将删、不落盘。
+      同一规则也挂在唤醒调度器 60s tick 上（无命中零日志）。
 
   🔴 **\`prompt\` 是「替换面」，不属于上面的限制面**（2026-11-17 补写，此前只在代码里存在）：
      它决定**哪些 ACC 注入块被本轨迹自己的 PROMPT.md 取代**。
@@ -148,22 +189,18 @@ becomes a 轨迹约束; delete it and it goes back to being an ordinary trajecto
   ⛔ 跨 CCC（别的 CCC 的会话／非 CCC 会话也要拦）⇒ 不是这里的事：插件配置（profile
   cordis.patch.yml）的 \`hostToolAllocation\`（机器级，键 \`<cccName>/<轨迹>\` 或裸 \`<轨迹>\`）。
 
-── cognitiveTrajectory: why the defaults are TRUE ──
-  The workspace of a 轨迹约束 is its own SESSION.md. Setting these to false would cut it off from
-  its own body, so \`session\`/\`keeper\`/\`rebuild\` all default to true. Set false explicitly only
-  when you deliberately want that participation off.
-
-── IM routing: user → trajectory code（微信 / QQ 同一张表；旧表）+ 新形态绑定文件 ──
-  **新形态（推荐，2026-12-22，文件即配置）**：轨迹目录绑定文件优先——\`im-account\`（一行账号 id，如 \`qq-1\`）
-  为 IM；\`email-account\` 同构为邮箱。账号与轨迹 1:1；绑定优先于旧表；多轨迹绑同一账号 ⇒ 冲突不投递。
+── IM routing: user → trajectory code（微信 / QQ 同一张表；旧表）+ 新形态绑定字段 ──
+  **新形态（推荐，2026-12-22，声明即配置）**：轨迹声明优先——\`trajectory.yaml\` 的 \`im.account\`
+  （账号 id，如 \`qq-1\`）为 IM；\`email.account\` 同构为邮箱。旧文件 \`im-account\` / \`email-account\`
+  仍读（yaml 字段优先）。账号与轨迹 1:1；绑定优先于旧表；多轨迹绑同一账号 ⇒ 冲突不投递。
   旧表（向前兼容）：\`im.routes\` = \`[{ "user": "<channel user id or *>", "trajectory": "<code>" }]\`（微信 / QQ 同一张表）；
   \`email.routes\` 同族。旧表里指向不存在轨迹码的 route is a hard error (the message is NOT delivered).
-  A trajectory WITHOUT \`${TRAJECTORY_CONSTRAINT_FILENAME}\` is still a legal target — it is just an ordinary trajectory.
+  A trajectory WITHOUT a declaration (\`trajectory.yaml\` or legacy \`trajectory.json\`) is still a legal target — it is just an ordinary trajectory.
   Full recipes ⇒ \`admin config docs im-bridge\` §四 / \`admin config docs email-bridge\` §五.
 
 ── Operating it ──
-  Everything is read live: saving \`${TRAJECTORY_CONSTRAINT_FILENAME}\` takes effect on the next turn, no restart.
-    (The prompt FILE hot-reloads by mtime; the JSON itself is re-read every turn.)
+  Everything is read live: saving \`trajectory.yaml\` (or a legacy declaration file) takes effect on the next turn, no restart.
+    (The prompt FILE hot-reloads by mtime; the declaration itself is re-read every turn.)
   After editing, run admin config apply for an explicit validation + confirmation pass.
   Skill loading is always available to 轨迹约束 sessions (skills are not whitelisted — they are read-only knowledge).
 
@@ -245,6 +282,10 @@ export function validateTrajectoryConstraint(root: string): JsonValue {
   const issues: string[] = []
   const allocation = validateToolAllocation(root)
   issues.push(...allocation.issues)
+  // 轨迹声明（trajectory.yaml / 旧 json）schema 与双轨 drift —— 全部活跃轨迹都查，不只约束轨迹
+  for (const entry of validateTrajectoryDeclarations(root).issues) {
+    for (const problem of entry.problems) issues.push(`declaration ${entry.dir}: ${problem}`)
+  }
   if (profiles.length === 0) {
     return {
       ok: issues.length === 0,
@@ -293,15 +334,12 @@ export function validateTrajectoryConstraint(root: string): JsonValue {
       const problem = checkCommandWhitelistEntry(c)
       if (problem !== null) issues.push(`trajectory "${p.code}": commands "${c}" ${problem}`)
     }
-    // 🔴 2026-10-28（cheap-worker 下线）：此处原有「`p.model` 必须在 `cheap-worker.models` 白名单内」
-    //   一条校验 —— 白名单随工具一起删除 ⇒ **它失去了判据来源**。
-    //   而模型合法性有更权威的判据（`trajectory/model-runtime.ts`：宿主报非法模型 ⇒ 不切＋响亮告警）
-    //   ⇒ 删掉它**不是丢保护，是去掉与权威判据并行的第二真相源**（D131 同族）。
+    // 轨迹级 `model` 声明已于 2026-12-31 退役 ⇒ 无「模型合法性」可校验（载体恒用宿主默认模型）。
   }
   return { ok: issues.length === 0, issues, constraintCount: profiles.length, toolAllocation: allocation.allocation }
 }
 
-/** 列出当前 CCC 的轨迹约束（编码 ／ 模型 ／ msms ／ tools ／ 纪律摘要 ／ 提示词来源） */
+/** 列出当前 CCC 的轨迹约束（编码 ／ msms ／ tools ／ writes ／ commands ／ 提示词来源） */
 export function listTrajectoryConstraintSummary(root: string): JsonValue {
   const profiles = listTrajectoryConstraints(root)
   if (profiles.length === 0) {
@@ -309,11 +347,10 @@ export function listTrajectoryConstraintSummary(root: string): JsonValue {
   }
   const items = profiles.map((p) => {
     /**
-     * 🔴 三个字段的读数必须**如实表达三态**（D179(c)＋D181，S196 就是被这里的旧读数误导的）。
+     * 🔴 读数必须**如实表达三态**（D179(c)＋D181，S196 就是被这里的旧读数误导的）。
      *
      * | 文件里 | 打印 | 为什么不能印别的 |
      * |---|---|---|
-     * | 没写 `model` | `'(unchanged)'` | 旧文案印 `'(cheap-worker default)'` ⇒ **暗示会回退到杂工模型**，而实际是**不动**。那是一次**空头承诺**：用户以为要被换模型，其实是误解 |
      * | 没写 `tools`/`msms` | `'(unrestricted)'` | 缺省 = **不收窄**（D181）。印 `[]` 会让人以为"我被全隐藏了" |
      * | 写了 `[]` | `'[]'` | 显式空数组 = **全隐藏**，与上一行**恰好相反**，必须能一眼分辨 |
      */
@@ -322,7 +359,6 @@ export function listTrajectoryConstraintSummary(root: string): JsonValue {
       // ⚠️ 键名沿用 `name`（面板/工具回执形状不变），值 = **轨迹编码**（新模型里的身份）
       name: p.code,
       dirName: p.dirName,
-      model: p.model ?? '(unchanged)',
       msms: wl(p.msms, '(unrestricted)'),
       tools: wl(p.tools, '(unrestricted)'),
       // 写路径白名单（owner 2026-10-20 令）：三态同上 —— 没写 = 不收窄、写了 [] = 一个都写不了
@@ -331,7 +367,6 @@ export function listTrajectoryConstraintSummary(root: string): JsonValue {
       commands: wl(p.commands, '(unrestricted)'),
       // 常驻自述（D173）：没写就不出现 —— 它是"我欢迎被找到"的声明，不是状态位
       ...(p.resident !== undefined ? { resident: p.resident.serves !== undefined ? p.resident.serves : '(no serves)' } : {}),
-      cognitiveTrajectory: constraintCognitiveTrajectory(p) satisfies Record<string, boolean>,
       // 🔴 两条来源都要报（v1.72.0 起 `PROMPT.md` 是新形态且优先）：只报旧形态会让
       //    "只写了 PROMPT.md 的轨迹"显示成 `none` —— 那是读数器过时，不是配置缺失。
       promptSource: constraintSystemPromptSource(p, hasTrajectoryPrompt(root, p.dirName)),
@@ -345,7 +380,7 @@ export function listTrajectoryConstraintSummary(root: string): JsonValue {
  * 应用当前 轨迹约束 配置（S142 用户：改了 json 应该有个生效机制）。
  *
  * 语义：约束面是**每轮实时读取**的 ⇒ apply 不是"推送"，而是**显式校验 + 应用确认**：
- * ① 校验合法（复用 validate：msms 注册 / model 白名单 / 提示词非空）
+ * ① 校验合法（复用 validate：msms 注册 / 提示词非空 / 路径不越界）
  * ② 非法 → 报告问题清单，不应用（提示修复后重跑 apply）
  * ③ 合法 → 应用确认：绑定 CCC + 轨迹清单 + 说明（下一轮即生效）
  */

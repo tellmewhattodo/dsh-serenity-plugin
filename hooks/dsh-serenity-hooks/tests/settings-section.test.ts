@@ -46,6 +46,10 @@ describe('settings-section: 简单配置读取（host 侧）', () => {
       humanChannel: { accounts: [], subscriptions: [], relayCcc: null, sendingAllow: ['*'] },
       email: { enabled: false, pollIntervalSec: 60, accounts: [], subscriptions: [] },
       cccLifecycle: {},
+      meeting: {
+        engine: 'auto', language: 'zh', chunkSeconds: 60, injectMinutes: 5,
+        keepAudio: false, localGpuEnginePath: '', localGpuModelPath: '',
+      },
     })
   })
 
@@ -105,6 +109,10 @@ describe('settings-section: 简单配置读取（host 侧）', () => {
       humanChannel: { accounts: [], subscriptions: [], relayCcc: null, sendingAllow: ['*'] },
       email: { enabled: false, pollIntervalSec: 60, accounts: [], subscriptions: [] },
       cccLifecycle: {},
+      meeting: {
+        engine: 'auto', language: 'zh', chunkSeconds: 60, injectMinutes: 5,
+        keepAudio: false, localGpuEnginePath: '', localGpuModelPath: '',
+      },
     })
   })
 

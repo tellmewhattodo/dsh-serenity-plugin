@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   CARRIER_LABEL, carrierStateOf, createdDateOf, formatBytes, formatTime,
-  whitelistText, formatPromptInjection, cognitiveFlagsText, previewLine, fetchTrajectoryDetail,
+  whitelistText, formatPromptInjection, previewLine, fetchTrajectoryDetail,
 } from '../src/client/trajectory-panel.js'
 
 const src = readFileSync(
@@ -80,18 +80,17 @@ describe('D11 —— 详情面板少废话（owner「轨迹详情少点废话」
     expect(panelSrc, '存续天数 = 面板独有').toContain("'存续'")
   })
 
-  it('🔴 装配节：CRO／自定章程／常驻／指定模型 四项都能显示', () => {
+  it('🔴 装配节：CRO／自定章程／常驻 三项都能显示', () => {
     expect(panelSrc, '⛔ 装配了 CRO 必须显示（owner 点名）').toContain('调度器会自动复核')
     expect(panelSrc, '⛔ 有自定提示词必须显示（owner 点名）').toContain('有自定章程')
     expect(panelSrc, '常驻声明要显示').toContain('声明常驻')
-    expect(panelSrc, '指定模型要显示').toContain('指定模型')
   })
 
   it('🔴 装配节的用词是"意味着什么"，⛔ 不是内部名词', () => {
     // 正控：内部名词确实出现在**数据字段**上（证明我没把字段名删掉，只是不拿它当文案）
     expect(panelSrc).toContain('t.cro')
     const labelLines = panelSrc.split('\n').filter((l) => l.includes('settings.push'))
-    expect(labelLines.length, '找不到装配节的文案行 —— 判据要跟着实现一起更新').toBeGreaterThanOrEqual(4)
+    expect(labelLines.length, '找不到装配节的文案行 —— 判据要跟着实现一起更新').toBeGreaterThanOrEqual(3)
     const joined = labelLines.join('\n')
     expect(joined, '⛔ 文案必须写清"意味着什么"（CRO 对人不是信息）').toContain('会自动复核')
     expect(joined, '⛔ 文案必须写清"意味着什么"（PROMPT.md 是文件名）').toContain('自定章程')
@@ -174,12 +173,10 @@ describe('详情面板纯函数', () => {
     expect(whitelistText(['read', 'grep'])).toBe('read、grep')
   })
 
-  it('formatPromptInjection / cognitiveFlagsText / previewLine', () => {
+  it('formatPromptInjection / previewLine', () => {
     expect(formatPromptInjection(undefined)).toBe('append（追加）')
     expect(formatPromptInjection({ injection: 'replace', replaces: ['eap'] })).toBe('replace（取代 eap）')
     expect(formatPromptInjection({})).toBe('append（追加）')
-    expect(cognitiveFlagsText({ session: false, keeper: false, rebuild: false })).toBe('全关')
-    expect(cognitiveFlagsText({ session: true, keeper: false, rebuild: true })).toBe('session、rebuild')
     expect(previewLine('a\n  b')).toBe('a b')
     expect(previewLine('x'.repeat(20), 10)).toBe('xxxxxxxxx…')
   })

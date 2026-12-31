@@ -69,7 +69,7 @@ const PANEL_KEYS = [
  *  且是结构化表 —— 所以不放进 PANEL_KEYS 的「不得带 default」那条判据里。
  *  🔴 漏标 volatile 的症状 = 面板保存被宿主拒（Config field "cccLifecycle" is not volatile）
  *  ＋ 表单 value 里根本没有它。 */
-const STRUCTURED_PANEL_KEYS = ['cccLifecycle', 'email'] as const
+const STRUCTURED_PANEL_KEYS = ['cccLifecycle', 'email', 'meeting'] as const
 
 /** 部署层（嵌套段）——**不是**用户可改字段，与面板层是同一份数据的两种拼写
  *  🔴 v1.51（D104）：新增 `diagram`（缺省关）。**它必须在这里被钉住"不标 volatile"**：

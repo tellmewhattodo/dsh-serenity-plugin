@@ -227,7 +227,7 @@ export function decideGuard(input: GuardInput): GuardDecisionResult {
             `${toolName}: write outside this trajectory's declared write scope`
             + ` (allowed: ${writeScopes.length > 0 ? writeScopes.join(' / ') : '(none — "writes" is an empty array)'})`
             + `; target: ${pathArg}`
-            + ' — add the prefix to this trajectory\'s trajectory.json "writes" if the write is intended',
+             + ' — add the prefix to this trajectory\'s trajectory.yaml "writes" (legacy trajectory.json still read) if the write is intended',
           kind: 'deny',
         }
       }

@@ -130,7 +130,12 @@ export const CRO_GUIDE = `CRO（Continuous Re-Occurrence · 持续再发生）�
 
 ## 2b. 🔴 机器绑定（**必须指定，否则不运行** —— 所有者令 2026-10-15）
 
-同目录再放一个文件：
+在轨迹声明 \`trajectory.yaml\`（轨迹目录下）里写 \`cro.host\`：
+
+  cro:
+    host: yh-Standard-PC-Q35-ICH9-2009
+
+**旧形态仍读（向前兼容）**：同目录放一个 \`cro-host-binding\` 文件（一行机器名）；yaml 的 \`cro.host\` 优先。
 
   <CCC 根>/AGENT_SESSIONS/<轨迹目录>/cro-host-binding
 
@@ -156,7 +161,7 @@ export const CRO_GUIDE = `CRO（Continuous Re-Occurrence · 持续再发生）�
    「\`not-bound\` 你没绑」与「\`bound-to-other\` 你绑给了别人」是**两件事**，文案不同。
    （2026-10-15 有过一次教训：两种不同的原因报同一句话，害排查指错方向。）
 
-**改绑 / 解除**：直接改这个文件（或删掉 ⇒ 变回"没绑 ⇒ 不跑"）。**没有额外命令**。
+**改绑 / 解除**：改 \`trajectory.yaml\` 的 \`cro.host\`（或旧的 \`cro-host-binding\` 文件；删掉 ⇒ 变回"没绑 ⇒ 不跑"）。**没有额外命令**。
 
 ## 3. 我给你什么（输入）
 

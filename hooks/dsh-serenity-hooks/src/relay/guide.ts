@@ -19,7 +19,7 @@ ACC 插件内置的通用数据双向通道：外部 peer（设备/脚本）经 
 
   relay peer add <peer_id> --name <display>   # 生成 32B key → localstore credential RELAY_KEY_<PEER_ID>；回执不回显 key
   relay peer list / rotate <peer_id> / revoke <peer_id>
-  relay bind <peer_id> --trajectory <轨迹目录名>   # 写轨迹 trajectory.json 的 relay.peers
+  relay bind <peer_id> --trajectory <轨迹目录名>   # 写轨迹 trajectory.yaml 的 relay.peers（双轨期同步 trajectory.json 镜像）
   relay unbind <peer_id> [--trajectory <dir>]
 
 请求头：Authorization: Bearer <key>（key 不进 URL）。取 key：localstore get RELAY_KEY_<PEER_ID>。

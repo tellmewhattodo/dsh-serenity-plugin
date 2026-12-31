@@ -66,6 +66,12 @@ import {
   summarize,
 } from '../trajectory/core.js'
 import { listResident } from '../trajectory/resident.js'
+import { activeTrajectoryDirNames, sweepLegacyTrajectories } from '../trajectory/legacy.js'
+import {
+  migrateTrajectoryDeclaration,
+  resolveTrajectoryTarget,
+  validateTrajectoryDeclarations,
+} from '../trajectory/declaration-ops.js'
 import { listRunningSessionIds } from '../cro/turns.js'
 import { sessionsRootDir } from '../trajectory/cleanup.js'
 import { hostAgents } from '../host/access.js'
@@ -370,6 +376,7 @@ export interface TrajectoryArgs {
   at?: string
   message?: string
   replyRequested?: boolean
+  all?: boolean
 }
 
 /**
@@ -408,7 +415,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
     // 🔴 2026-12-06 删：原先这里有一句 `Required and optional parameters are stated on each parameter
     //    below; read those rather than this description.` —— 它是**纯指针**（109 chars 只为说"别读这里"），
     //    而 schema 本身就把参数列在下面；说完这句反而多占一段。
-    'Two rules of conduct, not operations. create and send-now both cost real work and must serve a human intent, so call create only when the user asked for a new line of work or confirmed one — never to tidy up and never to pre-provision what nobody requested; when in doubt, ask. That is etiquette with a cost rather than a mechanical gate. And to describe yourself rather than operate: your own charter in PROMPT.md, a resident declaration through resident.serves in trajectory.json, and self-restriction by tool and model whitelists all live in admin config docs trajectory-self (in serenity_bash) — read that chapter before changing any file in your own directory. To create a trajectory that serves an IM channel (im-bridge), follow the full recipe in admin config docs im-bridge section 4: trajectory create → write its PROMPT.md reply discipline → add an im.routes entry in .opencode/serenity.json → verify with im-bridge status.',
+    'Two rules of conduct, not operations. create and send-now both cost real work and must serve a human intent, so call create only when the user asked for a new line of work or confirmed one — never to tidy up and never to pre-provision what nobody requested; when in doubt, ask. That is etiquette with a cost rather than a mechanical gate. And to describe yourself rather than operate: your own charter in PROMPT.md, a resident declaration through resident.serves in trajectory.yaml (the legacy trajectory.json mirror is still read), and self-restriction by tool, write and command whitelists all live in admin config docs trajectory-self (in serenity_bash) — read that chapter before changing any file in your own directory. To create a trajectory that serves an IM channel (im-bridge), follow the full recipe in admin config docs im-bridge section 4: trajectory create → write its PROMPT.md reply discipline → set im.account in trajectory.yaml (the legacy im-account file is still read) → verify with im-bridge status.',
   ].join('\n\n'),
   parameters: {
     action: {
@@ -419,7 +426,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         'Subcommand — grouped by effect.',
         'LIFECYCLE (changes THIS conversation\'s binding):',
         'list (inventory + stats) / show (a code, dir name, or fuzzy keyword) /',
-        'create (new trajectory; --id sets its code, --name sets its display name in name.md. Activates itself when you have no binding, otherwise leaves your binding untouched and tells you how to activate it) /',
+        'create (new trajectory; --id sets its code, --name sets its display name (name.md; the declaration name field takes priority once trajectory.yaml exists). Activates itself when you have no binding, otherwise leaves your binding untouched and tells you how to activate it) /',
         'use (activate context for THIS conversation; refuses if this session already carries another trajectory — no override) /',
     'rebuild (clear-and-rebuild current conversation — optional --note sets the task focus for the rebuilt self; it auto-continues from SESSION.md; only the ACC idle quiet rebuild makes it stand idle, never a flag) /',
         'archive (move a trajectory to the archived area; one-way, refuses to overwrite, content untouched — --dryRun previews).',
@@ -428,6 +435,9 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         'send-later (one future instant + one message; fire-and-forget, and it does NOT auto-create a target. 🔴 This is also THE waiting primitive: for any bounded-but-unknown delay, schedule yourself a wake and end the turn — do not spin on the same reading, and do not ask the human whether to wait).',
         'REFERENCE: cro-guide (no parameters: prints the CRO programming guide, including a ready-to-use sample snapshot) /',
         'resident (READ-ONLY: the roster of trajectories that declared themselves RESIDENT, each with its own `serves` sentence. Residency governs BEING FOUND, not being kept alive — it never touches the scheduler).',
+        'DECLARATION HYGIENE (trajectory directory declarations — trajectory.yaml is the primary file, legacy trajectory.json is its mirror during the dual-track period): sweep (delete legacy files that have no reader/writer anymore; --dry-run previews) /',
+        'validate (schema + drift check; optional <dir|code> target, default all active trajectories) /',
+        'migrate (write trajectory.yaml from the legacy JSON declaration; <dir|code> or --all; --dry-run previews; idempotent).',
         // 🔴 2026-12-06：这一段原先 300+ chars，把两个**已退役**动作的历史、日期、以及
         //    "别去调它们"的劝告全写了一遍。**route 保留，叙述砍掉**：
         //    判据在 tests/trajectory-tool.test.ts（要求出现 RETIRED ＋ scheduler）——
@@ -435,7 +445,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
         'Not available: the `interrupted` / `continue-all-interrupted` actions are RETIRED — unfinished sessions are continued automatically by the container\'s wake scheduler (60s tick). Do not call them; there is nothing to call.',
       ].join(' '),
     },
-    name: { type: 'string', description: 'show/use/archive/uid identifier (a trajectory code S### or custom code / dir name / legacy UID / fuzzy keyword); create: the trajectory display name written to name.md (≤80 chars, single line)' },
+    name: { type: 'string', description: 'show/use/archive/uid identifier (a trajectory code S### or custom code / dir name / legacy UID / fuzzy keyword); create: the trajectory display name written to name.md (≤80 chars, single line; declaration name in trajectory.yaml takes priority when present)' },
     uid: { type: 'string', description: `uid: READ-ONLY legacy field. Omit to read a trajectory's legacy ${UID_FILENAME}. Passing any value is REJECTED — setting one is retired; the code is the identity now.` },
     note: { type: 'string', description: 'rebuild: task focus ≤200 chars for the rebuilt self — what to work on next (short, no history; SESSION.md holds the full history). Injected as "- Task focus: …" into the rebuild anchor.' },
     desc: { type: 'string', description: 'create: short description (any language, ≤5 words; mutually exclusive with issue). 🔴 AUTHORIZATION: create is user-intent-driven — do not create a trajectory the user did not ask for (see the tool description).' },
@@ -452,6 +462,7 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
       description:
         'send-now ONLY (default false). Set true when THIS message needs an answer: the delivered text then carries an explicit line asking the target to reply via send-now --target <you>. ⚠️ It makes the REQUEST visible in the target\'s carrier — it does NOT guarantee a reply, and it does NOT change delivery semantics. Leave it off for ordinary one-way notices (not every message needs an answer).',
     },
+    all: { type: 'boolean', description: 'migrate: apply to every active trajectory (mutually exclusive with a <dir|code> target).' },
     // 🔴 `lookbackHours` was removed on 2026-11-15 together with the two inspection actions
     //    (`interrupted` / `continue-all-interrupted`) — it had no other consumer. Keeping the
     //    declaration would re-introduce the v1.129.0 defect in reverse: a schema that advertises
@@ -906,6 +917,87 @@ export const TRAJECTORY_CAPABILITY: SerenityCapability = {
          * 🔴 **不进系统提示词**（owner 裁决 Q2：说明类信息按需取，不占每轮 token）。
          */
         return listResident(root)
+      }
+      case 'sweep': {
+        // 遗留物扫除（方案稿 §3）：只删白名单一类（规则表在 trajectory/legacy.ts），
+        // TRAJECTORY-UID 属 notice（有只读兼容读者）⇒ 只报告不删。
+        const dryRun = args.dryRun === true
+        const res = sweepLegacyTrajectories(root, { dryRun })
+        const done = dryRun ? res.planned : res.deleted
+        const lines: string[] = [dryRun ? '═══ 遗留物扫除（dry-run，未落盘）═══' : '═══ 遗留物扫除 ═══']
+        if (done.length === 0 && res.failed.length === 0) {
+          lines.push('✓ 无遗留物可删（REBUILD-TODO.md / 无 cro-rule.ts 时的 cro 残留）')
+        }
+        for (const it of done) {
+          lines.push(`  ${dryRun ? '将删' : '已删'} ${it.dir}/${it.file} [${it.ruleId}] ${it.size}B`)
+        }
+        for (const n of res.notices) {
+          lines.push(`  · 仅报告不删 ${n.dir}/${n.file} [${n.ruleId}]：${n.title}`)
+        }
+        for (const f of res.failed) {
+          lines.push(`  ✗ 失败 ${f.dir}${f.file ? `/${f.file}` : ''} [${f.ruleId}]：${f.error}`)
+        }
+        if (dryRun) lines.push('（dry-run：未删任何文件、未写台账；去掉 --dry-run 才真删）')
+        return {
+          ok: true,
+          dryRun,
+          planned: res.planned as unknown as JsonValue,
+          deleted: res.deleted as unknown as JsonValue,
+          failed: res.failed as unknown as JsonValue,
+          notices: res.notices as unknown as JsonValue,
+          output: lines.join('\n'),
+        }
+      }
+      case 'validate': {
+        // 轨迹声明校验（yaml schema / 旧 json schema / yaml↔旧镜像 drift）
+        const target = args.name
+        const report = validateTrajectoryDeclarations(root, target)
+        const lines: string[] = [`═══ 轨迹声明校验（${report.checked.length} 条${target !== undefined ? `；目标 ${target}` : ''}）═══`]
+        if (report.issues.length === 0 && report.checked.length > 0) lines.push('✓ 全部声明合规（trajectory.yaml / 旧 json；无 drift）')
+        for (const it of report.issues) {
+          lines.push(`✗ ${it.dir}`)
+          for (const p of it.problems) lines.push(`    - ${p}`)
+        }
+        return {
+          ok: report.issues.length === 0,
+          checked: report.checked.length,
+          issues: report.issues as unknown as JsonValue,
+          output: lines.join('\n'),
+        }
+      }
+      case 'migrate': {
+        // 旧 JSON 声明 → trajectory.yaml（迁移即验证；幂等；--dry-run 不落盘）
+        const dryRun = args.dryRun === true
+        let dirs: string[]
+        if (args.all === true && args.name !== undefined) throw new Error('migrate accepts either <dir|code> or --all, not both')
+        if (args.all === true) {
+          dirs = activeTrajectoryDirNames(root)
+        } else {
+          if (args.name === undefined) throw new Error('migrate requires <dir|code> or --all')
+          const resolved = resolveTrajectoryTarget(root, args.name)
+          if (resolved.dirName === null) throw new Error(resolved.error ?? `trajectory not found: "${args.name}"`)
+          dirs = [resolved.dirName]
+        }
+        const results = dirs.map((d) => migrateTrajectoryDeclaration(root, d, { dryRun }))
+        const lines: string[] = [`═══ 声明迁移${dryRun ? '（dry-run，未落盘）' : ''} ═══`]
+        for (const r of results) {
+          const label =
+            r.status === 'migrated' ? (dryRun ? '将迁移' : '已迁移')
+              : r.status === 'would-migrate' ? '将迁移'
+              : r.status === 'already-yaml' ? '已是 yaml（无操作）'
+              : r.status === 'no-declaration' ? '无声明文件（跳过）'
+              : 'BLOCKED'
+          lines.push(`· ${r.dir}: ${label}`)
+          for (const n of r.notes) lines.push(`    ${n}`)
+          for (const i of r.issues) lines.push(`    ✗ ${i}`)
+        }
+        const blocked = results.filter((r) => r.status === 'blocked')
+        return {
+          ok: blocked.length === 0,
+          dryRun,
+          results: results as unknown as JsonValue,
+          output: lines.join('\n'),
+        }
       }
       /**
        * 🔴 **`interrupted` ／ `continue-all-interrupted` 两个动作已于 2026-11-15 移除（owner 令）。**

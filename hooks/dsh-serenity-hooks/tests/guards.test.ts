@@ -56,8 +56,6 @@ function profile(over: Partial<TrajectoryConstraint> = {}): TrajectoryConstraint
     path: '',
     tools: [],
     msms: [],
-    // 缺省全 true：新模型里工作台就是这条轨迹自己的 SESSION.md（旧模型缺省全 false，见 profile.ts R↓）
-    cognitiveTrajectory: { session: true, keeper: true, rebuild: true },
     ...over,
   }
 }
@@ -800,10 +798,8 @@ describe('guards: 轨迹约束 工具白名单——真实形态（S142 微信 m
   const ZC = profile({
     dirName: '2026-10-19--my-role--weixin',
     code: 'my-role',
-    model: 'provider-a/model-x',
     msms: ZC_MSMS,
     tools: ['read', 'grep', 'glob', 'web_search', 'cognitive_trajectory', 'msm'],
-    cognitiveTrajectory: { session: true, keeper: false, rebuild: true },
     systemPromptFile: '.opencode/skiff/my-role.md',
   })
 

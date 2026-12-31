@@ -538,6 +538,21 @@ export const HOST_SERVICES: readonly HostServiceContract[] = [
     impact: '工作区重命名/删除/创建/排序失效',
     required: false,
   },
+  {
+    // 会议记录复用宿主语音 seam（两个 provider：sensevoice-local / deepseek-asr）。
+    // 服务是 lazy（dsp inject 列表不含它）⇒ access:'lazy'，缺失时会议记录降级为无可用 ASR 引擎。
+    id: 'speechToText',
+    name: 'speechToText',
+    access: 'lazy',
+    callSites: ['meeting/asr'],
+    members: [
+      { name: 'snapshot', kind: 'function' },
+      { name: 'resolve', kind: 'function' },
+      { name: 'transcribe', kind: 'function' },
+    ],
+    impact: '会议记录 ASR 引擎不可用（sensevoice-local / deepseek-asr 降级为不可用）',
+    required: false,
+  },
 ] as const
 
 interface HostEventContract {

@@ -17,7 +17,7 @@ import { TRAJECTORY_SELF_GUIDE } from '../src/tools/trajectory-self-docs.js'
 
 describe('trajectory-self-docs：三种自我描述齐备', () => {
   it('① 三个载体全部点名 —— 想改哪件事，看得见该写哪个文件', () => {
-    for (const f of ['SESSION.md', 'PROMPT.md', 'trajectory.json']) {
+    for (const f of ['SESSION.md', 'PROMPT.md', 'trajectory.yaml']) {
       expect(TRAJECTORY_SELF_GUIDE).toContain(f)
     }
   })

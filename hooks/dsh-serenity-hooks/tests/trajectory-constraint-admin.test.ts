@@ -9,8 +9,8 @@
  * ⇒ 统一走 `tests/helpers/trajectory-constraint-fixture.ts`（本仓造 轨迹约束轨迹的单一入口）：测试只描述**意图**
  * （哪条轨迹、什么约束），不重复描述载体。
  * 🔴 2026-10-28（cheap-worker 下线）：本文件**不再写 `serenity.json`** —— 它当年唯一用途
- * （`cheap-worker.models` 模型白名单）已随工具一起删除；`model` 的合法性改由
- * `trajectory/model-runtime.ts` 在运行时判（宿主报非法 ⇒ 不切 ＋ 响亮告警）。
+ * （`cheap-worker.models` 模型白名单）已随工具一起删除；轨迹级 `model` 声明本身也已于
+ * 2026-12-31 退役 ⇒ 本文件不再有模型维度。
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -65,11 +65,9 @@ describe('轨迹约束角色逻辑（trajectory-constraint-admin.ts——v1.30 �
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('AGENT_SESSIONS/<YYYY-MM-DD--<code>--<desc>>/')
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('SESSION.md      ← its persistent body')
 
-    // ④ schema 的限制面字段
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"model"')
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"msms"')
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"tools"')
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"cognitiveTrajectory"')
+    // ④ schema 的限制面字段（2026-12-31：schema 示例改为 trajectory.yaml，键不再带 JSON 引号）
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('msms: [')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('tools: [')
     // 🔴 2026-10-20 拆章：`systemPromptFile`/`systemPrompt` **已从 schema 示例移走**
     //    （新形态 = `PROMPT.md`，这两个是兼容期旧字段）⇒ 断言改为钉"它们被点名为兼容期"
     //    而不是钉"它们在 schema 里" —— 否则就是在测一个已被判定为旧形态的形状。
@@ -89,17 +87,17 @@ describe('轨迹约束角色逻辑（trajectory-constraint-admin.ts——v1.30 �
     // ⑤b 🔴 **第三个白名单 = 写「路径」**（owner 2026-10-20 令「轨迹设定自己的写白名单」）。
     //     `tools` 管的是工具名，管不了"这个工具能写到哪儿" —— 给了 `write` 之后，路径守卫只拦
     //     "逃出 CCC"与黑名单，拦不住它去写别人的轨迹。教程必须把这一维讲出来，否则没人会写它。
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"writes"')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('writes: [')
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('the PATH dimension')
     // ⑤c v1.154.0：第四个白名单 = 命令维度（serenity_bash commands）
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('"commands"')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('commands: [')
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('the COMMAND dimension')
     // 反向钉：它**只管写** —— 不得被读成"读也受限"（那会让人以为读不了自己的日志与档案）
     expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('读不受影响')
 
-    // 🔴 纪律缺省翻成 **true**（工作台就是这条轨迹自己的身体）——本次重做的语义翻转之一，必须在教程里写明
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('all default to true')
-    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('cut it off from')
+    // 退役说明：教程必须说清这两个键不再被读（否则读者还会去写它）
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).toContain('已退役')
+    expect(TRAJECTORY_CONSTRAINT_GUIDE).not.toContain('all default to true')
 
     // ⑥ 提示词载体（2026-10-20 拆章：新形态 = 轨迹目录里的 `PROMPT.md`，**没有"相对 CCC 根"这个概念了**
     //    —— 旧断言钉的是 `systemPromptFile` 的相对基准，而该字段已移出 schema 示例、降级为兼容期形态）
@@ -170,22 +168,6 @@ describe('轨迹约束角色逻辑（v1.30 起归 container_admin role 域）: v
     expect(r.ok).toBe(false)
     // 🔴 问题串现在带**轨迹编码**前缀（旧版没有身份前缀）——一起断言，防止"知道有问题但不知道是哪条"
     expect(r.issues.some((i: string) => i.includes('trajectory "qa"') && i.includes('ghost-msm') && i.includes('not registered'))).toBe(true)
-  })
-
-  /**
-   * 🔴 2026-10-28 反向钉（cheap-worker 下线）：`model` **不再**受 `cheap-worker.models` 白名单约束。
-   *
-   * 旧行为：写了不在白名单里的模型 ⇒ validate 报 `not in cheap-worker.models`。
-   * 现在：白名单**已随 cheap-worker 一起删除** ⇒ 任意 `provider/model` 都合法，
-   * 合法性由更权威的地方判（`trajectory/model-runtime.ts`：宿主报非法模型 ⇒ 不切＋响亮告警）。
-   * 这条用例的价值 = 如果有人把白名单校验**悄悄加回来**，它会红。
-   */
-  it('model 不再受白名单约束（白名单校验已随 cheap-worker 下线删除）', () => {
-    makeTrajectory(dir, 'qa', 轨迹约束Json({ msms: ['x'], model: 'other/model', systemPrompt: 'p' }))
-    writeRegistry([{ name: 'x', path: 'scripts/x.ts' }])
-    const r = validateTrajectoryConstraint(dir)
-    expect(r.ok).toBe(true)
-    expect(r.issues.some((i: string) => i.includes('cheap-worker'))).toBe(false)
   })
 
   it('无任何章程（既无 PROMPT.md 也无旧字段）→ 问题清单', () => {
@@ -261,37 +243,32 @@ describe('轨迹约束角色逻辑（v1.30 起归 container_admin role 域）: l
     expect(r.note).toContain(`no trajectory has ${TRAJECTORY_CONSTRAINT_FILENAME}`)
   })
 
-  it('有轨迹 → 摘要（编码/目录/模型/msms/tools/纪律/提示词来源）', () => {
+  it('有轨迹 → 摘要（编码/目录/msms/tools/提示词来源）', () => {
     makeTrajectory(dir, 'qa-readonly', 轨迹约束Json({ msms: ['cognitive-qa'], tools: [] }))
     makeTrajectory(dir, 'review', 轨迹约束Json({
       msms: ['review-scan'],
       tools: ['read', 'grep'],
-      cognitiveTrajectory: { keeper: true, session: false },
       systemPrompt: 'p',
     }))
     const r = listTrajectoryConstraintSummary(dir) as { roles: Array<Record<string, unknown>>; count: number }
     expect(r.count).toBe(2)
     // 🔴 `name` 键名保留（消费方形状不变），但值 = **轨迹编码**（新模型里的身份）
     const qa = r.roles.find((x) => x.name === 'qa-readonly')!
-    // 🔴 D179(c)/D182：没写 model 时印 `(unchanged)`**不是**新文案换皮 —— 旧文案
-    //    `(cheap-worker default)` 暗示"会被回退到杂工模型"，而实际行为是**不动**（S196 就是被它误导的）。
-    expect(qa.model).toBe('(unchanged)')
     expect(qa.msms).toEqual(['cognitive-qa'])
     expect(qa.tools).toEqual([])
-    // 🔴 纪律缺省翻成全 true（旧版缺省全 false）——摘要必须展示**生效值**，不是声明值
-    expect(qa.cognitiveTrajectory).toEqual({ session: true, keeper: true, rebuild: true })
+    // 退役的键不出现在读数里（写了也不读出）
+    expect(qa.model).toBeUndefined()
+    expect(qa.cognitiveTrajectory).toBeUndefined()
     expect(qa.promptSource).toBe('none')
     const review = r.roles.find((x) => x.name === 'review')!
     expect(review.tools).toEqual(['read', 'grep'])
-    // 显式子集逐项生效：关掉的那项 false，没写的 keeper 仍为 true
-    expect(review.cognitiveTrajectory).toEqual({ session: false, keeper: true, rebuild: true })
     expect(review.promptSource).toBe('inline')
     // 轨迹目录名也带出来（调试"这个编码对应哪条轨迹"）
     expect(String(review.dirName)).toContain('--review--')
   })
 
   /**
-   * `writes` 的三态读数（与 model/tools/msms 同一条口径，D179(c)＋D181）：
+   * `writes` 的三态读数（与 tools/msms 同一条口径，D179(c)＋D181）：
    * 没写 ⇒ `(unrestricted)`；写了 ⇒ 原样；写了 `[]` ⇒ `[]`（"一个都写不了"，与前者**恰好相反**）。
    * 读数器的价值就在这里：两种不同意图必须能一眼分辨。
    */

@@ -27,7 +27,7 @@ export const EMAIL_BRIDGE_CAPABILITY: SerenityCapability = {
         + 'search "<query>" (--folder) / folders / '
         + 'status (account health, bindings/routes with targetExists, cursors, lastError) / '
         + 'contacts (peers from journal, unrouted / orphanRoutes / sources). '
-        + 'Only trajectories with an `email-account` binding file (or named in legacy `.opencode/serenity.json` `email.routes[].trajectory`) may run this command. '
+        + 'Only trajectories declaring `email.account` in trajectory.yaml (legacy `email-account` binding file still read, or named in legacy `.opencode/serenity.json` `email.routes[].trajectory`) may run this command. '
         + 'From is always the account address; attachments must be inside this container (relative path). '
         + 'Docs: admin config docs email-bridge. Failures return a stable code plus a remediation hint.',
       parameters: {

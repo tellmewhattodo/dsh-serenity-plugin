@@ -1,6 +1,7 @@
 import * as React from 'react'
 import type { SerenityPanelProps, SerenityPanelTab, Trajectory } from './types'
 import { subtitle, versionText } from './labels'
+import { MeetingControl } from '../meeting/MeetingControl.js'
 
 function Chevron({ className }: { className?: string }) {
   return <svg className={className} width="13" height="13" viewBox="0 0 16 16" fill="none"
@@ -20,7 +21,7 @@ interface Entry {
 }
 
 function Records({ trajectories, skills = [], subscriptions = [], subscriptionsDetail,
-  selectedCode, onSelectTrajectory, onTabChange, now = Date.now() }: SerenityPanelProps) {
+  selectedCode, onSelectTrajectory, onTabChange, root, now = Date.now() }: SerenityPanelProps) {
   const [tab, setTab] = React.useState(0)
   const [query, setQuery] = React.useState('')
   const [expanded, setExpanded] = React.useState<string>()
@@ -50,6 +51,7 @@ function Records({ trajectories, skills = [], subscriptions = [], subscriptionsD
           <strong>{item.code} · {item.name}</strong>
           {detail && <div>{detail}</div>}
           {item.hasSessionMd === false && <div>缺少 SESSION.md</div>}
+          {item.dirName && <MeetingControl root={root ?? null} dirName={item.dirName} code={item.code} />}
         </>,
       })
     })

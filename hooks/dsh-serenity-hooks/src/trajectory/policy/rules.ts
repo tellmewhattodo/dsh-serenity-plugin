@@ -246,17 +246,6 @@ export function profileWriteWhitelist(
   return profile.writes
 }
 
-/** 轨迹纪律参与项（`profile` 缺省已在 `readTrajectoryConstraintAt` 归一为全 true） */
-export function constraintCognitiveTrajectory(
-  profile: TrajectoryConstraint | null | undefined,
-): { session: boolean; keeper: boolean; rebuild: boolean } {
-  return {
-    session: profile?.cognitiveTrajectory.session === true,
-    keeper: profile?.cognitiveTrajectory.keeper === true,
-    rebuild: profile?.cognitiveTrajectory.rebuild === true,
-  }
-}
-
 // ── 系统提示词 ──────────────────────────────────────────────────────────────
 
 /**

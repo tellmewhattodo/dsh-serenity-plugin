@@ -6,6 +6,12 @@ export const GREP_MAX_FILE_BYTES = 2 * 1024 * 1024
 export const GREP_LINE_MAX = 500
 export const GREP_SKIP_DIRS = ['.git', 'node_modules', 'coverage', 'dist'] as const
 
+/**
+ * rg 线程数：CPU 并发预算 4（owner 2026-12-31 令）——每槽一个 grep 用 4 线程，
+ * 跨调用并发由 grep-slot.ts 的 1 槽 FIFO 收紧到 4 线程/总。
+ */
+export const GREP_RG_THREADS = 4
+
 export interface GrepQuery {
   readonly patterns: readonly string[]
   readonly ignoreCase: boolean

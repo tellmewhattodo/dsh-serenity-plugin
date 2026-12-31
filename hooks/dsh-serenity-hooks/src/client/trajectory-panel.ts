@@ -29,7 +29,6 @@ export interface SidebarTrajectory {
   cro?: boolean
   hasPrompt?: boolean
   resident?: boolean
-  model?: string
   pinned?: boolean
 }
 
@@ -48,12 +47,10 @@ export interface TrajectoryDetailData {
   bind: { sessionId: string; at: number; action: string; note?: string; createdAsUser?: boolean } | null
   constraint: {
     file: string
-    model?: string
     tools?: string[]
     msms?: string[]
     commands?: string[]
     writes?: string[]
-    cognitiveTrajectory: { session: boolean; keeper: boolean; rebuild: boolean }
     resident?: { serves?: string }
     promptInjection?: { injection?: string; replaces?: string[] }
     systemPromptFile?: string
@@ -116,15 +113,6 @@ export function formatPromptInjection(p?: { injection?: string; replaces?: strin
     return `replace（取代 ${replaces}）`
   }
   return 'append（追加）'
-}
-
-/** 认知轨迹参与项（session / keeper / rebuild）→ 文案 */
-export function cognitiveFlagsText(c: { session: boolean; keeper: boolean; rebuild: boolean }): string {
-  const on: string[] = []
-  if (c.session) on.push('session')
-  if (c.keeper) on.push('keeper')
-  if (c.rebuild) on.push('rebuild')
-  return on.length === 0 ? '全关' : on.join('、')
 }
 
 /** 一行摘要（换行压成空格 + 超长截断） */
@@ -354,7 +342,6 @@ export function createTrajectoryPanel(): PanelHandle {
     if (t.cro === true) settings.push('调度器会自动复核')
     if (t.hasPrompt === true) settings.push('有自定章程')
     if (t.resident === true) settings.push('声明常驻，别的轨迹找得到它')
-    if (typeof t.model === 'string' && t.model !== '') settings.push(`指定模型 ${t.model}`)
     if (t.pinned === true) settings.push('已置顶')
     if (settings.length > 0) kv('装配', settings.join(' · '))
     if (state === 'unknown') {
@@ -429,7 +416,6 @@ export function createTrajectoryPanel(): PanelHandle {
         kv('命令白名单', whitelistText(c.commands))
         kv('写白名单', whitelistText(c.writes))
         kv('提示词注入', formatPromptInjection(c.promptInjection))
-        kv('认知轨迹', cognitiveFlagsText(c.cognitiveTrajectory))
         if (c.resident?.serves !== undefined && c.resident.serves !== '') kv('常驻自述', c.resident.serves)
         if (c.systemPromptFile !== undefined) kv('旧提示词文件', c.systemPromptFile, true)
         if (c.systemPromptChars > 0) kv('内嵌提示词', `${c.systemPromptChars} 字符`)

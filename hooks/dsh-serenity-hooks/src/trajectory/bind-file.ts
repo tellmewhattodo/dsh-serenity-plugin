@@ -19,7 +19,7 @@
  * <轨迹目录>/
  *   SESSION.md                 ← 身体
  *   PROMPT.md                  ← 章程
- *   trajectory.json            ← 声明（约束面 / uid / cro.host）
+ *   trajectory.yaml            ← 声明（约束面 / resident / cro.host / relay.peers …；旧 trajectory.json 仍读）
  *   current.dsh_session_bind   ← 🆕 **此刻谁在承载它**（单个文件 ⇒ 结构上不可能有两个）
  * ```
  *

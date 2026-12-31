@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseTrajectoryCode, sessionsRoot } from './core.js'
+import { declaredAccount, readDeclaration } from './declaration.js'
 
 export const ACCOUNT_BINDING_FILENAMES = {
   im: 'im-account',
@@ -75,7 +76,14 @@ export function readAccountBindings(root: string, kind: AccountBindingKind): Acc
   const bindings: AccountBinding[] = []
   const defects: string[] = []
   for (const e of entries) {
-    const path = join(dir, e.name, file)
+    const dirAbs = join(dir, e.name)
+    // ① yaml 声明的 `im.account` / `email.account` 优先（2026-12-31 起吸收这两个单值文件）
+    const declared = declaredAccount(readDeclaration(dirAbs).data, kind)
+    if (declared !== null) {
+      bindings.push({ dirName: e.name, code: parseTrajectoryCode(e.name) ?? e.name, accountId: declared, defects: [] })
+      continue
+    }
+    const path = join(dirAbs, file)
     if (!existsSync(path)) continue
     let raw: string
     try {

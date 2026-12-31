@@ -38,12 +38,10 @@ export interface TrajectoryPromptFileDetail extends TrajectoryFileMeta {
 
 export interface TrajectoryConstraintDetail {
   file: string
-  model?: string
   tools?: string[]
   msms?: string[]
   commands?: string[]
   writes?: string[]
-  cognitiveTrajectory: { session: boolean; keeper: boolean; rebuild: boolean }
   resident?: { serves?: string }
   promptInjection?: { injection?: string; replaces?: string[] }
   systemPromptFile?: string
@@ -111,12 +109,10 @@ function constraintDetailOf(prof: TrajectoryConstraint | null): TrajectoryConstr
   if (prof === null) return null
   return {
     file: basename(prof.path),
-    ...(prof.model === undefined ? {} : { model: prof.model }),
     ...(prof.tools === undefined ? {} : { tools: [...prof.tools] }),
     ...(prof.msms === undefined ? {} : { msms: [...prof.msms] }),
     ...(prof.commands === undefined ? {} : { commands: [...prof.commands] }),
     ...(prof.writes === undefined ? {} : { writes: [...prof.writes] }),
-    cognitiveTrajectory: { ...prof.cognitiveTrajectory },
     ...(prof.resident === undefined ? {} : { resident: { ...prof.resident } }),
     ...(prof.prompt === undefined ? {} : { promptInjection: { ...prof.prompt } }),
     ...(prof.systemPromptFile === undefined ? {} : { systemPromptFile: prof.systemPromptFile }),

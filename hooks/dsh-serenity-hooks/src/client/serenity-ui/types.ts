@@ -30,6 +30,8 @@ export type SerenityPanelTab = 'trajectories' | 'skills' | 'subscriptions'
 
 export interface SerenityPanelProps {
   project: string
+  /** 当前 CCC 根（会议记录等按 root 操作；null = 未激活）。 */
+  root?: string | null
   version: string
   safeModeOn: boolean
   active?: boolean

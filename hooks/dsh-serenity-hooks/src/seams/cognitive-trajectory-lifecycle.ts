@@ -5,9 +5,8 @@
  * 计分 ／ 交接 ／ 上下文压缩 ／ rebuild 提醒，全部围绕"这条认知轨迹该怎么续下去"。
  * `keeper` 是沿袭 opencode-serenity-plugin 的旧名（session-keeper），**名不副实** ⇒ 改成本名。
  *
- * 🔴 **改名边界（重要，别顺手改）**：只改**文件路径与模块 id**。
- * ⛔ **不改** `cognitiveTrajectory.keeper`（配置键）与 `'keeper'`（轨迹约束子集维度）——
- * 那两个是**外部契约**：用户 `trajectory-constraint.json` 里写着它们，改一名会让所有存量配置静默失效。
+ * 🔴 **改名边界（重要，别顺手改）**：只改**文件路径与模块 id**，不改 `'keeper'` 语义。
+ * 轨迹级 `cognitiveTrajectory` 三键已于 2026-12-31 退役 ⇒ 三项纪律**恒参与**，本缝不再有门控。
  *
  * 照 dsh-external/tool-failure-guard 模式：先检测计分，`next()` 委托，
  * 再把提醒折叠到返回决策的 additionalContexts（绝不 veto）。
@@ -28,7 +27,6 @@ import { loadSerenityConfig, readCccName } from '../kernel/ccc.js'
 import { agentCwdFor, cccRootForCwd } from '../kernel/ccc-roots.js'
 import { makeInjection, toMessage } from '../kernel/injection.js'
 import { resolveRebuildThresholdK } from '../surface/settings.js'
-import { trajectoryConstraintParticipates } from '../trajectory/session.js'
 import { getActiveSessionInfo } from '../trajectory/core.js'
 import { readLastBound } from '../trajectory/bound.js'
 import { shouldOfferReconstruct, selectHandoverPath, type HandoverPath } from '../trajectory/reconstruct.js'
@@ -427,13 +425,10 @@ export function registerKeeper(ctx: Context, opts: KeeperRegistration = {}): voi
     const cwd = (exec as { agent?: { session?: { header?: { cwd?: string } } } }).agent?.session?.header?.cwd ?? process.cwd()
     const root = cccRootForCwd(cwd)
     if (!root) return next()
-    // 轨迹约束旁路：计分提醒按 `cognitiveTrajectory.keeper`、重建压力检测按
-    // `cognitiveTrajectory.rebuild` 决定参与（**缺省全 true**）；非约束轨迹恒参与。
+    // 计分提醒与重建压力检测恒参与（`cognitiveTrajectory.*` 门控 2026-12-31 退役）。
     const sessionId = (exec as { agent?: { session?: { id?: string } } }).agent?.session?.id
-    const participatesKeeper = trajectoryConstraintParticipates(root, sessionId, 'keeper')
-    const participatesRebuild = trajectoryConstraintParticipates(root, sessionId, 'rebuild')
     const tracker = trackerFor(exec)
-    const shouldRemind = participatesKeeper ? tracker.step(exec.name) : false
+    const shouldRemind = tracker.step(exec.name)
     const downstream = await next()
 
     // ③ 用量统计（owner 令 2026-09-22）：`skill` 加载与 `msm` 执行各记一笔到该 CCC 的
@@ -469,66 +464,61 @@ export function registerKeeper(ctx: Context, opts: KeeperRegistration = {}): voi
     // ⇒ 累计量的唯一用武之地在**机械接手那一侧**：模型一旦调了 `rebuild`，
     //   `tools/cognitive-trajectory.ts` 的 `case 'rebuild'` 会按它分流
     //   （不到 1000M ⇒ rebuild；超过 ⇒ reconstruct）。**提醒与分流各管一段，不重叠。**
-    if (participatesRebuild) {
-      const session = (exec as { agent?: { session?: unknown } }).agent?.session
-      if (session) {
-        const thresholdK = resolveRebuildThresholdK(readCccName(root))
-        const pressure = readContextPressure(ctx, session)
-        const contextOver = pressure !== null && pressure.projectedTokens > 0
-          && pressure.projectedTokens >= thresholdK * 1000
-        if (contextOver) {
-          const key = (exec as { agent?: { session?: { id?: string } } }).agent?.session?.id ?? 'global'
-          const st = rebuildReminderStates.get(key) ?? { consecutive: 0 }
-          st.consecutive += 1
-          rebuildReminderStates.set(key, st)
-          // 🔴 选路只**记录**（诊断/测试可观测），⛔ 不进注入正文：
-          //    提醒只指名 `rebuild`，走哪条路由机械层决定，模型不需要知道。
-          let totalOver = false
-          try {
-            totalOver = shouldOfferReconstruct(ctx, session)
-          } catch {
-            /* 判据异常不得打断本缝；工具可见性那条 `when` 会独立再判一次 */
-          }
-          st.path = selectHandoverPath({ contextOver, totalOver }) ?? undefined
-          blocks.push({
-            type: 'text',
-            text: handoverReminderText(st.consecutive >= REBUILD_ESCALATE_AFTER),
-          })
-        } else {
-          // 上下文回到阈值内 → 清零，提醒自动停止
-          const key = (exec as { agent?: { session?: { id?: string } } }).agent?.session?.id ?? 'global'
-          rebuildReminderStates.delete(key)
+    const sessionForRebuild = (exec as { agent?: { session?: unknown } }).agent?.session
+    if (sessionForRebuild) {
+      const thresholdK = resolveRebuildThresholdK(readCccName(root))
+      const pressure = readContextPressure(ctx, sessionForRebuild)
+      const contextOver = pressure !== null && pressure.projectedTokens > 0
+        && pressure.projectedTokens >= thresholdK * 1000
+      if (contextOver) {
+        const key = (exec as { agent?: { session?: { id?: string } } }).agent?.session?.id ?? 'global'
+        const st = rebuildReminderStates.get(key) ?? { consecutive: 0 }
+        st.consecutive += 1
+        rebuildReminderStates.set(key, st)
+        // 🔴 选路只**记录**（诊断/测试可观测），⛔ 不进注入正文：
+        //    提醒只指名 `rebuild`，走哪条路由机械层决定，模型不需要知道。
+        let totalOver = false
+        try {
+          totalOver = shouldOfferReconstruct(ctx, sessionForRebuild)
+        } catch {
+          /* 判据异常不得打断本缝；工具可见性那条 `when` 会独立再判一次 */
         }
+        st.path = selectHandoverPath({ contextOver, totalOver }) ?? undefined
+        blocks.push({
+          type: 'text',
+          text: handoverReminderText(st.consecutive >= REBUILD_ESCALATE_AFTER),
+        })
+      } else {
+        // 上下文回到阈值内 → 清零，提醒自动停止
+        const key = (exec as { agent?: { session?: { id?: string } } }).agent?.session?.id ?? 'global'
+        rebuildReminderStates.delete(key)
       }
     }
 
     // ③ SESSION.md 体积检查（v1.31.1，S142 用户需求）：活跃轨迹工作台超限 → 提示暂停重写。
     // 独立于①②（与上下文压力无关——rebuild 只换载体，不会让 SESSION.md 变小）。
-    // 门控按角色 cognitiveTrajectory.session（工作台参与项），非 轨迹约束会话恒参与。
-    if (trajectoryConstraintParticipates(root, sessionId, 'session')) {
-      const limitKB = readSessionMdMaxKB(root, opts.configPaths)
-      if (limitKB > 0) {
-        const scope = sessionId ?? 'global'
-        const session = (exec as { agent?: { session?: unknown } }).agent?.session
-        const mdPath = resolveActiveSessionMdPath(root, scope, session)
-        const size = mdPath ? readFileSize(mdPath) : null
-        if (mdPath && size !== null && size > limitKB * 1024) {
-          const st = compactionStates.get(scope) ?? { consecutive: 0 }
-          st.consecutive += 1
-          blocks.push({
-            type: 'text',
-            text: cognitiveTrajectoryCompactionReminderText({
-              sizeKB: Math.round(size / 1024),
-              limitKB,
-              mdPath,
-              escalated: st.consecutive >= COMPACTION_ESCALATE_AFTER,
-            }),
-          })
-          compactionStates.set(scope, st)
-        } else {
-          // 文件已回到限内（重写完成）→ 清零，提醒自动停止
-          compactionStates.delete(scope)
-        }
+    const limitKB = readSessionMdMaxKB(root, opts.configPaths)
+    if (limitKB > 0) {
+      const scope = sessionId ?? 'global'
+      const session = (exec as { agent?: { session?: unknown } }).agent?.session
+      const mdPath = resolveActiveSessionMdPath(root, scope, session)
+      const size = mdPath ? readFileSize(mdPath) : null
+      if (mdPath && size !== null && size > limitKB * 1024) {
+        const st = compactionStates.get(scope) ?? { consecutive: 0 }
+        st.consecutive += 1
+        blocks.push({
+          type: 'text',
+          text: cognitiveTrajectoryCompactionReminderText({
+            sizeKB: Math.round(size / 1024),
+            limitKB,
+            mdPath,
+            escalated: st.consecutive >= COMPACTION_ESCALATE_AFTER,
+          }),
+        })
+        compactionStates.set(scope, st)
+      } else {
+        // 文件已回到限内（重写完成）→ 清零，提醒自动停止
+        compactionStates.delete(scope)
       }
     }
 

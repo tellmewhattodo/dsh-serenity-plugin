@@ -94,7 +94,7 @@
 | `msm [--help <name>]` / `msm <name> [args...]` | 执行已注册 MSM；无参 = 索引 | `tools/msm/index.ts` + `tools/msm/service.ts` |
 | `localstore <list\|get\|set\|unset\|show\|doc>` | 凭据/配置存储（`localstore.json`） | `tools/localstore/index.ts` + `service.ts` |
 | `skill <guide\|create\|check\|review\|index\|status>` | serenity-skill 创建与检查 | `tools/skill-creator.ts` + `skills/*` |
-| `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|cro-guide\|resident\|send-now\|send-later>` | 轨迹生命周期与跨轨迹投递（细节见 04 卷） | `tools/cognitive-trajectory.ts` + `trajectory/*` |
+| `trajectory <list\|show\|create\|use\|rebuild\|archive\|uid\|cro-guide\|resident\|send-now\|send-later\|sweep\|validate\|migrate>` | 轨迹生命周期、跨轨迹投递与声明管理（细节见 04 卷） | `tools/cognitive-trajectory.ts` + `trajectory/*` |
 | `admin <config\|msm> <action>` | CCC 管理面：说明/现值/轨迹约束 + MSM 注册表与手册 | `tools/container-admin.ts` + `tools/msm/service.ts` + `tools/manuals.ts` + `tools/config-docs.ts` + `tools/trajectory-constraint-admin.ts` |
 | `diagram '<source>' [--width N] [--name X]` | 标签 DSL 在进程内光栅化成图并贴进对话 | `tools/diagram.ts` + `diagram/{dsl,dsl-render,rasterize,fonts}.ts` |
 | `browser <action> [--slot bN] [--flag value]...` | 浏览器槽位与页面控制（30 个 action） | `tools/browser-slot/index.ts` + `browser/*` |
@@ -131,7 +131,7 @@
 
 1. 整次拒绝：空数组、非字符串条目、总字节 > 8192。
 2. `help` 在任何白名单/接线门之前处理 ⇒ **恒可用**。
-3. 轨迹 `commands` 白名单（`trajectory.json` 的 `commands`）：命中**整条命令名**或**`<命令> <子命令>`**任一即可；
+3. 轨迹 `commands` 白名单（`trajectory.yaml` 的 `commands`；旧 `trajectory.json` 仍读）：命中**整条命令名**或**`<命令> <子命令>`**任一即可；
    字段缺省 = 不收窄；显式 `[]` = 除 `help` 外全拒。条目合法性由 `plan.ts` 的 `checkCommandWhitelistEntry` 判。
 4. subagent 会话不得用 `trajectory` 命令（含读动作）⇒ `COMMAND_DENIED`（exit 126）。
 5. `mkdir` 不得在 `AGENT_SESSIONS/` 下新建轨迹目录（`trajectoryMkdirRefusal`，`src/trajectory/core.ts`）⇒ `COMMAND_DENIED`。
@@ -150,7 +150,7 @@
 | 0a | subagent 面：子会话不得用 subagent 家族/对外通信 | deny |
 | 0b | CCC 级 `toolAllocation`（工具名 → 允许的轨迹标识集）：被分配的工具只有指定轨迹可用，未绑定轨迹 fail-closed | deny |
 | 0c | 机器级 `hostToolAllocation`（插件 Config）：跨 CCC/非 CCC 同样生效 | deny |
-| 1 | 轨迹约束：工具白名单（`trajectory.json` 的 `tools`，缺省不收窄）；写白名单（`writes`，只判写类且带路径的调用，越界文案点名允许前缀） | deny（`COMMAND_DENIED` 之外的工具级拒绝） |
+| 1 | 轨迹约束：工具白名单（`trajectory.yaml` 的 `tools`，缺省不收窄；旧 `trajectory.json` 仍读）；写白名单（`writes`，只判写类且带路径的调用，越界文案点名允许前缀） | deny（`COMMAND_DENIED` 之外的工具级拒绝） |
 | 2 | 安全模式：只拦已知 shell 工具名（`bash`/`pwsh`，按平台取真名）；**`serenity_bash` 恒可见** | deny |
 | 3 | 带路径的调用：越出 CCC 根 ⇒ 拒；`.serenity` / `.serenity-safe-on`（及其子树）禁止写；`localstore.json` **任何工具不可读写**；ACC 受管的 `mech-registry.json` 及其 `references/` 目录节点禁止写（读放行）；黑名单（`safeMode.blacklist`）只在写类调用上判 | deny |
 
@@ -263,16 +263,21 @@
   = `src/tools/manuals.ts` 的 `MANUALS`（`trajectory-self`、`trajectory-constraint`、`trajectory-subscription`、`im-bridge`、
   `email-bridge`、`config`、`msm`、`cro`、`sidecar`、`skill-authoring`）。`catalog`/`ccc-config`/`config guide` 只是指针。
 - `admin config view`：只报当前填了什么（超长值截断 + 形状摘要），回答不了「该怎么填」——那归 `docs config`。
-- `admin config validate|apply|list`：轨迹约束（`trajectory.json`）的校验/落地/总览；`guide` 是指针。
+- `admin config validate|apply|list`：轨迹约束（`trajectory.yaml` 正本；旧 `trajectory.json` 仍读）的校验/落地/总览；`validate` 同时汇总声明 schema/drift 问题（`declaration <dir>: ...`）；`guide` 是指针。
 - `admin msm register|deregister|check|guide|catalog|ccc-config`：见 §4.5。轨迹约束会话不得注册/注销 MSM
   （`trajectoryConstraintMsmGate`，`src/trajectory/session.ts`）。
 
 ### 4.8 `trajectory`
 
-- 子命令以 `plan.ts` 的 `TRAJECTORY_ACTIONS` 为准：`list` / `show <code|dir>` / `create --id <code> [--desc|--issue] [--name] [--goal] [--dry-run]` /
+- 子命令以 `plan.ts` 的 `TRAJECTORY_ACTIONS` 为准（14 个）：`list` / `show <code|dir>` / `create --id <code> [--desc|--issue] [--name] [--goal] [--dry-run]` /
   `use <code>` / `rebuild [--note]` / `archive <code> [--dry-run]` / `uid` / `cro-guide` / `resident` /
-  `send-now --target <S###|dir> --message "<text>" [--reply-requested]` / `send-later --target <S###|dir> --at <RFC3339|+30m> --message "<text>"`。
+  `send-now --target <S###|dir> --message "<text>" [--reply-requested]` / `send-later --target <S###|dir> --at <RFC3339|+30m> --message "<text>"` /
+  `sweep [--dry-run]` / `validate [<dir|code>]` / `migrate [<dir|code>] [--all] [--dry-run]`。
 - 写子命令（走写守卫）：`create`、`use`、`archive`、`rebuild`、`send-now`、`send-later`。
+- 声明管理（2026-12-31 新增）：
+  - `sweep [--dry-run]`：扫全部活跃轨迹目录，删已无读者无写者的遗留物——`REBUILD-TODO.md`，以及没有 `cro-rule.ts` 时的 `cro-state.json` / `cro-failure-notice.json`；删除前向 `AGENT_SESSIONS/.legacy-sweep.jsonl` 追加一行台账（`at`/`dir`/`file`/`size`/`sha256`/`ruleId`）；`TRAJECTORY-UID` 只报告不删；只匹配一级文件精确名、不递归、不跟软链；`--dry-run` 只列将删、不落盘（同一规则也挂在唤醒调度器 60s tick 上）。
+  - `validate [<dir|code>]`：校验轨迹声明（`trajectory.yaml` / 旧 json 的 schema、yaml↔旧镜像 drift、解析失败）；省略目标 = 全部活跃轨迹；`ok:false` 表示有问题。
+  - `migrate [<dir|code>] [--all] [--dry-run]`：把旧 JSON 声明迁成 `trajectory.yaml`（迁移即验证；幂等；丢弃退役键 `model`/`cognitiveTrajectory`，含非空值或 `false` 时 blocked；吸收 `name.md`/`im-account`/`email-account`/`cro-host-binding` 为对应 yaml 字段）；`--all` 与指定目标互斥。
 - 语义要点与边界见 04 卷；本卷只记两条与工具面相关的硬约束：subagent 不能用本命令（§3.1）；`mkdir` 不能手造轨迹目录。
 
 ### 4.9 `diagram`
@@ -315,7 +320,7 @@
 - 账号与凭据：账号表在 CCC 的 `im.accounts`（旧 `weixin` 段只读回退）；凭据在 localstore credential 节，键型
   `WEIXIN_<ACCOUNT>_TOKEN|BASEURL|USERID`、`QQ_<ACCOUNT>_APPID|SECRET`、`FEISHU_<ACCOUNT>_APPID|SECRET`
   （`src/im/route.ts`）；回执不回声任何凭据值。
-- 访问门（§3.1）：仅有 `im-account` 绑定文件指向一个存在且启用的账号，或旧 `im.routes` 点名该轨迹；且 CCC 有启用的
+- 访问门（§3.1）：仅有 `trajectory.yaml` 的 `im.account`（旧 `im-account` 绑定文件仍读）指向一个存在且启用的账号，或旧 `im.routes` 点名该轨迹；且 CCC 有启用的
   通道账号。未接线 ⇒ `im-bridge` 整条 `COMMAND_DENIED`。
 - **输出形态按渠道**：微信不渲染 Markdown 也不渲染换行（桥会把 Markdown 剥掉、换行并成空格）⇒ 回复必须是单行纯文本；
   QQ 按 Markdown 渲染（`--plain` 强制纯文本，`--text-file` 用于长文本/多行）；飞书纯文本、保留换行。
@@ -326,7 +331,7 @@
 
 - 动作 `EMAIL_BRIDGE_ACTIONS`：`send` / `list` / `read` / `search` / `folders` / `status` / `contacts`。账号来自 ACC 全局
   邮件账号表（插件 Config `email.accounts`，含 IMAP/SMTP 端点与认证字段），`--account` 缺省 = 该 CCC 可用且启用的第一个。
-- 访问门：轨迹目录里的 `email-account` 绑定文件，或旧 `.opencode/serenity.json` 的 `email.routes[].trajectory`。
+- 访问门：`trajectory.yaml` 的 `email.account`（旧 `email-account` 绑定文件仍读），或旧 `.opencode/serenity.json` 的 `email.routes[].trajectory`。
 - `From` 恒为账号地址；附件必须是容器内相对路径。失败返回稳定错误码 + 修复提示；`status` 报账号健康、
   绑定/路由（含目标是否存在）、游标与 `lastError`。配置手册：`admin config docs email-bridge`。
 
@@ -336,16 +341,16 @@
 - 监听默认 `127.0.0.1:3083`，**默认关**（`relay.enabled=true` 才起；端口在 `src/kernel/ports.ts` 的 `FACE_PORTS`）。
   HTTP item 面 `/relay/v1/*` + 同端口 WebSocket 流 `/relay/v1/stream`。
 - 凭据：peer key 只存 localstore credential `RELAY_KEY_<PEER_ID>`（peer id 连字符转下划线），请求头
-  `Authorization: Bearer <key>`（key 不进 URL）；**回执/错误永不回显 key 值**。绑定声明在轨迹 `trajectory.json` 的
-  `relay.peers`。
+  `Authorization: Bearer <key>`（key 不进 URL）；**回执/错误永不回显 key 值**。绑定声明在轨迹 `trajectory.yaml` 的
+  `relay.peers`（`relay bind/unbind` 写 yaml 并同步旧 `trajectory.json` 镜像）。
 - 数据由轨迹自己的 `sidecar.ts` 处理（`channel.onRelay` / `channel.relaySend` / `channel.onStream`）；无 sidecar 或无订阅时
   入站 item 静静留在该轨迹的 inbox。写动作：`send`、`peer add|revoke|rotate`、`bind`、`unbind`。
 
 ### 4.14 `sidecar`
 
 - 本轨迹的常驻机械侧车：一个与轨迹经 stdin/stdout NDJSON 双向通话的子进程（无端口、无 token、无 LLM，不做决策）。
-  启用条件：轨迹目录存在 `sidecar.ts`（`src/sidecar/protocol.ts` 的 `SIDECAR_FILENAME`）且机器绑定（`trajectory.json`
-  的 `cro.host` 或 cro 机器绑定文件）允许本机。
+  启用条件：轨迹目录存在 `sidecar.ts`（`src/sidecar/protocol.ts` 的 `SIDECAR_FILENAME`）且机器绑定（`trajectory.yaml`
+  的 `cro.host`；旧 `trajectory.json` 仍读，或旧 cro-host-binding 文件）允许本机。
 - `status`（文件/主机/运行中/pid/重启次数/最近错误）/ `send <text>`（向子进程写一帧，**无队列**，未连接 ⇒
   `SIDECAR_NOT_CONNECTED`）/ `guide`（内置编写指南）。子进程注入的消息默认 wake-now：目标在跑就中途 steer，空闲就立刻起轮。
 

@@ -161,8 +161,9 @@ Directory of ACC capabilities — each area lists where to go for details (guide
                          trajectory send-later（跨轨迹的"未来时刻 + 一条 message"；fire-and-forget，无回执无回收）
                          轨迹消息订阅（**无专用命令**：在 CCC 配置中声明 trajectorySubscriptions 即启用——观察者监视一组轨迹，
                            任一成员完成一轮工作即通知观察者；指南 = admin config docs trajectory-subscription）
-                         IM 桥 / 邮箱桥（im-bridge / email-bridge 原生命令；收件路由 = 轨迹目录 im-account / email-account
-                           绑定文件，账号与轨迹 1:1；旧 im.routes / email.routes 向前兼容）
+                         IM 桥 / 邮箱桥（im-bridge / email-bridge 原生命令；收件路由 = 轨迹声明 trajectory.yaml 的
+                           im.account / email.account（旧 im-account / email-account 绑定文件仍读），账号与轨迹 1:1；
+                           旧 im.routes / email.routes 向前兼容）
                          weixin 微信桥（配置/扫码/路由/消息 hook——CCC 侧 weixin-doctor MSM：msm weixin-doctor guide）
   ⑥ CCC 配置总览      → admin config docs config（按章详情——当前全部配置段：sessionKeeper / localstore / hooks /
                            safeMode / 轨迹约束 / cognitive_trajectory / im / email / userQuotes / toolAllocation /
@@ -297,21 +298,15 @@ safe-mode 由 WebUI 开关控制（写 .serenity-safe-on 标记）；黑名单�
   Config:
     { "safeMode": { "blacklist": [".secrets/"] } }
 
-── 5. 轨迹约束.roles（F4 认知子集角色）──
-轨迹约束角色 = 全知全能 cognitive trajectory 的任意子集（CCC 定义）。每角色独立模型 + 双白名单
-（MSM 白名单 msms[] 与非 MSM 工具白名单 tools[]，白名单外全隐藏；skill 加载恒可用）。
-cognitive trajectory 纪律子集（session/keeper/rebuild 参与项）默认全关 = 完全独立。
-systemPrompt 内联 或 systemPromptFile（.md 引用，推荐）——角色会话的完整人格/边界提示词。
-validate 校验 / apply 生效 / list 查看：admin config <guide|validate|apply|list>。
-
-  Config:
-    { "轨迹约束": { "roles": {
-        "qa": {
-          "model": "provider/model",
-          "msms": ["web-search", "vlm-describe"],
-          "tools": ["read", "grep", "glob"],
-          "systemPromptFile": ".opencode/skiff/qa.md"
-        } } } }
+── 5. 轨迹声明（trajectory.yaml，住在轨迹目录里，⛔ 不写在这里）──
+轨迹约束 = 目录下带声明的认知轨迹（owner 2026-10-19 重做令）。**声明正本 = \`trajectory.yaml\`**
+（旧名族 \`trajectory.json\` / \`trajectory-constraint.json\` / \`skiff.json\` 仍读）。
+CCC 级 \`serenity.json\` 的旧 \`轨迹约束.roles\` 段**已退役**（写了也不读）。
+字段（全部可选，不写 = 不收窄）：tools / msms / commands / writes / resident.serves / prompt /
+cro.host / relay.peers / im.account / email.account / name；兼容期 systemPrompt / systemPromptFile 仍读。
+🔴 \`model\` 与 \`cognitiveTrajectory\` 两键已于 2026-12-31 退役（载体恒用宿主默认模型；三项纪律恒参与）。
+写法/校验/现值 → admin config docs trajectory-constraint ＋ admin config validate；
+旧 JSON 迁移 → trajectory migrate（校验用 trajectory validate）。
 
 ── 6. cognitive_trajectory（轨迹 + 唤醒注册表，D58）──
 CCC 的一条 cognitive trajectory = 持久身体（SESSION.md）+ 时间轴（AGENT_SESSIONS/ 目录 + 唤醒注册表）。
@@ -359,8 +354,9 @@ CCC 级 IM 接入：dsh 一进程多 CCC，每 CCC 独立对接。**统一配置
 - routes：[{ user, trajectory }]（旧键 \`role\` 仍读作过渡别名）：exact 优先，\`*\` 通配兜底；
   \`user\` = 渠道对端 id（微信 \`xxx@im.wechat\`；QQ \`c2c:<openid>\` / \`group:<group_openid>\`；飞书 \`ou_<open_id>\` / \`group:<chat_id>\`）；
   \`trajectory\` = 轨迹编码（不必是轨迹约束；指向不存在的编码 ⇒ 该消息不投递）。
-  ⚠️ **新形态（推荐，2026-12-22 起）：轨迹目录绑定文件 \`<轨迹目录>/im-account\`**——一行账号 id
-  （如 \`wechat-1\`），账号与轨迹 1:1。有绑定文件时由绑定决定入站目标（优先于 \`routes\`）；
+  ⚠️ **新形态（推荐，2026-12-22 起）：轨迹声明 \`trajectory.yaml\` 的 \`im.account\`**——账号 id
+  （如 \`wechat-1\`），账号与轨迹 1:1（旧 \`<轨迹目录>/im-account\` 一行文件仍读，yaml 字段优先）。
+  有绑定（声明或旧文件）时由绑定决定入站目标（优先于 \`routes\`）；
   没有绑定时才回退 \`routes\`（旧配置向前兼容）。多轨迹绑同一账号 ⇒ 冲突：响亮报错、不投递。
 - aliases：{ 别名: localstore 凭据键 }，键里的值 = 渠道对端 id（供 im-bridge 的 user 参数用）。
 面板（WebUI 设置 → IM 桥）可加/移账号、扫码绑定（微信）；绑定只读展示（路由不再在面板配）；微信排查走
@@ -373,10 +369,10 @@ msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
     **命令只能操作本会话 CCC**（无 ccc 参数，防误发他容器）→ weixin-bridge.sendProactiveText（微信）
     或官方 QQ SDK sendText（QQ）→ 成功后触发 outgoing hook（source="proactive"）。
     文件用 im-bridge <渠道> send-file --user "<别名|id>" --file "<CCC 内路径>"（逃逸/缺失/超 20MB 拒绝）+ 可选 --caption。
-    **可见性（轨迹级）**：本 CCC 有启用中的 IM 账号（accounts 非空）**且该轨迹写了 \`im-account\`
-    绑定文件（指向存在且启用的账号）**（或旧兼容：\`im.routes[].trajectory\` 点名）才可运行
+    **可见性（轨迹级）**：本 CCC 有启用中的 IM 账号（accounts 非空）**且该轨迹声明了 \`trajectory.yaml\` 的
+    \`im.account\`（或旧 \`im-account\` 绑定文件）指向存在且启用的账号**（或旧兼容：\`im.routes[].trajectory\` 点名）才可运行
     im-bridge 命令；否则预检拒绝（COMMAND_DENIED）。
-    轨迹约束轨迹还须在 trajectory.json 的 tools 白名单列 serenity_bash，且 commands 白名单（若收窄）含 im-bridge。
+    轨迹约束轨迹还须在 \`trajectory.yaml\`（旧 \`trajectory.json\` 仍读）的 tools 白名单列 serenity_bash，且 commands 白名单（若收窄）含 im-bridge。
     历史（v1.30.9~v1.30.x）：CCC 侧 MSM weixin-send（走 loopback HTTP 入口 3082）——
     v1.31.0 已退役（脚本删除 + 注册表注销）；3082 入口保留给**非 agent 调用者**。
 
@@ -388,7 +384,7 @@ msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
     ⇒ 本轮结束仍未成功调用（send / send-file）→ 你会被打回（≤2 次，提示 = 标记 + 事实）；
       达上限后**用户将收不到任何消息**（没有任何兜底转发）。
     ⇒ 成功调用才算送达；失败调用不算（不会被当成本轮已发送）。
-    ⚠️ **前提**：本轨迹目录必须有 \`im-account\` 绑定文件（或旧 \`im.routes\` 点名），否则运行 \`im-bridge\`
+    ⚠️ **前提**：本轨迹必须声明 \`trajectory.yaml\` 的 \`im.account\`（或旧 \`im-account\` 绑定文件，或旧 \`im.routes\` 点名），否则运行 \`im-bridge\`
       会被拒（COMMAND_DENIED）——那种情况下闸门不会打回你（改成一条响亮告警，指明"该轨迹无发送权"），
       因为打回一个你根本满足不了的要求只会空转。
 
@@ -410,8 +406,9 @@ msm weixin-doctor <status|diag|verify|guide>（msm --help weixin-doctor）。
         ],
         "routes": []
       } }
-    # 绑定的新写法：把账号 id 写进轨迹目录的 im-account 文件（一行）：
-    #   AGENT_SESSIONS/<轨迹目录>/im-account  ->  wechat-1
+    # 绑定的新写法：把账号 id 写进轨迹声明 trajectory.yaml 的 im.account：
+    #   im: { account: wechat-1 }
+    # 旧写法仍读：AGENT_SESSIONS/<轨迹目录>/im-account -> wechat-1（一行）
 
   ▸ im.hook（消息记录 hook，v1.27.13；旧键 weixin.hook 同义）：
   桥每收/发一条消息触发一次 CCC 自写脚本，由 CCC 自行持久化保存（存哪/存成什么
@@ -453,8 +450,9 @@ subscriptions[]；凭据在账号行 \`auth\`），CCC 不配账号、不碰凭�
 CCC 级配置在 \`.opencode/serenity.json\` 的 \`email\` 段：
   { "email": { "enabled": true, "routes": [ { "from": "*@example.com", "trajectory": "<code>" } ], "hook": "scripts/email-hook.ts" } }
 - \`enabled\`：本 CCC 是否启用邮件桥（缺省 false）；为 false 时 \`email-bridge\` 不可调。
-- **新形态（推荐，2026-12-22 起）：轨迹目录绑定文件 \`<轨迹目录>/email-account\`**——一行邮箱账号 id
-  （如 \`qq-main\`），账号与轨迹 1:1。命中绑定即由绑定决定收件目标，优先于机器级 \`subscriptions\`
+- **新形态（推荐，2026-12-22 起）：轨迹声明 \`trajectory.yaml\` 的 \`email.account\`**——邮箱账号 id
+  （如 \`qq-main\`），账号与轨迹 1:1（旧 \`<轨迹目录>/email-account\` 一行文件仍读，yaml 字段优先）。
+  命中绑定即由绑定决定收件目标，优先于机器级 \`subscriptions\`
   与 CCC 级 \`routes\`；多轨迹绑同一账号 ⇒ 冲突：不投递、不推进游标。生效前提 = 本 CCC \`email.enabled\` 且账号 \`allowCccs\` 允许。
 - \`routes[]\`（旧形态，向前兼容）：每行必须有 \`trajectory\`，且至少一个匹配条件（account/from/to/subject）；
   所有指定条件 AND；\`from\` 支持精确地址、\`*@domain\`、\`*\`。
@@ -462,7 +460,7 @@ CCC 级配置在 \`.opencode/serenity.json\` 的 \`email\` 段：
   \`*@domain\` 2 / \`*\` 1；account/to/subject 每个 +1）；最高分多目标不同 ⇒ 冲突不投递、不推进游标。
 - \`hook\`：相对 CCC 根的脚本；入站投递成功 / 出站发送成功后 spawn，事件 JSON 单行经 stdin。
 - 命令：\`email-bridge <send|list|read|search|folders|status|contacts>\`（\`serenity_bash\` 原生命令；
-  仅写了 \`email-account\` 绑定文件（或旧 \`email.routes[].trajectory\` 点名）的轨迹可调，否则预检 COMMAND_DENIED）。
+  仅声明了 \`trajectory.yaml\` 的 \`email.account\`（或旧 \`email-account\` 绑定文件 / 旧 \`email.routes[].trajectory\` 点名）的轨迹可调，否则预检 COMMAND_DENIED）。
 完整使用说明与新建轨迹配方 → **admin config docs email-bridge**（唯一正文入口，不在此复制）。
 
 ── 8. （已删除）exclusiveTools（专属工具声明，v1.33 → v1.106.0 删除）──
@@ -518,7 +516,7 @@ CCC 级配置在 \`.opencode/serenity.json\` 的 \`email\` 段：
 
   ▸ 适用**任意工具名**：本插件贡献的工具与宿主／第三方插件注册的工具（如 \`computer_*\`）都算
     ——判定发生在工具可见性（schema 隐藏）与调用面守卫两处，按名字比，不要求 ACC 自己注册过它。
-  ▸ 与 trajectory.json 的 \`tools\` 白名单的区别：那是「列什么只剩什么」（轨迹自己收窄）；
+  ▸ 与 \`trajectory.yaml\`（旧 \`trajectory.json\` 仍读）的 \`tools\` 白名单的区别：那是「列什么只剩什么」（轨迹自己收窄）；
     本键是「这个工具只给这些轨迹」（CCC 分配出去，别处照常）。要「只有一个轨迹能操作桌面」用本键。
   ▸ 改配置即时生效（每步现读），不需要重启；缺键／读不到配置 ⇒ 空表（无分配，既有行为不变）。
   ▸ 校验与现值：\`admin config validate\`（形状 + key 能否匹配到活跃轨迹）／ \`admin config view\`。

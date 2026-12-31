@@ -666,11 +666,11 @@ describe('weixin-bridge: handleIncoming 集成（fake ctx + 注册表）', () =>
   it('🔴 v1.102.0 反向钉：IM 入口不给载体塞 `agentOptions`（未声明 model ⇒ 不传）', async () => {
     // **修前真机形态**：真机 `weixin.routes` 只有两条、都没声明 `model`，
     // 而当时入站会从 CCC 配置里捞一个全局默认模型塞进去
-    // ⇒ **整条轨迹静默跑在别人的模型上**，与 `model-runtime.ts` 硬边界① 直接冲突。
+    // ⇒ **整条轨迹静默跑在别人的模型上**（模型热切换模块已于 2026-12-31 随 `model` 声明退役删除）。
     // 🔴 2026-10-28：那个全局默认的来源（`cheap-worker.defaultModel`）已随工具整条下线，
     //    ⇒ 本用例的第一层（"配了也不生效"）**失去载体**。留下的是**更强的那一层**：
     //    **无论 CCC 怎么配，IM 建载体时都不得出现 `agentOptions`** ——
-    //    正控在 `trajectory-session.test.ts`（声明了 model ⇒ agentOptions 必须出现），
+    //    正控在 `trajectory-session.test.ts`（宿主给了默认模型 ⇒ agentOptions 必须出现），
     //    两条合起来才有判别力（只留本条就成了"永远为空"的伪证据，D253）。
     //
     // 判据打在**宿主真正收到的那一格**（`agents.create` 的 opts）上，不是打在内部变量上。
@@ -1211,7 +1211,6 @@ describe('weixin-bridge: handleIncoming 集成（fake ctx + 注册表）', () =>
     const { dirName: zcDir } = makeTrajectory(dir, 'zc', 轨迹约束Json({
       msms: ['memory-tool'],
       tools: ['read', 'write', 'cognitive_trajectory', 'msm'],
-      cognitiveTrajectory: { session: true, keeper: true, rebuild: true },
       systemPrompt: '某角色',
     }))
     const sent: Array<{ text: string }> = []
@@ -1267,7 +1266,6 @@ describe('weixin-bridge: handleIncoming 集成（fake ctx + 注册表）', () =>
     const { dirName: zcDir } = makeTrajectory(dir, 'zc', 轨迹约束Json({
       msms: [],
       tools: ['read', 'cognitive_trajectory', 'msm'],
-      cognitiveTrajectory: { session: true },
       systemPrompt: '某角色',
     }))
     __setWeixinFetchForTest(async (input) => {

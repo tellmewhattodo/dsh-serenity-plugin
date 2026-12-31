@@ -32,21 +32,15 @@
  * 那是有具体指称的东西（一个固定文件名 ＋ 它的解析结果），不是组织单位。
  */
 
-import { existsSync, readdirSync } from 'node:fs'
-import { readFile as readFileAsync } from 'node:fs/promises'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { readUtf8, resolveInside } from '../../kernel/ccc.js'
+import { resolveInside } from '../../kernel/ccc.js'
 import { parseTrajectoryCode, sessionsRoot } from '../core.js'
 import { listBindDeclarations } from '../bind-file.js'
 import { trajectoryDirNameForSession } from './window.js'
 import type { RawPromptInjection } from '../prompt-injection.js'
-import { findTrajectoryFileAsync } from '../read-async.js'
-import {
-  findTrajectoryFile,
-  readTrajectoryFile,
-  TRAJECTORY_FILENAME,
-  TRAJECTORY_FILENAME_FAMILY,
-} from './files.js'
+import { readDeclaration, readDeclarationAsync } from '../declaration.js'
+import { TRAJECTORY_FILENAME } from './files.js'
 
 /**
  * 🆕 **声明文件的文件名**（2026-10-19 owner 裁 Q2：短名 `trajectory.json`）。
@@ -59,11 +53,8 @@ export const TRAJECTORY_CONSTRAINT_FILENAME = TRAJECTORY_FILENAME
 /**
  * 一个 轨迹约束轨迹的**完整约束面**（= 旧 `轨迹约束.roles.<name>` 那套，整体搬进轨迹目录）。
  *
- * ⚠️ 与旧配置的**一处有意语义翻转**（R↓，别当成"顺手改默认值"）：
- * `cognitiveTrajectory.*` 在旧模型里**缺省全 false**（"轨迹约束 完全独立"），理由是
- * **它的工作台是外挂的**（`ensureTrajectorySession` 另建一个 SESSION，不由轨迹承载）。
- * 新模型里**工作台就是它自己的 SESSION.md** ⇒ 全 false 会让它拿不到自己的身体
- * ⇒ **缺省翻成 true**。这不是偏好问题，是两个模型的结构差。
+ * `model` 与 `cognitiveTrajectory` 两键已于 2026-12-31 退役（owner 裁「无用的配置不保留」）：
+ * 不再支持指定轨迹模型；三项纪律恒参与，无区分力。写进文件也不读出。
  */
 export interface TrajectoryConstraint {
   /** 该约束面所属轨迹的目录名（`YYYY-MM-DD--<code>[--<desc>]`） */
@@ -72,8 +63,6 @@ export interface TrajectoryConstraint {
   code: string
   /** `trajectory-constraint.json` 的绝对路径 */
   path: string
-  /** 模型（`provider/model`）；缺省 ⇒ 不改变会话当前模型（**不**回退到任何别处），见 D181 */
-  model?: string
   /**
    * 非 MSM 工具白名单。
    *
@@ -106,8 +95,6 @@ export interface TrajectoryConstraint {
    * 只约束**写类**工具（`write`/`edit`/`container_fs` 写动作/`append`/`touch`）；读不受影响。
    */
   writes?: string[]
-  /** 轨迹纪律参与项（**缺省全 true**，见上方 R↓） */
-  cognitiveTrajectory: { session: boolean; keeper: boolean; rebuild: boolean }
   /** 内嵌提示词（`systemPromptFile` 为空时用） */
   systemPrompt?: string
   /** 提示词文件（相对 CCC 根；**优先于** `systemPrompt`） */
@@ -143,20 +130,25 @@ export interface TrajectoryConstraint {
  */
 const warnedBrokenProfiles = new Set<string>()
 
-function warnBrokenProfileJson(found: string, err: unknown): void {
+function warnBrokenDeclaration(found: string, error: string): void {
   if (!warnedBrokenProfiles.has(found)) {
     warnedBrokenProfiles.add(found)
     console.warn(
-      `[serenity-hooks] ✗ ${TRAJECTORY_FILENAME} 解析失败 ⇒ 该轨迹**按普通轨迹处理**（工具白名单与提示词约束全部不施加）。请修 JSON: ${found} — ${String((err as Error)?.message ?? err)}`,
+      `[serenity-hooks] ✗ 轨迹声明解析失败 ⇒ 该轨迹**按普通轨迹处理**（工具白名单与提示词约束全部不施加）。请修声明文件: ${found} — ${error}`,
     )
   }
 }
 
-function warnBrokenProfileTopLevel(found: string): void {
-  if (!warnedBrokenProfiles.has(found)) {
-    warnedBrokenProfiles.add(found)
-    console.warn(`[serenity-hooks] ✗ ${TRAJECTORY_FILENAME} 顶层不是对象 ⇒ 按普通轨迹处理: ${found}`)
-  }
+const warnedDeclarationIssues = new Set<string>()
+
+function warnDeclarationIssues(found: string, issues: string[]): void {
+  // prompt 段的合法性由 `planPromptInjection` 裁决并告警（旧有唯一出口）——此处不重复同一事实
+  const runtimeIssues = issues.filter((i) => !i.startsWith('"prompt.'))
+  if (runtimeIssues.length === 0) return
+  const key = `${found}::${runtimeIssues.join('|')}`
+  if (warnedDeclarationIssues.has(key)) return
+  warnedDeclarationIssues.add(key)
+  console.warn(`[serenity-hooks] ✗ 轨迹声明有 schema 问题（合规字段仍照常生效）: ${found}\n  - ${runtimeIssues.join('\n  - ')}`)
 }
 
 /** 活跃轨迹目录名（跳过 `_`/`.` 前缀 —— 归档区与日志区不是轨迹；判据同 `readAllSessions`） */
@@ -178,8 +170,7 @@ function activeTrajectoryDirNames(root: string): string[] {
  * @param root CCC 根（仅用于 `systemPromptFile` 的逃逸拒绝）
  * @returns 归一后的约束面；**无该文件 → `null`（= 这不是 轨迹约束，常态，不是错误）**
  *
- * ⚠️ **形态容错**：数组元素非字符串 → 丢弃该项（不整份作废）；`cognitiveTrajectory`
- * 缺项 → 各自取 **true**（见 R↓）；`model` 空白 → undefined（回退缺省）。
+ * ⚠️ **形态容错**：数组元素非字符串 → 丢弃该项（不整份作废）。
  * 坏 JSON ⇒ 告警 + `null`（**按"不是 轨迹约束"处理**：宁可让它退回普通轨迹，也不要带着
  * 半份读不懂的权限面运行）。
  */
@@ -187,21 +178,15 @@ export function readTrajectoryConstraintAt(trajectoryDir: string, root: string):
   const dirName = trajectoryDir.split('/').filter(Boolean).pop() ?? ''
   const code = parseTrajectoryCode(dirName)
   if (code === null) return null
-  // 🔴 认**族**（`trajectory.json` → `trajectory-constraint.json` → `skiff.json`），不认单点文件名。
-  const found = findTrajectoryFile(trajectoryDir)
-  if (found === null) return null
-  let raw: unknown
-  try {
-    raw = JSON.parse(readUtf8(found))
-  } catch (err) {
-    warnBrokenProfileJson(found, err)
+  // 认族（`trajectory.yaml` → `trajectory.json` → 旧名），经 declaration 门面读。
+  const decl = readDeclaration(trajectoryDir, { root })
+  if (decl.file === null) return null
+  if (decl.data === null) {
+    warnBrokenDeclaration(decl.file, decl.parseError ?? '解析失败')
     return null
   }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    warnBrokenProfileTopLevel(found)
-    return null
-  }
-  return normalizeTrajectoryConstraint(dirName, code, root, found, raw as Record<string, unknown>)
+  warnDeclarationIssues(decl.file, decl.issues)
+  return normalizeTrajectoryConstraint(dirName, code, root, decl.file, decl.data)
 }
 
 /** {@link readTrajectoryConstraintAt} 的异步版：同一归一与告警逻辑，只把读盘换成 fs/promises。 */
@@ -212,24 +197,17 @@ export async function readTrajectoryConstraintAtAsync(
   const dirName = trajectoryDir.split('/').filter(Boolean).pop() ?? ''
   const code = parseTrajectoryCode(dirName)
   if (code === null) return null
-  const found = await findTrajectoryFileAsync(trajectoryDir)
-  if (found === null) return null
-  let raw: unknown
-  try {
-    // readUtf8 同样剥 BOM（见 kernel/ccc.ts）
-    raw = JSON.parse((await readFileAsync(found, 'utf-8')).replace(/^\uFEFF/, ''))
-  } catch (err) {
-    warnBrokenProfileJson(found, err)
+  const decl = await readDeclarationAsync(trajectoryDir, { root })
+  if (decl.file === null) return null
+  if (decl.data === null) {
+    warnBrokenDeclaration(decl.file, decl.parseError ?? '解析失败')
     return null
   }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    warnBrokenProfileTopLevel(found)
-    return null
-  }
-  return normalizeTrajectoryConstraint(dirName, code, root, found, raw as Record<string, unknown>)
+  warnDeclarationIssues(decl.file, decl.issues)
+  return normalizeTrajectoryConstraint(dirName, code, root, decl.file, decl.data)
 }
 
-function normalizeTrajectoryConstraint(
+export function normalizeTrajectoryConstraint(
   dirName: string,
   code: string,
   root: string,
@@ -255,12 +233,6 @@ function normalizeTrajectoryConstraint(
       : Array.isArray(v)
         ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim())
         : undefined // 不是数组 ⇒ 当作没写（宽松，不整份作废）
-  /** 布尔缺省 **true**（R↓ 见接口：工作台就是这条轨迹自己的身体） */
-  const boolOrTrue = (v: unknown): boolean => (typeof v === 'boolean' ? v : true)
-  const ct = (obj.cognitiveTrajectory && typeof obj.cognitiveTrajectory === 'object')
-    ? obj.cognitiveTrajectory as Record<string, unknown>
-    : {}
-  const model = typeof obj.model === 'string' && obj.model.trim() !== '' ? obj.model.trim() : undefined
   const systemPrompt = typeof obj.systemPrompt === 'string' ? obj.systemPrompt : undefined
   const rawFile = typeof obj.systemPromptFile === 'string' ? obj.systemPromptFile.trim() : ''
   // `systemPromptFile` **只做逃逸拒绝**（不在这里读文件：读取有它自己的 mtime 缓存与热重载路径）。
@@ -310,18 +282,12 @@ function normalizeTrajectoryConstraint(
     dirName,
     code,
     path: file,
-    ...(model !== undefined ? { model } : {}),
     ...(tools !== undefined ? { tools } : {}),
     ...(msms !== undefined ? { msms } : {}),
     ...(writes !== undefined ? { writes } : {}),
     ...(commands !== undefined ? { commands } : {}),
     ...(resident !== undefined ? { resident } : {}),
     ...(prompt !== undefined ? { prompt } : {}),
-    cognitiveTrajectory: {
-      session: boolOrTrue(ct.session),
-      keeper: boolOrTrue(ct.keeper),
-      rebuild: boolOrTrue(ct.rebuild),
-    },
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
     ...(systemPromptFile !== undefined ? { systemPromptFile } : {}),
   }
@@ -532,10 +498,8 @@ export function isTrajectoryConstrained(root: string, sessionId: string | undefi
  * | key | 取代默认身份？ | 理由 |
  * |---|---|---|
  * | `tools` / `msms` | **否** | 它们收窄**能力**，但"我是谁、我按什么章程工作"没变 ⇒ 仍该拿 ACC 身份 |
- * | `model` | **否** | 换的只是**执行的模型**，不是身份 |
  * | `resident` | **否** | 纯对外自述，D173 明说"不碰任何默认行为" |
  * | `cro.host` | **否** | 管"哪台机器跑 CRO 程序"，与身份无关 |
- * | `cognitiveTrajectory` | **否** | 管"参与哪些纪律"，纪律是叠加不是取代 |
  * | `systemPromptFile` / `systemPrompt` | **是** | 它自带**章程** ⇒ 用户的提示词整段取代 ACC 的 |
  * | `PROMPT.md`（目录里） | **否** | 它**追加**在 ACC 身份之外（v1.72.0 起的机制），不取代 |
  *

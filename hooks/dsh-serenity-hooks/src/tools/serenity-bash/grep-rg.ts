@@ -7,6 +7,7 @@ import { grepOneFileJs } from './grep-js.js'
 import { assertNotAborted } from './search-timeout.js'
 import {
   GREP_MAX_FILE_BYTES,
+  GREP_RG_THREADS,
   GREP_SKIP_DIRS,
   clipGrepLine,
   grepContextPrefix,
@@ -47,7 +48,8 @@ export async function resolveRipgrepPath(): Promise<string | null> {
 function baseArgs(q: GrepQuery): string[] {
   // 不给 `--sort path`：它会让 rg 退化成单线程，冷盘遍历 1 万+ 文件时慢一个量级。
   // 并行产出后，由本文件按 rel 码元序排序再提交（输出契约仍与 JS 引擎逐字一致）。
-  const args = ['--no-config', '--no-ignore', '--hidden', '--color', 'never', '--no-unicode', '--crlf']
+  const args = ['--no-config', '--no-ignore', '--hidden', '--color', 'never', '--no-unicode', '--crlf',
+    '--threads', String(GREP_RG_THREADS)]
   if (!q.all) {
     for (const dir of GREP_SKIP_DIRS) args.push('--glob', `!${dir}/`)
   }

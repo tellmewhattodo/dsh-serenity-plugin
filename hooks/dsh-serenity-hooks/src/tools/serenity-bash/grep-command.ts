@@ -5,6 +5,7 @@ import { resolveInside } from '../../kernel/ccc.js'
 import type { SerenityCapability, SerenityCapabilityEnv } from './capability.js'
 import { runGrepJs } from './grep-js.js'
 import { resolveRipgrepPath, runRipgrep } from './grep-rg.js'
+import { withGrepSlot } from './grep-slot.js'
 import {
   GREP_SCOPE_EXIT_CODE,
   GREP_SCOPE_MAX_BYTES,
@@ -203,31 +204,35 @@ export async function runGrep(
       && !q.exclude.some((r) => r.test(basename(t.abs)))
     ),
   )
-  return await withSearchBudget(
-    'grep',
-    { caller: env.exec?.signal, timeoutMs: options?.timeoutMs },
-    async (signal) => {
-      const scope = await checkGrepScope({
-        root: env.root,
-        targets: effectiveTargets,
-        q,
-        stop: signal,
-        ...(options?.scopeLimits === undefined ? {} : { limits: options.scopeLimits }),
-      })
-      if (scope !== null) {
-        return { __exit: GREP_SCOPE_EXIT_CODE, text: formatGrepScopeReport(scope) }
-      }
-      const rgPath = options?.rgPath === null
-        ? null
-        : options?.rgPath ?? await resolveRipgrepPath()
-      if (rgPath !== null && ripgrepEligible(q)) {
-        const handled = await runRipgrep(rgPath, state, effectiveTargets, { root: env.root, signal })
-        if (handled) return finalize(state)
-      }
-      const jsState = makeState(q)
-      await runGrepJs(jsState, effectiveTargets, signal)
-      return finalize(jsState)
-    },
+  // 跨调用 1 槽 FIFO：CPU 并发预算 4 = 同时只跑 1 个 grep（其 rg 固定 --threads 4）。
+  return await withGrepSlot(
+    () => withSearchBudget(
+      'grep',
+      { caller: env.exec?.signal, timeoutMs: options?.timeoutMs },
+      async (signal) => {
+        const scope = await checkGrepScope({
+          root: env.root,
+          targets: effectiveTargets,
+          q,
+          stop: signal,
+          ...(options?.scopeLimits === undefined ? {} : { limits: options.scopeLimits }),
+        })
+        if (scope !== null) {
+          return { __exit: GREP_SCOPE_EXIT_CODE, text: formatGrepScopeReport(scope) }
+        }
+        const rgPath = options?.rgPath === null
+          ? null
+          : options?.rgPath ?? await resolveRipgrepPath()
+        if (rgPath !== null && ripgrepEligible(q)) {
+          const handled = await runRipgrep(rgPath, state, effectiveTargets, { root: env.root, signal })
+          if (handled) return finalize(state)
+        }
+        const jsState = makeState(q)
+        await runGrepJs(jsState, effectiveTargets, signal)
+        return finalize(jsState)
+      },
+    ),
+    env.exec?.signal,
   )
 }
 

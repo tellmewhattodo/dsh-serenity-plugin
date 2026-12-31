@@ -37,8 +37,6 @@ export interface ResidentEntry {
   dirName: string
   /** 它自己说的"我擅长什么、能帮上什么忙" */
   serves: string
-  /** 该轨迹是否另外声明了模型（方便找人时一并知道） */
-  model?: string
 }
 
 /** 名单结果 */
@@ -85,7 +83,6 @@ export function collectResident(root: string): ResidentRoster {
       code: profile.code,
       dirName: profile.dirName,
       serves,
-      ...(profile.model !== undefined ? { model: profile.model } : {}),
     })
   }
   entries.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
@@ -106,8 +103,7 @@ export function listResident(root: string): string {
     lines.push('  ⇒ 这不是错误：常驻是**自愿的自我声明**，没写就是"不参与被找"。')
   } else {
     for (const e of entries) {
-      const model = e.model !== undefined ? `  [model: ${e.model}]` : ''
-      lines.push(`  · ${e.code}${model}`)
+      lines.push(`  · ${e.code}`)
       lines.push(`      ${e.serves}`)
     }
   }
@@ -118,8 +114,9 @@ export function listResident(root: string): string {
   }
   lines.push('')
   lines.push('── 怎么让自己出现在这里 ──')
-  lines.push('  在你这条轨迹目录的 trajectory.json 里写：')
-  lines.push('    { "resident": { "serves": "一句话说清我擅长什么、能帮上什么忙" } }')
+  lines.push('  在你这条轨迹目录的 trajectory.yaml（正本；旧 trajectory.json 仍读）里写：')
+  lines.push('    resident:')
+  lines.push('      serves: "一句话说清我擅长什么、能帮上什么忙"')
   lines.push('  ⚠️ 只写这一个字段**不影响任何默认行为**（D183）；其余 key 全部可选。')
   return lines.join('\n')
 }

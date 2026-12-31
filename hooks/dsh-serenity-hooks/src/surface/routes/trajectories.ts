@@ -267,7 +267,6 @@ export function registerTrajectoriesRoutes(webServer: RouteTable, ctx: Context, 
               cro: t.cro,
               hasPrompt: t.hasPrompt,
               resident: t.resident,
-              ...(t.model === undefined ? {} : { model: t.model }),
             }))
           groups.push({ root, sessions })
         }

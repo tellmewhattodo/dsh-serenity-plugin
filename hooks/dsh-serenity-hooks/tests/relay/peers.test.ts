@@ -21,7 +21,7 @@ const DIR_B = '2026-01-01--S2--b'
 
 function setupTrajectory(t: { write: (rel: string, c: string) => string }, dir: string, extra: Record<string, unknown> = {}): void {
   t.write(`AGENT_SESSIONS/${dir}/SESSION.md`, '# x\n')
-  t.write(`AGENT_SESSIONS/${dir}/trajectory.json`, JSON.stringify({ code: 'S1', ...extra }))
+  t.write(`AGENT_SESSIONS/${dir}/trajectory.json`, JSON.stringify({ ...extra }))
 }
 
 describe('relay peers: peer CRUD 与 key', () => {
