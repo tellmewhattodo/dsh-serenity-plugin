@@ -1,4 +1,4 @@
-/** 轨迹展开区的「会议记录」行：开始/停止/状态（录制放到模块级单例，折叠面板不打断采集）。 */
+/** 会话面板环境区的「会议记录」行：开始/停止/状态（录制放到模块级单例，折叠面板不打断采集）。 */
 
 import * as React from 'react'
 import { engineLabel, type MeetingSummaryWire } from './types.js'

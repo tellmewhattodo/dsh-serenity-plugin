@@ -9,6 +9,13 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* 环境区区块自带标题与上分隔线，会议行不再叠加一条。 */
+.sui-env section[data-environment=meeting] .sui-meeting {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .sui-meetingRow {
   display: flex;
   flex-wrap: wrap;

@@ -2,10 +2,11 @@ import * as React from 'react'
 import type { EnvironmentRowsProps } from './types'
 import { subtitle, versionText } from './labels'
 import { EnvironmentExtras } from './EnvironmentExtras'
+import { MeetingControl } from '../meeting/MeetingControl.js'
 
 const shield = 'M12 2 20 5V11C20 16.6 15.2 20.2 12 22 8.8 20.2 4 16.4 4 11V5Z M8.5 11.5l2.5 2.4 4.5-4.7'
 
-export function EnvironmentRows({ trajectory, sessionTitle, project, version, safeModeOn, active = true,
+export function EnvironmentRows({ trajectory, sessionTitle, project, root, version, safeModeOn, active = true,
   issues, repositories, worktrees, timeline, onRefreshIssue, refreshingIssue }: EnvironmentRowsProps) {
   const [current, setCurrent] = React.useState<string>()
   const bound = active ? trajectory : undefined
@@ -48,6 +49,10 @@ export function EnvironmentRows({ trajectory, sessionTitle, project, version, sa
         {version && <div>Serenity {versionText(version)}</div>}
         <div>{status}</div>
       </>)}
+      {bound?.dirName && root ? <section data-environment="meeting" aria-label="会议记录">
+        <div className="sui-env-heading"><b>会议记录</b></div>
+        <MeetingControl root={root} dirName={bound.dirName} code={bound.code} />
+      </section> : null}
       <EnvironmentExtras key={JSON.stringify([project, bound?.code, bound?.sessionId])}
         issues={issues} repositories={repositories} worktrees={worktrees} timeline={timeline}
         onRefreshIssue={onRefreshIssue} refreshingIssue={refreshingIssue} />

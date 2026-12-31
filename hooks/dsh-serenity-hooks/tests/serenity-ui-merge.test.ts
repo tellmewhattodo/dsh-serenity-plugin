@@ -11,6 +11,7 @@ const read = (...parts: string[]) => readFileSync(join(clientDir, ...parts), 'ut
 const panel = read('serenity-ui', 'SerenityPanel.tsx')
 const wrapper = read('SafeModePanel.tsx')
 const adapter = read('serenity-ui', 'EnvironmentAdapter.tsx')
+const rows = read('serenity-ui', 'EnvironmentRows.tsx')
 const index = read('index.ts')
 
 describe('SerenityPanel 与 SafeModePanel 的分工', () => {
@@ -66,5 +67,19 @@ describe('环境卡片接线（宿主已有槽位，直接注册）', () => {
     expect(http).toContain('environmentRoute(')
     expect(http).toContain('/serenity/session-worktrees')
     expect(http).toContain("requireWebUi(req, res, '环境信息仅限 WebUI（client 专用）')")
+  })
+})
+
+describe('会议记录入口挂在会话面板环境区', () => {
+  it('环境区渲染会议记录区块，拿到绑定的轨迹与 CCC 根', () => {
+    expect(rows).toContain("from '../meeting/MeetingControl.js'")
+    expect(rows).toContain('data-environment="meeting"')
+    expect(rows).toContain('<MeetingControl root={root} dirName={bound.dirName} code={bound.code} />')
+    expect(adapter).toContain('root={status?.root ?? null}')
+  })
+
+  it('Serenity 面板的轨迹展开区不再持有会议记录入口', () => {
+    expect(panel).not.toContain('MeetingControl')
+    expect(wrapper).not.toContain('root={status.root}')
   })
 })

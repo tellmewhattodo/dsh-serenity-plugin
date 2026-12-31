@@ -232,6 +232,7 @@ cordis Context 是 Proxy，对未声明 `inject` 的服务名属性读会抛
 | 0.3.0-rc.2（v1.150.1） | 已验证；**代码零改动** | 以 `typecheck-host 0.3.0-rc.2` node+client 绿与全量测试为证 |
 | 0.3.0-rc.5（v1.166.2） | 已验证；**代码零改动**（`typecheck-host rc.5` node+client 绿，测试 5032 绿） | 版本档仍按 \(^0.3.0-rc.2\) 的 0.3.x 线走；`dsh.plugin.json` 的 description 记两个 rc |
 | 0.4.0-rc.1（v1.166.10） | 单档硬切 `{0.4.0-rc.1, 0.5.0}`；会话搜索改 `searchStream` 聚合；`selectSessionDirectory` → `listedWorkingDirectory`；`declare module` 改 `@deepseek-ai/dsh-llm/types`；Cordis 关联服务键 `.` → `:`；`host-fetch` 按 `.d.ts` 传递依赖补齐（新 `hostDtsTransitivePackages`，快照 112→127 包）；cordis `^4.3.0` / schemastery `^3.21.0` | 0.3.x 没有 `searchStream`/`listedWorkingDirectory`，双档无法同时编过 ⇒ 照 0.3.0 先例放弃兼容；`.` → `:` 有静默兼容层但属定时炸弹；`declare module` 写错模块名会**静默丢声明** |
+| 0.4.0-rc.2（v1.166.13） | 已验证；**代码零改动**（`typecheck-host 0.4.0-rc.2` node 186 / client 431 零错，测试 5238 绿） | 版本档仍按 `{0.4.0-rc.1, 0.5.0}` 走（同 rc 线由区间比较放行）；`package.json`／`dsh.plugin.json` 的 description 记两个 rc；peer `^0.4.0-rc.1` 与 devDeps 不动 |
 
 更早（0.1.5-rc.* / 0.1.7-rc.* / 0.2.0-rc.* / 0.2.1-rc.* / 0.2.2-rc.*）：逐档放宽、处理 `settings` 服务换代
 （`SettingsProvider` → `SettingsForms`）、`subagents.start` → `startActivation` 等成员改名；历史细节看 git 历史。

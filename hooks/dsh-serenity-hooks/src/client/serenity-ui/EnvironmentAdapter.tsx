@@ -145,6 +145,7 @@ export function EnvironmentAdapter(props: PropsRuntime<'conversation.session.pan
   return (
     <EnvironmentRows
       project={project}
+      root={status?.root ?? null}
       version={status?.accVersion}
       safeModeOn={status?.safeModeOn ?? false}
       active={active}
