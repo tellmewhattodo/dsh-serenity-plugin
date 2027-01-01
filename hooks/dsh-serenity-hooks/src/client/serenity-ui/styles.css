@@ -299,8 +299,13 @@ body[data-ds-dark-theme] .sui-pop, body[data-ds-dark-theme] .sui-capsule {
   .sui-row time { padding-left: 3px; }
 }
 
-/* Append below the host's directory row. */
+/* Append below the host's directory row. 认知容器（已绑定轨迹）是工作区的升级概念：
+   环境面板不再重复显示宿主的工作区/目录行（隐藏规则见下方）。 */
 .sui-env { container: sui-environment / inline-size; }
+
+[data-session-panel-section="environment"]:has(.sui-env[data-bound="true"]) [data-session-panel-row] {
+  display: none;
+}
 .sui-env-section + .sui-env-section::before {
   display: block; content: ""; height: 1px; margin: 0 6px 7px;
   background: color-mix(in srgb, currentColor 13%, transparent);

@@ -40,7 +40,7 @@ AI 的长任务常常毁在同一处：上下文一满，先前定下的规矩�
 - **本体与图表**：`ontology`（Turtle 判据集引擎：init / check / explain / verify / review / compliance / viz）、`diagram`（标签源码 → 进程内光栅化 → 贴进对话）。
 - **安全模式与守卫**：路径围墙、读写黑名单、治理文件保护、凭据守卫、轨迹写白名单、符号链接逃逸拒绝、对外输出守卫、按轨迹的工具分配；安全模式只决定原生 `bash` 是否隐藏。
 - **面板与设置**：会话状态胶囊（SAFE 开关）、以轨迹为主体的左侧栏、设置节、容器内 `dashboard` 读数；`/serenity/*` 本地 HTTP 面。
-- **会议记录**：轨迹展开区点「开始会议记录」用本机麦克风采集、分片转写（宿主 `speechToText` 的 SenseVoice 本地 / DeepSeek 云端，可设自动链）并按 5 分钟注入该轨迹写纪要；采集/上传/转写/注入解耦，录制不中断；原文进 `AGENT_SESSIONS/<轨迹>/MEETINGS/<id>/transcript.md`。详见 [docs/06-meeting-recording.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/06-meeting-recording.md)。
+- **语音记录**：会话面板环境区点「开始语音记录」用本机麦克风采集、分片转写（宿主 `speechToText` 的 SenseVoice 本地 / DeepSeek 云端，可设自动链）并按 5 分钟注入该轨迹提示有内容更新；采集/上传/转写/注入解耦，录制不中断；不足 1 分钟直接把转写全文注入结束消息、不留文件，满 1 分钟原文进 `AGENT_SESSIONS/<轨迹>/MEETINGS/<id>/transcript.md`。详见 [docs/06-meeting-recording.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/06-meeting-recording.md)。
 
 ## 4 安装与启用
 
@@ -211,9 +211,9 @@ cccLifecycle:
 - 置顶写 `AGENT_SESSIONS/.trajectory-pins.json`（轨迹级，跨载体保留）；改名写声明 `name`（有 `trajectory.yaml` 时同步 `name.md`；普通轨迹只写 `name.md`）；归档单向移入 `AGENT_SESSIONS/_archived/`，界面无还原入口。
 - 写动作的本地 HTTP 面在 `/serenity/*`，只收带 `x-serenity-ui: 1` 头的请求。
 
-### 6.6 会议记录配置（插件 Config `meeting`，volatile 结构化段）
+### 6.6 语音记录配置（插件 Config `meeting`，volatile 结构化段）
 
-设置页「会议记录」组直接读写 `meeting` 段：`engine`（`auto`/`os-native`/`local-gpu`/`sensevoice-local`/`deepseek-asr`，默认 `auto`）、`language`（默认 `zh`）、`chunkSeconds`（30–110，默认 60）、`injectMinutes`（1–60，默认 5）、`keepAudio`（默认关）、`localGpuEnginePath`/`localGpuModelPath`。会议记录 HTTP 面与存储布局见 [docs/06-meeting-recording.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/06-meeting-recording.md)。
+设置页「语音记录」组直接读写 `meeting` 段：`engine`（`auto`/`os-native`/`local-gpu`/`sensevoice-local`/`deepseek-asr`，默认 `auto`）、`language`（默认 `zh`）、`chunkSeconds`（30–110，默认 60）、`injectMinutes`（1–60，默认 5）、`keepAudio`（默认关）、`localGpuEnginePath`/`localGpuModelPath`。语音记录 HTTP 面与存储布局见 [docs/06-meeting-recording.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/06-meeting-recording.md)。
 
 ## 7 文档索引
 
@@ -225,7 +225,7 @@ cccLifecycle:
 | [docs/03-tools-and-commands.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/03-tools-and-commands.md) | 唯一工具与 37 条命令的完整参考 |
 | [docs/04-lifecycle.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/04-lifecycle.md) | 轨迹生命周期、载体、重建、投递与唤醒 |
 | [docs/05-operations.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/05-operations.md) | 运维、门禁、发布、排障 |
-| [docs/06-meeting-recording.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/06-meeting-recording.md) | 会议记录：录音采集、ASR 引擎、注入与存储 |
+| [docs/06-meeting-recording.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/docs/06-meeting-recording.md) | 语音记录：录音采集、ASR 引擎、1 分钟阈值、注入与存储 |
 | [CHANGELOG.md](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/CHANGELOG.md) | 变更记录与版本历史 |
 | [LICENSE](https://github.com/tellmewhattodo/dsh-serenity-plugin/blob/master/LICENSE) | MIT 许可证 |
 

@@ -28,7 +28,7 @@ export function EnvironmentRows({ trajectory, sessionTitle, project, root, versi
     )
   }
   return (
-    <div className="sui-env">
+    <div className="sui-env" data-bound={bound ? 'true' : 'false'}>
       {row('trajectory', bound ? <>
         <span className="sui-env-line">
           <code title={bound.code}>{bound.code}</code>
@@ -49,8 +49,8 @@ export function EnvironmentRows({ trajectory, sessionTitle, project, root, versi
         {version && <div>Serenity {versionText(version)}</div>}
         <div>{status}</div>
       </>)}
-      {bound?.dirName && root ? <section data-environment="meeting" aria-label="会议记录">
-        <div className="sui-env-heading"><b>会议记录</b></div>
+      {bound?.dirName && root ? <section data-environment="meeting" aria-label="语音记录">
+        <div className="sui-env-heading"><b>语音记录</b></div>
         <MeetingControl key={`${root}:${bound.dirName}`} root={root} dirName={bound.dirName} code={bound.code} />
       </section> : null}
       <EnvironmentExtras key={JSON.stringify([project, bound?.code, bound?.sessionId])}

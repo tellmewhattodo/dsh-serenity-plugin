@@ -1,4 +1,4 @@
-/** 会话面板环境区的「会议记录」行：开始/停止/状态（录制放到模块级单例，折叠面板不打断采集）。 */
+/** 会话面板环境区的「语音记录」行：开始/停止/状态（录制放到模块级单例，折叠面板不打断采集）。 */
 
 import * as React from 'react'
 import { engineLabel, type MeetingSummaryWire } from './types.js'
@@ -112,7 +112,7 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
       } else if (action === 'remote' && active !== undefined) {
         await meetingRecorder.stopServerMeeting(active.meetingId)
       } else if (action === 'none') {
-        setError('没有进行中的会议')
+        setError('没有进行中的语音记录')
       }
       await refreshActive()
     } catch (err) {
@@ -139,7 +139,7 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
           <span className="sui-meetingTime">{fmtElapsed(elapsed)}</span>
           <button type="button" className="sui-meetingStop" disabled={busy || stopping} onClick={() => void stop()}>
             <StopIcon />
-            <span>{busy ? '处理中…' : '停止'}</span>
+            <span>{busy ? '处理中…' : '结束'}</span>
           </button>
         </div>
         <span className="sui-meetingMeta">
@@ -161,13 +161,12 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
           className="sui-meetingStart"
           disabled={starting || root === null || root === ''}
           aria-busy={starting}
-          title={root === null || root === '' ? '当前会话未绑定工作区' : '用本机麦克风开始会议记录'}
+          title={root === null || root === '' ? '当前会话未绑定认知轨迹' : '用本机麦克风开始语音记录'}
           onClick={() => void start()}
         >
           <PlayIcon />
-          <span>{starting ? '启动中…' : '开始会议记录'}</span>
+          <span>{starting ? '启动中…' : '开始'}</span>
         </button>
-        <span className="sui-meetingHint">使用本机麦克风；转写写入本轨迹文件，每 5 分钟提示有内容更新。</span>
       </div>
       {shownError !== null && <span className="sui-meetingError" role="alert">{shownError}</span>}
     </div>

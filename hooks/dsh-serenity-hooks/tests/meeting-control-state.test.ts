@@ -1,5 +1,5 @@
 /**
- * meeting-control-state.test.ts — 会议记录面板的轨迹绑定与停止动作（owner 反馈三问题：
+ * meeting-control-state.test.ts — 语音记录面板的轨迹绑定与停止动作（owner 反馈三问题：
  * 录制态串到别的轨迹 / 停止点了没反应）。
  *
  * 缺陷形态（2027-01-01）：

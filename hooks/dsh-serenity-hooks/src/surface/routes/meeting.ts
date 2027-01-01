@@ -1,4 +1,4 @@
-/** surface/routes/meeting.ts — `/serenity/meeting/*`：轨迹会议记录（启停/分片/心跳/探针）。 */
+/** surface/routes/meeting.ts — `/serenity/meeting/*`：轨迹语音记录（启停/分片/心跳/探针）。 */
 
 import type { Context } from 'cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -49,7 +49,7 @@ export function registerMeetingRoute(webServer: RouteTable, _ctx: Context, manag
     path: MEETING_PREFIX,
     handler: async (req: IncomingMessage, res: ServerResponse) => {
       try {
-        if (!requireWebUi(req, res, '会议记录仅限 WebUI（client 专用）')) return
+        if (!requireWebUi(req, res, '语音记录仅限 WebUI（client 专用）')) return
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
         const seg = pathSegments(url)
         const method = req.method ?? 'GET'

@@ -1,6 +1,6 @@
-/** 会议记录：目录布局与落盘（meeting.json / transcript.md / _tmp 音频）。 */
+/** 语音记录：目录布局与落盘（meeting.json / transcript.md / _tmp 音频）。 */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { MeetingChunkRecord, MeetingRecord } from './types.js'
 
@@ -60,6 +60,15 @@ export function ensureMeetingDir(root: string, dirName: string, id: string): voi
   mkdirSync(meetingDirPath(root, dirName, id), { recursive: true })
 }
 
+/** 删除整场记录的目录（短记录结束后不留文件；失败不阻断已完成的注入）。 */
+export function removeMeetingDir(record: MeetingRecord): void {
+  try {
+    rmSync(meetingDirPath(record.root, record.dirName, record.id), { recursive: true, force: true })
+  } catch {
+    /* 清理失败只是留了文件，不影响状态 */
+  }
+}
+
 export function ensureAudioDir(root: string, id: string): void {
   mkdirSync(audioDirPath(root, id), { recursive: true })
 }
@@ -110,7 +119,7 @@ export function readMeetingJson(path: string): MeetingRecord | null {
   }
 }
 
-/** 扫描某 CCC 根下全部会议记录（含已结束的；只读，不回写）。 */
+/** 扫描某 CCC 根下全部语音记录（含已结束的；只读，不回写）。 */
 export function listMeetingRecords(root: string): MeetingRecord[] {
   const sessionsRoot = join(root, 'AGENT_SESSIONS')
   let dirs: string[] = []
@@ -156,7 +165,7 @@ function chunkWindow(chunk: MeetingChunkRecord): string {
 /** 由 chunks 生成 transcript.md 全文（按 seq 升序；机器追加文本自拥此文件）。 */
 export function renderTranscript(record: MeetingRecord): string {
   const lines: string[] = [
-    `# 会议记录 — ${record.id}`,
+    `# 语音记录 — ${record.id}`,
     '',
     `- 轨迹：${record.dirName}`,
     `- 开始：${new Date(record.startedAt).toISOString()}`,

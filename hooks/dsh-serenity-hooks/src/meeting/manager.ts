@@ -1,4 +1,4 @@
-/** 会议记录：状态机、分片队列、ASR 调度与定时注入。 */
+/** 语音记录：状态机、分片队列、ASR 调度与定时注入。 */
 
 import { createHash, randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
@@ -8,10 +8,12 @@ import { listCccs } from '../kernel/ccc-roots.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { sendToCognitiveTrajectory } from '../wake/scheduler.js'
 import { candidateEngines, probeMeetingEngines, transcribeWithEngine } from './asr.js'
-import { buildFinalMessage, buildStartMessage, buildUpdateMessage, MEETING_SENDER } from './compose.js'
+import {
+  buildFinalMessage, buildStartMessage, buildUpdateMessage, isShortRecording, MEETING_SENDER,
+} from './compose.js'
 import {
   chunkWavPath, ensureMeetingDir, isValidTrajectoryDirName, listMeetingRecords,
-  readAudioChunk, removeAudioChunk, trajectoryDirExists,
+  readAudioChunk, removeAudioChunk, removeMeetingDir, trajectoryDirExists,
   writeAudioChunk, writeMeetingJson, writeTranscript,
 } from './store.js'
 import {
@@ -262,7 +264,6 @@ export class MeetingManager {
     }
     ensureMeetingDir(root, dirName, id)
     writeMeetingJson(record)
-    writeTranscript(record)
     const runtime = this.makeRuntime(record)
     runtime.engine = probe.chosen
     this.runtimes.set(id, runtime)
@@ -527,11 +528,19 @@ export class MeetingManager {
     rec.endedAt = this.nowImpl()
     writeMeetingJson(rec)
     // 从未开始采集（无首次心跳、无分片）就结束的会议不打扰轨迹，例如麦克风不可用。
-    if (rec.recordingStartedAt !== undefined || rec.chunks.length > 0) {
+    const started = rec.recordingStartedAt !== undefined || rec.chunks.length > 0
+    if (started) {
       await this.injectSegment(runtime, true)
     }
-    writeTranscript(rec)
-    writeMeetingJson(rec)
+    if (isShortRecording(rec)) {
+      // 短记录：全文已随结束消息注入 ⇒ 不留文件；结束消息没发成功才留 transcript.md 兜底
+      const finalInjection = [...rec.injections].reverse().find((i) => i.final === true)
+      if (!started || finalInjection?.ok === true) removeMeetingDir(rec)
+      else writeTranscript(rec)
+    } else {
+      writeTranscript(rec)
+      writeMeetingJson(rec)
+    }
   }
 
   private hasPending(rec: MeetingRecord): boolean {
@@ -577,7 +586,7 @@ export class MeetingManager {
 
 export function createMeetingManager(ctx: unknown, overrides: Partial<MeetingManagerDeps> = {}): MeetingManager {
   const manager = new MeetingManager({ ctx, ...overrides })
-  registerDisposer(ctx, '会议记录管理器', () => manager.dispose())
+  registerDisposer(ctx, '语音记录管理器', () => manager.dispose())
   return manager
 }
 

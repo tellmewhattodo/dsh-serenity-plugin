@@ -51,7 +51,7 @@ export interface SerenitySimpleWire {
   cccLifecycle?: Record<string, CccLifecycleWire>
   /** ACC 全局邮箱桥（机器级结构化表；凭据在账号行；owner 2026-12-21 令：面板直接配置全局账号） */
   email?: Partial<EmailSettings>
-  /** 会议记录（机器级结构化配置；全局生效） */
+   /** 语音记录（机器级结构化配置；全局生效） */
   meeting?: Partial<{
     engine: string
     language: string
@@ -288,7 +288,7 @@ export function SettingsSection(props: SettingsSectionProps): React.JSX.Element 
         />
       </Group>
 
-      <Group title="会议记录">
+      <Group title="语音记录">
         <MeetingSettingsRows
           meeting={{ ...MEETING_DEFAULTS, ...(value?.meeting ?? {}) }}
           onChange={(patch) => set('meeting', { ...MEETING_DEFAULTS, ...(value?.meeting ?? {}), ...patch })}
@@ -474,7 +474,7 @@ function SessionCleanupBlock(): React.JSX.Element {
 
 type MeetingSettingsForm = typeof MEETING_DEFAULTS
 
-/** 「会议记录」组的行卡（全局设置；写整个 meeting 结构化字段）。 */
+/** 「语音记录」组的行卡（全局设置；写整个 meeting 结构化字段）。 */
 function MeetingSettingsRows(props: {
   meeting: MeetingSettingsForm
   onChange: (patch: Partial<MeetingSettingsForm>) => void
@@ -490,7 +490,7 @@ function MeetingSettingsRows(props: {
             <select
               className="ss-select"
               value={meeting.engine}
-              title="会议记录的 ASR 引擎"
+              title="语音记录的 ASR 引擎"
               onChange={(e) => onChange({ engine: e.target.value })}
             >
               <option value="auto">自动</option>
@@ -507,7 +507,7 @@ function MeetingSettingsRows(props: {
           title="语言"
           desc="传给 ASR 的语言提示"
           control={
-            <select className="ss-select" value={meeting.language} title="会议记录语言"
+            <select className="ss-select" value={meeting.language} title="语音记录语言"
               onChange={(e) => onChange({ language: e.target.value })}>
               <option value="zh">中文</option>
               <option value="auto">自动</option>
@@ -581,7 +581,7 @@ function MeetingSettingsRows(props: {
   )
 }
 
-/** 「会议记录」组的引擎探测读数（GET /serenity/meeting/probe）。 */
+/** 「语音记录」组的引擎探测读数（GET /serenity/meeting/probe）。 */
 function MeetingProbeBlock(): React.JSX.Element {
   const [probe, setProbe] = useState<ProbeWire | null>(null)
   const [busy, setBusy] = useState(false)

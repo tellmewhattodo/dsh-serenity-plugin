@@ -1,8 +1,11 @@
-/** 会议记录：注入消息文本构造（纯函数）。 */
+/** 语音记录：注入消息文本构造（纯函数）。 */
 
 import type { MeetingChunkRecord, MeetingRecord } from './types.js'
 
 export const MEETING_SENDER = 'meeting-recorder'
+
+/** 短记录阈值：不足 1 分钟直接注入全文（不落文件）；满 1 分钟写 transcript.md。 */
+export const INLINE_TRANSCRIPT_LIMIT_MS = 60_000
 
 function fmtClock(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))
@@ -14,7 +17,20 @@ function fmtClock(seconds: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
-/** 会议目录在消息里写的相对路径（与 CCC 根同形）。 */
+/** 记录时长（毫秒）：已收分片时长之和；无分片 = 0。 */
+export function recordingDurationMs(record: MeetingRecord): number {
+  return record.chunks.reduce(
+    (sum, c) => sum + (Number.isFinite(c.durationMs) && c.durationMs > 0 ? c.durationMs : 0),
+    0,
+  )
+}
+
+/** 不足 1 分钟 = 短记录（结束消息直接附全文、不保留文件）。 */
+export function isShortRecording(record: MeetingRecord): boolean {
+  return recordingDurationMs(record) < INLINE_TRANSCRIPT_LIMIT_MS
+}
+
+/** 记录目录在消息里写的相对路径（与 CCC 根同形）。 */
 export function meetingRelativePath(record: MeetingRecord): string {
   return `AGENT_SESSIONS/${record.dirName}/MEETINGS/${record.id}`
 }
@@ -29,6 +45,10 @@ function totalChars(chunks: MeetingChunkRecord[]): number {
   return chunks.reduce((n, c) => n + (c.text ?? '').trim().length, 0)
 }
 
+function doneText(chunks: MeetingChunkRecord[]): string {
+  return chunks.map((c) => (c.text ?? '').trim()).filter((t) => t !== '').join('\n\n')
+}
+
 export interface StartMessageInput {
   record: MeetingRecord
   now: number
@@ -39,10 +59,10 @@ export function buildStartMessage(input: StartMessageInput): string {
   const rel = meetingRelativePath(record)
   const engine = record.engineChosen ?? record.config.engine
   return [
-    `[会议记录 开始 · 会议 ${record.id}]`,
+    `[语音记录 开始 · 记录 ${record.id}]`,
     `麦克风已开始工作（识别引擎：${engine}，开始时间：${new Date(now).toLocaleString()}）。`,
-    `转写的实际内容写入 ${rel}/transcript.md；每 ${record.config.injectMinutes} 分钟会提示一次「有内容更新」，请按需读取该文件整理要点。`,
-    `会议结束后请把纪要写入 ${rel}/notes.md（要点/决议/待办）；transcript.md 是 ACC 追加的原文，不要改它。`,
+    `不足 1 分钟：结束时把转写全文直接注入本对话，不保留文件；满 1 分钟：转写写入 ${rel}/transcript.md，每 ${record.config.injectMinutes} 分钟提示一次「有内容更新」，结束后把要点写进同目录 notes.md（要点/决议/待办）。`,
+    'transcript.md 是 ACC 追加的原文，不要改它。',
   ].join('\n')
 }
 
@@ -71,7 +91,7 @@ export function buildUpdateMessage(input: UpdateMessageInput): string {
   const rel = meetingRelativePath(record)
   const chars = totalChars(sorted)
   return [
-    `[会议记录 内容更新 · 会议 ${record.id} · 第 ${index} 段（${range}${clock}，约 ${chars} 字）]`,
+    `[语音记录 内容更新 · 记录 ${record.id} · 第 ${index} 段（${range}${clock}，约 ${chars} 字）]`,
     `新增转写已写入 ${rel}/transcript.md，请读取该文件查看内容；需要时把要点记入 ${rel}/notes.md。`,
     'transcript.md 是 ACC 追加的原文，不要改它。',
   ].join('\n')
@@ -86,13 +106,27 @@ export function buildFinalMessage(input: FinalMessageInput): string {
   const { record, now } = input
   const rel = meetingRelativePath(record)
   const done = doneChunks(record)
+  const clock = fmtClock(recordingDurationMs(record) / 1000)
   const summary = done.length > 0
     ? `共 ${done.length} 片、约 ${totalChars(done)} 字`
     : '无转写内容'
+  if (isShortRecording(record)) {
+    const text = doneText(done)
+    const head = `[语音记录 结束 · 记录 ${record.id}（${summary}，时长 ${clock}，不足 1 分钟）]`
+    if (text === '') return [head, '这段记录没有转写内容，不保留文件。'].join('\n')
+    return [
+      head,
+      '转写全文直接附在下面（不保留文件）：',
+      '',
+      text,
+      '',
+      '如需留档，可把要点记进轨迹的 SESSION.md。',
+    ].join('\n')
+  }
   return [
-    `[会议记录 结束 · 会议 ${record.id}（${summary}）]`,
-    `会议已结束（${new Date(now).toLocaleString()}）。转写全文见 ${rel}/transcript.md。`,
-    `请把这次会议整理成纪要写入 ${rel}/notes.md（要点/决议/待办），并把结论记进 SESSION.md；`,
+    `[语音记录 结束 · 记录 ${record.id}（${summary}，时长 ${clock}）]`,
+    `记录已结束（${new Date(now).toLocaleString()}）。转写全文见 ${rel}/transcript.md。`,
+    `请把这次记录整理成要点写入 ${rel}/notes.md（要点/决议/待办），并把结论记进 SESSION.md；`,
     'transcript.md 是 ACC 追加的原文，不要改它。',
   ].join('\n')
 }

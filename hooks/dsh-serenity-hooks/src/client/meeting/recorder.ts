@@ -92,7 +92,7 @@ class MeetingRecorder {
   }
 
   async start(root: string, dirName: string, code?: string): Promise<void> {
-    if (this.snapshot.phase !== 'idle') throw new Error('已有会议记录进行中')
+    if (this.snapshot.phase !== 'idle') throw new Error('已有语音记录进行中')
     this.set({ phase: 'starting', root, dirName, error: null })
     try {
       if (typeof navigator === 'undefined' || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
@@ -103,7 +103,7 @@ class MeetingRecorder {
       }
       const started = await this.postJson<StartMeetingResponse>('/serenity/meeting/start', { root, dirName, code })
       if (started.existing) {
-        throw new Error('该轨迹已有进行中的会议记录，请先停止')
+        throw new Error('该轨迹已有进行中的语音记录，请先停止')
       }
       const meetingId = started.meetingId
       const config = started.config

@@ -1,5 +1,5 @@
 /**
- * meeting-control-button.test.ts — 会议记录按钮必须是「按钮形」，不能被环境区通用列表行规则压成满宽一条
+ * meeting-control-button.test.ts — 语音记录按钮必须是「按钮形」，不能被环境区通用列表行规则压成满宽一条
  * （owner 2026-12-31 截图反馈「它是个按钮，做成按钮的样子」）。
  *
  * 缺陷形态：`serenity-ui/styles.css` 的 `.sui-env button`（特异度 0,1,1）给 `.sui-env` 内**所有** button
@@ -61,7 +61,7 @@ function selectorList(s: string): string[] {
   return s.split(',').map((x) => x.trim()).filter(Boolean)
 }
 
-describe('会议记录按钮形态（不被 .sui-env button 列表行规则吞掉）', () => {
+describe('语音记录按钮形态（不被 .sui-env button 列表行规则吞掉）', () => {
   const envRule = parseBlocks(envCss).find(
     (b) => selectorList(b.selector).includes('.sui-env button') && /width:\s*100%/.test(b.body),
   )
@@ -110,7 +110,7 @@ function enclosing(text: string, startNeedle: string, endNeedle: string): string
   return text.slice(i, j > -1 ? j : text.length)
 }
 
-describe('会议记录按钮：播放/停止图标与交互态', () => {
+describe('语音记录按钮：播放/停止图标与交互态', () => {
   it('① 开始按钮带播放图标，停止按钮带停止图标（图标是 svg 子节点，不是文字）', () => {
     const startBtn = enclosing(meetingTsx, 'className="sui-meetingStart"', '</button>')
     expect(startBtn).toContain('<PlayIcon />')
