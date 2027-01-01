@@ -74,7 +74,7 @@ describe('会议记录入口挂在会话面板环境区', () => {
   it('环境区渲染会议记录区块，拿到绑定的轨迹与 CCC 根', () => {
     expect(rows).toContain("from '../meeting/MeetingControl.js'")
     expect(rows).toContain('data-environment="meeting"')
-    expect(rows).toContain('<MeetingControl root={root} dirName={bound.dirName} code={bound.code} />')
+    expect(rows).toContain('key={`${root}:${bound.dirName}`} root={root} dirName={bound.dirName} code={bound.code} />')
     expect(adapter).toContain('root={status?.root ?? null}')
   })
 

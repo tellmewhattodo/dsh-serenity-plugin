@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { engineLabel, type MeetingSummaryWire } from './types.js'
+import { isLocalRecording, isLocalStarting, resolveStopAction } from './control-state.js'
 import { meetingRecorder, type RecorderSnapshot } from './recorder.js'
 import './meeting.css'
 
@@ -47,33 +48,37 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
   const [error, setError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [now, setNow] = React.useState(() => Date.now())
+  const rootRef = React.useRef(root)
+  rootRef.current = root
 
   React.useEffect(() => meetingRecorder.subscribe(() => setSnapshot(meetingRecorder.getSnapshot())), [])
 
-  React.useEffect(() => {
-    if (root === null || root === '') return
-    let alive = true
-    const load = async (): Promise<void> => {
-      try {
-        const res = await fetch(`/serenity/meeting/active?root=${encodeURIComponent(root)}`, {
-          headers: { accept: 'application/json' },
-        })
-        if (!res.ok) return
-        const body = (await res.json()) as { meetings?: MeetingSummaryWire[] }
-        if (alive && Array.isArray(body.meetings)) setMeetings(body.meetings)
-      } catch {
-        /* 轮询失败保留上次读数 */
-      }
+  const refreshActive = React.useCallback(async (): Promise<void> => {
+    const target = root
+    if (target === null || target === '') return
+    try {
+      const res = await fetch(`/serenity/meeting/active?root=${encodeURIComponent(target)}`, {
+        headers: { accept: 'application/json', 'x-serenity-ui': '1' },
+      })
+      if (!res.ok) return
+      const body = (await res.json()) as { meetings?: MeetingSummaryWire[] }
+      if (Array.isArray(body.meetings) && rootRef.current === target) setMeetings(body.meetings)
+    } catch {
+      /* 轮询失败保留上次读数 */
     }
-    void load()
-    const poll = setInterval(() => { void load() }, 2_000)
-    return () => { alive = false; clearInterval(poll) }
   }, [root])
 
+  React.useEffect(() => {
+    if (root === null || root === '') return
+    void refreshActive()
+    const poll = setInterval(() => { void refreshActive() }, 2_000)
+    return () => clearInterval(poll)
+  }, [root, refreshActive])
+
   const active = meetings.find((m) => m.dirName === dirName)
-  const localRecording = snapshot.phase === 'recording' || snapshot.phase === 'stopping'
+  const localRecording = isLocalRecording(snapshot, root, dirName)
   const localOwnsActive = localRecording && snapshot.meetingId === active?.meetingId
-  const starting = busy || snapshot.phase === 'starting'
+  const starting = busy || isLocalStarting(snapshot, root, dirName)
 
   React.useEffect(() => {
     if (active === undefined && !localRecording) return
@@ -88,6 +93,7 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
     meetingRecorder.clearError()
     try {
       await meetingRecorder.start(root, dirName, code)
+      await refreshActive()
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -100,11 +106,15 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
     setBusy(true)
     setError(null)
     try {
-      if (localOwnsActive) {
+      const action = resolveStopAction({ localRecording, activeMeetingId: active?.meetingId ?? null })
+      if (action === 'local') {
         await meetingRecorder.stop()
-      } else if (active !== undefined) {
+      } else if (action === 'remote' && active !== undefined) {
         await meetingRecorder.stopServerMeeting(active.meetingId)
+      } else if (action === 'none') {
+        setError('没有进行中的会议')
       }
+      await refreshActive()
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -133,7 +143,7 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
           </button>
         </div>
         <span className="sui-meetingMeta">
-          {engineLabel(engine)} · 已注入 {injected} 段 · 积压 {backlog} 片
+          {engineLabel(engine)} · 已提示 {injected} 次 · 积压 {backlog} 片
         </span>
         {!localOwnsActive && active !== undefined && !stopping && (
           <span className="sui-meetingHint">该会议由其他页面或上次会话录制；停止将结束服务端会议。</span>
@@ -157,7 +167,7 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
           <PlayIcon />
           <span>{starting ? '启动中…' : '开始会议记录'}</span>
         </button>
-        <span className="sui-meetingHint">使用本机麦克风；每 5 分钟把转写注入本轨迹。</span>
+        <span className="sui-meetingHint">使用本机麦克风；转写写入本轨迹文件，每 5 分钟提示有内容更新。</span>
       </div>
       {shownError !== null && <span className="sui-meetingError" role="alert">{shownError}</span>}
     </div>

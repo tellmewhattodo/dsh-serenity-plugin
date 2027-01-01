@@ -8,7 +8,7 @@ import { listCccs } from '../kernel/ccc-roots.js'
 import { readSimpleSettings } from '../surface/settings.js'
 import { sendToCognitiveTrajectory } from '../wake/scheduler.js'
 import { candidateEngines, probeMeetingEngines, transcribeWithEngine } from './asr.js'
-import { buildInjectionMessage, MEETING_SENDER } from './compose.js'
+import { buildFinalMessage, buildStartMessage, buildUpdateMessage, MEETING_SENDER } from './compose.js'
 import {
   chunkWavPath, ensureMeetingDir, isValidTrajectoryDirName, listMeetingRecords,
   readAudioChunk, removeAudioChunk, trajectoryDirExists,
@@ -309,8 +309,12 @@ export class MeetingManager {
   async heartbeat(id: string): Promise<{ ok: true }> {
     const runtime = await this.findRuntime(id)
     if (runtime === undefined) throw new MeetingError(`meeting not found: ${id}`, 404)
-    runtime.record.lastHeartbeatAt = this.nowImpl()
-    writeMeetingJson(runtime.record)
+    const rec = runtime.record
+    const now = this.nowImpl()
+    rec.lastHeartbeatAt = now
+    if (rec.recordingStartedAt === undefined) rec.recordingStartedAt = now
+    writeMeetingJson(rec)
+    await this.injectStart(runtime)
     return { ok: true }
   }
 
@@ -353,7 +357,7 @@ export class MeetingManager {
       chunkCount: rec.chunks.length,
       transcribedCount,
       pendingChunks,
-      injectedSegments: rec.injections.filter((i) => i.ok && i.final !== true).length,
+      injectedSegments: rec.injections.filter((i) => i.ok && i.final !== true && i.kind !== 'start').length,
       ...(rec.lastHeartbeatAt !== undefined ? { lastHeartbeatAt: rec.lastHeartbeatAt } : {}),
       ...(rec.lastInjectionAt !== undefined ? { lastInjectionAt: rec.lastInjectionAt } : {}),
     }
@@ -449,6 +453,37 @@ export class MeetingManager {
     writeMeetingJson(rec)
   }
 
+  private async sendMessage(rec: MeetingRecord, message: string): Promise<{ ok: boolean; detail?: string }> {
+    try {
+      return await this.sendImpl(this.ctx, rec.root, rec.dirName, message, MEETING_SENDER)
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** 首次心跳 = 麦克风已开始工作且一切正常；此时才向轨迹注入「会议开始」告知，只发一次。 */
+  private injectStart(runtime: Runtime): Promise<void> {
+    const run = async (): Promise<void> => {
+      const rec = runtime.record
+      if (!isActiveStatus(rec.status)) return
+      if (rec.injections.some((i) => i.ok && i.kind === 'start')) return
+      const now = this.nowImpl()
+      const result = await this.sendMessage(rec, buildStartMessage({ record: rec, now }))
+      rec.injections.push({
+        at: now,
+        fromSeq: null,
+        toSeq: null,
+        ok: result.ok,
+        ...(result.detail !== undefined ? { detail: result.detail } : {}),
+        final: false,
+        kind: 'start',
+      })
+      writeMeetingJson(rec)
+    }
+    runtime.injectionTail = runtime.injectionTail.then(run, run)
+    return runtime.injectionTail
+  }
+
   private injectSegment(runtime: Runtime, final: boolean): Promise<void> {
     const run = async (): Promise<void> => {
       const rec = runtime.record
@@ -460,14 +495,11 @@ export class MeetingManager {
       }
       const now = this.nowImpl()
       const sorted = [...eligible].sort((a, b) => a.seq - b.seq)
-      const index = rec.injections.filter((i) => i.ok && i.final !== true).length + 1
-      const message = buildInjectionMessage({ record: rec, chunks: sorted, index, final, now })
-      let result: { ok: boolean; detail?: string }
-      try {
-        result = await this.sendImpl(this.ctx, rec.root, rec.dirName, message, MEETING_SENDER)
-      } catch (err) {
-        result = { ok: false, detail: err instanceof Error ? err.message : String(err) }
-      }
+      const index = rec.injections.filter((i) => i.ok && i.final !== true && i.kind !== 'start').length + 1
+      const message = final
+        ? buildFinalMessage({ record: rec, now })
+        : buildUpdateMessage({ record: rec, chunks: sorted, index, now })
+      const result = await this.sendMessage(rec, message)
       if (result.ok) {
         for (const chunk of sorted) chunk.injected = true
       }
@@ -478,6 +510,7 @@ export class MeetingManager {
         ok: result.ok,
         ...(result.detail !== undefined ? { detail: result.detail } : {}),
         final,
+        kind: final ? 'final' : 'update',
       })
       rec.lastInjectionAt = now
       writeMeetingJson(rec)
@@ -493,7 +526,10 @@ export class MeetingManager {
     rec.status = interrupted ? 'interrupted' : 'finished'
     rec.endedAt = this.nowImpl()
     writeMeetingJson(rec)
-    await this.injectSegment(runtime, true)
+    // 从未开始采集（无首次心跳、无分片）就结束的会议不打扰轨迹，例如麦克风不可用。
+    if (rec.recordingStartedAt !== undefined || rec.chunks.length > 0) {
+      await this.injectSegment(runtime, true)
+    }
     writeTranscript(rec)
     writeMeetingJson(rec)
   }

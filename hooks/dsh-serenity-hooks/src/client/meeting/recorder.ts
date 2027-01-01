@@ -93,7 +93,7 @@ class MeetingRecorder {
 
   async start(root: string, dirName: string, code?: string): Promise<void> {
     if (this.snapshot.phase !== 'idle') throw new Error('已有会议记录进行中')
-    this.set({ phase: 'starting', error: null })
+    this.set({ phase: 'starting', root, dirName, error: null })
     try {
       if (typeof navigator === 'undefined' || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
         throw new Error('无法访问麦克风：当前页面不支持（需要 localhost/HTTPS 安全上下文）')
@@ -167,7 +167,7 @@ class MeetingRecorder {
       void this.pumpUploads()
     } catch (err) {
       this.teardownCapture()
-      this.set({ phase: 'idle', error: errorMessage(err) })
+      this.set({ phase: 'idle', root: null, dirName: null, error: errorMessage(err) })
       throw err
     }
   }

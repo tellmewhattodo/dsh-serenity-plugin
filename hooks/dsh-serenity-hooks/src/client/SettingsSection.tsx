@@ -535,8 +535,8 @@ function MeetingSettingsRows(props: {
       </li>
       <li>
         <RowCard
-          title="注入间隔（分钟）"
-          desc="每隔多少分钟把已转写内容注入该轨迹（1~60）"
+          title="内容更新提示间隔（分钟）"
+          desc="每隔多少分钟提示该轨迹有内容更新（1~60）"
           control={
             <input
               className="ss-portInput"
@@ -545,7 +545,7 @@ function MeetingSettingsRows(props: {
               max={60}
               step={1}
               value={meeting.injectMinutes}
-              title="注入间隔（1~60 分钟）"
+              title="内容更新提示间隔（1~60 分钟）"
               onChange={(e) => onChange({ injectMinutes: Math.min(60, Math.max(1, Math.round(Number(e.target.value) || 5))) })}
             />
           }

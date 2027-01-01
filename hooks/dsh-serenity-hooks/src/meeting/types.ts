@@ -66,6 +66,8 @@ export interface MeetingInjectionRecord {
   ok: boolean
   detail?: string
   final?: boolean
+  /** start = 会议开始告知（一次）；update = 周期内容更新提示；final = 结束告知（旧记录无此字段） */
+  kind?: 'start' | 'update' | 'final'
 }
 
 export type MeetingStatus = 'recording' | 'stopping' | 'finished' | 'interrupted'
@@ -77,6 +79,8 @@ export interface MeetingRecord {
   code?: string
   createdAt: number
   startedAt: number
+  /** 客户端首次心跳（麦克风确认开始工作）的时刻；未收到前不向轨迹注入任何消息 */
+  recordingStartedAt?: number
   endedAt?: number
   status: MeetingStatus
   config: MeetingSettings

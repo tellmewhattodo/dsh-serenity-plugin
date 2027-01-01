@@ -144,7 +144,7 @@ describe('cognitive-trajectory-ops: 生命周期（对齐 osp spec）', () => {
     //    本轮新增的归档区判据接在它后面 ⇒ 断言**行为**（拒绝 + 点名占用者），
     //    ⛔ 不钉具体文案：两处守卫的措辞不同，钉文案会让用例随文案漂移而红（D131 同族）。
     expect(() => createSession({ root: dir, desc: 'x', id: 'S001', dryRun: false }))
-      .toThrow(/S001[^]*2026-.*--S001--first/)
+      .toThrow(/S001[^]*\d{4}-\d{2}-\d{2}--S001--first/)
   })
 
   it('🟢 正控：空闲的显式码照常可用（证明上面两条不是"一律拒绝"）', () => {

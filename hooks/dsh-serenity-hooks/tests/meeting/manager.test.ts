@@ -6,7 +6,7 @@ import {
   isSilentWav, MeetingManager, validateChunkWav,
   type MeetingManagerDeps,
 } from '../../src/meeting/manager.ts'
-import { buildInjectionMessage } from '../../src/meeting/compose.ts'
+import { buildFinalMessage, buildStartMessage, buildUpdateMessage } from '../../src/meeting/compose.ts'
 import type { MeetingRecord, MeetingSettings, ProbeResult } from '../../src/meeting/types.ts'
 import { chunkWavPath, meetingJsonPath, transcriptPath } from '../../src/meeting/store.ts'
 
@@ -125,7 +125,7 @@ describe('meeting: 分片音频契约', () => {
 })
 
 describe('meeting: 状态机 / 幂等分片 / 注入 / 停止', () => {
-  it('start → 幂等分片 → 转写 → transcript → 周期注入 → stop 最终注入', async () => {
+  it('start → 幂等分片 → 转写 → transcript → 首次心跳开始通知 → 周期更新提示 → stop 最终提示', async () => {
     const ccc = makeCcc()
     try {
       let now = 1_000_000
@@ -146,18 +146,30 @@ describe('meeting: 状态机 / 幂等分片 / 注入 / 停止', () => {
       await waitFor(() => readRecord(ccc.root, ccc.dirName, started.meetingId).chunks[0]?.status === 'done', 'transcribed')
       expect(sent.length).toBe(0)
       expect(existsSync(chunkWavPath(ccc.root, started.meetingId, 1))).toBe(false)
+      expect(readFileSync(transcriptPath(ccc.root, ccc.dirName, started.meetingId), 'utf-8')).toContain('测试转写文本')
 
       now += 5 * 60_000
       await mgr.heartbeat(started.meetingId)
       await mgr.tick()
-      expect(sent.length).toBe(1)
-      expect(sent[0]).toContain('[会议记录 第 1 段')
-      expect(sent[0]).toContain('测试转写文本')
-      expect(sent[0]).toContain('notes.md')
+      expect(sent.length).toBe(2)
+      expect(sent[0]).toContain('[会议记录 开始')
+      expect(sent[0]).toContain('transcript.md')
+      expect(sent[0]).not.toContain('测试转写文本')
+      expect(sent[1]).toContain('[会议记录 内容更新')
+      expect(sent[1]).toContain('第 1 片')
+      expect(sent[1]).toContain('transcript.md')
+      expect(sent[1]).not.toContain('测试转写文本')
+      expect(sent[1]).toContain('notes.md')
+
+      // 开始通知只发一次（后续心跳不重复）
+      await mgr.heartbeat(started.meetingId)
+      expect(sent.length).toBe(2)
 
       await mgr.stop(started.meetingId)
-      expect(sent.length).toBe(2)
-      expect(sent[1]).toContain('[会议记录 结束')
+      expect(sent.length).toBe(3)
+      expect(sent[2]).toContain('[会议记录 结束')
+      expect(sent[2]).toContain('transcript.md')
+      expect(sent[2]).not.toContain('测试转写文本')
       const rec = readRecord(ccc.root, ccc.dirName, started.meetingId)
       expect(rec.status).toBe('finished')
       expect(rec.chunks[0]?.text).toBe('测试转写文本')
@@ -184,7 +196,25 @@ describe('meeting: 状态机 / 幂等分片 / 注入 / 停止', () => {
       expect(transcribeCalls).toBe(0)
       expect(existsSync(chunkWavPath(ccc.root, started.meetingId, 1))).toBe(true)
       await mgr.stop(started.meetingId)
-      expect(sent[0]).toContain('无新增转写')
+      expect(sent.length).toBe(1)
+      expect(sent[0]).toContain('[会议记录 结束')
+      expect(sent[0]).toContain('无转写内容')
+    } finally {
+      ccc.cleanup()
+    }
+  })
+
+  it('麦克风未开始（无心跳、无分片）就结束：不向轨迹注入任何消息', async () => {
+    const ccc = makeCcc()
+    try {
+      const sent: string[] = []
+      const mgr = makeManager(ccc.root, { sent })
+      const started = await mgr.start(ccc.root, ccc.dirName)
+      await mgr.stop(started.meetingId)
+      expect(sent.length).toBe(0)
+      const rec = readRecord(ccc.root, ccc.dirName, started.meetingId)
+      expect(rec.status).toBe('finished')
+      expect(rec.injections).toEqual([])
     } finally {
       ccc.cleanup()
     }
@@ -254,17 +284,20 @@ describe('meeting: 失败回退与注入累积', () => {
       await mgr.heartbeat(started.meetingId)
       await mgr.tick()
       const afterFail = readRecord(ccc.root, ccc.dirName, started.meetingId)
-      expect(afterFail.injections.length).toBe(1)
-      expect(afterFail.injections[0]?.ok).toBe(false)
+      expect(afterFail.injections.length).toBe(2)
+      expect(afterFail.injections.every((i) => i.ok === false)).toBe(true)
       expect(afterFail.chunks[0]?.injected).toBe(false)
       expect(sent.length).toBe(0)
       fail = false
       now += 5 * 60_000
       await mgr.heartbeat(started.meetingId)
       await mgr.tick()
-      expect(sent.length).toBe(1)
-      expect(sent[0]).toContain('测试转写文本')
-      expect(sent[0]).toContain('第 1 片')
+      expect(sent.length).toBe(2)
+      expect(sent[0]).toContain('[会议记录 开始')
+      expect(sent[1]).toContain('[会议记录 内容更新')
+      expect(sent[1]).toContain('第 1 片')
+      expect(sent[1]).not.toContain('测试转写文本')
+      expect(readFileSync(transcriptPath(ccc.root, ccc.dirName, started.meetingId), 'utf-8')).toContain('测试转写文本')
       await mgr.stop(started.meetingId)
     } finally {
       ccc.cleanup()
@@ -331,7 +364,7 @@ describe('meeting: 重载恢复与参数校验', () => {
 })
 
 describe('meeting: compose 注入文本', () => {
-  it('超长截断到 8 KB 并给出 transcript 路径；结束段带收尾要求', () => {
+  it('开始 / 更新 / 结束三类提示都只指路径、不携带正文', () => {
     const rec: MeetingRecord = {
       id: 'm1', root: '/x', dirName: 'd1', createdAt: 1, startedAt: 1, status: 'recording',
       config: SETTINGS, chunks: [], injections: [],
@@ -340,13 +373,23 @@ describe('meeting: compose 注入文本', () => {
       seq: 3, receivedAt: 1, bytes: 10, sha256: 'x', startMs: 0, durationMs: 60_000,
       status: 'done' as const, text: '字'.repeat(9000),
     }
-    const message = buildInjectionMessage({ record: rec, chunks: [chunk], index: 2, final: false, now: 1 })
-    expect(message).toContain('[会议记录 第 2 段')
-    expect(message).toContain('已截断')
-    expect(message).toContain('AGENT_SESSIONS/d1/MEETINGS/m1/transcript.md')
-    expect(message.length).toBeLessThan(8300)
-    const final = buildInjectionMessage({ record: rec, chunks: [chunk], index: 3, final: true, now: 1 })
+    const start = buildStartMessage({ record: rec, now: 1 })
+    expect(start).toContain('[会议记录 开始')
+    expect(start).toContain('AGENT_SESSIONS/d1/MEETINGS/m1/transcript.md')
+    expect(start).toContain('notes.md')
+    expect(start).not.toContain('字字字')
+    const update = buildUpdateMessage({ record: rec, chunks: [chunk], index: 2, now: 1 })
+    expect(update).toContain('[会议记录 内容更新')
+    expect(update).toContain('第 2 段')
+    expect(update).toContain('第 3 片')
+    expect(update).toContain('AGENT_SESSIONS/d1/MEETINGS/m1/transcript.md')
+    expect(update).not.toContain('字字字')
+    expect(update.length).toBeLessThan(500)
+    const final = buildFinalMessage({ record: { ...rec, chunks: [chunk] }, now: 1 })
     expect(final).toContain('[会议记录 结束')
+    expect(final).toContain('共 1 片')
+    expect(final).toContain('transcript.md')
     expect(final).toContain('整理成纪要')
+    expect(final).not.toContain('字字字')
   })
 })

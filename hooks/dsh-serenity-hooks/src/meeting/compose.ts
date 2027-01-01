@@ -2,7 +2,6 @@
 
 import type { MeetingChunkRecord, MeetingRecord } from './types.js'
 
-export const MEETING_INJECT_MAX_CHARS = 8000
 export const MEETING_SENDER = 'meeting-recorder'
 
 function fmtClock(seconds: number): string {
@@ -15,23 +14,49 @@ function fmtClock(seconds: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
-export interface InjectionMessageInput {
-  record: MeetingRecord
-  /** 本段投递的片（done 且含文本；可为空——结束时仍要发收尾消息） */
-  chunks: MeetingChunkRecord[]
-  /** 第几段（1 起；仅周期段用） */
-  index: number
-  final: boolean
-  now: number
-}
-
 /** 会议目录在消息里写的相对路径（与 CCC 根同形）。 */
 export function meetingRelativePath(record: MeetingRecord): string {
   return `AGENT_SESSIONS/${record.dirName}/MEETINGS/${record.id}`
 }
 
-export function buildInjectionMessage(input: InjectionMessageInput): string {
-  const { record, chunks, index, final, now } = input
+function doneChunks(record: MeetingRecord): MeetingChunkRecord[] {
+  return record.chunks
+    .filter((c) => c.status === 'done' && (c.text ?? '').trim() !== '')
+    .sort((a, b) => a.seq - b.seq)
+}
+
+function totalChars(chunks: MeetingChunkRecord[]): number {
+  return chunks.reduce((n, c) => n + (c.text ?? '').trim().length, 0)
+}
+
+export interface StartMessageInput {
+  record: MeetingRecord
+  now: number
+}
+
+export function buildStartMessage(input: StartMessageInput): string {
+  const { record, now } = input
+  const rel = meetingRelativePath(record)
+  const engine = record.engineChosen ?? record.config.engine
+  return [
+    `[会议记录 开始 · 会议 ${record.id}]`,
+    `麦克风已开始工作（识别引擎：${engine}，开始时间：${new Date(now).toLocaleString()}）。`,
+    `转写的实际内容写入 ${rel}/transcript.md；每 ${record.config.injectMinutes} 分钟会提示一次「有内容更新」，请按需读取该文件整理要点。`,
+    `会议结束后请把纪要写入 ${rel}/notes.md（要点/决议/待办）；transcript.md 是 ACC 追加的原文，不要改它。`,
+  ].join('\n')
+}
+
+export interface UpdateMessageInput {
+  record: MeetingRecord
+  /** 本段提示对应的片（done 且未注入） */
+  chunks: MeetingChunkRecord[]
+  /** 第几段（1 起） */
+  index: number
+  now: number
+}
+
+export function buildUpdateMessage(input: UpdateMessageInput): string {
+  const { record, chunks, index } = input
   const sorted = [...chunks].sort((a, b) => a.seq - b.seq)
   const fromSeq = sorted.length > 0 ? sorted[0]!.seq : null
   const toSeq = sorted.length > 0 ? sorted[sorted.length - 1]!.seq : null
@@ -43,25 +68,31 @@ export function buildInjectionMessage(input: InjectionMessageInput): string {
     ? (sorted[sorted.length - 1]!.startMs + sorted[sorted.length - 1]!.durationMs) / 1000
     : null
   const clock = startSec !== null && endSec !== null ? ` · ${fmtClock(startSec)}–${fmtClock(endSec)}` : ''
-  const header = final
-    ? `[会议记录 结束 · 会议 ${record.id}${clock}（${range}）]`
-    : `[会议记录 第 ${index} 段 · 会议 ${record.id}${clock}（${range}）]`
-
-  let body = sorted.map((c) => (c.text ?? '').trim()).filter((t) => t !== '').join('\n')
   const rel = meetingRelativePath(record)
-  let truncated = false
-  if (body.length > MEETING_INJECT_MAX_CHARS) {
-    body = body.slice(0, MEETING_INJECT_MAX_CHARS)
-    truncated = true
-  }
-  if (body === '') body = '（这段时间没有可转写的语音内容）'
-  if (truncated) body += `\n…（内容过长已截断，全文见 ${rel}/transcript.md）`
+  const chars = totalChars(sorted)
+  return [
+    `[会议记录 内容更新 · 会议 ${record.id} · 第 ${index} 段（${range}${clock}，约 ${chars} 字）]`,
+    `新增转写已写入 ${rel}/transcript.md，请读取该文件查看内容；需要时把要点记入 ${rel}/notes.md。`,
+    'transcript.md 是 ACC 追加的原文，不要改它。',
+  ].join('\n')
+}
 
-  const footer = final
-    ? `会议已结束（${new Date(now).toLocaleString()}）。请把这次会议整理成纪要写入 ${rel}/notes.md（要点/决议/待办），并把结论记进 SESSION.md；\n`
-      + 'transcript.md 是 ACC 追加的原文，不要改它。'
-    : `请把这段会议内容记入 ${rel}/notes.md（或写进你 SESSION 的会议小节）；\n`
-      + 'transcript.md 是 ACC 追加的原文，不要改它。'
+export interface FinalMessageInput {
+  record: MeetingRecord
+  now: number
+}
 
-  return [header, body, '——', footer].join('\n')
+export function buildFinalMessage(input: FinalMessageInput): string {
+  const { record, now } = input
+  const rel = meetingRelativePath(record)
+  const done = doneChunks(record)
+  const summary = done.length > 0
+    ? `共 ${done.length} 片、约 ${totalChars(done)} 字`
+    : '无转写内容'
+  return [
+    `[会议记录 结束 · 会议 ${record.id}（${summary}）]`,
+    `会议已结束（${new Date(now).toLocaleString()}）。转写全文见 ${rel}/transcript.md。`,
+    `请把这次会议整理成纪要写入 ${rel}/notes.md（要点/决议/待办），并把结论记进 SESSION.md；`,
+    'transcript.md 是 ACC 追加的原文，不要改它。',
+  ].join('\n')
 }

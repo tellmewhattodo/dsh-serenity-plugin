@@ -51,7 +51,7 @@ export function EnvironmentRows({ trajectory, sessionTitle, project, root, versi
       </>)}
       {bound?.dirName && root ? <section data-environment="meeting" aria-label="会议记录">
         <div className="sui-env-heading"><b>会议记录</b></div>
-        <MeetingControl root={root} dirName={bound.dirName} code={bound.code} />
+        <MeetingControl key={`${root}:${bound.dirName}`} root={root} dirName={bound.dirName} code={bound.code} />
       </section> : null}
       <EnvironmentExtras key={JSON.stringify([project, bound?.code, bound?.sessionId])}
         issues={issues} repositories={repositories} worktrees={worktrees} timeline={timeline}

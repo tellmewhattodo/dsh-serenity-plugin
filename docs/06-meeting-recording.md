@@ -1,9 +1,10 @@
 # 06 · 会议记录（录音 → ASR → 注入轨迹）
 
 会话面板「环境」区里的「开始会议记录」：浏览器麦克风采集 16 kHz 单声道 16-bit PCM，
-按片（默认 60 秒）上传到 ACC，ACC 走 ASR 引擎转写，按间隔（默认 5 分钟）把新增
-转写文本注入该轨迹并请它写纪要。采集、上传、转写、注入四条线解耦，任何一条慢或
-失败都不中断录音。
+按片（默认 60 秒）上传到 ACC，ACC 走 ASR 引擎转写并写入轨迹目录里的 `transcript.md`。
+麦克风确认开始工作后向轨迹注入一次「会议开始」告知；之后按间隔（默认 5 分钟）只注入
+「有内容更新」提示（片号范围与字数，正文不放进消息）；结束时注入收尾提示请轨迹写纪要。
+采集、上传、转写、注入四条线解耦，任何一条慢或失败都不中断录音。
 
 ## 1 入口与存储
 
@@ -18,6 +19,10 @@
 会议 id 形如 `<YYYY-MM-DDTHHmm>-<4 位 hex>`。同一轨迹同时只允许一场进行中会议（重复
 开始返回已有 id）。
 
+录制态是轨迹的服务端持久状态（`meeting.json` 的 `status`），面板只显示当前会话绑定
+轨迹（`dirName`）的录制态，切到别的轨迹不显示；停止按钮对本页采集走本地收尾，对其他
+页面/上次会话留下的进行中会议走服务端 stop 兜底。
+
 ## 2 HTTP 接口（全部要求 `x-serenity-ui: 1`）
 
 | 路由 | 方法 | 说明 |
@@ -26,7 +31,7 @@
 | `/serenity/meeting/active?root=` | GET | 该 CCC 下的进行中会议摘要（面板 2 秒轮询） |
 | `/serenity/meeting/probe` | GET | 各引擎可用性与原因、自动链与当前选中引擎 |
 | `/serenity/meeting/<id>/chunk?seq=N&ms=&dur=` | POST | 二进制 WAV（16 kHz mono 16-bit，≤110 秒，≤4 MB）；按 seq 幂等 |
-| `/serenity/meeting/<id>/heartbeat` | POST | 心跳（面板采集端每 10 秒一次；服务端 60 秒无心跳判 `interrupted`） |
+| `/serenity/meeting/<id>/heartbeat` | POST | 心跳（面板采集端每 10 秒一次；首次心跳标记麦克风已开始工作并触发「会议开始」注入；服务端 60 秒无心跳判 `interrupted`） |
 | `/serenity/meeting/<id>/stop` | POST | 停止：排空转写队列 → 最终注入 → 状态 `finished` |
 
 ## 3 ASR 引擎层
@@ -46,13 +51,20 @@
 
 ## 4 注入与失败语义
 
-- 周期注入（默认 5 分钟）：收集上次注入之后 `done` 且未注入的片，组成
-  `[会议记录 第 N 段 …]` 消息，经 `sendToCognitiveTrajectory` 送达该轨迹（空闲 →
-  `followup`，在跑 → `steer` 当场注入）。
-- 消息正文超过 8000 字符时截断并指向 `transcript.md`（全文仍在文件里）。
-- 注入失败记入 `injections` 台账，片保持未注入状态，下个窗口带上累积内容重试。
-- 停止或心跳超时（判 `interrupted`）都会发一条 `[会议记录 结束 …]` 收尾注入，要求
-  轨迹整理纪要写入 `notes.md`。
+- **转写正文只落文件**：ACC 每次分片转写成功都把全文重写进
+  `AGENT_SESSIONS/<轨迹>/MEETINGS/<id>/transcript.md`；注入消息从不携带正文。
+- **开始告知**（一次）：客户端首次心跳 = 麦克风已开始工作且一切正常；服务端收到后
+  注入 `[会议记录 开始 · 会议 <id>]`（引擎、开始时间、transcript.md / notes.md 路径、
+  更新提示间隔）。同一场只成功发送一次；发送失败下个心跳重试。
+- **周期提示**（默认 5 分钟）：有新 `done` 且未注入的片时，注入
+  `[会议记录 内容更新 …]`，只给片号范围、时段、字数与文件路径，请轨迹自行读文件；
+  无新内容时只推进窗口不发消息。经 `sendToCognitiveTrajectory` 送达（空闲 → `followup`，
+  在跑 → `steer` 当场注入）。
+- **结束提示**：停止或心跳超时（判 `interrupted`）时注入 `[会议记录 结束 …]`（片数/字数
+  汇总 + 路径），要求轨迹整理纪要写入 `notes.md` 并把结论记进 SESSION.md；
+  **从未开始采集（无首次心跳且无分片）就结束的会议不注入任何消息**。
+- 注入失败记入 `injections` 台账（`kind` = start/update/final），片保持未注入状态，
+  下个窗口带上累积内容重试。
 - 插件重载 / 进程重启后，从 `meeting.json` 恢复进行中会议与未完成分片队列；
   客户端以 IndexedDB 为源按 seq 重传未确认分片（退避 2/5/15/30 秒）。
 
@@ -63,7 +75,7 @@
 | `engine` | `auto` | `auto` / `os-native` / `local-gpu` / `sensevoice-local` / `deepseek-asr` |
 | `language` | `zh` | `zh` / `auto` |
 | `chunkSeconds` | `60` | 30–110 秒 |
-| `injectMinutes` | `5` | 1–60 分钟 |
+| `injectMinutes` | `5` | 1–60 分钟（内容更新提示间隔） |
 | `keepAudio` | `false` | 开 = 转写成功后保留 `_tmp` 分片 |
 | `localGpuEnginePath` / `localGpuModelPath` | 空 | P2 启用后使用 |
 
