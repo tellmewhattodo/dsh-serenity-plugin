@@ -29,6 +29,7 @@
 }
 
 .sui-meetingDot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -43,7 +44,14 @@
 
 .sui-meetingTime {
   font-family: var(--ds-font-family-code, monospace);
+  font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-primary);
+}
+
+.sui-meetingMeta {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .sui-meetingHint {
@@ -57,6 +65,16 @@
   word-break: break-word;
 }
 
+/* 通用 `.sui-env svg` 是 16px 线性图标（fill:none/stroke），这里用更高特异度把填充图标收回。 */
+.sui-meeting svg.sui-meetingIcon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  stroke: none;
+  color: inherit;
+}
+
 /* `.sui-env button` 是整行列表行（width:100%/height:32px/背景透明），会压过单类选择器，
    把这里的选择器抬到 0,2,1 并写回按钮形态。 */
 .sui-meeting button.sui-meetingStart,
@@ -65,29 +83,64 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0;
+  gap: 5px;
   width: auto;
   height: auto;
-  padding: 4px 12px;
-  border-radius: 6px;
+  padding: 4px 10px;
+  border-radius: var(--dsw-radius-sm, 6px);
   border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font-size: 12px;
+  font-weight: 500;
   line-height: 18px;
   cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.sui-meeting button.sui-meetingStart:hover,
-.sui-meeting button.sui-meetingStop:hover {
+.sui-meeting button.sui-meetingStart:hover:not(:disabled),
+.sui-meeting button.sui-meetingStop:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
   border-color: var(--dsw-alias-border-l3);
+}
+
+.sui-meeting button.sui-meetingStart:active:not(:disabled),
+.sui-meeting button.sui-meetingStop:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.sui-meeting button.sui-meetingStart:focus-visible,
+.sui-meeting button.sui-meetingStop:focus-visible {
+  outline: 2px solid var(--dsw-alias-button-ghost-active-border);
+  outline-offset: 1px;
 }
 
 .sui-meeting button.sui-meetingStart:disabled,
 .sui-meeting button.sui-meetingStop:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+/* 停止是不可逆动作：错误色描边，hover 才铺警示底。 */
+.sui-meeting button.sui-meetingStop {
+  color: var(--dsw-alias-state-error-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, var(--dsw-alias-border-l2));
+}
+
+.sui-meeting button.sui-meetingStop:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sui-meetingDot {
+    animation: none;
+  }
+
+  .sui-meeting button.sui-meetingStart,
+  .sui-meeting button.sui-meetingStop {
+    transition: none;
+  }
 }
 
 @keyframes sui-meetingPulse {

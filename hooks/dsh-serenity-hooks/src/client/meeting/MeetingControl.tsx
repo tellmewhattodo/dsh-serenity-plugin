@@ -24,6 +24,22 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+function PlayIcon(): React.JSX.Element {
+  return (
+    <svg className="sui-meetingIcon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8 5.6v12.8L19 12Z" fill="currentColor" />
+    </svg>
+  )
+}
+
+function StopIcon(): React.JSX.Element {
+  return (
+    <svg className="sui-meetingIcon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="6.5" y="6.5" width="11" height="11" rx="2.2" fill="currentColor" />
+    </svg>
+  )
+}
+
 export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
   const { root, dirName, code } = props
   const [snapshot, setSnapshot] = React.useState<RecorderSnapshot>(() => meetingRecorder.getSnapshot())
@@ -57,6 +73,7 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
   const active = meetings.find((m) => m.dirName === dirName)
   const localRecording = snapshot.phase === 'recording' || snapshot.phase === 'stopping'
   const localOwnsActive = localRecording && snapshot.meetingId === active?.meetingId
+  const starting = busy || snapshot.phase === 'starting'
 
   React.useEffect(() => {
     if (active === undefined && !localRecording) return
@@ -106,34 +123,43 @@ export function MeetingControl(props: MeetingControlProps): React.JSX.Element {
     const stopping = snapshot.phase === 'stopping' || active?.status === 'stopping'
     return (
       <div className="sui-meeting">
-        <span className="sui-meetingRow">
+        <div className="sui-meetingRow">
           <span className={stopping ? 'sui-meetingDot sui-meetingDotIdle' : 'sui-meetingDot'} />
-          <strong>{stopping ? '正在收尾…' : '录制中'}</strong>
+          <strong className="sui-meetingStatus">{stopping ? '正在收尾…' : '录制中'}</strong>
           <span className="sui-meetingTime">{fmtElapsed(elapsed)}</span>
-          <span>· {engineLabel(engine)}</span>
-          <span>· 已注入 {injected} 段</span>
-          <span>· 积压 {backlog} 片</span>
           <button type="button" className="sui-meetingStop" disabled={busy || stopping} onClick={() => void stop()}>
-            {busy ? '处理中…' : '停止'}
+            <StopIcon />
+            <span>{busy ? '处理中…' : '停止'}</span>
           </button>
+        </div>
+        <span className="sui-meetingMeta">
+          {engineLabel(engine)} · 已注入 {injected} 段 · 积压 {backlog} 片
         </span>
         {!localOwnsActive && active !== undefined && !stopping && (
           <span className="sui-meetingHint">该会议由其他页面或上次会话录制；停止将结束服务端会议。</span>
         )}
-        {shownError !== null && <span className="sui-meetingError">{shownError}</span>}
+        {shownError !== null && <span className="sui-meetingError" role="alert">{shownError}</span>}
       </div>
     )
   }
 
   return (
     <div className="sui-meeting">
-      <span className="sui-meetingRow">
-        <button type="button" className="sui-meetingStart" disabled={busy || root === null || root === ''} onClick={() => void start()}>
-          {busy || snapshot.phase === 'starting' ? '启动中…' : '开始会议记录'}
+      <div className="sui-meetingRow">
+        <button
+          type="button"
+          className="sui-meetingStart"
+          disabled={starting || root === null || root === ''}
+          aria-busy={starting}
+          title={root === null || root === '' ? '当前会话未绑定工作区' : '用本机麦克风开始会议记录'}
+          onClick={() => void start()}
+        >
+          <PlayIcon />
+          <span>{starting ? '启动中…' : '开始会议记录'}</span>
         </button>
         <span className="sui-meetingHint">使用本机麦克风；每 5 分钟把转写注入本轨迹。</span>
-      </span>
-      {shownError !== null && <span className="sui-meetingError">{shownError}</span>}
+      </div>
+      {shownError !== null && <span className="sui-meetingError" role="alert">{shownError}</span>}
     </div>
   )
 }

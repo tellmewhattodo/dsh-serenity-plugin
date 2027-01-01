@@ -100,3 +100,43 @@ describe('会议记录按钮形态（不被 .sui-env button 列表行规则吞�
     expect(body).toMatch(/display:\s*inline-flex/)
   })
 })
+
+const meetingTsx = readFileSync(join(clientDir, 'meeting', 'MeetingControl.tsx'), 'utf-8')
+
+function enclosing(text: string, startNeedle: string, endNeedle: string): string {
+  const i = text.indexOf(startNeedle)
+  expect(i, `未找到 ${startNeedle}`).toBeGreaterThan(-1)
+  const j = text.indexOf(endNeedle, i)
+  return text.slice(i, j > -1 ? j : text.length)
+}
+
+describe('会议记录按钮：播放/停止图标与交互态', () => {
+  it('① 开始按钮带播放图标，停止按钮带停止图标（图标是 svg 子节点，不是文字）', () => {
+    const startBtn = enclosing(meetingTsx, 'className="sui-meetingStart"', '</button>')
+    expect(startBtn).toContain('<PlayIcon />')
+    const stopBtn = enclosing(meetingTsx, 'className="sui-meetingStop"', '</button>')
+    expect(stopBtn).toContain('<StopIcon />')
+    expect(meetingTsx).toContain('function PlayIcon(')
+    expect(meetingTsx).toContain('function StopIcon(')
+  })
+
+  it('② 图标样式特异度高于 .sui-env svg（否则被通用 16px 线性图标吞掉 fill/stroke）', () => {
+    const iconRule = parseBlocks(meetingCss).find((b) =>
+      selectorList(b.selector).some((s) => s.includes('.sui-meetingIcon')),
+    )
+    expect(iconRule).toBeDefined()
+    const sel = selectorList(iconRule!.selector).find((s) => s.includes('.sui-meetingIcon'))!
+    expect(greater(specificity(sel), specificity('.sui-env svg'))).toBe(true)
+    expect(iconRule!.body).toMatch(/fill:\s*currentColor/)
+    expect(iconRule!.body).toMatch(/stroke:\s*none/)
+  })
+
+  it('③ 交互态齐：hover / active / focus-visible / disabled 都有规则', () => {
+    const sels = parseBlocks(meetingCss).flatMap((b) => selectorList(b.selector))
+    for (const suffix of [':hover', ':active', ':focus-visible', ':disabled']) {
+      expect(sels.some((s) => s.includes('.sui-meetingStart') && s.includes(suffix)), `缺 ${suffix}`).toBe(true)
+    }
+    expect(sels.some((s) => s.includes('.sui-meetingStop') && s.includes(':hover'))).toBe(true)
+    expect(meetingCss).toMatch(/transition:/)
+  })
+})
